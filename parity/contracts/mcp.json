@@ -1,0 +1,201 @@
+{
+  "mcp.add_media": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"add_media","arguments":{"project":"$project","file":"still.png","id":"badge","track":"Video","at":1,"still":0.5},"content":[{"json":{"/added":{"len":1},"/added/0/media":"badge"}}],"effect":[{"media":{"/media/0/id":"badge","/media/0/exists":true,"/media/0/items":1}},{"source":{"/project/tracks/1/items/1/media":"badge","/project/tracks/1/items/1/start":{"seconds":1}}}]}
+    ]
+  },
+  "mcp.apply_timeline": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"apply_timeline","arguments":{"project":"$project","source":"$edited_tsx"},"content":[{"json":{"/applied":true,"/ops":{"len":1},"/conflicts":[]}}],"effect":[{"source":{"/project/tracks/0/items/0/text":"Edited parity title","/project/tracks/1/items/0/media":"source"}}]}
+    ]
+  },
+  "mcp.caption_from_transcript": {
+    "fixture": "transcript",
+    "calls": [
+      {"tool":"caption_from_transcript","arguments":{"project":"$project","wordsPerCaption":1},"content":[{"text":"captionText=\"Parity\""}],"effect":["unchanged"]},
+      {"tool":"caption_from_transcript","arguments":{"project":"$project","wordsPerCaption":1,"trackName":"Spoken proof","apply":true},"content":[{"json":{"/applied":true,"/caption_lines":3,"/preset":"classic-v2"}}],"effect":[{"source":{"/project/tracks/2/name":"Spoken proof","/project/tracks/2/items/0/text":"Parity","/project/tracks/2/items/0/start":{"seconds":0.5},"/project/tracks/2/items/1/text":"proof"}}]}
+    ]
+  },
+  "mcp.capture_web_page": {
+    "fixture": "web",
+    "calls": [
+      {"tool":"capture_web_page","arguments":{"url":"$url/","width":128,"height":96,"scale":1,"project":"$project"},"content":[{"json":{"/path":"$project/media/127.0.0.1-$web_port.png","/width":128,"/height":96,"/status":200,"/media":"127-0-0-1-$web_port"}},{"png":{"width":128,"height":96,"matches_file":"$project/media/127.0.0.1-$web_port.png","samples":[{"at":[5,5],"rgb":[255,0,0]},{"at":[25,25],"rgb":[0,128,0]}]}}],"effect":[{"media":{"/media":{"len":2},"/media/0/id":"127-0-0-1-$web_port","/media/0/exists":true}}]},
+      {"tool":"capture_web_page","arguments":{"url":"$url/","width":128,"height":96,"scale":1,"out":"$dir/web.png"},"content":[{"json":{"/path":"$dir/web.png","/width":128,"/height":96,"/status":200}},{"png":{"width":128,"height":96,"matches_file":"web.png","samples":[{"at":[5,5],"rgb":[255,0,0]}]}}],"effect":["unchanged"]},
+      {"tool":"capture_web_page","arguments":{"url":"$url/","width":128,"height":96,"scale":1,"fullPage":true},"content":[{"json":{"/width":128,"/height":480,"/status":200}},{"png":{"width":128,"height":480,"samples":[{"at":[127,475],"rgb":[255,0,0]}]}}],"effect":["unchanged"]},
+      {"tool":"capture_web_page","arguments":{"url":"$url/","width":128,"height":96,"scale":1,"selector":"#target"},"content":[{"json":{"/width":40,"/height":30,"/status":200}},{"png":{"width":40,"height":30,"samples":[{"at":[5,5],"rgb":[0,128,0]}]}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.check_timeline": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"check_timeline","arguments":{"project":"$project","source":"$edited_tsx"},"content":[{"json":{"/ok":true,"/ops":{"len":1},"/conflicts":[],"/pending":0}}],"effect":["unchanged",{"source":{"/project/tracks/0/items/0/text":"Parity title"}}]}
+    ]
+  },
+  "mcp.create_project": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"create_project","arguments":{"name":"New parity project","out":"$dir/fresh.plastic"},"content":[{"json":{"/project":"$dir/fresh.plastic","/canvas/fps":30,"/name":"New parity project"}}],"effect":[{"show":{"project":"$dir/fresh.plastic","fields":{"/duration":0,"/name":"New parity project","/tracks/0/items":0,"/tracks/1/items":0}}},"unchanged"]}
+    ]
+  },
+  "mcp.detect_scenes": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"detect_scenes","arguments":{"project":"$project","media":"source","threshold":0.3},"content":[{"json":{"/cuts":[1.5]}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.detect_silence": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"detect_silence","arguments":{"project":"$project","media":"source","thresholdDb":-35,"minDuration":0.5},"content":[{"json":{"/silences":{"len":1},"/silences/0/from":{"range":[0.99,1.07]},"/silences/0/to":{"range":[1.85,1.93]},"/cuts/0/from":{"range":[1.07,1.19]},"/cuts/0/to":{"range":[1.75,1.84]}}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.docs": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"docs","arguments":{"topic":"source"},"content":[{"text":"plastic source check ./demo.plastic timeline.tsx"}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.download_media": {
+    "fixture": "web",
+    "calls": [
+      {"tool":"download_media","arguments":{"project":"$project","url":"$url/clip.mp4"},"content":[{"json":{"/media":"clip"}}],"effect":[{"source":{"/project/media/clip/path":{"contains":"media/clip.mp4"},"/project/tracks/1/items":{"len":1}}},{"copy":{"from":"clip.mp4","to":"$project/media/clip.mp4"}}]}
+    ]
+  },
+  "mcp.export_video": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"export_video","arguments":{"project":"$project","out":"$dir/review.mp4","format":"mp4","size":"160x90","frameRate":30,"to":0.5},"content":[{"json":{"/out":"$dir/review.mp4","/joins":[]}}],"effect":[{"probe":{"path":"review.mp4","fields":{"/streams/0/codec_name":"h264","/streams/0/nb_frames":"15","/streams/0/r_frame_rate":"30/1","/streams/1/codec_name":"aac"}}},"unchanged"]}
+    ]
+  },
+  "mcp.filmstrip": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"filmstrip","arguments":{"project":"$project","media":"source","count":3,"columns":2,"tileWidth":80},"content":[{"json":{"/times":[0.5,1.5,2.5]}},{"png":{"width":160,"height":92,"tiles":{"width":80,"columns":2,"times":[0.5,1.5,2.5]}}}],"effect":["unchanged"]},
+      {"tool":"filmstrip","arguments":{"project":"$project","media":"source","at":[2.5,0.5,1.5],"columns":2,"tileWidth":80},"content":[{"json":{"/times":[2.5,0.5,1.5]}},{"png":{"width":160,"height":92,"tiles":{"width":80,"columns":2,"times":[2.5,0.5,1.5]}}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.grab_frame": {
+    "fixture": "source_frames",
+    "calls": [
+      {"tool":"grab_frame","arguments":{"project":"$project","media":"source","at":2},"content":[{"json":{"/at":2}},{"png":{"width":160,"height":90,"matches_file":"second.png"}}],"effect":["unchanged"]},
+      {"tool":"grab_frame","arguments":{"project":"$project","media":"still","at":0},"content":[{"json":{"/at":0}},{"png":{"width":16,"height":12,"matches_file":"still.png"}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.list_media": {
+    "fixture": "missing_media",
+    "calls": [
+      {"tool":"list_media","arguments":{"project":"$project"},"content":[{"json":{"/media":{"len":1},"/media/0/id":"source","/media/0/path":"$clip","/media/0/exists":false,"/media/0/items":1}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.list_projects": {
+    "fixture": "library",
+    "calls": [
+      {"tool":"list_projects","arguments":{"limit":2},"content":[{"json":{"/total":2,"/projects/0/name":"Second parity project","/projects/1/path":"$project","/projects/1/name":"clip"}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.look": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"look","arguments":{"project":"$project","at":[0.5,2],"width":80},"content":[{"text":"frame at 0.5s"},{"png":{"width":80,"height":45}},{"text":"frame at 2.0s"},{"png":{"width":80,"height":45,"differs_from":1}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.measure_loudness": {
+    "fixture": "signal",
+    "calls": [
+      {"tool":"measure_loudness","arguments":{"project":"$project","media":"source"},"content":[{"json":{"/integrated_lufs":{"range":[-18,-7]},"/true_peak_dbtp":{"range":[-12,-5]},"/range_lu":{"range":[17,23]}}}],"effect":["unchanged"]},
+      {"tool":"measure_loudness","arguments":{"project":"$project","media":"signal.wav"},"content":[{"json":{"/mean_volume_db":{"range":[-13.8,-13.5]},"/max_volume_db":{"range":[-6.1,-5.9]}}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.preview": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"preview","arguments":{"project":"$project","to":0.5,"out":"$dir/review.mp4"},"content":[{"json":{"/out":"$dir/review.mp4","/segments":1,"/rendered":1,"/reused":0}}],"effect":[{"probe":{"path":"review.mp4","fields":{"/streams/0/height":720,"/streams/1/codec_type":"audio"}}},"unchanged"]},
+      {"tool":"preview","arguments":{"project":"$project","to":0.5,"out":"$dir/again.mp4"},"content":[{"json":{"/out":"$dir/again.mp4","/segments":1,"/rendered":0,"/reused":1}}],"effect":[{"probe":{"path":"again.mp4","fields":{"/streams/0/height":720,"/streams/1/codec_type":"audio"}}},"unchanged"]}
+    ]
+  },
+  "mcp.print_timeline": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"print_timeline","arguments":{"project":"$project","lines":4},"content":[{"text":"plastic:rev"},{"text":"Continue with from: 5."}],"effect":["unchanged"]},
+      {"tool":"print_timeline","arguments":{"project":"$project"},"content":[{"text":"textContent=\"Parity title\""}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.probe_media": {
+    "fixture": "source_frames",
+    "calls": [
+      {"tool":"probe_media","arguments":{"project":"$project","media":"source"},"content":[{"json":{"/kind":"video","/path":"$clip","/duration":3,"/video/width":160,"/video/height":90,"/video/codec":"h264","/video/avg_fps":24,"/video/frames":72,"/audio/codec":"aac","/audio/sample_rate":48000,"/audio/channels":1}}],"effect":["unchanged"]},
+      {"tool":"probe_media","arguments":{"project":"$project","media":"still"},"content":[{"json":{"/kind":"image","/duration":0,"/video/width":16,"/video/height":12,"/video/codec":"png","/audio":null}}],"effect":["unchanged"]},
+      {"tool":"probe_media","arguments":{"project":"$project","media":"picture.data"},"content":[{"json":{"/kind":"image","/video/width":16,"/video/height":12,"/video/codec":"png","/audio":null}}],"effect":["unchanged"]},
+      {"tool":"probe_media","arguments":{"project":"$project","media":"covered.mp3"},"content":[{"json":{"/kind":"audio","/video":null,"/audio/codec":"mp3","/audio/channels":1}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.process_audio": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"process_audio","arguments":{"project":"$project","media":"source","workflow":"voice-cleanup","from":2,"to":2.5},"content":[{"json":{"/media":"excerpt-clean","/items_switched":0}}],"effect":[{"source":{"/project/media/excerpt-clean/duration":{"seconds":0.5},"/project/tracks/1/items/0/media":"source"}},{"probe":{"path":"library/demo.plastic/media/excerpt-clean.wav","fields":{"/streams/0/codec_type":"audio"}}},{"audio_levels":{"path":"library/demo.plastic/media/excerpt-clean.wav","fields":{"/dbfs/2":{"range":[-18,-8]},"/dbfs/4":{"range":[-18,-8]}}}}]}
+    ]
+  },
+  "mcp.search_transcript": {
+    "fixture": "transcript",
+    "calls": [
+      {"tool":"search_transcript","arguments":{"project":"$project","phrase":"parity PROOF!"},"content":[{"json":{"/source/0/media":"source","/source/0/start":0.5,"/source/0/end":1,"/timeline/0/text":"Parity proof","/timeline/0/start":0.5}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.timeline_history": {
+    "fixture": "edited",
+    "calls": [
+      {"tool":"timeline_history","arguments":{"project":"$project"},"content":[{"json":{"/revisions/0/label":"set title","/revisions/1/label":"source apply"}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.transcribe_media": {
+    "fixture": "speech",
+    "calls": [
+      {"tool":"transcribe_media","arguments":{"project":"$project","media":"speech","language":"en","format":"text"},"content":[{"json":{"/media":"speech","/language":"en","/cached":false,"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]},"/text":{"contains":"brown fox"}}}],"effect":["unchanged"]},
+      {"tool":"search_transcript","arguments":{"project":"$project","phrase":"brown fox"},"content":[{"json":{"/source/0/media":"speech","/source/0/text":"brown fox","/timeline/0/start":{"range":[2.35,2.85]}}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.undo_timeline": {
+    "fixture": "edited",
+    "calls": [
+      {"tool":"undo_timeline","arguments":{"project":"$project"},"content":[{"json":{"/items":2,"/duration":3}}],"effect":[{"source":{"/project/tracks/0/items/0/text":"Parity title"}}]}
+    ]
+  },
+  "mcp.verify_timeline": {
+    "fixture": "lint_timeline",
+    "calls": [
+      {"tool":"verify_timeline","arguments":{"project":"$project"},"content":[{"json":{
+        "/ok":false,
+        "/problems/0":{"contains":"media source file is missing"},
+        "/findings/0/item":"overlap",
+        "/findings/0/severity":"warning",
+        "/findings/0/message":{"contains":"overlaps first by 0.250s"},
+        "/findings/1/severity":"error",
+        "/findings/1/message":{"contains":"uses missing media source"},
+        "/findings/4/item":"later",
+        "/findings/4/severity":"error",
+        "/findings/4/message":{"contains":"past its 3.000s end"},
+        "/findings/4/fix":"trim the end to 5.000s",
+        "/findings/5/item":"outside",
+        "/findings/5/severity":"warning",
+        "/findings/5/message":"caption outside is outside the canvas",
+        "/findings/6/severity":"warning",
+        "/findings/6/message":{"contains":"black from 1.042s to 2.000s"}
+      }}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.waveform_image": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"waveform_image","arguments":{"project":"$project","media":"source","width":120,"height":50},"content":[{"json":{"/width":120,"/height":50}},{"png":{"width":120,"height":50,"silence_then_tone":true}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.waveform_levels": {
+    "fixture": "signal",
+    "calls": [
+      {"tool":"waveform_levels","arguments":{"project":"$project","media":"signal.wav","points":4},"content":[{"json":{"/dbfs":{"len":4},"/dbfs/0":-96,"/dbfs/1":{"range":[-9.04,-9.02]},"/peak":[0,0.5,0.25,0.125],"/rms/0":0,"/rms/1":{"range":[0.3535,0.3536]},"/rms/2":{"range":[0.1767,0.1768]},"/rms/3":0.125}}],"effect":["unchanged"]},
+      {"tool":"waveform_levels","arguments":{"project":"$project","media":"signal.wav"},"content":[{"json":{"/peak":{"len":200},"/rms":{"len":200},"/peak/20":0,"/peak/60":0.5,"/peak/110":0.25,"/rms/175":0.125}}],"effect":["unchanged"]}
+    ]
+  }
+}

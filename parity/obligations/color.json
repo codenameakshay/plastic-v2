@@ -1,0 +1,44 @@
+[
+  {
+    "id": "color.match.adjustment",
+    "area": "color",
+    "title": "Fit an editable adjustment grade against a timeline frame",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:9962",
+        "quote": "Grade like a reference"
+      }
+    ],
+    "plastic_owner": "crates/plastic-render/src/color_match.rs",
+    "verifiers": [
+      {
+        "kind": "golden",
+        "id": "cargo:plastic-render::color_match::adjustment_match_uses_graded_timeline_frame_and_round_trips"
+      }
+    ],
+    "status": "verified",
+    "notes": "Render-backed candidate verifier. CLI and MCP adapter changes travel in the integration handoff."
+  },
+  {
+    "id": "color.match.clip",
+    "area": "color",
+    "title": "Fit an editable clip grade against a still",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:9962",
+        "quote": "Grade like a reference"
+      }
+    ],
+    "plastic_owner": "crates/plastic-render/src/color_match.rs",
+    "verifiers": [
+      {
+        "kind": "golden",
+        "id": "cargo:plastic-render::color_match::clip_match_still_checks_without_writing_then_saves_editable_grade"
+      }
+    ],
+    "status": "verified",
+    "notes": "Render-backed candidate verifier. CLI and MCP adapter changes travel in the integration handoff."
+  }
+]

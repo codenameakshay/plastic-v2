@@ -1,0 +1,13 @@
+{
+  "mcp.audio_effects": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"audio_effects","arguments":{"project":"$project","item":"clip","pan":0.25,"eq":[{"kind":"peak","freq":1000,"gainDb":3}],"volumeKeyframes":[{"time":0.5,"value":80}]},
+       "content":[{"json":{"/changed":true,"/items/0/fx/pan":0.25,"/items/0/fx/volumeKeyframes/0/time":0.5}}],
+       "effect":[{"source":{"/project/tracks/1/items/0/audio/fx/pan":0.25,"/project/tracks/1/items/0/audio/fx/eq/0/gainDb":3.0,"/project/tracks/1/items/0/audio/fx/volumeKeyframes/0/time":352800000}}]},
+      {"tool":"audio_effects","arguments":{"project":"$project","track":"Video","duck":{"amountDb":-12,"thresholdDb":-35,"attack":0.15,"release":0.4},"pan":null},
+       "content":[{"json":{"/changed":true,"/items/0/fx/duck/amountDb":-12.0}}],
+       "effect":[{"source":{"/project/tracks/1/items/0/audio/fx/duck/attack":0.15,"/project/tracks/1/items/0/audio/fx/eq/0/freq":1000.0}}]}
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+<PremiereData>
+  <Sequence ObjectUID="a">
+    <Name>One</Name>
+    <TrackGroups><A><Second ObjectRef="1"/></A></TrackGroups>
+  </Sequence>
+  <Sequence ObjectUID="b">
+    <Name>Two</Name>
+    <TrackGroups><A><Second ObjectRef="1"/></A></TrackGroups>
+  </Sequence>
+  <VideoTrackGroup ObjectID="1">
+    <FrameRect>0,0,1280,720</FrameRect>
+    <TrackGroup><FrameRate>8467200000</FrameRate></TrackGroup>
+  </VideoTrackGroup>
+</PremiereData>

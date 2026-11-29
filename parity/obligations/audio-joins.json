@@ -1,0 +1,406 @@
+[
+  {
+    "id": "cli.jumpcut.fillers",
+    "area": "audio-joins",
+    "title": "Remove filler words at audio gaps",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/audio.md",
+        "quote": "silence lists stretches below --threshold dB"
+      }
+    ],
+    "plastic_owner": "plastic jumpcut --fillers",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_fillers_snap_or_keep_and_undo_as_one_edit"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::retakes_snap_before_the_repeated_phrase"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::fix_joins_heals_a_recorded_filler_but_keeps_a_later_manual_split"
+      }
+    ],
+    "status": "verified",
+    "notes": "Applies saved ripple edits and reports restored source ranges. Exact undo restores the recorded cut."
+  },
+  {
+    "id": "cli.jumpcut.fillers.explicit-list",
+    "area": "audio-joins",
+    "title": "Use the requested filler list without removing meaningful like or right",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/audio.md",
+        "quote": "`[mm:ss.mmm] word` lines for exact cut points"
+      }
+    ],
+    "plastic_owner": "plastic jumpcut --fillers --words",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_explicit_filler_list_keeps_context_for_like_and_right"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_empty_or_unknown_filler_list_does_not_edit"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_does_not_borrow_a_filler_cue_from_across_a_source_cut"
+      }
+    ],
+    "status": "verified",
+    "notes": "Keep Plastic's explicit filler list. The verifiers check that it replaces the defaults, keeps meaningful like and right, ignores cues on the other side of a cut, and makes no edit on empty or unmatched input. The reference editor documents word timings for manual cuts and ships no explicit filler-list command to match."
+  },
+  {
+    "id": "cli.jumpcut.fillers.energy-crossfade",
+    "area": "audio-joins",
+    "title": "Cut fillers at energy dips and crossfade the audio",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/audio-reuse.md",
+        "quote": "Use short `audioFadeIn`/`audioFadeOut` overlaps on alternating audio tracks for crossfades"
+      }
+    ],
+    "plastic_owner": "plastic jumpcut --fillers",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_crossfades_loud_filler_joins_in_preview_and_export"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_snaps_to_the_nearest_crossing_inside_the_word_bounds"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_limits_crossfade_handles_to_the_energy_dips"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_uses_edge_fades_at_an_authored_fade_without_moving_the_edit"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_does_not_read_a_handle_from_an_existing_source_gap"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_does_not_overlap_sustained_loud_audio_without_a_dip"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_does_not_treat_canceling_tracks_as_quiet_handles"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_preserves_overlapping_neighbor_timings_and_groups_adjacent_fillers"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_keeps_stereo_fillers_without_a_shared_zero_crossing"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_keeps_meaningful_actually_and_okay_by_default"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_distinguishes_like_after_a_hesitation"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::jumpcut_uses_linked_audio_clock_across_a_continuous_picture_split"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::verify_flags_filler_crossfade_that_overloads_with_the_bed"
+      }
+    ],
+    "status": "verified",
+    "notes": "The reference editor documents short authored overlaps. Plastic keeps its centered overlap inside the measured low-energy window, original clip, and source bounds. It uses edge fades when no handle is safe or an authored fade meets the splice. The CLI verifier compares PCM before encoding and checks the decoded preview and export. A crossfade that overloads still raises a join warning."
+  },
+  {
+    "id": "verify.mid-speech-join",
+    "area": "audio-joins",
+    "title": "Find and repair mid-speech joins",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/verify.md",
+        "quote": "a numbered list with a suggested fix per issue"
+      }
+    ],
+    "plastic_owner": "plastic verify --fix-joins",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::verify_mcp_finds_both_edges_and_uses_video_audio_and_override"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::export_warns_and_still_writes_video_with_join_details"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::range_render_reports_only_joins_in_the_export"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::an_unknown_provenance_reason_cannot_authorize_healing"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::recorded_audio_cannot_authorize_an_unrecorded_picture_cut"
+      }
+    ],
+    "status": "verified",
+    "notes": "Verifies source-audio measurements and limits automatic healing to recorded filler cuts, including linked picture."
+  },
+  {
+    "id": "verify.clipped-speech-edges",
+    "area": "audio-joins",
+    "title": "Find clipped speech edges against the source noise floor",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/verify.md",
+        "quote": "a numbered list with a suggested fix per issue"
+      }
+    ],
+    "plastic_owner": "plastic verify --fix-joins",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf10_verify_edges::bf10_reports_quiet_tail_onset_and_closure_but_not_a_clean_cut"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf10_verify_edges::bf10_distinguishes_speech_from_a_noisy_source_floor"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf10_verify_edges::bf10_fix_joins_uses_the_next_silent_head_without_ripple"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf10_verify_edges::bf10_fix_joins_ripples_only_what_the_silent_head_cannot_fit"
+      },
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_ignores_a_decay_close_to_the_floor"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_limits_the_restoration_to_the_next_word_start"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_does_not_restore_a_repeat_of_words_in_the_same_clip"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_does_not_restore_loud_audio_that_leaves_the_edge_word_intact"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_fixes_a_tail_only_confirmed_by_the_padded_window"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_keeps_the_cut_when_only_the_window_lead_in_changes"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_discarded_lead_in_cannot_name_a_different_tail_word"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_checks_a_cached_next_word_time_against_the_acoustic_tail"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_repairs_the_same_take_seam_without_replaying_the_next_clip"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_keeps_a_low_level_attack_and_reports_the_net_ripple"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_reports_measured_head_silence_separately_from_ripple"}
+    ],
+    "status": "verified",
+    "notes": "Plastic measures cut levels against the source floor. Restorations stop at adjacent words and check for repeats. A padded window checks inconclusive tails. The repair reports any measured head trim and the actual ripple separately."
+  },
+  {
+    "id": "verify.frame-bearing-track-gaps",
+    "area": "audio-joins",
+    "title": "Close rounding gaps that contain a frame",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/verify.md",
+        "quote": "a numbered list with a suggested fix per issue"
+      }
+    ],
+    "plastic_owner": "plastic verify --fix-joins",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf10_verify_edges::bf10_repairs_only_the_gap_with_an_output_frame"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf10_verify_edges::bf10_reports_a_default_export_gap_without_inventing_source"
+      },
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_checks_the_delivery_grid_and_scopes_frame_gap_findings"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_reports_an_audio_dropout_between_video_frames"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_reports_an_eight_frame_hole_under_a_bubble"}
+    ],
+    "status": "verified",
+    "notes": "Check short gaps on the project, bare export, and delivery frame grids. Check audio dropouts between frames and background holes behind insets. Extend the earlier source clip without moving later items."
+  },
+  {
+    "id": "verify.orphan-word-fragments",
+    "area": "audio-joins",
+    "title": "Warn when a short clip plays part of a word",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/verify.md",
+        "quote": "a numbered list with a suggested fix per issue"
+      }
+    ],
+    "plastic_owner": "plastic verify",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf10_verify_fragments::bf10_reports_an_orphan_syllable"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf10_verify_fragments::bf10_reports_a_word_stitched_from_two_takes_even_with_the_same_text"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf10_verify_fragments::bf10_keeps_a_short_whole_word"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf10_verify_fragments::bf10_ignores_a_loud_breath_without_lexical_evidence"
+      },
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_does_not_flag_a_source_contiguous_split"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_does_not_flag_transcript_timing_drift_with_unchanged_edit_text"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_compares_words_without_counting_shifts_as_insertions"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_recognizes_a_stitch_when_the_decode_onset_shifts_near_the_far_edge"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_keeps_a_masked_fragment_only_with_an_acoustic_cut_into_speech"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_checks_cached_fragments_in_quick_mode_and_honors_scope"}
+    ],
+    "status": "verified",
+    "notes": "Use the source noise floor and independent Whisper windows to distinguish a cut word from a short whole word or non-speech. Suggest an edit without applying it."
+  },
+  {
+    "id": "verify.later-take.reasons",
+    "area": "audio-joins",
+    "title": "Report wording and internal pauses for later takes, excluding silence outside the line",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/audio.md",
+        "quote": "per-word timings in seconds"
+      }
+    ],
+    "plastic_owner": "plastic verify / plastic jumpcut --retakes",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf4_retake_reasons::bf4_later_take_starts_at_the_first_spoken_word_before_the_pause"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf4_retake_reasons::bf4_drifted_last_word_does_not_make_trailing_silence_internal"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf4_retake_reasons::bf4_wording_comes_first_and_every_internal_pause_is_reported"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf4_retake_reasons::bf4_a_real_leading_pause_is_not_added_to_the_take"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf4_retake_reasons::bf4_a_real_pause_before_the_last_word_still_counts"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf4_retake_reasons::bf5_later_take_starts_at_resumed_speech_not_inside_the_leading_pause"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bf4_retake_reasons::bf5_first_word_in_skipped_audio_keeps_the_pause_inside_the_take"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic-specific retake advice. Synthetic source audio and independent recognizer window results verify source ranges and reasons in both verify and jumpcut dry-run."
+  },
+  {
+    "id": "verify.fix-joins.flagged-only",
+    "area": "audio-joins",
+    "title": "Restore only flagged recorded cuts",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/verify.md",
+        "quote": "a numbered list with a suggested fix per issue"
+      }
+    ],
+    "plastic_owner": "plastic verify --fix-joins",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::fix_joins_keeps_unflagged_recorded_fillers_cut"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::fix_joins_repairs_outer_flag_after_healing_its_clip"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::joins_regression::fix_joins_does_not_heal_an_unclassified_deletion"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf1_joins::bf1_fix_joins_leaves_duplicate_retaken_and_breath_audio_cut"
+      },
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_fixes_only_the_edges_in_the_requested_range"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_extends_the_graphic_without_splitting_it"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_keeps_b_roll_visible_at_its_source_end"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_extends_an_explicit_music_bed_without_a_break"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf12_fix_joins::bf12_shifts_words_and_segments_at_the_original_join"}
+    ],
+    "status": "verified",
+    "notes": "Clean cuts stay cut. A flagged outer edge still gets repaired after its clip merges. Unclassified cuts retain their source gap, and repeat repairs do not change the project."
+  },
+  {
+    "id": "mcp.verify_timeline.joins",
+    "area": "audio-joins",
+    "title": "Report join trim edits over MCP",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/commands/verify.md",
+        "quote": "Runs the same lint the editor's agent uses over the saved timeline"
+      }
+    ],
+    "plastic_owner": "verify_timeline",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::verify_mcp_finds_both_edges_and_uses_video_audio_and_override"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::fix_joins_heals_a_recorded_filler_but_keeps_a_later_manual_split"
+      }
+    ],
+    "status": "verified",
+    "notes": "Applies saved ripple edits and reports restored source ranges. Exact undo restores the recorded cut."
+  },
+  {
+    "id": "doc.agent-loop.joins",
+    "area": "audio-joins",
+    "title": "Teach agents to fix joins before export",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "Contents/Resources/cli/skills/bundle/SKILL.md:201",
+        "quote": "Small edits, then verify and look"
+      }
+    ],
+    "plastic_owner": "skills/plastic/SKILL.md",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::agent_docs_publish_the_join_workflow"
+      }
+    ],
+    "status": "verified",
+    "notes": "The bundled docs specify the remove, verify, fix, and reverify loop."
+  }
+]

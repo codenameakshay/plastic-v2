@@ -1,0 +1,620 @@
+{
+  "cli.audio": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","levels","$project","source","--points","3"],"fields":{"/dbfs":{"len":3},"/dbfs/2":{"range":[-14,-8]}},"unchanged":true}
+    ]
+  },
+  "cli.audio.captions": {
+    "fixture": "transcript",
+    "steps": [
+      {"args":["audio","captions","$project"],"fields":{"/applied":false,"/caption_lines":2,"/source":{"contains":"Parity proof"}},"unchanged":true}
+    ]
+  },
+  "cli.audio.captions.apply": {
+    "fixture": "transcript",
+    "steps": [
+      {"args":["audio","captions","$project","--apply"],"fields":{"/applied":true,"/caption_lines":2}},
+      {"args":["source","print","$project","--tsx"],"plain":true,"output":"Parity proof"}
+    ]
+  },
+  "cli.audio.captions.name": {
+    "fixture": "transcript",
+    "steps": [
+      {"args":["audio","captions","$project","--apply","--name","Parity captions"],"fields":{"/applied":true}},
+      {"args":["source","print","$project"],"fields":{"/project/tracks/2/name":"Parity captions","/project/tracks/2/items/0/text":"Parity proof"},"unchanged":true}
+    ]
+  },
+  "cli.audio.captions.preset": {
+    "fixture": "transcript",
+    "steps": [
+      {"args":["audio","captions","$project","--apply","--preset","word-pop"],"fields":{"/applied":true,"/preset":"word-pop"}},
+      {"args":["source","print","$project","--tsx"],"plain":true,"output":"word-pop"}
+    ]
+  },
+  "cli.audio.captions.words": {
+    "fixture": "transcript",
+    "steps": [
+      {"args":["audio","captions","$project","--words","1"],"fields":{"/caption_lines":3,"/source":{"contains":"captionText=\"Parity\""}},"unchanged":true}
+    ]
+  },
+  "cli.audio.levels": {
+    "fixture": "signal",
+    "steps": [
+      {"args":["audio","levels","$project","signal.wav","--points","4"],"fields":{"/dbfs":{"len":4},"/dbfs/0":-96,"/dbfs/1":{"range":[-9.04,-9.02]},"/peak":[0,0.5,0.25,0.125],"/rms/0":0,"/rms/1":{"range":[0.3535,0.3536]},"/rms/2":{"range":[0.1767,0.1768]},"/rms/3":0.125},"unchanged":true},
+      {"args":["audio","levels","$project","signal.wav"],"fields":{"/dbfs":{"len":200},"/peak":{"len":200},"/rms":{"len":200},"/peak/20":0,"/peak/60":0.5,"/peak/110":0.25,"/rms/175":0.125},"unchanged":true}
+    ]
+  },
+  "cli.audio.levels.points": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","levels","$project","source","--points","9"],"fields":{"/dbfs":{"len":9},"/dbfs/4":{"range":[-121,-70]},"/dbfs/8":{"range":[-14,-8]}},"unchanged":true}
+    ]
+  },
+  "cli.audio.loudness": {
+    "fixture": "signal",
+    "steps": [
+      {"args":["audio","loudness","$project","source"],"fields":{"/integrated_lufs":{"range":[-18,-7]},"/true_peak_dbtp":{"range":[-12,-5]},"/range_lu":{"range":[17,23]}},"unchanged":true},
+      {"args":["audio","loudness","$project","signal.wav"],"fields":{"/mean_volume_db":{"range":[-13.8,-13.5]},"/max_volume_db":{"range":[-6.1,-5.9]}},"unchanged":true}
+    ]
+  },
+  "cli.audio.process": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","process","$project","source","--workflow","voice-cleanup"],"fields":{"/media":"source-clean","/items_switched":0},"files":[{"probe":{"path":"$project/media/source-clean.wav","fields":{"/streams/0/codec_type":"audio","/streams/0/sample_rate":"48000"}}}]},
+      {"args":["source","print","$project"],"fields":{"/project/media/source-clean/duration":{"seconds":3},"/project/tracks/1/items/0/media":"source"},"unchanged":true}
+    ]
+  },
+  "cli.audio.process.from": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","process","$project","source","--workflow","voice-cleanup","--from","2"],"fields":{"/media":"excerpt-clean","/items_switched":0},"files":[{"probe":{"path":"$project/media/excerpt-clean.wav","fields":{"/streams/0/codec_type":"audio","/streams/0/sample_rate":"48000"}}},{"audio_levels":{"path":"$project/media/excerpt-clean.wav","fields":{"/dbfs/0":{"range":[-18,-8]},"/dbfs/1":{"range":[-18,-8]},"/dbfs/2":{"range":[-18,-8]},"/dbfs/4":{"range":[-18,-8]}}}}]},
+      {"args":["source","print","$project"],"fields":{"/project/media/excerpt-clean/duration":{"seconds":1},"/project/tracks/1/items/0/media":"source"},"unchanged":true}
+    ]
+  },
+  "cli.audio.process.to": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","process","$project","source","--workflow","voice-cleanup","--to","0.5"],"fields":{"/media":"excerpt-clean","/items_switched":0},"files":[{"probe":{"path":"$project/media/excerpt-clean.wav","fields":{"/streams/0/codec_type":"audio","/streams/0/sample_rate":"48000"}}},{"audio_levels":{"path":"$project/media/excerpt-clean.wav","fields":{"/dbfs/1":{"range":[-96,-43]},"/dbfs/4":{"range":[-22,-8]}}}}]},
+      {"args":["source","print","$project"],"fields":{"/project/media/excerpt-clean/duration":{"seconds":0.5},"/project/tracks/1/items/0/media":"source"},"unchanged":true}
+    ]
+  },
+  "cli.audio.search": {
+    "fixture": "transcript",
+    "steps": [
+      {"args":["audio","search","$project","pARITY proof"],"fields":{"/source/0/media":"source","/source/0/text":"Parity proof","/timeline/0/start":0.5,"/timeline/0/end":1},"unchanged":true}
+    ]
+  },
+  "cli.audio.transcribe": {
+    "fixture": "speech",
+    "steps": [
+      {"args":["audio","transcribe","$project","speech","--language","en"],"fields":{"/media":"speech","/language":"en","/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]},"/cached":false,"/timeline":false},"unchanged":true,"files":[{"text":{"path":"$project/transcript.json","contains":"\"media\": \"speech\""}}]}
+    ]
+  },
+  "cli.audio.transcribe.force": {
+    "fixture": "speech",
+    "steps": [
+      {"args":["audio","transcribe","$project","speech","--language","en"],"fields":{"/media":"speech","/language":"en","/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]},"/cached":false,"/timeline":false},"unchanged":true},
+      {"args":["audio","transcribe","$project","speech","--language","en"],"fields":{"/media":"speech","/language":"en","/cached":true,"/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]}},"unchanged":true},
+      {"args":["audio","transcribe","$project","speech","--language","en","--force"],"fields":{"/media":"speech","/language":"en","/cached":false,"/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]}},"unchanged":true}
+    ]
+  },
+  "cli.audio.transcribe.format": {
+    "fixture": "speech",
+    "steps": [
+      {"args":["audio","transcribe","$project","speech","--language","en","--format","vtt"],"fields":{"/media":"speech","/language":"en","/text":{"contains":"WEBVTT\n\n"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]}},"unchanged":true},
+      {"args":["audio","transcribe","$project","speech","--language","en","--format","words"],"fields":{"/media":"speech","/language":"en","/text":{"contains":"] brown\n"},"/cached":true},"unchanged":true}
+    ]
+  },
+  "cli.audio.transcribe.language": {
+    "fixture": "speech",
+    "steps": [
+      {"args":["audio","transcribe","$project","speech","--language","auto"],"fields":{"/media":"speech","/language":"en","/cached":false,"/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]}},"unchanged":true},
+      {"args":["audio","transcribe","$project","speech","--language","en"],"fields":{"/media":"speech","/language":"en","/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]},"/cached":false,"/timeline":false},"unchanged":true},
+      {"args":["audio","transcribe","$project","speech","--language","en"],"fields":{"/media":"speech","/language":"en","/cached":true,"/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]}},"unchanged":true}
+    ]
+  },
+  "cli.audio.transcribe.timeline": {
+    "fixture": "speech",
+    "steps": [
+      {"args":["audio","transcribe","$project","speech","--language","en"],"fields":{"/media":"speech","/language":"en","/text":{"contains":"brown fox"},"/words/2/text":"brown","/words/2/start":{"range":[0.35,0.85]},"/words/3/end":{"range":[0.85,1.45]},"/cached":false,"/timeline":false},"unchanged":true},
+      {"args":["audio","transcribe","$project","speech","--language","en","--timeline"],"fields":{"/media":"speech","/language":"en","/cached":true,"/timeline":true,"/words/2/text":"brown","/words/2/start":{"range":[2.35,2.85]},"/words/3/end":{"range":[2.85,3.45]}},"unchanged":true}
+    ]
+  },
+  "cli.audio.silence.min": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","silence","$project","source","--threshold","-35"],"fields":{"/silences":{"len":2},"/silences/1/from":{"range":[0.99,1.07]},"/silences/1/to":{"range":[1.85,1.93]}},"unchanged":true},
+      {"args":["audio","silence","$project","source","--threshold","-35","--min","1.0"],"fields":{"/silences":{"len":0}},"unchanged":true}
+    ]
+  },
+  "cli.audio.silence.threshold": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","silence","$project","source","--threshold","-35"],"fields":{"/silences":{"len":2},"/silences/1/from":{"range":[0.99,1.07]},"/silences/1/to":{"range":[1.85,1.93]}},"unchanged":true},
+      {"args":["audio","silence","$project","source","--threshold","-60"],"fields":{"/silences":{"len":1},"/silences/0/from":{"range":[0.99,1.1]},"/silences/0/to":{"range":[1.8,1.93]}},"unchanged":true}
+    ]
+  },
+  "cli.capture": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","$url/details","--width","128","--height","96","--scale","1","--out","$dir/pages"],"fields":{"/captures":{"len":2},"/captures/0/path":"$dir/pages/127.0.0.1-$web_port.png","/captures/1/path":"$dir/pages/127.0.0.1-$web_port-details.png","/captures/0/status":200,"/captures/1/status":200,"/captures/0/width":128,"/captures/1/height":96},"files":[{"pixel":{"path":"pages/127.0.0.1-$web_port.png","x":5,"y":5,"rgb":[255,0,0]}},{"pixel":{"path":"pages/127.0.0.1-$web_port-details.png","x":25,"y":25,"rgb":[0,128,0]}}],"unchanged":true},
+      {"args":["capture","$url/","$url/details","--out","page.png"],"error":"multiple URLs require an output directory","unchanged":true}
+    ]
+  },
+  "cli.capture.full-page": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--width","128","--height","96","--scale","1","--full-page","--out","$dir/page.png"],"fields":{"/path":"$dir/page.png","/width":128,"/height":480,"/status":200},"files":[{"probe":{"path":"page.png","fields":{"/streams/0/width":128,"/streams/0/height":480,"/streams/0/codec_name":"png"}}}]}
+    ]
+  },
+  "cli.capture.height": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--width","128","--scale","1","--height","110","--out","$dir/page.png"],"fields":{"/path":"$dir/page.png","/width":128,"/height":110,"/status":200},"files":[{"probe":{"path":"page.png","fields":{"/streams/0/width":128,"/streams/0/height":110,"/streams/0/codec_name":"png"}}}]}
+    ]
+  },
+  "cli.capture.out": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--width","128","--height","96","--scale","1","--out","$dir/page.png"],"fields":{"/path":"$dir/page.png","/width":128,"/height":96,"/status":200},"files":[{"probe":{"path":"page.png","fields":{"/streams/0/width":128,"/streams/0/height":96,"/streams/0/codec_name":"png"}}}]}
+    ]
+  },
+  "cli.capture.project": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--width","128","--height","96","--scale","1","--project","$project"],"fields":{"/status":200,"/media":"127-0-0-1-$web_port","/path":"$project/media/127.0.0.1-$web_port.png"},"files":[{"probe":{"path":"$project/media/127.0.0.1-$web_port.png","fields":{"/streams/0/width":128,"/streams/0/height":96,"/streams/0/codec_name":"png"}}}]},
+      {"args":["source","print","$project"],"fields":{"/project/media/127-0-0-1-$web_port/name":"127.0.0.1-$web_port.png","/project/media/127-0-0-1-$web_port/path":"media/127.0.0.1-$web_port.png"},"unchanged":true}
+    ]
+  },
+  "cli.capture.scale": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--width","128","--height","96","--scale","2","--out","$dir/page.png"],"fields":{"/path":"$dir/page.png","/width":256,"/height":192,"/status":200},"files":[{"probe":{"path":"page.png","fields":{"/streams/0/width":256,"/streams/0/height":192,"/streams/0/codec_name":"png"}}}]}
+    ]
+  },
+  "cli.capture.selector": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--width","128","--height","96","--scale","1","--selector","#target","--out","$dir/target.png"],"fields":{"/path":"$dir/target.png","/width":40,"/height":30,"/status":200},"files":[{"pixel":{"path":"target.png","x":5,"y":5,"rgb":[0,128,0]}}],"unchanged":true},
+      {"args":["capture","$url/","--width","128","--height","96","--scale","1","--selector","#decoy","--out","$dir/decoy.png"],"fields":{"/path":"$dir/decoy.png","/width":40,"/height":30,"/status":200},"files":[{"pixel":{"path":"decoy.png","x":5,"y":5,"rgb":[255,255,255]}}],"unchanged":true}
+    ]
+  },
+  "cli.capture.theme": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--width","128","--height","96","--scale","1","--theme","dark","--out","$dir/page.png"],"fields":{"/path":"$dir/page.png","/width":128,"/height":96,"/status":200},"files":[{"probe":{"path":"page.png","fields":{"/streams/0/width":128,"/streams/0/height":96,"/streams/0/codec_name":"png"}}},{"pixel":{"path":"page.png","x":0,"y":0,"rgb":[0,0,255]}}]}
+    ]
+  },
+  "cli.capture.wait": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--selector","#late","--scale","1","--wait","2.5","--out","$dir/late.png"],"fields":{"/status":200},"files":[{"pixel":{"path":"late.png","x":3,"y":3,"rgb":[255,255,0]}}]}
+    ]
+  },
+  "cli.capture.width": {
+    "fixture": "web",
+    "steps": [
+      {"args":["capture","$url/","--height","96","--scale","1","--width","152","--out","$dir/page.png"],"fields":{"/path":"$dir/page.png","/width":152,"/height":96,"/status":200},"files":[{"probe":{"path":"page.png","fields":{"/streams/0/width":152,"/streams/0/height":96,"/streams/0/codec_name":"png"}}}]}
+    ]
+  },
+  "cli.docs": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["docs","source"],"fields":{"/markdown":{"contains":"plastic source check ./demo.plastic timeline.tsx"}},"unchanged":true}
+    ]
+  },
+  "cli.download": {
+    "fixture": "web",
+    "steps": [
+      {"args":["download","$url/clip.mp4"],"fields":{"/files":["$dir/clip-2.mp4"]},"files":[{"same":{"a":"clip.mp4","b":"clip-2.mp4"}}],"unchanged":true}
+    ]
+  },
+  "cli.download.audio-only": {
+    "fixture": "web",
+    "steps": [
+      {"args":["download","$url/clip.mp4","--audio-only","--out","audio.m4a"],"fields":{"/files":["audio.m4a"]},"files":[{"probe":{"path":"audio.m4a","fields":{"/streams":{"len":1},"/streams/0/codec_type":"audio","/streams/0/codec_name":"aac"}}}],"unchanged":true},
+      {"args":["download","$url/clip.mp4","--audio-only","--out","audio.mp3"],"fields":{"/files":["audio.mp3"]},"files":[{"probe":{"path":"audio.mp3","fields":{"/streams":{"len":1},"/streams/0/codec_type":"audio","/streams/0/codec_name":"mp3"}}}],"unchanged":true}
+    ]
+  },
+  "cli.download.out": {
+    "fixture": "web",
+    "steps": [
+      {"args":["download","$url/clip.mp4","--out","saved.mp4"],"fields":{"/files":["saved.mp4"]},"files":[{"same":{"a":"clip.mp4","b":"saved.mp4"}},{"missing":{"path":"downloads/clip.mp4"}}],"unchanged":true}
+    ]
+  },
+  "cli.export": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","output.mp4","--to","0.5","--size","160x90"],"fields":{"/out":"output.mp4"},"files":[{"probe":{"path":"output.mp4","fields":{"/streams/0/codec_name":"h264","/streams/0/r_frame_rate":"30/1","/streams/0/nb_frames":"15","/streams/0/width":160,"/streams/0/height":90}}},{"probe":{"path":"output.mp4","fields":{"/streams/1/codec_name":"aac"}}}],"unchanged":true}
+    ]
+  },
+  "cli.export.format": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","wrong.mp4","--format","mov"],"error":"needs an output path ending in .mov","unchanged":true},
+      {"args":["export","$project","output.mov","--format","mov","--to","0.15","--size","160x90"],"fields":{"/out":"output.mov"},"files":[{"probe":{"path":"output.mov","fields":{"/streams/0/codec_name":"prores","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.export.fps": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","output.mp4","--fps","30","--to","0.5","--size","160x90"],"fields":{"/out":"output.mp4"},"files":[{"probe":{"path":"output.mp4","fields":{"/streams/0/r_frame_rate":"30/1","/streams/0/nb_frames":"15"}}}],"unchanged":true}
+    ]
+  },
+  "cli.export.res": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","output.mp4","--res","720p","--to","0.13"],"fields":{"/out":"output.mp4"},"files":[{"probe":{"path":"output.mp4","fields":{"/streams/0/width":1280,"/streams/0/height":720}}}],"unchanged":true}
+    ]
+  },
+  "cli.look": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--at","0.5,2","--out","looks"],"fields":{"/frames":{"len":2},"/frames/0/at":0.5,"/frames/1/at":2},"files":[{"probe":{"path":"looks/frame-0.500.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}},{"probe":{"path":"looks/frame-2.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}},{"different":{"a":"looks/frame-0.500.png","b":"looks/frame-2.000.png"}}],"unchanged":true}
+    ]
+  },
+  "cli.look.at": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--at","0.5,2","--out","looks"],"fields":{"/frames":{"len":2},"/frames/0/at":0.5,"/frames/1/at":2},"files":[{"probe":{"path":"looks/frame-0.500.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}},{"probe":{"path":"looks/frame-2.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}},{"different":{"a":"looks/frame-0.500.png","b":"looks/frame-2.000.png"}}],"unchanged":true}
+    ]
+  },
+  "cli.look.compare": {
+    "fixture": "graded",
+    "steps": [
+      {"args":["look","$project","--at","0.5","--compare","--out","looks"],"fields":{"/frames/0/at":0.5,"/out":"looks","/frames/0/before":"looks/before/frame-0.500.png"},"files":[{"different":{"a":"looks/frame-0.500.png","b":"looks/before/frame-0.500.png"}},{"probe":{"path":"looks/before/frame-0.500.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.look.every": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--range","0,1.5","--every","0.75","--out","looks"],"fields":{"/frames":{"len":3},"/frames/0/at":0,"/frames/1/at":0.75,"/frames/2/at":1.5},"files":[{"probe":{"path":"looks/frame-0.750.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.look.format": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--at","0.5","--format","jpeg","--out","looks"],"fields":{"/frames/0/at":0.5,"/out":"looks","/frames/0/frame":"looks/frame-0.500.jpeg"},"files":[{"probe":{"path":"looks/frame-0.500.jpeg","fields":{"/streams/0/codec_name":"mjpeg","/streams/0/width":160,"/streams/0/height":90}}},{"missing":{"path":"looks/frame-0.500.png"}}],"unchanged":true},
+      {"args":["look","$project","--at","0.5","--format","png","--out","looks"],"fields":{"/frames/0/frame":"looks/frame-0.500.png"},"files":[{"probe":{"path":"looks/frame-0.500.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.look.out": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--at","0.5","--out","custom"],"fields":{"/out":"custom","/frames/0/frame":"custom/frame-0.500.png"},"files":[{"probe":{"path":"custom/frame-0.500.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.look.range": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--range","1,2","--out","looks"],"fields":{"/frames":{"len":2},"/frames/0/at":1,"/frames/1/at":2},"files":[{"probe":{"path":"looks/frame-1.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}},{"missing":{"path":"looks/frame-0.000.png"}},{"missing":{"path":"looks/frame-1.500.png"}},{"different":{"a":"looks/frame-1.000.png","b":"looks/frame-2.000.png"}}],"unchanged":true}
+    ]
+  },
+  "cli.look.reference": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--at","2","--out","target"],"fields":{"/frames/0/at":2},"files":[{"probe":{"path":"target/frame-2.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true},
+      {"args":["look","$project","--at","2,0.5","--reference","target/frame-2.000.png","--out","looks"],"fields":{"/frames/0/distance_to_reference":{"range":[0,0.002]},"/frames/1/distance_to_reference":{"range":[0.01,10]}},"files":[{"probe":{"path":"looks/reference.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.look.sheet": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--at","0.5,2","--out","looks","--sheet","sheet.png"],"fields":{"/sheet":"sheet.png"},"files":[{"probe":{"path":"sheet.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":960}}}],"unchanged":true}
+    ]
+  },
+  "cli.look.stats": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--at","2","--stats","--out","looks"],"fields":{"/frames/0/at":2,"/frames/0/stats/exposure/mean":{"range":[0.2,0.8]},"/frames/0/stats/contrast":{"range":[0.5,1]}},"files":[{"probe":{"path":"looks/frame-2.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.look.width": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["look","$project","--width","80","--at","2","--out","looks"],"fields":{"/frames/0/at":2},"files":[{"probe":{"path":"looks/frame-2.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":80,"/streams/0/height":46}}}],"unchanged":true}
+    ]
+  },
+  "cli.media": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","ls","$project"],"fields":{"/media":{"len":1},"/media/0/id":"source","/media/0/exists":true,"/media/0/items":1,"/media/0/path":"$clip"},"unchanged":true}
+    ]
+  },
+  "cli.media.ls": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","ls","$project"],"fields":{"/media":{"len":1},"/media/0/id":"source","/media/0/exists":true,"/media/0/items":1,"/media/0/path":"$clip"},"unchanged":true}
+    ]
+  },
+  "cli.media.list": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","list","$project"],"fields":{"/media":{"len":1},"/media/0/id":"source","/media/0/exists":true,"/media/0/items":1,"/media/0/path":"$clip"},"unchanged":true}
+    ]
+  },
+  "cli.media.add": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","add","$project","still.png","$clip"],"fields":{"/ok":true,"/added/0/media":"still","/added/0/storage":"bundle","/added/1/media":"clip","/added/1/storage":"bundle","/skipped":[]}},
+      {"args":["source","print","$project"],"fields":{"/project/media/still/path":"media/still.png","/project/media/clip/path":"media/clip.mp4"},"files":[{"same":{"a":"still.png","b":"$project/media/still.png"}},{"same":{"a":"$clip","b":"$project/media/clip.mp4"}}],"unchanged":true}
+    ]
+  },
+  "cli.media.filmstrip": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","filmstrip","$project","source","--width","80","--count","3","--columns","2","--out","strip.png"],"fields":{"/out":"strip.png","/times":[0.5,1.5,2.5]},"files":[{"tiles":{"path":"strip.png","width":80,"columns":2,"times":[0.5,1.5,2.5]}}],"unchanged":true},
+      {"args":["media","filmstrip","$project","source","--width","80","--at","2.5,0.5,1.5","--columns","2","--out","ordered.png"],"fields":{"/out":"ordered.png","/times":[2.5,0.5,1.5]},"files":[{"tiles":{"path":"ordered.png","width":80,"columns":2,"times":[2.5,0.5,1.5]}}],"unchanged":true}
+    ]
+  },
+  "cli.media.filmstrip.columns": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","filmstrip","$project","source","--width","80","--count","3","--columns","2","--out","strip.png"],"fields":{"/out":"strip.png","/times":[0.5,1.5,2.5]},"files":[{"probe":{"path":"strip.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":92}}}],"unchanged":true}
+    ]
+  },
+  "cli.media.filmstrip.count": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","filmstrip","$project","source","--width","80","--count","2","--out","strip.png"],"fields":{"/out":"strip.png","/times":[0.75,2.25]},"files":[{"probe":{"path":"strip.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":46}}}],"unchanged":true}
+    ]
+  },
+  "cli.media.filmstrip.every": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","filmstrip","$project","source","--width","80","--every","1.25","--out","strip.png"],"fields":{"/out":"strip.png","/times":[0,1.25,2.5]},"files":[{"probe":{"path":"strip.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":240,"/streams/0/height":46}}}],"unchanged":true}
+    ]
+  },
+  "cli.media.filmstrip.out": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","filmstrip","$project","source","--width","80","--count","2","--out","requested.png"],"fields":{"/out":"requested.png","/times":[0.75,2.25]},"files":[{"probe":{"path":"requested.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":46}}}],"unchanged":true}
+    ]
+  },
+  "cli.media.grab.at": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","grab","$project","source","--at","0","--out","first.png"],"fields":{"/at":0,"/out":"first.png"},"files":[{"probe":{"path":"first.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true},
+      {"args":["media","grab","$project","source","--at","2","--out","second.png"],"fields":{"/at":2,"/out":"second.png"},"files":[{"probe":{"path":"second.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}},{"different":{"a":"first.png","b":"second.png"}}],"unchanged":true}
+    ]
+  },
+  "cli.media.grab.out": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","grab","$project","source","--at","2","--out","requested.png"],"fields":{"/at":2,"/out":"requested.png"},"files":[{"probe":{"path":"requested.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.media.add.audio-only": {
+    "fixture": "web",
+    "steps": [
+      {"args":["media","add","$project","$url/clip.mp4","--audio-only","--id","speech"],"fields":{"/media":"speech"}},
+      {"args":["media","probe","$project","speech"],"fields":{"/kind":"audio","/video":null,"/audio/codec":"aac","/duration":{"range":[2.9,3.1]}},"unchanged":true},
+      {"args":["source","print","$project"],"fields":{"/project/media/speech/path":{"contains":"media/"},"/project/media/speech/name":{"contains":".m4a"},"/project/tracks/1/items":{"len":1}},"unchanged":true}
+    ]
+  },
+  "cli.media.grab.width": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","grab","$project","source","--at","2","--width","80","--out","requested.png"],"fields":{"/at":2,"/out":"requested.png"},"files":[{"probe":{"path":"requested.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":80,"/streams/0/height":45}}}],"unchanged":true}
+    ]
+  },
+  "cli.media.probe": {
+    "fixture": "signal",
+    "steps": [
+      {"args":["media","probe","$project","source"],"fields":{"/kind":"video","/path":"$clip","/duration":3,"/video/width":160,"/video/height":90,"/audio/sample_rate":48000},"unchanged":true},
+      {"args":["media","probe","$project","still.png"],"fields":{"/kind":"image","/video/width":16,"/video/height":12,"/audio":null},"unchanged":true},
+      {"args":["media","probe","$project","signal.wav"],"fields":{"/kind":"audio","/duration":4,"/video":null,"/audio/sample_rate":8000},"unchanged":true}
+    ]
+  },
+  "cli.media.relink": {
+    "fixture": "relink",
+    "steps": [
+      {"args":["verify","$project"],"exit":1,"fields":{"/ok":false,"/problems/0":{"contains":"media source file is missing"}},"unchanged":true},
+      {"args":["media","relink","$project","source","$dir/replacement.mp4"],"fields":{"/relinked":"source","/path":"$dir/replacement.mp4"}},
+      {"args":["source","print","$project"],"fields":{"/project/media/source/path":"$dir/replacement.mp4","/project/tracks/1/items/0/media":"source"},"unchanged":true},
+      {"args":["verify","$project"],"fields":{"/ok":true,"/problems":[]},"unchanged":true},
+      {"args":["media","grab","$project","source","--at","2","--out","relinked.png"],"fields":{"/at":2,"/width":160,"/height":90},"files":[{"probe":{"path":"relinked.png","fields":{"/streams/0/codec_name":"png"}}}],"unchanged":true}
+    ]
+  },
+  "cli.media.rm": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","add","$project","still.png","--id","badge"],"fields":{"/media":"badge"}},
+      {"args":["media","rm","$project","badge"],"fields":{"/removed":"badge"},"files":[{"probe":{"path":"still.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":16,"/streams/0/height":12}}}]},
+      {"args":["media","ls","$project"],"fields":{"/media":{"len":1},"/media/0/id":"source","/media/0/exists":true,"/media/0/items":1,"/media/0/path":"$clip"},"unchanged":true}
+    ]
+  },
+  "cli.media.remove": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","add","$project","still.png","--id","badge"],"fields":{"/media":"badge"}},
+      {"args":["media","remove","$project","badge"],"fields":{"/removed":"badge"},"files":[{"probe":{"path":"still.png","fields":{"/streams/0/codec_name":"png"}}}]},
+      {"args":["media","list","$project"],"fields":{"/media":{"len":1},"/media/0/id":"source"},"unchanged":true}
+    ]
+  },
+  "cli.media.scenes": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","scenes","$project","source"],"fields":{"/cuts":[1.5]},"unchanged":true}
+    ]
+  },
+  "cli.media.scenes.threshold": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","scenes","$project","source","--threshold","0.3"],"fields":{"/cuts":[1.5]},"unchanged":true},
+      {"args":["media","scenes","$project","source","--threshold","0.00001"],"fields":{"/cuts/0":{"range":[0.041,0.042]},"/cuts/1":{"range":[0.083,0.084]}},"unchanged":true}
+    ]
+  },
+  "cli.preview": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["preview","$project","--to","0.5","--out","review.mp4"],"fields":{"/out":"review.mp4","/segments":1,"/rendered":1,"/reused":0},"files":[{"probe":{"path":"review.mp4","fields":{"/streams/0/height":720,"/streams/0/codec_name":"h264"}}},{"probe":{"path":"review.mp4","fields":{"/streams/1/codec_name":"aac"}}}],"unchanged":true},
+      {"args":["preview","$project","--to","0.5","--out","again.mp4"],"fields":{"/out":"again.mp4","/segments":1,"/rendered":0,"/reused":1},"files":[{"probe":{"path":"again.mp4","fields":{"/streams/0/height":720,"/streams/0/codec_name":"h264"}}}],"unchanged":true}
+    ]
+  },
+  "cli.preview.out": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["preview","$project","--to","0.5","--out","requested.mp4"],"fields":{"/out":"requested.mp4"},"files":[{"probe":{"path":"requested.mp4","fields":{"/streams/0/height":720,"/streams/0/codec_name":"h264"}}},{"missing":{"path":"$project/.plastic/preview.mp4"}}],"unchanged":true}
+    ]
+  },
+  "cli.project": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["project","list"],"fields":{"/root":"$dir/library","/projects":{"len":1},"/projects/0/name":"clip","/projects/0/path":"$project","/projects/0/duration":3,"/projects/0/items":2},"unchanged":true},
+      {"args":["project","show","demo"],"fields":{"/path":"$project","/name":"clip","/duration":3},"unchanged":true}
+    ]
+  },
+  "cli.project.list": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["project","list"],"fields":{"/root":"$dir/library","/projects":{"len":1},"/projects/0/name":"clip","/projects/0/path":"$project","/projects/0/media_count":1,"/projects/0/modified":{"range":[1700000000,2600000000]},"/projects/0/duration":3,"/projects/0/items":2},"unchanged":true}
+    ]
+  },
+  "cli.project.ls": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["project","ls"],"fields":{"/root":"$dir/library","/projects":{"len":1},"/projects/0/name":"clip","/projects/0/media_count":1,"/projects/0/path":"$project"},"unchanged":true}
+    ]
+  },
+  "cli.project.remove": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["project","remove","$project"],"error":"pass --yes to move the project to Trash","unchanged":true}
+    ]
+  },
+  "cli.root.json": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["project","list"],"fields":{"/root":"$dir/library","/projects":{"len":1},"/projects/0/name":"clip","/projects/0/path":"$project","/projects/0/duration":3,"/projects/0/items":2},"unchanged":true},
+      {"args":["media","probe","$project","source"],"fields":{"/duration":3,"/video/width":160},"unchanged":true}
+    ]
+  },
+  "cli.skills": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["skills","install","--agent","agents"],"fields":{"/action":"install","/dry_run":false,"/targets/0/agent":"agents","/targets/0/path":"$dir/home/.agents/skills/plastic"},"files":[{"text":{"path":"home/.agents/skills/plastic/SKILL.md","contains":"Plastic video editing"}},{"text":{"path":"home/.agents/skills/plastic/commands/source.md","contains":"plastic source print"}}],"unchanged":true}
+    ]
+  },
+  "cli.skills.install": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["skills","install","--agent","agents"],"fields":{"/action":"install","/dry_run":false,"/targets/0/agent":"agents","/targets/0/path":"$dir/home/.agents/skills/plastic"},"files":[{"text":{"path":"home/.agents/skills/plastic/SKILL.md","contains":"Plastic video editing"}},{"text":{"path":"home/.agents/skills/plastic/commands/source.md","contains":"plastic source print"}}],"unchanged":true},
+      {"args":["skills","install","--agent","agents","--uninstall"],"fields":{"/action":"uninstall"},"files":[{"missing":{"path":"home/.agents/skills/plastic/SKILL.md"}}],"unchanged":true}
+    ]
+  },
+  "cli.source": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["source","print","$project"],"fields":{"/project/tracks/0/items/0/text":"Parity title","/project/tracks/1/items/0/media":"source"},"unchanged":true},
+      {"args":["source","check","$project","candidate.json"],"fields":{"/ok":true,"/items":2,"/duration":3},"unchanged":true}
+    ]
+  },
+  "cli.source.print": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["source","print","$project","--tsx"],"plain":true,"output":"textContent=\"Parity title\"","unchanged":true},
+      {"args":["source","print","$project"],"fields":{"/project/tracks/1/items/0/media":"source"},"unchanged":true}
+    ]
+  },
+  "cli.source.check": {
+    "fixture": "source_conflict",
+    "steps": [
+      {"args":["source","check","$project","candidate.tsx"],"fields":{"/ok":true,"/conflicts":{"len":1}},"unchanged":true},
+      {"args":["source","print","$project"],"fields":{"/project/tracks/0/items/0/text":"Editor title"},"unchanged":true}
+    ]
+  },
+  "cli.source.check.prefer": {
+    "fixture": "source_conflict",
+    "steps": [
+      {"args":["source","check","$project","candidate.tsx","--prefer","file"],"fields":{"/ok":true,"/ops":{"len":1},"/conflicts":{"len":1}},"unchanged":true},
+      {"args":["source","check","$project","candidate.tsx","--prefer","editor"],"fields":{"/ok":true,"/ops":{"len":0},"/conflicts":{"len":1}},"unchanged":true},
+      {"args":["source","print","$project"],"fields":{"/project/tracks/0/items/0/text":"Editor title"},"unchanged":true}
+    ]
+  },
+  "cli.source.apply.prefer": {
+    "fixture": "source_conflict",
+    "steps": [
+      {"args":["source","apply","$project","candidate.tsx","--prefer","editor"],"fields":{"/applied":false,"/ops":{"len":0}},"unchanged":true},
+      {"args":["source","print","$project"],"fields":{"/project/tracks/0/items/0/text":"Editor title"},"unchanged":true},
+      {"args":["source","apply","$project","candidate.tsx","--prefer","file"],"fields":{"/applied":true,"/ops":{"len":1}}},
+      {"args":["source","print","$project"],"fields":{"/project/tracks/0/items/0/text":"Edited parity title"},"unchanged":true}
+    ]
+  },
+  "cli.source.check.eval": {
+    "fixture": "generator",
+    "steps": [
+      {"args":["source","check","$project","generator.tsx","--eval"],"fields":{"/ok":true,"/ops/3":"addItem generated-0","/ops/4":"addItem generated-1"},"unchanged":true},
+      {"args":["source","print","$project"],"fields":{"/project/tracks":{"len":3},"/project/tracks/0/items/0/text":"Parity title"},"unchanged":true}
+    ]
+  },
+  "cli.source.apply.eval": {
+    "fixture": "generator",
+    "steps": [
+      {"args":["source","apply","$project","generator.tsx","--eval"],"fields":{"/applied":true}},
+      {"args":["source","print","$project"],"fields":{"/project/tracks":{"len":1},"/project/tracks/0/items/0/text":"Generated one","/project/tracks/0/items/1/text":"Generated two"},"unchanged":true}
+    ]
+  },
+  "cli.verify": {
+    "fixture": "missing_media",
+    "steps": [
+      {"args":["verify","$project"],"fields":{"/ok":false,"/problems/0":{"contains":"media source file is missing"}},"unchanged":true,"exit":1}
+    ]
+  },
+  "cli.code.check.duration": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["code","check","graphic.tsx","--width","160","--height","90","--out","sampled","--duration","0.065"],"fields":{"/ok":true,"/frames/5/at":{"range":[0.033,0.034]},"/frames/5/painted":true},"files":[{"probe":{"path":"sampled/frame-0.033.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.code.check.frames": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["code","check","graphic.tsx","--width","160","--height","90","--out","sampled","--frames","7","--duration","1"],"fields":{"/ok":true,"/frames":{"len":7},"/painted":7},"files":[{"probe":{"path":"sampled/frame-0.967.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.code.check.height": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["code","check","graphic.tsx","--width","160","--height","90","--out","sampled","--duration","0.03"],"fields":{"/ok":true,"/frames/0/painted":true},"files":[{"probe":{"path":"sampled/frame-0.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.code.check.out": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["code","check","graphic.tsx","--width","160","--height","90","--out","sampled","--duration","0.03"],"fields":{"/ok":true,"/frames/0/frame":"sampled/frame-0.000.png","/frames/0/painted":true},"files":[{"probe":{"path":"sampled/frame-0.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.code.check.width": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["code","check","graphic.tsx","--width","160","--height","90","--out","sampled","--duration","0.03"],"fields":{"/ok":true,"/frames/0/painted":true},"files":[{"probe":{"path":"sampled/frame-0.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.code.check.asset": {
+    "fixture": "graphic_asset",
+    "steps": [
+      {"args":["code","check","graphic.tsx","--width","160","--height","90","--out","sampled","--duration","0.03","--asset","badge=./still.png"],"fields":{"/ok":true,"/frames/0/painted":true},"files":[{"probe":{"path":"sampled/frame-0.000.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}},{"pixel":{"path":"sampled/frame-0.000.png","x":6,"y":6,"rgb":[210,210,210]}}],"unchanged":true}
+    ]
+  },
+  "cli.media.grab": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["media","grab","$project","source","--at","2","--out","frame.png"],"fields":{"/at":2,"/out":"frame.png"},"files":[{"probe":{"path":"frame.png","fields":{"/streams/0/codec_name":"png","/streams/0/width":160,"/streams/0/height":90}}}],"unchanged":true}
+    ]
+  },
+  "cli.source.apply": {
+    "fixture": "source_edited",
+    "steps": [
+      {"args":["source","apply","$project","edited.tsx"],"fields":{"/applied":true,"/ops":{"len":1},"/conflicts":[]}},
+      {"args":["source","print","$project"],"fields":{"/project/tracks/0/items/0/text":"Edited parity title","/project/tracks/1/items/0/media":"source"},"unchanged":true}
+    ]
+  },
+  "cli.code": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["code","check","graphic.tsx","--no-render"],"fields":{"/findings":[],"/compiled":true}}
+    ]
+  }
+}

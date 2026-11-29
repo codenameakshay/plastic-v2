@@ -1,0 +1,103 @@
+# Pro effects on a clip
+
+Pro effects are saved under `look.fx` and print as one flat TSX attribute each,
+such as `keyer`, `mask`, `secondary`, `denoise`, `cornerPin` and `glow`. They
+work on video, image and graphic items. Export and the editor viewer draw the
+same pixels.
+
+## Set and show effects
+
+The `fx set` command takes a JSON object of `look.fx` fields. Each field you name
+replaces that whole effect. `null` clears it. Fields you leave out stay as they
+are. One call is one undo step. A bad value changes nothing and says why.
+
+```sh
+plastic fx set ./demo.plastic clip '{"keyer":{"type":"chroma","color":"#00b140","tolerance":0.25,"softness":0.08,"spill":0.6}}'
+plastic fx set ./demo.plastic clip '{"mask":{"shape":{"type":"ellipse","x":0.5,"y":0.45,"w":0.4,"h":0.5},"feather":24}}'
+plastic fx set ./demo.plastic clip '{"keyer":null}'
+plastic fx show ./demo.plastic clip
+```
+
+Over MCP, `set_effects` takes the same object as `effects`.
+
+## Units
+
+- Shape positions and sizes are fractions of the source picture, y down. A
+  rect or ellipse `x` and `y` are its centre.
+- Feather, expand, sharpen radius, blur length, shadow distance and blur,
+  stroke width and glow radius are design pixels: 1/1080 of the frame height.
+- Angles are degrees. A shadow angle is where the light comes from,
+  counter-clockwise from the right, as in Photoshop: 135 casts down and right.
+- Amounts, tolerances, softness and opacity are 0 to 1.
+
+## Effects
+
+| Attribute | Fields | What it does |
+|---|---|---|
+| `logInput` | `"s-log3"`, `"v-log"` or `"apple-log"` | Converts camera log to Rec.709 before the grade. |
+| `keyer` | chroma: `color`, `tolerance`, `softness`, `spill`; luma: `low`, `high`, `softness`, `invert` | Makes the key colour, or luma outside low..high, transparent. Spill pulls the key colour out of what stays. |
+| `mask` | `shape` (rect `x y w h roundness`, ellipse `x y w h`, polygon `points`), `feather`, `expand`, `invert` | Shows the picture only inside the shape. |
+| `secondary` | `qualifier` (`hue` [centre, width], `saturation` [low, high], `luma` [low, high], `softness`, `invert`), `window` (a mask), and the clip grade keys | Grades only the qualified colours inside the window. |
+| `denoise` | `amount` | Edge-preserving smoothing over a 5x5 neighbourhood. |
+| `sharpen` | `amount`, `radius` | Unsharp mask. |
+| `directionalBlur` | `amount`, `angle` | Streaks the picture along an angle. |
+| `lensCorrection` | `k1`, `k2` | Removes barrel (negative k1) or pincushion distortion. |
+| `cornerPin` | `corners` [[x, y] x4], design px from the frame centre, top-left first, clockwise | Pins the picture's corners with true perspective. |
+| `dropShadow` | `color`, `opacity`, `distance`, `angle`, `blur` | Shadow under the picture's visible shape. |
+| `stroke` | `color`, `width` | Outline around the visible shape. |
+| `glow` | `color`, `radius`, `intensity` | Soft light around the visible shape. |
+| `motionBlur` | `shutter` (0.5 is a 180 degree shutter) | Blurs keyframed movement over the shutter time. |
+| `deflicker` | `amount` | Evens out frame-to-frame brightness flicker in a video. |
+
+Shadow, stroke and glow follow the keyed and masked shape, not only the box.
+`maskX`, `maskY`, `maskFeather`, `sharpen`, `directionalBlur`,
+`glowIntensity` and `shadowOpacity` can be keyframed. `maskX` and `maskY` move
+the shape by a fraction of the picture.
+
+```tsx
+<clip logInput="apple-log" denoise={{amount:0.4}} sharpen={{amount:0.6,radius:1.5}}
+  secondary={{qualifier:{hue:[0,30],saturation:[0.2,1],luma:[0,1],softness:0.1},colorGrade:{saturation:0}}}
+  dropShadow={{color:"#000",opacity:0.6,distance:12,angle:135,blur:18}} />
+```
+
+## In the editor
+
+Select a video or image clip and open the Clip tab of the Inspector. Below
+Stabilize are the Key, Mask, Detail, Style, Distort and Input sections. A
+section shows one row while its effects are off.
+
+- Key: pick Off, Chroma or Luma. The key colour row opens the colour picker.
+- Mask: pick a rectangle or an ellipse. Centre, width and height are fractions
+  of the picture.
+- Detail, Style and Distort have one button for each effect: Denoise, Sharpen,
+  Directional blur, Deflicker and Face blur; Shadow, Stroke and Glow; Lens
+  correction, Corner pin and Motion blur. A button turns the effect on with
+  starting values and shows its controls. Click it again to turn it off.
+- Input: pick the camera log curve.
+- Stabilize also sets the model (Similarity or Perspective) and the rolling
+  shutter readout, from 0 to 1.
+
+Each change is one undo step. With more than one clip selected, a change applies
+to every selected clip that has that effect. A clip with a pro effect shows an
+FX badge on the timeline. Hold the pointer over the badge to see the effects.
+Polygon masks, secondary grades and pins show as a line you cannot edit. Change
+them in TSX or with the fx set command.
+
+## Limits
+
+- Log input on 8-bit sources bands in smooth gradients, because the curve
+  stretches 8-bit code values. Use 10-bit footage for log.
+- Highlights above diffuse white clip after a log transform. There is no
+  roll-off curve.
+- A mask polygon has 3 to 12 points. A larger polygon is refused.
+- Filters read their neighbours from the source before the other filters, so
+  denoise does not feed sharpen.
+- Deflicker analyses each video once and caches the result in the project's
+  `.plastic/deflicker` folder. The first frame that needs it waits for the
+  analysis.
+- Shadow, stroke and glow do not draw outside a corner-pinned picture. With a
+  blend mode other than normal, they blend with what is below in that mode, as
+  the picture does.
+- `cornerPin` and `motionBlur` cannot be used together.
+- `keyer`, `logInput`, `dropShadow` and `stroke` do not apply to text items.
+  Text has its own shadow and stroke style.

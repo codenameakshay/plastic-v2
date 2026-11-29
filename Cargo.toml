@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/plastic-core", "crates/plastic-media", "crates/plastic-render", "crates/plastic-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+plastic-core = { path = "crates/plastic-core" }
+plastic-media = { path = "crates/plastic-media" }
+plastic-render = { path = "crates/plastic-render" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

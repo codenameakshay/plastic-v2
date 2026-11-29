@@ -1,0 +1,128 @@
+{
+  "id": "workflow.library.best-moments-vertical-reels",
+  "buildCommit": "50f576dc88cf81cfe53343f7ceb53b8c080897df",
+  "rendererMerge": "a5add3fea40581e6496408d745b589462bc5d327",
+  "binaries": {
+    "target/release/plastic": "36a924b09294e72bf24a3f76779a0c69ee914b648049a2a321942b017ddad5ce"
+  },
+  "run": "best-moments-vertical-reels/run-gXhc23",
+  "started": "2026-11-23T17:25:42.563Z",
+  "finished": "2026-11-23T17:29:44.560Z",
+  "status": "verified",
+  "priority": 0,
+  "originalBundle": {
+    "before": "411b01bd866cf25d716ac1dbd9dd5ece0a2a4424ff05cb7a9098a9d1734a377f",
+    "clone": "411b01bd866cf25d716ac1dbd9dd5ece0a2a4424ff05cb7a9098a9d1734a377f",
+    "after": "411b01bd866cf25d716ac1dbd9dd5ece0a2a4424ff05cb7a9098a9d1734a377f",
+    "afterExact": "411b01bd866cf25d716ac1dbd9dd5ece0a2a4424ff05cb7a9098a9d1734a377f",
+    "unchanged": true
+  },
+  "verifyOriginals": {
+    "changed": 0,
+    "checked": 5,
+    "ok": true,
+    "exit": 0,
+    "signal": null
+  },
+  "import": {
+    "fullSeconds": 0.096,
+    "exactSeconds": [
+      0.123,
+      0.114
+    ],
+    "warnings": [],
+    "unsupported": 0
+  },
+  "savedTimeline": {
+    "duration": 209.68,
+    "frames": 12581,
+    "clips": 153
+  },
+  "authoredAdvisories": 79,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "d47889731e69959dd92a9f0384e6283e7134a70a531f8d5e7703c7d942843992",
+    "joins": 3
+  },
+  "full": {
+    "ok": true,
+    "probeMode": "videotoolbox",
+    "frames": 12581,
+    "duration": 209.683333,
+    "sha256": "2c2b591ba2e7a531ed056dae6411c4fdbf21eddfe9252ef872496eb69a0bffcd",
+    "seconds": 146.63,
+    "bytes": 516276636,
+    "joins": 79,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1080,
+          "height": 1920,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "209.683333",
+          "nb_frames": "12581",
+          "nb_read_frames": "12581"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "209.683333",
+          "nb_frames": "9830"
+        }
+      ],
+      "format": {
+        "duration": "209.683333"
+      }
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 516276636,
+      "freeAfter": 157979811840
+    }
+  },
+  "disk": {
+    "startFreeBytes": 156762386432,
+    "minFreeBytes": 155027759104
+  },
+  "exactDriver": "named-verifiers",
+  "verifiers": {
+    "node:tools/library-proof/workflows.test.mjs::best-moments-vertical-reels": {
+      "outcome": "passed",
+      "execution": "ran",
+      "detail": "Exact Node test passed"
+    },
+    "cargo:plastic-core::lib::bundle::tests::portrait_import_preserves_manual_and_baked_camera_framing": {
+      "outcome": "passed",
+      "execution": "ran",
+      "detail": "test bundle::tests::portrait_import_preserves_manual_and_baked_camera_framing ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 285 filtered out; finished in 0.00s"
+    },
+    "cargo:plastic-core::lib::bundle::tests::imported_offsets_match_each_canvas_and_slot_after_save_and_source_apply": {
+      "outcome": "passed",
+      "execution": "ran",
+      "detail": "test bundle::tests::imported_offsets_match_each_canvas_and_slot_after_save_and_source_apply ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 285 filtered out; finished in 0.25s"
+    },
+    "node:tools/library-proof/crop.test.mjs::best-moments-camera-crop": {
+      "outcome": "passed",
+      "execution": "ran",
+      "detail": "Exact Node test passed"
+    }
+  },
+  "localEvidence": {
+    "full": ".local/proofs/library/best-moments-vertical-reels/run-gXhc23",
+    "fullTiming": ".local/library-reproof-b/best-moments-vertical-reels.full.p1q4FH",
+    "exact": ".local/library-reproof-b/best-moments-vertical-reels.exact.zmrwH4"
+  },
+  "cloneCleanup": {
+    "removed": ".local/proofs/library/best-moments-vertical-reels/Best Moments Vertical Reels.bundle",
+    "freeAfter": 155891138560
+  }
+}

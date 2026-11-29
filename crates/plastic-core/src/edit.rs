@@ -1,0 +1,458 @@
+use crate::model::{Content, Gain, Item, Project, Word};
+use crate::time::Time;
+use std::collections::{HashMap, HashSet};
+
+/// Removes the timeline ranges `cuts` from every track and closes the gaps (a ripple delete).
+pub fn ripple_delete(p: &mut Project, cuts: &[(Time, Time)]) {
+    let cuts = normalise(cuts);
+    let mut used_ids: HashSet<String> = crate::matte::reserved_item_ids(p).map(str::to_owned).collect();
+    let mut fragments = HashMap::new();
+    for track in &mut p.tracks {
+        track.items = track.items.iter().flat_map(|item| {
+            if item.bound_matte().is_some() { return vec![item.clone()]; }
+            let parts = cut_item(item, &cuts, &mut used_ids);
+            if parts.len() > 1 && matches!(item.content, Content::Video { .. }) {
+                fragments.insert(item.id.clone(), parts.iter().skip(1).map(|part| part.id.clone()).collect());
+            }
+            parts
+        }).collect();
+        track.items.sort_by(|a, b| (a.start, &a.id).cmp(&(b.start, &b.id)));
+    }
+    crate::matte::add_fragment_bindings(p, &fragments);
+    crate::pin::follow_fragments(p, &fragments);
+}
+
+/// Where timeline time `t` lands after `cuts` are removed. A time inside a cut maps to that cut's start.
+pub fn map_time(cuts: &[(Time, Time)], t: Time) -> Time {
+    map_norm(&normalise(cuts), t)
+}
+
+fn normalise(cuts: &[(Time, Time)]) -> Vec<(Time, Time)> {
+    let mut sorted: Vec<(Time, Time)> = cuts.iter().copied().filter(|&(a, b)| b > a).collect();
+    sorted.sort();
+    let mut out: Vec<(Time, Time)> = Vec::new();
+    for (a, b) in sorted {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+fn map_norm(cuts: &[(Time, Time)], t: Time) -> Time {
+    let t = cuts.iter().find(|&&(a, b)| a <= t && t < b).map_or(t, |&(a, _)| a);
+    let removed = cuts.iter().filter(|&&(_, b)| b <= t).fold(Time::ZERO, |acc, &(a, b)| acc + (b - a));
+    t - removed
+}
+
+fn cut_item(item: &Item, cuts: &[(Time, Time)], used_ids: &mut HashSet<String>) -> Vec<Item> {
+    let mut parts = Vec::new();
+    let mut cursor = item.start;
+    for &(a, b) in cuts {
+        if b <= item.start || a >= item.end {
+            continue;
+        }
+        if a > cursor {
+            parts.push((cursor, a));
+        }
+        cursor = cursor.max(b);
+    }
+    if cursor < item.end {
+        parts.push((cursor, item.end));
+    }
+    let n = parts.len();
+    parts
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &(a, b))| part(item, cuts, k, a, b, k + 1 == n))
+        .enumerate()
+        .map(|(k, mut part)| {
+            if k > 0 {
+                let mut suffix = k + 1;
+                loop {
+                    let candidate = format!("{}~{suffix}", item.id);
+                    if used_ids.insert(candidate.clone()) {
+                        part.id = candidate;
+                        break;
+                    }
+                    suffix += 1;
+                }
+            }
+            part
+        })
+        .collect()
+}
+
+fn part(item: &Item, cuts: &[(Time, Time)], k: usize, a: Time, b: Time, last: bool) -> Option<Item> {
+    let first = k == 0;
+    let d = a - item.start;
+    let len = b - a;
+    let scaled = |speed: &crate::model::Speed| speed.source_offset(if speed.reverse { item.end - b } else { d });
+    let source_window = |src_in: Time, speed: crate::model::Speed| {
+        let Some(end) = speed.source_end else { return (src_in + scaled(&speed), speed) };
+        let at = |t: Time| {
+            let elapsed = speed.source_offset(t - item.start);
+            (if speed.reverse { end - elapsed } else { src_in + elapsed }).clamp(src_in.min(end), src_in.max(end))
+        };
+        let (new_in, new_end) = if speed.reverse { (at(b), at(a)) } else { (at(a), at(b)) };
+        (new_in, crate::model::Speed { source_end: Some(new_end), ..speed.window(d, len) })
+    };
+    let content = match &item.content {
+        Content::Video { media, src_in, audio, audio_source, look, speed } => {
+            let (src_in, speed) = source_window(*src_in, *speed);
+            Content::Video {
+                media: media.clone(),
+                src_in,
+                audio: audio.as_ref().map(|g| fades(g.window(d, len), first, last)),
+                audio_source: audio_source.clone(),
+                look: look.clone(),
+                speed,
+            }
+        },
+        Content::Code { media, src_in, look } => {
+            Content::Code { media: media.clone(), src_in: *src_in + d, look: look.clone() }
+        }
+        Content::Image { .. } | Content::Text { .. } | Content::Adjustment { .. } | Content::LayoutSwitch { .. }
+        | Content::LayoutZoom { .. } | Content::Shader(_) => item.content.clone(),
+        Content::Audio { media, src_in, gain, speed } => {
+            let (src_in, speed) = source_window(*src_in, *speed);
+            Content::Audio { media: media.clone(), src_in, gain: fades(gain.window(d, len), first, last), speed }
+        }
+        Content::Caption { text, style, words } if words.is_empty() => {
+            let mut style = style.clone();
+            style.clip_segments(d, len);
+            Content::Caption { text: text.clone(), style, words: Vec::new() }
+        }
+        Content::Caption { style, words, .. } => {
+            let kept: Vec<Word> = words
+                .iter()
+                .filter(|w| w.start < w.end && w.start < d + len && w.end > d)
+                .map(|w| Word {
+                    text: w.text.clone(),
+                    start: (w.start - d).max(Time::ZERO).min(len),
+                    end: (w.end - d).max(Time::ZERO).min(len),
+                })
+                .collect();
+            if kept.is_empty() {
+                return None;
+            }
+            let text = kept.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
+            let mut style = style.clone();
+            style.clip_segments(d, len);
+            Content::Caption { text, style, words: kept }
+        }
+    };
+    Some(Item {
+        id: item.id.clone(),
+        name: item.name.clone(),
+        start: map_norm(cuts, a),
+        end: map_norm(cuts, b),
+        content,
+        hidden: item.hidden,
+        z_index: item.z_index,
+        unsupported: item.unsupported.clone(),
+    })
+}
+
+fn fades(g: Gain, first: bool, last: bool) -> Gain {
+    Gain {
+        fade_in: if first { g.fade_in } else { None },
+        fade_out: if last { g.fade_out } else { None },
+        ..g
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Canvas, CaptionPosition, CaptionStyle, Look, Track, TrackKind};
+    use std::collections::BTreeMap;
+
+    fn word(text: &str, start: i64, end: i64) -> Word {
+        Word { text: text.into(), start: Time::from_millis(start), end: Time::from_millis(end) }
+    }
+
+    fn project() -> Project {
+        let style = CaptionStyle { preset: "classic".into(), position: Some(CaptionPosition::Bottom), transform: None, opacity: 1.0, segments: vec![], highlight: "#FFFFFF".into(), overrides: Default::default() };
+        Project {
+            id: "p".into(),
+            name: "P".into(),
+            canvas: Canvas { width: 1920, height: 1080, fps: 60, sample_rate: 48_000 },
+            media: BTreeMap::new(),
+            tracks: vec![
+                Track {
+                    unsupported: Default::default(),
+                    id: "tv".into(),
+                    name: "Video".into(),
+                    kind: TrackKind::Video,
+                    visible: true,
+                    muted: false,
+                    items: vec![Item {
+                        id: "v".into(),
+                        name: "v".into(),
+                        start: Time::from_millis(0),
+                        end: Time::from_millis(10_000),
+                        content: Content::Video {
+                            audio_source: None,
+                            media: "m".into(),
+                            src_in: Time::from_millis(100_000),
+                            audio: None,
+                            look: Look::default(), speed: Default::default(), },
+                        unsupported: BTreeMap::new(), hidden: Default::default(), z_index: Default::default(), }], locked: Default::default(), solo: Default::default(), },
+                Track {
+                    unsupported: Default::default(),
+                    id: "ta".into(),
+                    name: "Audio".into(),
+                    kind: TrackKind::Audio,
+                    visible: true,
+                    muted: false,
+                    items: vec![Item {
+                        id: "a".into(),
+                        name: "a".into(),
+                        start: Time::from_millis(0),
+                        end: Time::from_millis(10_000),
+                        content: Content::Audio {
+                            media: "m".into(),
+                            src_in: Time::from_millis(5_000),
+                            gain: Gain {
+                                volume: 100,
+                                muted: None,
+                                fade_in: Some(Time::from_millis(1_000)),
+                                fade_out: Some(Time::from_millis(1_000)), fade_in_easing: Default::default(), fade_out_easing: Default::default(), fx: Default::default(), }, speed: Default::default(), },
+                        unsupported: BTreeMap::new(), hidden: Default::default(), z_index: Default::default(), }], locked: Default::default(), solo: Default::default(), },
+                Track {
+                    unsupported: Default::default(),
+                    id: "tc".into(),
+                    name: "Captions".into(),
+                    kind: TrackKind::Caption,
+                    visible: true,
+                    muted: false,
+                    items: vec![Item {
+                        id: "c".into(),
+                        name: "c".into(),
+                        start: Time::from_millis(2_000),
+                        end: Time::from_millis(4_000),
+                        content: Content::Caption {
+                            text: "one two three".into(),
+                            style,
+                            words: vec![word("one", 0, 500), word("two", 600, 1_000), word("three", 1_500, 2_000)],
+                        },
+                        unsupported: BTreeMap::new(), hidden: Default::default(), z_index: Default::default(), }], locked: Default::default(), solo: Default::default(), },
+            ],
+            provenance: None, markers: Default::default(), }
+    }
+
+    fn spans(items: &[Item]) -> Vec<(&str, Time, Time)> {
+        items.iter().map(|i| (i.id.as_str(), i.start, i.end)).collect()
+    }
+
+    #[test]
+    fn cut_middle() {
+        let mut p = project();
+        ripple_delete(&mut p, &[(Time::from_millis(3_000), Time::from_millis(5_000))]);
+
+        let video = &p.tracks[0].items;
+        assert_eq!(
+            spans(video),
+            vec![
+                ("v", Time::from_millis(0), Time::from_millis(3_000)),
+                ("v~2", Time::from_millis(3_000), Time::from_millis(8_000)),
+            ]
+        );
+        assert_eq!(
+            video[0].content,
+            Content::Video { audio_source: None, media: "m".into(), src_in: Time::from_millis(100_000), audio: None, look: Look::default(), speed: Default::default(), }
+        );
+        assert_eq!(
+            video[1].content,
+            Content::Video { audio_source: None, media: "m".into(), src_in: Time::from_millis(105_000), audio: None, look: Look::default(), speed: Default::default(), }
+        );
+
+        let audio = &p.tracks[1].items;
+        assert_eq!(
+            spans(audio),
+            vec![
+                ("a", Time::from_millis(0), Time::from_millis(3_000)),
+                ("a~2", Time::from_millis(3_000), Time::from_millis(8_000)),
+            ]
+        );
+        assert_eq!(
+            audio[0].content,
+            Content::Audio {
+                media: "m".into(),
+                src_in: Time::from_millis(5_000),
+                gain: Gain { volume: 100, fade_in: Some(Time::from_millis(1_000)), ..Gain::UNITY }, speed: Default::default(), }
+        );
+        assert_eq!(
+            audio[1].content,
+            Content::Audio {
+                media: "m".into(),
+                src_in: Time::from_millis(10_000),
+                gain: Gain { volume: 100, fade_out: Some(Time::from_millis(1_000)), ..Gain::UNITY }, speed: Default::default(), }
+        );
+
+        let captions = &p.tracks[2].items;
+        assert_eq!(spans(captions), vec![("c", Time::from_millis(2_000), Time::from_millis(3_000))]);
+        match &captions[0].content {
+            Content::Caption { text, words, .. } => {
+                assert_eq!(text, "one two");
+                let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+                assert_eq!(texts, vec!["one", "two"]);
+            }
+            other => panic!("expected caption, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ripple_reverse_keeps_original_source_frames() {
+        let mut p = project();
+        let Content::Video { speed, .. } = &mut p.tracks[0].items[0].content else { panic!() };
+        *speed = crate::model::Speed { rate: 2.0, reverse: true, source_end: None, ..Default::default() };
+        ripple_delete(&mut p, &[(Time::from_millis(3_000), Time::from_millis(5_000))]);
+        let clips = &p.tracks[0].items;
+        let source = |i: &Item| match i.content { Content::Video { src_in, .. } => src_in, _ => panic!() };
+        assert_eq!((source(&clips[0]), source(&clips[1])), (Time::from_millis(114_000), Time::from_millis(100_000)));
+    }
+
+    #[test]
+    fn ripple_keeps_explicit_source_endpoints_and_reverse_frames() {
+        let mut p = project();
+        p.tracks[2].visible = false;
+        let Content::Video { speed, .. } = &mut p.tracks[0].items[0].content else { panic!() };
+        *speed = crate::model::Speed { rate: 2.0, reverse: true, source_end: Some(Time::from_millis(120_000)), ..Default::default() };
+        ripple_delete(&mut p, &[(Time::from_millis(3_000), Time::from_millis(5_000))]);
+        let layers = crate::plan::plan_at(&p, Time::from_millis(4_000));
+        assert_eq!(layers[0].source, crate::plan::Source::Video { media: "m", at: Time::from_millis(108_000) - Time(706) });
+    }
+
+    #[test]
+    fn drops_zero_length_caption_words() {
+        let mut p = project();
+        if let Content::Caption { words, .. } = &mut p.tracks[2].items[0].content {
+            words.push(word("empty", 700, 700));
+        }
+
+        ripple_delete(&mut p, &[(Time::from_millis(3_000), Time::from_millis(5_000))]);
+
+        match &p.tracks[2].items[0].content {
+            Content::Caption { text, words, .. } => {
+                assert_eq!(text, "one two");
+                assert_eq!(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), vec!["one", "two"]);
+            }
+            other => panic!("expected caption, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn generated_ids_do_not_collide_with_existing_items_across_ripples() {
+        let mut p = project();
+        let mut existing = p.tracks[0].items[0].clone();
+        existing.id = "v~2".into();
+        existing.start = Time::from_millis(12_000);
+        existing.end = Time::from_millis(16_000);
+        p.tracks[0].items.push(existing);
+
+        ripple_delete(&mut p, &[(Time::from_millis(3_000), Time::from_millis(5_000))]);
+        assert_eq!(p.tracks[0].items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), vec!["v", "v~3", "v~2"]);
+
+        ripple_delete(&mut p, &[(Time::from_millis(4_000), Time::from_millis(5_000))]);
+        let ids: Vec<&str> = p.tracks[0].items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, vec!["v", "v~3", "v~3~2", "v~2"]);
+        assert_eq!(ids.iter().copied().collect::<std::collections::BTreeSet<_>>().len(), ids.len());
+    }
+
+    #[test]
+    fn first_surviving_caption_part_keeps_its_id() {
+        let mut p = project();
+        if let Content::Caption { text, words, .. } = &mut p.tracks[2].items[0].content {
+            *text = "later".into();
+            *words = vec![word("later", 1_500, 2_000)];
+        }
+        ripple_delete(&mut p, &[(Time::from_millis(2_500), Time::from_millis(3_000))]);
+        assert_eq!(spans(&p.tracks[2].items), vec![("c", Time::from_millis(2_500), Time::from_millis(3_500))]);
+        match &p.tracks[2].items[0].content {
+            Content::Caption { text, words, .. } => {
+                assert_eq!(text, "later");
+                assert_eq!(words, &vec![word("later", 500, 1_000)]);
+            }
+            other => panic!("expected caption, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn clips_words_that_straddle_a_cut() {
+        let mut p = project();
+        if let Content::Caption { text, words, .. } = &mut p.tracks[2].items[0].content {
+            *text = "edge".into();
+            *words = vec![word("edge", 900, 1_100)];
+        }
+
+        ripple_delete(&mut p, &[(Time::from_millis(3_000), Time::from_millis(3_500))]);
+
+        let caption = &p.tracks[2].items[0];
+        assert_eq!((caption.start, caption.end), (Time::from_millis(2_000), Time::from_millis(3_000)));
+        match &caption.content {
+            Content::Caption { text, words, .. } => {
+                assert_eq!(text, "edge");
+                assert_eq!(words, &vec![word("edge", 900, 1_000)]);
+            }
+            other => panic!("expected caption, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn removes_zero_length_items_and_keeps_empty_caption_text() {
+        let mut p = project();
+        let mut empty_video = p.tracks[0].items[0].clone();
+        empty_video.id = "empty".into();
+        empty_video.start = Time::from_millis(11_000);
+        empty_video.end = Time::from_millis(11_000);
+        p.tracks[0].items.push(empty_video);
+        if let Content::Caption { text, words, .. } = &mut p.tracks[2].items[0].content {
+            *text = "plain caption".into();
+            words.clear();
+        }
+
+        ripple_delete(&mut p, &[(Time::from_millis(2_500), Time::from_millis(3_500))]);
+
+        assert!(p.tracks[0].items.iter().all(|item| item.id != "empty"));
+        assert_eq!(p.tracks[2].items.len(), 2);
+        for caption in &p.tracks[2].items {
+            assert!(matches!(&caption.content, Content::Caption { text, words, .. } if text == "plain caption" && words.is_empty()));
+        }
+    }
+
+    #[test]
+    fn cut_everything() {
+        let mut p = project();
+        ripple_delete(&mut p, &[(Time::from_millis(0), Time::from_millis(10_000))]);
+        assert!(p.tracks.iter().all(|t| t.items.is_empty()));
+    }
+
+    #[test]
+    fn merge_and_map() {
+        let cuts = [
+            (Time::from_millis(1_000), Time::from_millis(2_000)),
+            (Time::from_millis(1_500), Time::from_millis(3_000)),
+            (Time::from_millis(5_000), Time::from_millis(6_000)),
+        ];
+        assert_eq!(map_time(&cuts, Time::from_millis(4_000)), Time::from_millis(2_000));
+        assert_eq!(map_time(&cuts, Time::from_millis(1_700)), Time::from_millis(1_000));
+        assert_eq!(map_time(&cuts, Time::from_millis(1_000)), Time::from_millis(1_000));
+        assert_eq!(map_time(&cuts, Time::from_millis(3_000)), Time::from_millis(1_000));
+        assert_eq!(map_time(&cuts, Time::from_millis(7_000)), Time::from_millis(4_000));
+    }
+
+    #[test]
+    fn untouched_after_shift() {
+        let mut p = project();
+        ripple_delete(&mut p, &[(Time::from_millis(0), Time::from_millis(1_000))]);
+        let video = &p.tracks[0].items;
+        assert_eq!(spans(video), vec![("v", Time::from_millis(0), Time::from_millis(9_000))]);
+        assert_eq!(
+            video[0].content,
+            Content::Video { audio_source: None, media: "m".into(), src_in: Time::from_millis(101_000), audio: None, look: Look::default(), speed: Default::default(), }
+        );
+    }
+}

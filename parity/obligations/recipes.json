@@ -1,0 +1,561 @@
+[
+  {
+    "id": "cli.recipes.list",
+    "area": "cli",
+    "title": "List local recipes",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "library:recipe/recipe.json",
+        "quote": "Match-Cut SFX Edit"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic catalog interface for the installed and documented local recipes."
+  },
+  {
+    "id": "cli.recipes.run",
+    "area": "cli",
+    "title": "Compose and install a local recipe",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "dist/library-worker.js project recipe context",
+        "quote": "recipe/RECIPE.md"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::oversized_inputs_do_not_install_an_unusable_recipe"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic catalog interface for the installed and documented local recipes."
+  },
+  {
+    "id": "cli.recipes.show",
+    "area": "cli",
+    "title": "Show a local recipe and inputs",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "library:recipe/recipe.json",
+        "quote": "Match-Cut SFX Edit"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic catalog interface for the installed and documented local recipes."
+  },
+  {
+    "id": "mcp.list_recipes",
+    "area": "mcp",
+    "title": "List local recipes over MCP",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "library:recipe/recipe.json",
+        "quote": "Match-Cut SFX Edit"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::mcp_reads_lists_and_writes_only_local_outputs"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic catalog interface for the installed and documented local recipes."
+  },
+  {
+    "id": "mcp.read_recipe",
+    "area": "mcp",
+    "title": "read_recipe",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "app:cli.mjs:645357",
+        "quote": "read_recipe"
+      },
+      {
+        "kind": "doc",
+        "ref": "app:cli.mjs:645371",
+        "quote": "Read a file of the recipe a project was started from"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::mcp_reads_lists_and_writes_only_local_outputs"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_recipe::mcp_recipe_round_trip_reads_text_listing_and_image_and_protects_inputs"
+      }
+    ],
+    "status": "verified",
+    "notes": "Reads exact brief and output text, lists the installed kit, and decodes the MCP JPEG to its expected dimensions and source color."
+  },
+  {
+    "id": "mcp.write_recipe",
+    "area": "mcp",
+    "title": "write_recipe",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "app:cli.mjs:646081",
+        "quote": "write_recipe"
+      },
+      {
+        "kind": "doc",
+        "ref": "app:cli.mjs:646096",
+        "quote": "Write the file a project's recipe/RECIPE.md tells you to write"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::mcp_reads_lists_and_writes_only_local_outputs"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_recipe::mcp_recipe_round_trip_reads_text_listing_and_image_and_protects_inputs"
+      }
+    ],
+    "status": "verified",
+    "notes": "Reads back exact bytes after a whole-file replacement with shorter JSON. Rejects malformed data, kit and input overwrites, and traversal without modifying existing files."
+  },
+  {
+    "id": "recipe.grade.black-and-white",
+    "area": "recipe",
+    "title": "Black and white",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:7673",
+        "quote": "Black and white"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.bleach-bypass",
+    "area": "recipe",
+    "title": "Bleach bypass",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:7200",
+        "quote": "Bleach bypass"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.brighter-darker",
+    "area": "recipe",
+    "title": "Brighter / darker",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:5783",
+        "quote": "Brighter / darker"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.cooler",
+    "area": "recipe",
+    "title": "Cooler",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:5546",
+        "quote": "Cooler"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.day-for-night",
+    "area": "recipe",
+    "title": "Day for night",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:7908",
+        "quote": "Day for night"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.film",
+    "area": "recipe",
+    "title": "Film",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:8149",
+        "quote": "Film"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.golden-hour",
+    "area": "recipe",
+    "title": "Golden hour",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:6728",
+        "quote": "Golden hour"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.moody",
+    "area": "recipe",
+    "title": "Moody",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:6491",
+        "quote": "Moody"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.more-contrast",
+    "area": "recipe",
+    "title": "More contrast",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:6021",
+        "quote": "More contrast"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.more-vivid-muted",
+    "area": "recipe",
+    "title": "More vivid / muted",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:7435",
+        "quote": "More vivid / muted"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.softer-faded",
+    "area": "recipe",
+    "title": "Softer, faded",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:6256",
+        "quote": "Softer, faded"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.teal-and-orange",
+    "area": "recipe",
+    "title": "Teal and orange",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:6965",
+        "quote": "Teal and orange"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.grade.warmer",
+    "area": "recipe",
+    "title": "Warmer",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/color-grading.md:5309",
+        "quote": "Warmer"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.match-cut-sfx-edit",
+    "area": "recipe",
+    "title": "Match-Cut SFX Edit",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "library:recipe/recipe.json@sha256=5ab2aac6855cd869250deb222f0ff34c648694a9e8c227927fd5f487b548265c:13",
+        "quote": "Match-Cut SFX Edit"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      },
+      {
+        "kind": "golden",
+        "id": "cargo:plastic-cli::parity_tsx_render::match_cut_kit_renders_cuts_music_break_and_black_tail"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-core::r1_render_match_cut::r1_render_match_cut_places_cues_framing_speech_and_black_tail"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-core::r1_render_match_cut::r1_render_match_cut_refuses_repeat_shots_and_impossible_source_handles"
+      }
+    ],
+    "status": "verified",
+    "notes": "Core builds an editable TSX draft from inspected shot and sound choices. It checks source handles and adjacent clips, aligns contact and SFX, and places captions, film look, music break and black tail. C1 can expose match_cut::build_source in crates/plastic-cli/src/recipes.rs for reviewed selections. Source motion matching remains a human or agent judgment."
+  },
+  {
+    "id": "recipe.scene.interior",
+    "area": "recipe",
+    "title": "Interior",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/3d-scene-templates.md:14033",
+        "quote": "Interior"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.scene.night-city",
+    "area": "recipe",
+    "title": "Night city",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/3d-scene-templates.md:22149",
+        "quote": "Night city"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.scene.outdoor-golden-hour",
+    "area": "recipe",
+    "title": "Outdoor golden hour",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/3d-scene-templates.md:4412",
+        "quote": "Outdoor golden hour"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.scene.space",
+    "area": "recipe",
+    "title": "Space",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/3d-scene-templates.md:27313",
+        "quote": "Space"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  },
+  {
+    "id": "recipe.scene.studio-product",
+    "area": "recipe",
+    "title": "Studio product",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/3d-scene-templates.md:359",
+        "quote": "Studio product"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/recipes.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::recipes::tests::every_local_recipe_composes_a_prompt_and_installs_its_kit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks local catalog composition and kit installation, not agent edits or rendered results."
+  }
+]

@@ -1,0 +1,347 @@
+//! Inspector controls for speed (interpolation, freeze frames, ramps) and audio effects.
+
+use super::*;
+use crate::chrome::{flex_row, meta_text};
+use crate::fx_inspector::{Action, Root, effect_action, field, label_cell, note_row, targets};
+use crate::theme as t;
+use gpui::Div;
+use plastic_core::fx::{Band, BandKind, DeEss, Duck, Interpolation};
+use plastic_core::model::{Content, Item, Speed};
+use plastic_core::time::Time;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// Editor-only: how long the next freeze frame holds. Not saved.
+pub(crate) struct State {
+    pub(crate) hold: f64,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { hold: 1. }
+    }
+}
+
+pub(crate) const HOLD: &[&str] = &["editor", "freezeHold"];
+
+/// The hold length when `path` is the freeze-hold field.
+pub(crate) fn hold_value(path: &[&str], set: &Value) -> Option<f64> {
+    if path != HOLD { return None; }
+    set["editor"]["freezeHold"].as_f64()
+}
+
+pub(crate) fn speed_of(item: &Item) -> Option<&Speed> {
+    match &item.content {
+        Content::Video { speed, .. } | Content::Audio { speed, .. } => Some(speed),
+        _ => None,
+    }
+}
+
+fn slowed(speed: &Speed) -> bool {
+    speed.rate < 1. || speed.ramp.is_some_and(|keys| keys.as_slice().iter().any(|key| key.value < 1.))
+}
+
+/// Interpolation on every selected slowed video, as one undo step.
+pub(crate) fn interpolation_edit(project: &Project, selection: &BTreeSet<String>, primary: &str, value: Interpolation) -> Op {
+    let ops = targets(project, selection, primary)
+        .filter(|item| matches!(item.content, Content::Video { .. }))
+        .filter(|item| speed_of(item).is_some_and(|speed| slowed(speed) && speed.interpolation != value))
+        .map(|item| Op::Patch { item: item.id.clone(), set: json!({"speed": {"interpolation": value}}) })
+        .collect();
+    Op::Batch { ops }
+}
+
+/// Removes the speed ramp of every selected clip. The clip keeps its length and plays at the mean rate.
+pub(crate) fn clear_ramp_edit(project: &Project, selection: &BTreeSet<String>, primary: &str) -> Op {
+    let ops = targets(project, selection, primary).filter_map(|item| {
+        let speed = speed_of(item).filter(|speed| speed.ramp.is_some())?;
+        let mut set = json!({"speed": {"ramp": null}});
+        if speed.rate >= 1. && !speed.interpolation.is_nearest() {
+            set["speed"]["interpolation"] = json!(Interpolation::Nearest);
+        }
+        Some(Op::Patch { item: item.id.clone(), set })
+    }).collect();
+    Op::Batch { ops }
+}
+
+/// Holds the frame at timeline `at` for `hold` on every selected clip under it, as one undo step.
+pub(crate) fn freeze_edit(project: &Project, selection: &BTreeSet<String>, primary: &str, at: Time, hold: Time) -> Option<Op> {
+    let ops: Vec<Op> = targets(project, selection, primary)
+        .filter(|item| speed_of(item).is_some() && item.start < at && at < item.end)
+        .map(|item| Op::Freeze { item: item.id.clone(), at, hold })
+        .collect();
+    (!ops.is_empty()).then_some(Op::Batch { ops })
+}
+
+/// A hold of whole frames, at least one.
+fn hold_time(seconds: f64, fps: u32) -> Time {
+    Time::of_frame((seconds * f64::from(fps)).round().max(1.) as u64, fps)
+}
+
+const KINDS: [(BandKind, &str, &str); 5] = [
+    (BandKind::HighPass, "highPass", "High-pass"),
+    (BandKind::LowShelf, "lowShelf", "Low shelf"),
+    (BandKind::Peak, "peak", "Peak"),
+    (BandKind::HighShelf, "highShelf", "High shelf"),
+    (BandKind::LowPass, "lowPass", "Low-pass"),
+];
+const BANDS: [&str; 4] = ["Band 1", "Band 2", "Band 3", "Band 4"];
+const BAND_IDS: [[&str; 5]; 4] = [
+    ["fx_eq_0_kind", "fx_eq_0_remove", "fx_eq_0_freq", "fx_eq_0_gain", "fx_eq_0_q"],
+    ["fx_eq_1_kind", "fx_eq_1_remove", "fx_eq_1_freq", "fx_eq_1_gain", "fx_eq_1_q"],
+    ["fx_eq_2_kind", "fx_eq_2_remove", "fx_eq_2_freq", "fx_eq_2_gain", "fx_eq_2_q"],
+    ["fx_eq_3_kind", "fx_eq_3_remove", "fx_eq_3_freq", "fx_eq_3_gain", "fx_eq_3_q"],
+];
+const BAND_PATHS: [[&[&str]; 4]; 4] = [
+    [&["sound", "fx", "eq", "0", "kind"], &["sound", "fx", "eq", "0", "freq"], &["sound", "fx", "eq", "0", "gainDb"], &["sound", "fx", "eq", "0", "q"]],
+    [&["sound", "fx", "eq", "1", "kind"], &["sound", "fx", "eq", "1", "freq"], &["sound", "fx", "eq", "1", "gainDb"], &["sound", "fx", "eq", "1", "q"]],
+    [&["sound", "fx", "eq", "2", "kind"], &["sound", "fx", "eq", "2", "freq"], &["sound", "fx", "eq", "2", "gainDb"], &["sound", "fx", "eq", "2", "q"]],
+    [&["sound", "fx", "eq", "3", "kind"], &["sound", "fx", "eq", "3", "freq"], &["sound", "fx", "eq", "3", "gainDb"], &["sound", "fx", "eq", "3", "q"]],
+];
+
+fn band(kind: BandKind, freq: f64) -> Value {
+    let q = if kind == BandKind::Peak { 1. } else { std::f64::consts::FRAC_1_SQRT_2 };
+    json!(Band { kind, freq, gain_db: 0., q })
+}
+
+/// EQ on starts with a high-pass at 80 Hz; off clears every band.
+pub(crate) fn eq_toggle(current: &Value, on: bool) -> Option<Value> {
+    let active = current.as_array().is_some_and(|bands| !bands.is_empty());
+    (active != on).then(|| if on { json!([band(BandKind::HighPass, 80.)]) } else { json!([]) })
+}
+
+pub(crate) fn eq_add(current: &Value) -> Option<Value> {
+    let mut bands = current.as_array().cloned().unwrap_or_default();
+    (bands.len() < 4).then(|| {
+        bands.push(band(BandKind::Peak, 1000.));
+        Value::Array(bands)
+    })
+}
+
+pub(crate) fn eq_remove(current: &Value, index: usize) -> Option<Value> {
+    let mut bands = current.as_array()?.clone();
+    (index < bands.len()).then(|| {
+        bands.remove(index);
+        Value::Array(bands)
+    })
+}
+
+fn default_sound(effect: &str) -> Value {
+    match effect {
+        "deEsser" => json!(DeEss { amount: 0.5, freq: 6500. }),
+        _ => json!(Duck { amount_db: -12., threshold_db: -35., attack: 0.15, release: 0.4 }),
+    }
+}
+
+/// A step that changes the second significant digit, so 80 Hz moves by 1 and 6500 Hz by 100.
+fn frequency_step(freq: f64) -> f64 {
+    10f64.powf(freq.max(10.).log10().floor() - 1.)
+}
+
+impl Preview {
+    fn freeze_at_playhead(&mut self) {
+        let Some(primary) = self.selected.clone() else { return };
+        let at = self.playhead();
+        let hold = hold_time(self.fx.hold, self.project.canvas.fps);
+        match freeze_edit(&self.project, &self.selection, &primary, at, hold) {
+            Some(op) => self.edit_with_selection(op, true),
+            None => self.note = Some("Move the playhead inside the clip to freeze a frame.".into()),
+        }
+    }
+
+    /// The Clip tab's Speed section, for video and audio clips.
+    pub(crate) fn speed_section(&self, item: &Item, cx: &mut Context<Self>) -> Option<Div> {
+        let speed = *speed_of(item)?;
+        let disabled = self.fx_disabled(item);
+        let mono = self.chrome.fonts.mono.clone();
+        let rate = format!("{:.2}×{}", speed.rate, if speed.ramp.is_some() { " average" } else { "" });
+        let mut section = crate::panels::section("Speed").child(self.chrome.measured.mark("fx_speed"))
+            .child(flex_row().h(px(24.)).justify_between().child(meta_text("Rate")).child(crate::chrome::number(&mono, 140., rate)));
+        // Interpolation makes frames between source frames, so only a slowed video has it.
+        if matches!(item.content, Content::Video { .. }) && slowed(&speed) {
+            let choice = |id: &'static str, name: &'static str, value: Interpolation| {
+                (id, name, speed.interpolation == value, op_action(move |p, s, primary| interpolation_edit(p, s, primary, value)))
+            };
+            section = section.child(self.choice_row(Some("Interpolate"), vec![
+                choice("fx_speed_nearest", "Nearest", Interpolation::Nearest),
+                choice("fx_speed_blend", "Blend", Interpolation::Blend),
+                choice("fx_speed_flow", "Flow", Interpolation::Flow),
+            ], disabled, cx));
+        }
+        if let Some(keys) = speed.ramp {
+            let rates = keys.as_slice().iter().map(|key| key.value);
+            let (low, high) = rates.fold((f32::MAX, f32::MIN), |(low, high), rate| (low.min(rate), high.max(rate)));
+            section = section.child(note_row("Ramp", format!("{} keys, {low:.2}× to {high:.2}×. Edit the curve in TSX or with plastic retime.", keys.as_slice().len())))
+                .child({
+                    let clear = op_action(clear_ramp_edit);
+                    self.stabilize_button("fx_speed_clear_ramp", "Clear ramp", false, disabled, cx, move |this| clear(this))
+                });
+        }
+        let hold = field("Hold", self.fx.hold, 0.25, 0.05, 30., HOLD);
+        let inside = item.start < self.playhead() && self.playhead() < item.end;
+        section = section.child(self.numeric_row(item, hold, "fx_speed_hold", false, cx))
+            .child(self.stabilize_button("fx_speed_freeze", "Freeze frame at playhead", false, disabled || !inside, cx,
+                Preview::freeze_at_playhead)
+                .tooltip(t::tip("Hold the frame under the playhead. The clip keeps its length.")));
+        Some(section)
+    }
+
+    /// The Clip tab's audio effects, for clips with sound.
+    pub(crate) fn audio_fx_section(&self, item: &Item, cx: &mut Context<Self>) -> Option<Div> {
+        let (_, _, gain, _) = item.content.sound()?;
+        let fx = gain.fx;
+        let disabled = self.fx_disabled(item);
+        let eq_on = !fx.eq.is_empty();
+        let mut section = crate::panels::section("Audio effects")
+            .child(self.numeric_row(item, field("Pan", fx.pan, 0.05, -1., 1., &["sound", "fx", "pan"]), "fx_pan", true, cx))
+            .child(self.chip_row(vec![
+                ("fx_eq", "EQ", eq_on, None, effect_action(Root::Sound, "eq", move |_, current| eq_toggle(current, !eq_on))),
+                ("fx_de_esser", "De-esser", fx.de_esser.is_some(), None, sound_toggle("deEsser", fx.de_esser.is_none())),
+                ("fx_duck", "Duck under speech", fx.duck.is_some(), None, sound_toggle("duck", fx.duck.is_none())),
+            ], disabled, cx));
+        for (n, band) in fx.eq.as_slice().iter().enumerate() {
+            let [kind_id, remove_id, freq_id, gain_id, q_id] = BAND_IDS[n];
+            let [kind_path, freq_path, gain_path, q_path] = BAND_PATHS[n];
+            let at = KINDS.iter().position(|(kind, ..)| *kind == band.kind).unwrap_or(2);
+            let next = nested(kind_path, json!(KINDS[(at + 1) % KINDS.len()].1));
+            section = section.child(flex_row().min_h(px(32.)).gap(px(t::MD)).child(label_cell(BANDS[n]))
+                .child(self.stabilize_button(kind_id, format!("{} ›", KINDS[at].2), false, disabled, cx, move |this| {
+                    if let Some(primary) = this.selected.clone() {
+                        this.edit_inspector_property(&primary, kind_path, next.clone());
+                    }
+                }).tooltip(t::tip("Change the filter type")))
+                .child({
+                    let remove = effect_action(Root::Sound, "eq", move |_, current| eq_remove(current, n));
+                    self.stabilize_button(remove_id, "Remove", false, disabled, cx, move |this| remove(this))
+                }));
+            section = section.child(self.numeric_row(item, field("Frequency", band.freq, frequency_step(band.freq), 20., 20000., freq_path), freq_id, false, cx));
+            if !matches!(band.kind, BandKind::HighPass | BandKind::LowPass) {
+                section = section.child(self.numeric_row(item, field("Band gain", band.gain_db, 0.5, -24., 24., gain_path), gain_id, false, cx));
+            }
+            section = section.child(self.numeric_row(item, field("Q", band.q, 0.1, 0.1, 10., q_path), q_id, false, cx));
+        }
+        if eq_on && fx.eq.as_slice().len() < 4 {
+            let add = effect_action(Root::Sound, "eq", |_, current| eq_add(current));
+            section = section.child(self.stabilize_button("fx_eq_add", "Add band", false, disabled, cx, move |this| add(this)));
+        }
+        if let Some(de_ess) = fx.de_esser {
+            section = section
+                .child(self.numeric_row(item, field("De-ess", de_ess.amount, 0.05, 0., 1., &["sound", "fx", "deEsser", "amount"]), "fx_de_ess_amount", true, cx))
+                .child(self.numeric_row(item, field("Frequency", de_ess.freq, frequency_step(de_ess.freq), 1000., 16000., &["sound", "fx", "deEsser", "freq"]), "fx_de_ess_freq", false, cx));
+        }
+        if let Some(duck) = fx.duck {
+            section = section
+                .child(self.numeric_row(item, field("Duck by", duck.amount_db, 1., -40., 0., &["sound", "fx", "duck", "amountDb"]), "fx_duck_amount", false, cx))
+                .child(self.numeric_row(item, field("Threshold", duck.threshold_db, 1., -70., 0., &["sound", "fx", "duck", "thresholdDb"]), "fx_duck_threshold", false, cx))
+                .child(self.numeric_row(item, field("Attack", duck.attack, 0.05, 0., 2., &["sound", "fx", "duck", "attack"]), "fx_duck_attack", false, cx))
+                .child(self.numeric_row(item, field("Release", duck.release, 0.05, 0., 5., &["sound", "fx", "duck", "release"]), "fx_duck_release", false, cx));
+        }
+        if let Some(keys) = fx.volume_keyframes {
+            section = section.child(note_row("Volume keys", format!("{} keys replace the volume. Edit them in TSX or with plastic audio fx.", keys.as_slice().len())));
+        }
+        Some(section)
+    }
+}
+
+fn op_action(f: impl Fn(&Project, &BTreeSet<String>, &str) -> Op + 'static) -> Action {
+    Rc::new(move |this: &mut Preview| {
+        let Some(primary) = this.selected.clone() else { return };
+        let op = f(&this.project, &this.selection, &primary);
+        this.edit_with_selection(op, true);
+    })
+}
+
+fn sound_toggle(effect: &'static str, on: bool) -> Action {
+    effect_action(Root::Sound, effect, move |_, current| crate::fx_inspector::toggle(current, on.then(|| default_sound(effect)).as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx_inspector::tests::{commit, project, select};
+    use crate::fx_inspector::{effect_map, field_edit, toggle};
+    use plastic_core::ops;
+
+    fn sound(project: &Project, id: &str) -> Value {
+        let (t, i) = ops::find(project, id).unwrap();
+        crate::fx_inspector::fx_json(&project.tracks[t].items[i], Root::Sound).unwrap().1
+    }
+
+    fn speed(project: &Project, id: &str) -> Value {
+        let (t, i) = ops::find(project, id).unwrap();
+        json!(speed_of(&project.tracks[t].items[i]).unwrap())
+    }
+
+    fn secs(s: f64) -> Time { Time::from_secs_ms(s) }
+
+    #[test]
+    fn pan_and_eq_bands_write_audio_fx() {
+        let base = project();
+        let pan = field("Pan", 0., 0.05, -1., 1., &["sound", "fx", "pan"]);
+        let panned = commit(&base, &field_edit(&base, &select(&["a", "b"]), "a", pan.path, &pan.patch(pan.offset(-6.))));
+        assert_eq!((sound(&panned, "a"), sound(&panned, "b")), (json!({"pan": -0.3}), json!({"pan": -0.3})));
+        let eq = commit(&panned, &effect_map(&panned, &select(&["a"]), "a", Root::Sound, "eq", |c| eq_toggle(c, true)));
+        let added = commit(&eq, &effect_map(&eq, &select(&["a"]), "a", Root::Sound, "eq", eq_add));
+        assert_eq!(sound(&added, "a")["eq"], json!([
+            {"kind": "highPass", "freq": 80.0, "gainDb": 0.0, "q": std::f64::consts::FRAC_1_SQRT_2},
+            {"kind": "peak", "freq": 1000.0, "gainDb": 0.0, "q": 1.0},
+        ]));
+        let freq = field("Frequency", 1000., frequency_step(1000.), 20., 20000., BAND_PATHS[1][1]);
+        let tuned = commit(&added, &field_edit(&added, &select(&["a"]), "a", freq.path, &freq.patch(freq.offset(5.))));
+        let gain = field("Band gain", 0., 0.5, -24., 24., BAND_PATHS[1][2]);
+        let boosted = commit(&tuned, &field_edit(&tuned, &select(&["a"]), "a", gain.path, &gain.patch(gain.offset(6.))));
+        let shelf = commit(&boosted, &field_edit(&boosted, &select(&["a"]), "a", BAND_PATHS[1][0],
+            &nested(BAND_PATHS[1][0], json!("highShelf"))));
+        assert_eq!(sound(&shelf, "a")["eq"][1], json!({"kind": "highShelf", "freq": 1500.0, "gainDb": 3.0, "q": 1.0}));
+        assert_eq!(field_edit(&shelf, &select(&["a", "b"]), "a", freq.path, &freq.patch(2000.)),
+            Op::Batch { ops: vec![Op::Patch { item: "a".into(), set: json!({"audio": {"fx": {"eq": [
+                {"kind": "highPass", "freq": 80.0, "gainDb": 0.0, "q": std::f64::consts::FRAC_1_SQRT_2},
+                {"kind": "highShelf", "freq": 2000.0, "gainDb": 3.0, "q": 1.0},
+            ]}}}) }] }, "b has no second band");
+        let removed = commit(&shelf, &effect_map(&shelf, &select(&["a"]), "a", Root::Sound, "eq", |c| eq_remove(c, 0)));
+        assert_eq!(sound(&removed, "a")["eq"], json!([{"kind": "highShelf", "freq": 1500.0, "gainDb": 3.0, "q": 1.0}]));
+        let off = commit(&removed, &effect_map(&removed, &select(&["a"]), "a", Root::Sound, "eq", |c| eq_toggle(c, false)));
+        assert_eq!(sound(&off, "a"), json!({"pan": -0.3}));
+        assert_eq!(frequency_step(80.), 1.);
+        assert_eq!(frequency_step(6500.), 100.);
+    }
+
+    #[test]
+    fn de_esser_and_duck_write_audio_fx() {
+        let base = project();
+        let ducked = commit(&base, &effect_map(&base, &select(&["a", "b"]), "a", Root::Sound, "duck",
+            |c| toggle(c, Some(&default_sound("duck")))));
+        assert_eq!(sound(&ducked, "b"), json!({"duck": {"amountDb": -12.0, "thresholdDb": -35.0, "attack": 0.15, "release": 0.4}}));
+        let amount = field("Duck by", -12., 1., -40., 0., &["sound", "fx", "duck", "amountDb"]);
+        let deeper = commit(&ducked, &field_edit(&ducked, &select(&["a"]), "a", amount.path, &amount.patch(amount.offset(-3.))));
+        assert_eq!(sound(&deeper, "a")["duck"]["amountDb"], json!(-15.0));
+        let de_ess = commit(&deeper, &effect_map(&deeper, &select(&["a"]), "a", Root::Sound, "deEsser",
+            |c| toggle(c, Some(&default_sound("deEsser")))));
+        let more = field("De-ess", 0.5, 0.05, 0., 1., &["sound", "fx", "deEsser", "amount"]);
+        let stronger = commit(&de_ess, &field_edit(&de_ess, &select(&["a"]), "a", more.path, &more.patch(more.parse("70%").unwrap())));
+        assert_eq!(sound(&stronger, "a"), json!({"deEsser": {"amount": 0.7, "freq": 6500.0},
+            "duck": {"amountDb": -15.0, "thresholdDb": -35.0, "attack": 0.15, "release": 0.4}}));
+        let off = commit(&stronger, &effect_map(&stronger, &select(&["a", "b"]), "a", Root::Sound, "duck", |c| toggle(c, None)));
+        assert_eq!((sound(&off, "a"), sound(&off, "b")), (json!({"deEsser": {"amount": 0.7, "freq": 6500.0}}), json!({})));
+    }
+
+    #[test]
+    fn freeze_interpolation_and_clear_ramp_write_speed() {
+        let base = project();
+        assert!(freeze_edit(&base, &select(&["a"]), "a", Time::ZERO, secs(0.5)).is_none(), "the playhead must be inside the clip");
+        let frozen = commit(&base, &freeze_edit(&base, &select(&["a", "b"]), "a", secs(0.5), hold_time(0.5, 30)).unwrap());
+        assert_eq!(speed(&frozen, "a"), json!({"rate": 0.5, "reverse": false, "source_end": secs(0.5),
+            "ramp": [{"time": 0, "value": 1.0}, {"time": secs(0.5), "value": 1.0}, {"time": secs(0.5), "value": 0.0},
+                {"time": secs(1.0), "value": 0.0}, {"time": secs(1.0), "value": 1.0}]}));
+        assert_eq!(speed(&frozen, "b"), speed(&base, "b"), "b is not under the playhead");
+        let blended = commit(&frozen, &interpolation_edit(&frozen, &select(&["a", "b"]), "a", Interpolation::Blend));
+        assert_eq!(speed(&blended, "a")["interpolation"], json!("blend"));
+        assert_eq!(speed(&blended, "b"), speed(&base, "b"), "interpolation applies to slowed clips only");
+        let cleared = commit(&blended, &clear_ramp_edit(&blended, &select(&["a"]), "a"));
+        assert_eq!(speed(&cleared, "a"), json!({"rate": 0.5, "reverse": false, "source_end": secs(0.5), "interpolation": "blend"}));
+        assert_eq!(hold_value(HOLD, &nested(HOLD, json!(2.5))), Some(2.5));
+        assert_eq!(hold_value(&["look", "opacity"], &json!({"look": {"opacity": 1}})), None);
+        assert_eq!(hold_time(0.01, 30), Time::of_frame(1, 30));
+    }
+}

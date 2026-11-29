@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Plastic parity obligations in one area",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id", "area", "title", "reference_evidence", "plastic_owner", "verifiers", "status", "notes"],
+    "properties": {
+      "id": { "type": "string", "minLength": 1 },
+      "area": { "type": "string", "minLength": 1 },
+      "title": { "type": "string", "minLength": 1 },
+      "reference_evidence": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref", "quote"],
+          "properties": {
+            "kind": { "enum": ["asset", "doc", "flag", "mcp-tool", "tsx-attr", "ui-string", "ipc-channel", "code"] },
+            "ref": { "type": "string", "minLength": 1 },
+            "quote": { "type": "string", "minLength": 1, "maxLength": 160 }
+          }
+        }
+      },
+      "plastic_owner": { "type": "string", "minLength": 1 },
+      "verifiers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "id"],
+          "properties": {
+            "kind": { "enum": ["contract", "golden", "workflow", "unit"] },
+            "id": { "type": "string", "minLength": 1 },
+            "cmd": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "status": { "enum": ["open", "partial", "verified", "excluded", "deliberate"] },
+      "notes": { "type": "string" }
+    }
+  }
+}

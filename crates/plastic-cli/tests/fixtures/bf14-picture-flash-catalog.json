@@ -1,0 +1,529 @@
+{
+  "provenance": "Sanitized values transcribed from the BF14 user clip-list evidence. Missing neighbors and PCM are synthesized by the integration test; no project path or speech words are stored here.",
+  "synthetic_neighbor_seconds": 0.31,
+  "contiguous_pairs": [
+    {"left": "item-36252-17", "right": "item-44566-3", "source_boundary": 356.36510399943313},
+    {"left": "item-36252-39", "right": "item-44566-5", "source_boundary": 717.7479369997166},
+    {"left": "item-36252-99~3", "right": "item-44566-9", "source_boundary": 1513.42475},
+    {"left": "item-36252-113", "right": "item-44566-11", "source_boundary": 1758.321666000567},
+    {"left": "item-36252-117", "right": "item-44566-12", "source_boundary": 1857.571666000567},
+    {"left": "item-36252-143", "right": "item-44566-18", "source_boundary": 2467.542436000567}
+  ],
+  "expected_silent_ripple_seconds": 4.232718001700663,
+  "silent_slivers": [
+    {
+      "id": "item-36252-0",
+      "timeline_start": 0,
+      "timeline_end": 0.08,
+      "source_in": 125.22,
+      "source_out": 125.3,
+      "rms_db": -70.2,
+      "peak20ms_db": -70
+    },
+    {
+      "id": "item-44566-1",
+      "timeline_start": 22.43,
+      "timeline_end": 22.495896000566894,
+      "source_in": 202.8941039994331,
+      "source_out": 202.96,
+      "rms_db": -52.7,
+      "peak20ms_db": -48.4
+    },
+    {
+      "id": "item-36252-12",
+      "timeline_start": 39.70689600056689,
+      "timeline_end": 39.78289600056689,
+      "source_in": 273.776,
+      "source_out": 273.852,
+      "rms_db": -64.3,
+      "peak20ms_db": -63
+    },
+    {
+      "id": "item-36252-13~2",
+      "timeline_start": 44.922,
+      "timeline_end": 44.98789600056689,
+      "source_in": 289.0071039994331,
+      "source_out": 289.073,
+      "rms_db": -66,
+      "peak20ms_db": -64.3
+    },
+    {
+      "id": "item-36252-17",
+      "timeline_start": 59.73489600056689,
+      "timeline_end": 59.78,
+      "source_in": 356.32,
+      "source_out": 356.36510399943313,
+      "rms_db": -70.5,
+      "peak20ms_db": -70.5
+    },
+    {
+      "id": "item-44566-3",
+      "timeline_start": 59.78,
+      "timeline_end": 59.8118960005669,
+      "source_in": 356.36510399943313,
+      "source_out": 356.397,
+      "rms_db": -70.3,
+      "peak20ms_db": -70
+    },
+    {
+      "id": "item-36252-20",
+      "timeline_start": 67.61789600056689,
+      "timeline_end": 67.6978960005669,
+      "source_in": 372.352,
+      "source_out": 372.432,
+      "rms_db": -58.6,
+      "peak20ms_db": -56.5
+    },
+    {
+      "id": "item-44566-4",
+      "timeline_start": 84.7733,
+      "timeline_end": 84.8171960005669,
+      "source_in": 427.1361039994331,
+      "source_out": 427.18,
+      "rms_db": -53.1,
+      "peak20ms_db": -50.2
+    },
+    {
+      "id": "item-36252-26~3",
+      "timeline_start": 96.680863,
+      "timeline_end": 96.840863,
+      "source_in": 504.11,
+      "source_out": 504.27,
+      "rms_db": -69.9,
+      "peak20ms_db": -68.8
+    },
+    {
+      "id": "item-36252-35",
+      "timeline_start": 123.2998,
+      "timeline_end": 123.441863,
+      "source_in": 652.8789369997165,
+      "source_out": 653.021,
+      "rms_db": -70.1,
+      "peak20ms_db": -69.6
+    },
+    {
+      "id": "item-36252-37~3",
+      "timeline_start": 131.374863,
+      "timeline_end": 131.534863,
+      "source_in": 682.725,
+      "source_out": 682.885,
+      "rms_db": -68.8,
+      "peak20ms_db": -67
+    },
+    {
+      "id": "item-36252-38",
+      "timeline_start": 132.929864,
+      "timeline_end": 133.009864,
+      "source_in": 687.477,
+      "source_out": 687.557,
+      "rms_db": -57.5,
+      "peak20ms_db": -54.7
+    },
+    {
+      "id": "item-36252-39",
+      "timeline_start": 138.891863,
+      "timeline_end": 138.9398,
+      "source_in": 717.7,
+      "source_out": 717.7479369997166,
+      "rms_db": -69.8,
+      "peak20ms_db": -68.1
+    },
+    {
+      "id": "item-44566-5",
+      "timeline_start": 138.9398,
+      "timeline_end": 138.968863,
+      "source_in": 717.7479369997166,
+      "source_out": 717.777,
+      "rms_db": -71.6,
+      "peak20ms_db": -71.9
+    },
+    {
+      "id": "item-36252-48~3",
+      "timeline_start": 164.352172,
+      "timeline_end": 164.512172,
+      "source_in": 799.4950010005668,
+      "source_out": 799.6550010005669,
+      "rms_db": -67.9,
+      "peak20ms_db": -65.4
+    },
+    {
+      "id": "item-36252-61",
+      "timeline_start": 202.873737,
+      "timeline_end": 202.948737,
+      "source_in": 945.01,
+      "source_out": 945.085,
+      "rms_db": -56.8,
+      "peak20ms_db": -53
+    },
+    {
+      "id": "item-36252-61~3",
+      "timeline_start": 205.646737,
+      "timeline_end": 205.806737,
+      "source_in": 947.783,
+      "source_out": 947.943,
+      "rms_db": -64.4,
+      "peak20ms_db": -61.2
+    },
+    {
+      "id": "item-36252-64",
+      "timeline_start": 215.623737,
+      "timeline_end": 215.793737,
+      "source_in": 972.899,
+      "source_out": 973.069,
+      "rms_db": -65.2,
+      "peak20ms_db": -63
+    },
+    {
+      "id": "item-36252-71~2",
+      "timeline_start": 248.546071,
+      "timeline_end": 248.707071,
+      "source_in": 1075.923,
+      "source_out": 1076.084,
+      "rms_db": -68.3,
+      "peak20ms_db": -66.9
+    },
+    {
+      "id": "item-36252-81~3",
+      "timeline_start": 290.165437,
+      "timeline_end": 290.262854,
+      "source_in": 1259.7935830002834,
+      "source_out": 1259.891,
+      "rms_db": -69,
+      "peak20ms_db": -67.9
+    },
+    {
+      "id": "item-36252-85",
+      "timeline_start": 308.008854,
+      "timeline_end": 308.152854,
+      "source_in": 1312.476,
+      "source_out": 1312.62,
+      "rms_db": -53.3,
+      "peak20ms_db": -47.9
+    },
+    {
+      "id": "item-36252-88",
+      "timeline_start": 321.991854,
+      "timeline_end": 322.022999,
+      "source_in": 1341.4,
+      "source_out": 1341.431145,
+      "rms_db": -70.6,
+      "peak20ms_db": -71.4
+    },
+    {
+      "id": "item-36252-89",
+      "timeline_start": 331.140854,
+      "timeline_end": 331.212999,
+      "source_in": 1358.39,
+      "source_out": 1358.462145,
+      "rms_db": -67,
+      "peak20ms_db": -67.8
+    },
+    {
+      "id": "item-36252-99~3",
+      "timeline_start": 385.712949,
+      "timeline_end": 385.749699,
+      "source_in": 1513.388,
+      "source_out": 1513.42475,
+      "rms_db": -69.4,
+      "peak20ms_db": -69.5
+    },
+    {
+      "id": "item-44566-9",
+      "timeline_start": 385.749699,
+      "timeline_end": 385.873949,
+      "source_in": 1513.42475,
+      "source_out": 1513.549,
+      "rms_db": -58.3,
+      "peak20ms_db": -50.8
+    },
+    {
+      "id": "item-36252-107~2",
+      "timeline_start": 419.872137,
+      "timeline_end": 420.014033,
+      "source_in": 1628.379103999433,
+      "source_out": 1628.521,
+      "rms_db": -70.9,
+      "peak20ms_db": -70.4
+    },
+    {
+      "id": "item-36252-108~3",
+      "timeline_start": 425.435033,
+      "timeline_end": 425.596033,
+      "source_in": 1645.361,
+      "source_out": 1645.522,
+      "rms_db": -69.4,
+      "peak20ms_db": -68.1
+    },
+    {
+      "id": "item-36252-111",
+      "timeline_start": 443.445633,
+      "timeline_end": 443.599633,
+      "source_in": 1722.613,
+      "source_out": 1722.767,
+      "rms_db": -69.3,
+      "peak20ms_db": -68.1
+    },
+    {
+      "id": "item-36252-113",
+      "timeline_start": 452.974633,
+      "timeline_end": 453.016299,
+      "source_in": 1758.28,
+      "source_out": 1758.321666000567,
+      "rms_db": -69.6,
+      "peak20ms_db": -69.3
+    },
+    {
+      "id": "item-44566-11",
+      "timeline_start": 453.016299,
+      "timeline_end": 453.052633,
+      "source_in": 1758.321666000567,
+      "source_out": 1758.358,
+      "rms_db": -71,
+      "peak20ms_db": -71.8
+    },
+    {
+      "id": "item-36252-117",
+      "timeline_start": 493.647933,
+      "timeline_end": 493.679599,
+      "source_in": 1857.54,
+      "source_out": 1857.571666000567,
+      "rms_db": -69.8,
+      "peak20ms_db": -70.2
+    },
+    {
+      "id": "item-44566-12",
+      "timeline_start": 493.679599,
+      "timeline_end": 493.724633,
+      "source_in": 1857.571666000567,
+      "source_out": 1857.6167,
+      "rms_db": -71.7,
+      "peak20ms_db": -71.6
+    },
+    {
+      "id": "item-36252-125~7",
+      "timeline_start": 568.259367,
+      "timeline_end": 568.428067,
+      "source_in": 2079.6183,
+      "source_out": 2079.787,
+      "rms_db": -71,
+      "peak20ms_db": -70.5
+    },
+    {
+      "id": "item-36252-128~5",
+      "timeline_start": 584.730171,
+      "timeline_end": 584.781067,
+      "source_in": 2131.593103999433,
+      "source_out": 2131.644,
+      "rms_db": -63.1,
+      "peak20ms_db": -60.3
+    },
+    {
+      "id": "item-36252-129~3",
+      "timeline_start": 598.130067,
+      "timeline_end": 598.358067,
+      "source_in": 2154.054,
+      "source_out": 2154.282,
+      "rms_db": -69.3,
+      "peak20ms_db": -68.1
+    },
+    {
+      "id": "item-44566-16",
+      "timeline_start": 619.986499,
+      "timeline_end": 620.021167,
+      "source_in": 2225.4943319997165,
+      "source_out": 2225.529,
+      "rms_db": -67.9,
+      "peak20ms_db": -67.8
+    },
+    {
+      "id": "item-36252-135",
+      "timeline_start": 622.213167,
+      "timeline_end": 622.298167,
+      "source_in": 2250.004,
+      "source_out": 2250.089,
+      "rms_db": -71,
+      "peak20ms_db": -69.9
+    },
+    {
+      "id": "item-36252-143",
+      "timeline_start": 674.217363,
+      "timeline_end": 674.259799,
+      "source_in": 2467.5,
+      "source_out": 2467.542436000567,
+      "rms_db": -71.8,
+      "peak20ms_db": -71
+    },
+    {
+      "id": "item-44566-18",
+      "timeline_start": 674.259799,
+      "timeline_end": 674.295363,
+      "source_in": 2467.542436000567,
+      "source_out": 2467.578,
+      "rms_db": -69.8,
+      "peak20ms_db": -70.1
+    },
+    {
+      "id": "item-36252-144~4",
+      "timeline_start": 678.036363,
+      "timeline_end": 678.196363,
+      "source_in": 2477.474,
+      "source_out": 2477.634,
+      "rms_db": -69.8,
+      "peak20ms_db": -68.7
+    },
+    {
+      "id": "item-36252-144~8",
+      "timeline_start": 684.985363,
+      "timeline_end": 685.145363,
+      "source_in": 2487.051,
+      "source_out": 2487.211,
+      "rms_db": -69.1,
+      "peak20ms_db": -67.9
+    },
+    {
+      "id": "item-36252-147",
+      "timeline_start": 708.835363,
+      "timeline_end": 708.918763,
+      "source_in": 2549.0236,
+      "source_out": 2549.107,
+      "rms_db": -58.2,
+      "peak20ms_db": -54.6
+    },
+    {
+      "id": "item-36252-150",
+      "timeline_start": 719.422763,
+      "timeline_end": 719.498763,
+      "source_in": 2599.949,
+      "source_out": 2600.025,
+      "rms_db": -58.7,
+      "peak20ms_db": -58.3
+    },
+    {
+      "id": "item-36252-155",
+      "timeline_start": 746.137167,
+      "timeline_end": 746.217167,
+      "source_in": 2713.7,
+      "source_out": 2713.78,
+      "rms_db": -56.3,
+      "peak20ms_db": -53.2
+    },
+    {
+      "id": "item-36252-159",
+      "timeline_start": 775.649167,
+      "timeline_end": 775.726167,
+      "source_in": 2799.908,
+      "source_out": 2799.985,
+      "rms_db": -66,
+      "peak20ms_db": -64.3
+    }
+  ],
+  "keyframe_kept": [
+    {
+      "id": "item-36252-1",
+      "timeline": 4.693
+    },
+    {
+      "id": "item-36252-15",
+      "timeline": 48.095
+    },
+    {
+      "id": "item-36252-26",
+      "timeline": 93.599
+    },
+    {
+      "id": "item-44566-13",
+      "timeline": 501.23
+    },
+    {
+      "id": "item-36252-136~2",
+      "timeline": 626.082
+    }
+  ],
+  "quiet_speech": [
+    {
+      "id": "item-36252-48",
+      "timeline": 159.946,
+      "rms_db": -36.5
+    },
+    {
+      "id": "item-36252-104",
+      "timeline": 399.762,
+      "rms_db": -44.7
+    },
+    {
+      "id": "item-36252-113~10",
+      "timeline": 471.639,
+      "rms_db": -50.2
+    },
+    {
+      "id": "item-36252-119~5",
+      "timeline": 526.351,
+      "rms_db": -35.1
+    },
+    {
+      "id": "item-36252-131~2",
+      "timeline": 607.759,
+      "rms_db": -38.3
+    },
+    {
+      "id": "item-14839-0",
+      "timeline": 607.92,
+      "rms_db": -41.7
+    },
+    {
+      "id": "item-36252-144~3",
+      "timeline": 677.684,
+      "rms_db": -46.5
+    }
+  ],
+  "framing_pops": [
+    {
+      "timeline_start": 44.922,
+      "same_take": true,
+      "duration": 0.066,
+      "from_scale": 1,
+      "to_scale": 1.12,
+      "to_y": 5
+    },
+    {
+      "timeline_start": 622.047,
+      "same_take": true,
+      "duration": 0.085,
+      "from_scale": 1,
+      "to_scale": 1.12,
+      "to_y": 5
+    },
+    {
+      "timeline_start": 775.482,
+      "same_take": true,
+      "duration": 0.077,
+      "from_scale": 1,
+      "to_scale": 1.12,
+      "to_y": 5
+    },
+    {
+      "timeline_start": 84.773,
+      "same_take": false,
+      "duration": 0.044,
+      "from_scale": 1,
+      "to_scale": 1.12,
+      "to_y": 5
+    },
+    {
+      "timeline_start": 619.82,
+      "same_take": false,
+      "duration": 0.035,
+      "from_scale": 1,
+      "to_scale": 1.12,
+      "to_y": 5
+    },
+    {
+      "timeline_start": 775.46,
+      "same_take": false,
+      "duration": 0.023,
+      "from_scale": 1,
+      "to_scale": 1.12,
+      "to_y": 5
+    }
+  ]
+}

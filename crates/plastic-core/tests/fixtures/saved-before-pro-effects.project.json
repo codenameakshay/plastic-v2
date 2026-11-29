@@ -1,0 +1,121 @@
+{
+  "format": "plastic-project",
+  "version": 1,
+  "required_features": [
+    "video-stabilize-v1"
+  ],
+  "project": {
+    "id": "18ec20b3cd170510",
+    "name": "clip",
+    "canvas": {
+      "width": 640,
+      "height": 360,
+      "fps": 30,
+      "sample_rate": 48000
+    },
+    "media": {
+      "source": {
+        "name": "clip.mp4",
+        "path": "/private/tmp/pbase/clip.mp4",
+        "type": "video",
+        "width": 640,
+        "height": 360,
+        "duration": 2822400000,
+        "has_audio": true
+      }
+    },
+    "tracks": [
+      {
+        "id": "Captions",
+        "name": "Captions",
+        "kind": "caption",
+        "visible": true,
+        "muted": false,
+        "items": []
+      },
+      {
+        "id": "Video",
+        "name": "Video",
+        "kind": "video",
+        "visible": true,
+        "muted": false,
+        "items": [
+          {
+            "id": "clip",
+            "name": "clip",
+            "start": 0,
+            "end": 1058400000,
+            "type": "video",
+            "media": "source",
+            "src_in": 0,
+            "audio": {
+              "volume": 80,
+              "fade_in": 705600000
+            },
+            "look": {
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "flip_x": false
+              },
+              "stabilize": {
+                "mode": "smooth",
+                "strength": 0.8,
+                "zoom": "auto"
+              },
+              "crop": {
+                "top": 0.0,
+                "right": 0.0,
+                "bottom": 0.0,
+                "left": 0.0
+              },
+              "radius_px": 0.0,
+              "opacity": 0.5
+            },
+            "speed": {
+              "rate": 1.0,
+              "reverse": false,
+              "source_end": 1058400000
+            }
+          },
+          {
+            "id": "clip~2",
+            "name": "clip",
+            "start": 1058400000,
+            "end": 2822400000,
+            "type": "video",
+            "media": "source",
+            "src_in": 1058400000,
+            "audio": {
+              "volume": 100
+            },
+            "look": {
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "flip_x": false
+              },
+              "crop": {
+                "top": 0.0,
+                "right": 0.0,
+                "bottom": 0.0,
+                "left": 0.0
+              },
+              "radius_px": 0.0,
+              "opacity": 1.0
+            },
+            "speed": {
+              "rate": 2.0,
+              "reverse": false,
+              "source_end": 2822400000
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

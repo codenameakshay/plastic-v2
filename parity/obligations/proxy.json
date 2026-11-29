@@ -1,0 +1,218 @@
+[
+  {
+    "id": "cli.media.add.no-proxy",
+    "area": "cli",
+    "title": "Import without building a playback proxy",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/media.md",
+        "quote": "playback proxy (default 1080p), not the imported file"
+      }
+    ],
+    "plastic_owner": "plastic media add --no-proxy and add_media noProxy",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf1_proxy_import::bf1_no_proxy_skips_encoding_on_cli_and_mcp"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic-specific control for skipping the proxy in the documented import workflow. Pending consolidated parity verification."
+  },
+  {
+    "id": "cli.media.add.proxy-later",
+    "area": "cli",
+    "title": "Queue an import proxy with percent and ETA",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/media.md",
+        "quote": "`--no-wait` prints rows as soon as posters exist and finishes the rest before exiting."
+      }
+    ],
+    "plastic_owner": "plastic media add --proxy-later, media proxy-job and MCP equivalents",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bf1_proxy_import::bf1_proxy_job_exits_import_reports_progress_and_publishes"
+      }
+    ],
+    "status": "verified",
+    "notes": "Unlike the documented import, Plastic can finish after exit. Tests cover detached completion, percent and ETA, and a playable proxy. Pending consolidated parity verification."
+  },
+  {
+    "id": "cli.media.proxy",
+    "area": "cli",
+    "title": "app media proxy",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app media proxy --help",
+        "quote": "Usage: bundle media proxy [options] <project> [media...]"
+      },
+      {
+        "kind": "code",
+        "ref": "crawls/app-commands.txt:566",
+        "quote": "app media proxy"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/proxy_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::proxy_matches_vfr_seeks_and_can_be_rebuilt_removed_or_invalidated"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::export_bytes_are_identical_when_a_proxy_is_present"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::package_and_save_as_copy_relinked_original_without_proxy_cache"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::prune_removes_orphaned_proxies_but_keeps_current_ones"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::prune_counts_abandoned_partial_without_removing_ready_proxy"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::cli2_media_proxy::cli_defaults_skip_direct_play_and_cap_without_inventing_frames"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::cli2_media_proxy::variable_rate_cap_drops_burst_frames_without_filling_gaps"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks the 1080p default, direct-play skip, force, and an above-source cap that keeps all frames. The VFR fixture exceeds the cap in bursts but not on average and verifies that no frames are invented or retimed. Checks also cover preview seeks and export from originals."
+  },
+  {
+    "id": "cli.media.proxy.force",
+    "area": "cli",
+    "title": "app media proxy --force",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app media proxy --help",
+        "quote": "--force"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:586",
+        "quote": "--force"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/proxy_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::proxy_matches_vfr_seeks_and_can_be_rebuilt_removed_or_invalidated"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks resolution switching and force rebuild without changing the original."
+  },
+  {
+    "id": "cli.media.proxy.fps",
+    "area": "cli",
+    "title": "app media proxy --fps",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app media proxy --help",
+        "quote": "--fps <n>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:609",
+        "quote": "--fps"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/proxy_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_media::import_and_rebuild_apply_proxy_frame_rate_without_retiming_original"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::cli2_media_proxy::cli_defaults_skip_direct_play_and_cap_without_inventing_frames"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks proxy frame counts and durations after changing the cap, without inventing frames above the source rate or changing the original."
+  },
+  {
+    "id": "cli.media.proxy.res",
+    "area": "cli",
+    "title": "app media proxy --res",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app media proxy --help",
+        "quote": "--res <size>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:595",
+        "quote": "--res"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/proxy_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::proxy_matches_vfr_seeks_and_can_be_rebuilt_removed_or_invalidated"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks resolution switching and force rebuild without changing the original."
+  },
+  {
+    "id": "mcp.make_proxy",
+    "area": "mcp",
+    "title": "Build a local proxy over MCP",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/media.md",
+        "quote": "app media proxy"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/proxy_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::mcp_builds_a_proxy_and_reports_it_by_media_id"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic MCP entry point for the local proxy workflow; the reference editor reference is a CLI command."
+  },
+  {
+    "id": "mcp.proxy_status",
+    "area": "mcp",
+    "title": "Read local proxy status over MCP",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/media.md",
+        "quote": "app media proxy"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/proxy_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bin/plastic::proxy_cmd::tests::mcp_builds_a_proxy_and_reports_it_by_media_id"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic MCP status reads distinguish absent and ready proxies and do not replace the original."
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "mcp.track_media.point": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"track_media","arguments":{"project":"$project","item":"clip","at":0.5,"point":[0.5,0.5,0.2]},"content":[{"json":{"/frames":72,"/media":"source","/pin/clip":"clip"}}]},
+      {"tool":"track_media","arguments":{"project":"$project","item":"clip","faces":true},"content":[{"json":{"/faces/frames":72,"/faces/mostFaces":0}}]}
+    ]
+  },
+  "mcp.stabilize_media.perspective": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"stabilize_media","arguments":{"project":"$project","media":"source","model":"perspective","rollingShutter":0.5},"content":[{"json":{"/settings/model":"perspective","/settings/rollingShutter":0.5,"/report/models/perspectiveFrames":{"range":[60,72]}}}]}
+    ]
+  }
+}

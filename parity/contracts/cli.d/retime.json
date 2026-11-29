@@ -1,0 +1,12 @@
+{
+  "cli.retime.ramp_freeze": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["retime","$project","clip","--ramp","0:1,1:0.5","--interpolation","blend"],"fields":{"/item":"clip","/speed/interpolation":"blend","/flow_built":0}},
+      {"args":["source","print","$project","--tsx"],"plain":true,"output":"speedInterpolation=\"blend\""},
+      {"args":["retime","$project","clip","--ramp","0:4"],"unchanged":true,"error":"the ramp plays to"},
+      {"args":["freeze","$project","clip","--at","1","--hold","0.5"],"fields":{"/item":"clip"}},
+      {"args":["freeze","$project","clip","--at","9","--hold","0.5"],"unchanged":true,"error":"freeze needs a point strictly inside the clip"}
+    ]
+  }
+}

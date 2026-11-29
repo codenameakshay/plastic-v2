@@ -1,0 +1,10 @@
+{
+  "cli.set.fx": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["set","$project","clip","{\"look\":{\"fx\":{\"denoise\":{\"amount\":0.4}}}}"]},
+      {"args":["source","print","$project","--tsx"],"plain":true,"output":"denoise={{\"amount\":0.4}}"},
+      {"args":["set","$project","clip","{\"look\":{\"fx\":{\"motionBlur\":{\"shutter\":2}}}}"],"error":"motionBlur shutter must be in 0..=1"}
+    ]
+  }
+}

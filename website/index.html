@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>plastic</title>
+  <meta name="description" content="A native video editor for macOS, written in Rust. Agents drive it. Download the latest build.">
+  <meta name="theme-color" content="#0A0A0B">
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@500;600&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/lenis@1.3.26/dist/lenis.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bloom" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="nav">
+    <a class="nav-mark" href="#top">plastic</a>
+    <nav>
+      <a href="#chat">Chat</a>
+      <a href="#agents">Agents</a>
+      <a href="#speed">Speed</a>
+      <a href="#features">Features</a>
+      <a class="pill" href="#download">Download</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- hero -->
+    <section class="hero">
+      <p class="mono reveal">presenting</p>
+      <div class="reveal" style="--d:.15s"><h1 class="wordmark">plastic</h1></div>
+      <p class="mono hero-sub reveal" style="--d:.35s">a native video editor for macOS · written in Rust</p>
+      <div class="hero-cta reveal" style="--d:.5s">
+        <a class="btn" href="#download" data-latest-link>Download for macOS</a>
+        <span class="mono faint" data-latest-label>Apple silicon</span>
+      </div>
+      <div class="shot-wrap reveal" style="--d:.65s" data-hero>
+        <figure class="shot" data-hero-stage>
+          <img src="assets/editor.jpg" width="1920" height="1350" alt="The plastic editor with a 42-minute project open: media library, viewer, inspector and a multi-track timeline.">
+          <span class="spot" data-hl="title" style="left:5%;top:0;width:18%;height:5%"></span>
+          <span class="spot" data-hl="viewer" style="left:20%;top:4%;width:60%;height:61%"></span>
+          <span class="spot" data-hl="inspector" style="left:80%;top:4%;width:20%;height:61%"></span>
+          <span class="spot" data-hl="timeline" style="left:0;top:66%;width:100%;height:34%"></span>
+        </figure>
+        <div class="callouts">
+          <button type="button" class="callout" data-hl="title" aria-pressed="false" style="--x:-4%;--y:8%;--i:0"><i></i>projects are plain folders</button>
+          <button type="button" class="callout" data-hl="viewer" aria-pressed="false" style="--x:36%;--y:44%;--i:1"><i></i>GPU compositor · Metal</button>
+          <button type="button" class="callout" data-hl="inspector" aria-pressed="false" style="--x:62%;--y:24%;--i:2"><i></i>inspector · colour · keyframes</button>
+          <button type="button" class="callout" data-hl="timeline" aria-pressed="false" style="--x:-3%;--y:76%;--i:3"><i></i>42 minutes · 5,111 items · smooth</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- story -->
+    <section class="story">
+      <h2 class="headline reveal">A video editor<br>that <em>agents can drive.</em></h2>
+      <h2 class="headline reveal">Projects are<br><em>plain folders.</em></h2>
+      <h2 class="headline reveal">Built to <em>stay fast</em><br>on long projects.</h2>
+    </section>
+
+    <!-- chat -->
+    <section id="chat" class="block chat">
+      <div class="chat-copy">
+        <p class="mono kicker reveal">the AI part</p>
+        <h2 class="headline reveal">Chat<br>to <em>edit.</em></h2>
+        <p class="lede reveal">Open Chat next to your timeline and ask. It runs your own Claude Code or Codex on the open project, on your Mac. No cloud. Every turn is one undo, and it never overwrites what you changed by hand.</p>
+        <div class="seg reveal" role="group" aria-label="Agent">
+          <button type="button" data-agent="Claude Code" aria-pressed="true">Claude Code</button>
+          <button type="button" data-agent="Codex" aria-pressed="false">Codex</button>
+        </div>
+        <p class="mono faint try reveal">try a prompt</p>
+        <div class="chips reveal">
+          <button type="button" data-ex="0" aria-pressed="true">move the title one second later</button>
+          <button type="button" data-ex="1" aria-pressed="false">cut the dead air in the intro</button>
+          <button type="button" data-ex="2" aria-pressed="false">add word captions, poster-stack style</button>
+        </div>
+      </div>
+      <figure class="chat-stage reveal" style="--d:.15s">
+        <div class="shot" data-chat-stage>
+          <img src="assets/chat.jpg" width="1165" height="1178" alt="plastic's Chat panel next to the Inspector, with Claude Code and Codex tabs.">
+        </div>
+        <figcaption class="mono faint">scripted replay · the real panel runs your agent</figcaption>
+      </figure>
+      <p class="sr-only" aria-live="polite" aria-atomic="true" data-chat-log></p>
+    </section>
+
+    <!-- agents -->
+    <section id="agents" class="block">
+      <p class="mono kicker reveal">outside the app</p>
+      <h2 class="headline reveal">Agents <em>drive it.</em></h2>
+      <p class="lede reveal">Claude Code, Codex and Cursor edit your project through 40+ MCP tools and a bundled skill. Or open Chat inside the editor and run your own agent on the project in front of you. No cloud in between.</p>
+
+      <div class="hub reveal">
+        <span class="node">Claude Code</span>
+        <span class="node">Codex</span>
+        <span class="node">Cursor</span>
+        <span class="hub-core"><b>plastic</b></span>
+      </div>
+
+      <div class="cards">
+        <article class="card reveal">
+          <h3>One command per client</h3>
+          <pre><code>plastic skills install --agent all
+plastic mcp install --agent all</code></pre>
+        </article>
+        <article class="card reveal" style="--d:.08s">
+          <h3>Safe edits</h3>
+          <p>Every save is a revision. Stale edits are refused. A whole agent turn undoes in one click, and it never wipes what you changed by hand.</p>
+        </article>
+        <article class="card reveal" style="--d:.16s">
+          <h3>Agents can see</h3>
+          <p><code>look</code> renders frames and contact sheets, so the agent checks its own cut before you do.</p>
+        </article>
+      </div>
+
+      <div class="proof reveal">
+        <p class="mono kicker">does it actually work?</p>
+        <p class="proof-line">A fresh Claude session. Only the <em>plastic skill.</em></p>
+        <div class="figs">
+          <div class="fig"><span class="fig-v muted-v">2 × 33 min</span><span class="mono faint">raw camera + screen</span></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="fig"><span class="fig-v grad">19:33</span><span class="mono faint">finished edit</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- speed -->
+    <section id="speed" class="block">
+      <p class="mono kicker reveal">same 42-minute project · launch vs now</p>
+      <h2 class="headline reveal">Faster <em>exports.</em></h2>
+
+      <div class="lanes">
+        <div class="lane reveal">
+          <p class="mono lane-label">plastic at launch · 19 Nov</p>
+          <div class="stat">
+            <span class="stat-v muted-v" data-count="1497" data-fmt="ms">24m 57s</span>
+            <span class="mono faint">export time</span>
+          </div>
+          <div class="bar"><i class="bar-fill cold" style="--w:100%"></i></div>
+          <div class="stat">
+            <span class="stat-v muted-v" data-count="102" data-fmt="fps">102 fps</span>
+            <span class="mono faint">export speed</span>
+          </div>
+          <div class="bar"><i class="bar-fill cold" style="--w:52.6%"></i></div>
+        </div>
+        <div class="lane reveal" style="--d:.12s">
+          <p class="mono lane-label">plastic now · 28 Nov</p>
+          <div class="stat">
+            <span class="stat-v grad" data-count="788" data-fmt="ms">13m 08s</span>
+            <span class="mono good">finished · one file</span>
+          </div>
+          <div class="bar"><i class="bar-fill hot" style="--w:52.6%"></i></div>
+          <div class="stat">
+            <span class="stat-v grad" data-count="194" data-fmt="fps">194 fps</span>
+            <span class="mono faint">export speed</span>
+          </div>
+          <div class="bar"><i class="bar-fill hot" style="--w:100%"></i></div>
+        </div>
+      </div>
+      <p class="mono foot reveal">“My Agents Have Agents”: 42m 30s, 5,111 timeline items, exported as 1080p60 H.264 on one Mac (M5 Pro, 24 GB) under load from other jobs. The graphics-heavy minute of another project exports 23× faster than at launch.</p>
+    </section>
+
+    <!-- features -->
+    <section id="features" class="block">
+      <p class="mono kicker reveal">everything you cut with</p>
+      <h2 class="headline reveal">A real editor, <em>all of it.</em></h2>
+      <ul class="grid">
+        <li class="reveal">keyframes + 15 transitions</li>
+        <li class="reveal">colour wheels, curves, LUTs</li>
+        <li class="reveal">21 caption presets</li>
+        <li class="reveal">on-device transcription</li>
+        <li class="reveal">jump cuts</li>
+        <li class="reveal">React motion graphics</li>
+        <li class="reveal">captions behind you</li>
+        <li class="reveal">audio sync, denoise, loudness</li>
+        <li class="reveal">H.264 · HEVC · ProRes · WebM</li>
+      </ul>
+    </section>
+
+    <!-- why -->
+    <section class="story why">
+      <h2 class="headline reveal">Native. Not <em>Electron.</em></h2>
+      <h2 class="headline reveal">Bring your<br><em>projects in.</em></h2>
+      <pre class="reveal"><code>plastic import "My Video.bundle" -o my.plastic</code></pre>
+    </section>
+
+    <!-- download -->
+    <section id="download" class="block download">
+      <p class="mono kicker reveal">get it</p>
+      <div class="reveal"><h2 class="wordmark small">plastic</h2></div>
+      <p class="mono reveal" data-release-meta>latest release</p>
+
+      <div class="dl reveal" data-assets>
+        <a class="dl-row" href="https://github.com/codenameakshay/plastic-v2/releases/latest">
+          <span>macOS · Apple silicon</span>
+          <span class="mono faint">latest release on GitHub →</span>
+        </a>
+      </div>
+
+      <div class="cards two">
+        <article class="card reveal">
+          <h3>Before first launch</h3>
+          <pre><code>brew install ffmpeg whisper-cpp
+npx playwright install chromium-headless-shell</code></pre>
+          <p>ffmpeg does decode and encode, whisper.cpp does transcription, and the Chrome shell renders code and React graphics.</p>
+        </article>
+        <article class="card reveal" style="--d:.08s">
+          <h3>Then hand it to your agent</h3>
+          <pre><code>plastic doctor
+plastic skills install --agent all
+plastic mcp install --agent all</code></pre>
+          <p>Requires macOS on Apple silicon.</p>
+        </article>
+      </div>
+      <p class="mono foot reveal"><a href="https://github.com/codenameakshay/plastic-v2/releases">All releases</a> · <a href="https://github.com/codenameakshay/plastic-v2">Build from source</a></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span class="wordmark tiny">plastic</span>
+    <span class="mono faint">@codenameakshay</span>
+  </footer>
+
+  <script src="https://unpkg.com/lenis@1.3.26/dist/lenis.min.js"></script>
+  <script src="finish.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

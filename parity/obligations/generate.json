@@ -1,0 +1,339 @@
+[
+  {
+    "id": "cli.generate.image",
+    "area": "cli",
+    "title": "app generate image",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app generate image --help",
+        "quote": "Usage: bundle generate image [options] <project> <prompt>"
+      },
+      {
+        "kind": "code",
+        "ref": "crawls/app-commands.txt:2721",
+        "quote": "app generate image"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::failure_and_invalid_output_remove_pending_media_and_clip"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::timeout_and_missing_executable_remove_placeholder"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::timeout_stops_generation_descendants"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::terminal_failure_never_publishes_or_returns_raw_diagnostics"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::failed_generation_restores_a_project_without_video_tracks"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::rejects_a_png_without_its_end_chunk"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::uses_the_native_image_from_only_the_current_codex_thread"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      }
+    ],
+    "status": "excluded",
+    "notes": "Owner excluded hosted generation (user decision 2026-11-22, fourth round). Local Codex image generation and placement stay in scope. Plastic places local Codex images and checks PNG output before saving. Keep hosted model selection, quality tiers, and detached jobs out of scope."
+  },
+  {
+    "id": "cli.generate.image.aspect",
+    "area": "cli",
+    "title": "app generate image --aspect",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--aspect <ratio>"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::failure_and_invalid_output_remove_pending_media_and_clip"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_generate::generate_image_enforces_every_documented_ratio_and_uses_nearest_canvas"
+      }
+    ],
+    "status": "verified",
+    "notes": "An isolated Codex stand-in proves all five ratios through CLI and MCP without a hosted call. Exact and nearby canvas sizes select the closest ratio when omitted. A wrong-sized image is refused and the pending clip is removed."
+  },
+  {
+    "id": "cli.generate.image.duration",
+    "area": "cli",
+    "title": "app generate image --duration",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--duration <seconds>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2809",
+        "quote": "--duration"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      }
+    ],
+    "status": "verified",
+    "notes": "Local Codex image placement option."
+  },
+  {
+    "id": "cli.generate.image.image",
+    "area": "cli",
+    "title": "app generate image --image",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--image <media|path>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2787",
+        "quote": "--image"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      }
+    ],
+    "status": "verified",
+    "notes": "Local Codex image placement option."
+  },
+  {
+    "id": "cli.generate.image.model",
+    "area": "cli",
+    "title": "app generate image --model",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--model <id>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2762",
+        "quote": "--model"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted generation (user decision 2026-11-22, fourth round). Local Codex image generation and placement stay in scope. Plastic uses the local Codex image tool. It does not select a model from the reference editor's hosted catalog."
+  },
+  {
+    "id": "cli.generate.image.name",
+    "area": "cli",
+    "title": "app generate image --name",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--name <label>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2869",
+        "quote": "--name"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      }
+    ],
+    "status": "verified",
+    "notes": "Local Codex image placement option."
+  },
+  {
+    "id": "cli.generate.image.no-wait",
+    "area": "cli",
+    "title": "app generate image --no-wait",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--no-wait"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2885",
+        "quote": "--no-wait"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted generation (user decision 2026-11-22, fourth round). Local Codex image generation and placement stay in scope. Plastic waits for the local Codex image response before placing the still. It does not start a detached job or return a job ID."
+  },
+  {
+    "id": "cli.generate.image.quality",
+    "area": "cli",
+    "title": "app generate image --quality",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--quality <tier>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2744",
+        "quote": "--quality"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted generation (user decision 2026-11-22, fourth round). Local Codex image generation and placement stay in scope. The local Codex image tool does not expose the reference editor's hosted quality tiers."
+  },
+  {
+    "id": "cli.generate.image.start",
+    "area": "cli",
+    "title": "app generate image --start",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--start <seconds>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2831",
+        "quote": "--start"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      }
+    ],
+    "status": "verified",
+    "notes": "Local Codex image placement option."
+  },
+  {
+    "id": "cli.generate.image.track",
+    "area": "cli",
+    "title": "app generate image --track",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app generate image --help",
+        "quote": "--track <name|id>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:2850",
+        "quote": "--track"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      }
+    ],
+    "status": "verified",
+    "notes": "Local Codex image placement option."
+  },
+  {
+    "id": "mcp.generate_image",
+    "area": "mcp",
+    "title": "generate_image",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2857",
+        "quote": "generate_image :: Generate a still image from a prompt with a hosted model and put it on the timeline as an image item"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/generate.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::reserves_then_fills_same_clip_and_owns_png"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::failure_and_invalid_output_remove_pending_media_and_clip"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::timeout_and_missing_executable_remove_placeholder"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::generate::tests::cli_and_mcp_expose_the_local_image_contract"
+      }
+    ],
+    "status": "excluded",
+    "notes": "Owner excluded hosted generation (user decision 2026-11-22, fourth round). Local Codex image generation and placement stay in scope. Plastic places local Codex images and checks PNG output before saving. The MCP tool does not expose hosted models, quality tiers, or job controls."
+  }
+]

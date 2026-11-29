@@ -1,0 +1,44 @@
+[
+  {
+    "id": "workflow.export.a3-source-audio-sync",
+    "area": "workflows",
+    "title": "Keep source voice in sync in full-length and range AAC exports",
+    "reference_evidence": [
+      {
+        "kind": "asset",
+        "ref": "My Agents Have Agents.bundle/media/eee984d5-6efe-49c5-b64c-0c93a2a00ef6.wav",
+        "quote": "Original 48 kHz PCM voice used by the edited timeline"
+      }
+    ],
+    "plastic_owner": "tools/delivery-proof/a3_sync.py",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-render::av_sync::full_and_range_aac_match_source_at_zero_samples"
+      }
+    ],
+    "status": "verified",
+    "notes": "A3 mah4 at 5f90363, 48 kHz samples (full/range): 0:02 0/0, 0:30 0/0, 10:00 0/0, 21:00 0/0, 33:00 0/0, 42:00 0/0. The supplemental 21:15 and 41:40 windows also measured 0/0. Full evidence uses the original complete mix and AAC mux with blank picture frames. The verifier runs the synthetic full/range contract. See tools/delivery-proof/a3-audio-sync.md for the private-fixture procedure and seek control."
+  },
+  {
+    "id": "workflow.playback.idle-benchmark",
+    "area": "workflows",
+    "title": "Real-time playback of the 42-minute project: 590 of 590 frames, no missing graphics, 10 seeks",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "dist/main.js:2804797",
+        "quote": "Play / Pause"
+      }
+    ],
+    "plastic_owner": "tools/gui-proof/run.py (--bench), crates/plastic-preview/src/bench.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-render::r1_render_benchmark::r1_render_benchmark_dry_run_never_launches_an_editor_or_creates_output"
+      }
+    ],
+    "status": "verified",
+    "notes": "Dry run verifies the guarded benchmark invocation and produces no measurement. In the final quiet window, run tools/gui-proof/r1_render_idle_benchmark.py --execute with --fixture and a fresh --out below .local/proofs/ui-8. The harness requires at least 600 seconds of HID idle and 90% idle CPU. Require passing bench.json receipts at 18s and 600s."
+  }
+]

@@ -1,0 +1,46 @@
+{
+  "mcp.scopes.waveform": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"scopes","arguments":{"project":"$project","at":0.5,"kind":["waveform"]},"content":[{"text":"meanLuma"},{"png":{"width":256,"height":256}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.auto_color.dry_run": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"auto_color","arguments":{"project":"$project","item":"clip","at":0.5,"mode":"wb","dryRun":true},"content":[{"json":{"/mode":"wb","/dryRun":true}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.export.edl": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"export_video","arguments":{"project":"$project","out":"$dir/edit.edl","format":"edl","noWait":false},"content":[{"text":"edit.edl"}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.export.otio": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"export_video","arguments":{"project":"$project","out":"$dir/edit.otio","format":"otio","noWait":false},"content":[{"text":"edit.otio"}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.export.vtt": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"export_video","arguments":{"project":"$project","out":"$dir/final.mp4","size":"320x180","vtt":true,"noWait":false},"content":[{"json":{"/vtt":"$dir/final.vtt"}}],"effect":["unchanged"]}
+    ]
+  },
+  "mcp.export.alpha_overlays": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"export_video","arguments":{"project":"$project","out":"$dir/alpha.mov","size":"320x180","alpha":true,"timecode":"00:00:10:00","watermarkImage":"$dir/still.png,bottom-right","noWait":false},
+       "content":[{"text":"alpha.mov"}],"effect":[{"probe":{"path":"alpha.mov","fields":{"/streams/0/profile":"4444"}}},"unchanged"]}
+    ]
+  },
+  "mcp.export.preset": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"export_video","arguments":{"project":"$project","out":"$dir/master.mov","presets":["prores"],"noWait":false},
+       "content":[{"text":"master.mov"}],"effect":[{"probe":{"path":"master.mov","fields":{"/streams/0/codec_name":"prores"}}},"unchanged"]}
+    ]
+  }
+}

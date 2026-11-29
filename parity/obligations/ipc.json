@@ -1,0 +1,789 @@
+[
+  {
+    "id": "ipc.emit.control.request",
+    "area": "ipc",
+    "title": "control:request",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2687572",
+        "quote": "control:request"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.emit.editor.get-more-credits",
+    "area": "ipc",
+    "title": "editor:get-more-credits",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2831717",
+        "quote": "editor:get-more-credits"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.emit.menu.action",
+    "area": "ipc",
+    "title": "menu:action",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2800986",
+        "quote": "menu:action"
+      },
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2803923",
+        "quote": "menu:action"
+      },
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2805733",
+        "quote": "menu:action"
+      },
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2831768",
+        "quote": "menu:action"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.emit.shell.navigate",
+    "area": "ipc",
+    "title": "shell:navigate",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2838110",
+        "quote": "shell:navigate"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.emit.update.notice",
+    "area": "ipc",
+    "title": "update:notice",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2912526",
+        "quote": "update:notice"
+      },
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2913164",
+        "quote": "update:notice"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.access.check",
+    "area": "ipc",
+    "title": "access:check",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2890018",
+        "quote": "access:check"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.access.get",
+    "area": "ipc",
+    "title": "access:get",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2889985",
+        "quote": "access:get"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.account.get",
+    "area": "ipc",
+    "title": "account:get",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2892612",
+        "quote": "account:get"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.account.plan",
+    "area": "ipc",
+    "title": "account:plan",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2893937",
+        "quote": "account:plan"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.account.plan-features",
+    "area": "ipc",
+    "title": "account:plan-features",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2893977",
+        "quote": "account:plan-features"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.account.sign-in",
+    "area": "ipc",
+    "title": "account:sign-in",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2892655",
+        "quote": "account:sign-in"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.account.sign-in-cancel",
+    "area": "ipc",
+    "title": "account:sign-in-cancel",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2893594",
+        "quote": "account:sign-in-cancel"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.account.sign-in-copy-link",
+    "area": "ipc",
+    "title": "account:sign-in-copy-link",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2893761",
+        "quote": "account:sign-in-copy-link"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.account.sign-in-reopen",
+    "area": "ipc",
+    "title": "account:sign-in-reopen",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2893678",
+        "quote": "account:sign-in-reopen"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.account.sign-out",
+    "area": "ipc",
+    "title": "account:sign-out",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2893897",
+        "quote": "account:sign-out"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.cloud.fetch",
+    "area": "ipc",
+    "title": "cloud:fetch",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2895771",
+        "quote": "cloud:fetch"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.control.reply",
+    "area": "ipc",
+    "title": "control:reply",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2902493",
+        "quote": "control:reply"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.library.call",
+    "area": "ipc",
+    "title": "library:call",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2898849",
+        "quote": "library:call"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.local-agent.director-advisory",
+    "area": "ipc",
+    "title": "local-agent:director-advisory",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2903876",
+        "quote": "local-agent:director-advisory"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded Director."
+  },
+  {
+    "id": "ipc.handle.local-agent.director-advisory-get",
+    "area": "ipc",
+    "title": "local-agent:director-advisory-get",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2903822",
+        "quote": "local-agent:director-advisory-get"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded Director."
+  },
+  {
+    "id": "ipc.handle.local-agent.login",
+    "area": "ipc",
+    "title": "local-agent:login",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2905830",
+        "quote": "local-agent:login"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.local-agent.login-code",
+    "area": "ipc",
+    "title": "local-agent:login-code",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2906354",
+        "quote": "local-agent:login-code"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.local-agent.login-code-page",
+    "area": "ipc",
+    "title": "local-agent:login-code-page",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2906259",
+        "quote": "local-agent:login-code-page"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.local-agent.logout",
+    "area": "ipc",
+    "title": "local-agent:logout",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2906028",
+        "quote": "local-agent:logout"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing; Owner excluded auth, sign-in and account entitlements."
+  },
+  {
+    "id": "ipc.handle.recipes.remember",
+    "area": "ipc",
+    "title": "recipes:remember",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2894142",
+        "quote": "recipes:remember"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.renderer-diagnostics.get-settings",
+    "area": "ipc",
+    "title": "renderer-diagnostics:get-settings",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2810923",
+        "quote": "renderer-diagnostics:get-settings"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.renderer-diagnostics.process-metrics",
+    "area": "ipc",
+    "title": "renderer-diagnostics:process-metrics",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2811349",
+        "quote": "renderer-diagnostics:process-metrics"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.renderer-diagnostics.set-settings",
+    "area": "ipc",
+    "title": "renderer-diagnostics:set-settings",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2811268",
+        "quote": "renderer-diagnostics:set-settings"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.renderer-diagnostics.version-click",
+    "area": "ipc",
+    "title": "renderer-diagnostics:version-click",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2810982",
+        "quote": "renderer-diagnostics:version-click"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.system.headroom",
+    "area": "ipc",
+    "title": "system:headroom",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2889890",
+        "quote": "system:headroom"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.tabs.command",
+    "area": "ipc",
+    "title": "tabs:command",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2902443",
+        "quote": "tabs:command"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.tabs.overlay",
+    "area": "ipc",
+    "title": "tabs:overlay",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2902386",
+        "quote": "tabs:overlay"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.telemetry.capture",
+    "area": "ipc",
+    "title": "telemetry:capture",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2890663",
+        "quote": "telemetry:capture"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.telemetry.defect",
+    "area": "ipc",
+    "title": "telemetry:defect",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2890934",
+        "quote": "telemetry:defect"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.telemetry.feedback",
+    "area": "ipc",
+    "title": "telemetry:feedback",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2890815",
+        "quote": "telemetry:feedback"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.telemetry.feedback-available",
+    "area": "ipc",
+    "title": "telemetry:feedback-available",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2890865",
+        "quote": "telemetry:feedback-available"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.thanks.get",
+    "area": "ipc",
+    "title": "thanks:get",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2891520",
+        "quote": "thanks:get"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.thanks.said",
+    "area": "ipc",
+    "title": "thanks:said",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2891565",
+        "quote": "thanks:said"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.update.check",
+    "area": "ipc",
+    "title": "update:check",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2891148",
+        "quote": "update:check"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.update.dismiss",
+    "area": "ipc",
+    "title": "update:dismiss",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2891355",
+        "quote": "update:dismiss"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.update.install",
+    "area": "ipc",
+    "title": "update:install",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2891231",
+        "quote": "update:install"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.update.recall-get",
+    "area": "ipc",
+    "title": "update:recall-get",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2891110",
+        "quote": "update:recall-get"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.update.status",
+    "area": "ipc",
+    "title": "update:status",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2891184",
+        "quote": "update:status"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.handle.window.set-editor-state",
+    "area": "ipc",
+    "title": "window:set-editor-state",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:2896405",
+        "quote": "window:set-editor-state"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.wire.main.event",
+    "area": "ipc",
+    "title": "main:event",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:1145351",
+        "quote": "main:event"
+      },
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/preload.js:303061",
+        "quote": "main:event"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.wire.main.request",
+    "area": "ipc",
+    "title": "main:request",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:1145305",
+        "quote": "main:request"
+      },
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/preload.js:303015",
+        "quote": "main:request"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  },
+  {
+    "id": "ipc.wire.main.response",
+    "area": "ipc",
+    "title": "main:response",
+    "reference_evidence": [
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/main.js:1145329",
+        "quote": "main:response"
+      },
+      {
+        "kind": "ipc-channel",
+        "ref": "dist/preload.js:303039",
+        "quote": "main:response"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "not-a-feature: internal plumbing"
+  }
+]

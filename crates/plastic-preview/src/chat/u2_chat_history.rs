@@ -1,0 +1,141 @@
+use super::*;
+use std::{fs, os::unix::fs::symlink};
+
+fn exchange(text: &str, reply: &str) -> Model {
+    let mut model = Model::new(Some(Provider::Claude));
+    model.begin(text.into());
+    model.update(Provider::Claude, Update::Stream(stream::Event::Session("local-session".into())));
+    model.update(Provider::Claude, Update::Stream(stream::Event::Text(reply.into())));
+    model
+}
+
+#[test]
+fn history_never_follows_symlinked_directories() {
+    for component in [".plastic", ".plastic/chat"] {
+        let scratch = tests::Scratch::new();
+        let project = scratch.0.join("project");
+        let outside = scratch.0.join("outside");
+        let store = history::History::new(&project);
+        let mut saved = exchange("Outside chat", "Do not read or change");
+        fs::create_dir_all(&outside).unwrap();
+        history::History::new(&outside).save(&mut saved).unwrap();
+        let id = saved.conversation.unwrap();
+        let external = outside.join(".plastic/chat");
+        let before = fs::read(fs::read_dir(&external).unwrap().next().unwrap().unwrap().path()).unwrap();
+        let link = project.join(component);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(if component == ".plastic" { outside.join(".plastic") } else { external.clone() }, link).unwrap();
+
+        assert!(store.list().is_err());
+        assert!(store.open(id).is_err());
+        assert!(store.save(&mut exchange("Inside chat", "Do not write outside")).is_err());
+        assert!(store.rename(id, "Never rename").is_err());
+        assert!(store.delete(id).is_err());
+        let files = fs::read_dir(&external).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(fs::read(files[0].path()).unwrap(), before);
+    }
+}
+
+#[test]
+fn history_never_reads_or_mutates_a_linked_transcript() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    let mut saved = exchange("Outside chat", "Do not read or change");
+    store.save(&mut saved).unwrap();
+    let id = saved.conversation.unwrap();
+    let folder = scratch.0.join(".plastic/chat");
+    let file = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+    let outside = scratch.0.join("outside.json");
+    fs::rename(&file, &outside).unwrap();
+    let before = fs::read(&outside).unwrap();
+    symlink(&outside, &file).unwrap();
+
+    assert!(store.list().unwrap().is_empty());
+    assert!(store.open(id).is_err());
+    assert!(store.rename(id, "Never rename").is_err());
+    assert!(store.save(&mut saved).is_err());
+    assert!(store.delete(id).is_err());
+    assert_eq!(fs::read_link(&file).unwrap(), outside);
+    assert_eq!(fs::read(outside).unwrap(), before);
+}
+
+#[test]
+fn conversation_names_are_labels_only_and_empty_history_does_not_create_storage() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    assert!(store.list().unwrap().is_empty());
+    assert!(!scratch.0.join(".plastic").exists());
+    let mut saved = exchange("Opening", "First reply");
+    store.save(&mut saved).unwrap();
+    let id = saved.conversation.unwrap();
+    store.rename(id, "../../display only").unwrap();
+    store.save(&mut saved).unwrap();
+    assert_eq!(store.list().unwrap()[0].title, "../../display only");
+    assert_eq!(fs::read_dir(scratch.0.join(".plastic/chat")).unwrap().count(), 1);
+    assert!(!scratch.0.join("display only").exists());
+}
+
+#[test]
+fn requesting_delete_twice_preserves_the_open_conversation_until_confirmed() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    let mut open = exchange("Opening", "First reply");
+    store.save(&mut open).unwrap();
+    let id = open.conversation.unwrap();
+    let mut view = HistoryView::new(&store);
+    assert_eq!(view.confirm_delete(&store), None);
+    view.request_delete(id, "Opening");
+    view.request_delete(id, "Opening");
+    assert!(store.open(id).is_ok());
+    view.confirm_delete = None;
+    assert_eq!(view.confirm_delete(&store), None);
+    assert!(store.open(id).is_ok());
+    view.request_delete(id, "Opening");
+    assert_eq!(view.confirm_delete(&store), Some(id));
+    assert!(store.open(id).is_err());
+    assert!(view.visible().next().is_none());
+}
+
+#[test]
+fn reopens_an_independent_conversation_with_reply_and_resume_id() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    let mut first = exchange("Set the opening pace", "Trim the long pause.");
+    store.save(&mut first).unwrap();
+    store.save(&mut exchange("Add end credits", "Credits draft ready.")).unwrap();
+
+    let reopened = history::History::new(&scratch.0).open(first.conversation.unwrap()).unwrap();
+    assert_eq!(reopened.sessions[Provider::Claude as usize].as_deref(), Some("local-session"));
+    assert!(matches!(&reopened.rows[..], [
+        Row::User(prompt), Row::Assistant { provider: Provider::Claude, text, .. }
+    ] if prompt == "Set the opening pace" && text == "Trim the long pause."));
+    assert_eq!(store.list().unwrap().len(), 2);
+    assert!(history::History::new(&scratch.0.join("other.plastic")).list().unwrap().is_empty());
+}
+
+#[test]
+fn rename_changes_search_without_changing_messages_and_delete_keeps_the_other_chat() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    let mut first = exchange("Opening", "First reply");
+    let mut second = exchange("Credits", "Second reply");
+    store.save(&mut first).unwrap();
+    store.save(&mut second).unwrap();
+    let first_id = first.conversation.unwrap();
+    let second_id = second.conversation.unwrap();
+    store.rename(second_id, "  End Titles  ").unwrap();
+    // A later turn must not restore the automatic title.
+    store.save(&mut second).unwrap();
+    let mut view = HistoryView::new(&store);
+    view.query = editing::TextField::new("tItLeS", false);
+    assert_eq!(view.visible().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["End Titles"]);
+    view.query = editing::TextField::new("credits", false);
+    assert!(view.visible().next().is_none());
+    let before_delete = store.open(second_id).unwrap();
+    assert!(matches!(&before_delete.rows[1], Row::Assistant { text, .. } if text == "Second reply"));
+    store.delete(second_id).unwrap();
+    assert!(store.open(second_id).is_err());
+    assert_eq!(store.list().unwrap().iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Opening"]);
+    assert!(store.open(first_id).is_ok());
+}

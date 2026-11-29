@@ -1,0 +1,76 @@
+[
+  {
+    "id": "chat.direct-plastic-command",
+    "area": "chat-ergonomics",
+    "title": "Guide agents to the permitted direct Plastic command form",
+    "reference_evidence": [
+      {"kind": "doc", "ref": "cli/skills/bundle/SKILL.md:14", "quote": "`docs <topic>` prints command documentation and techniques"}
+    ],
+    "plastic_owner": "crates/plastic-preview/src/chat/process.rs and stream.rs",
+    "verifiers": [
+      {"kind": "unit", "id": "cargo:plastic-preview::bin/plastic-preview::chat::process::tests::bf9_chat_prompt_guides_both_providers_to_scoped_plastic_tools"},
+      {"kind": "unit", "id": "cargo:plastic-preview::bin/plastic-preview::chat::stream::tests::bf9_bash_approval_requests_stay_denied_and_explain_the_direct_form"}
+    ],
+    "status": "verified",
+    "notes": "Plastic keeps its existing provider allowlist. The fake-agent tests cover the arguments and denial replies, not provider command parsing."
+  },
+  {
+    "id": "source.print.timeline-excerpt",
+    "area": "chat-ergonomics",
+    "title": "Print a read-only excerpt by time and track",
+    "reference_evidence": [
+      {"kind": "doc", "ref": "cli/commands/source.md:7", "quote": "app source print <project>                     canonical timeline.tsx on stdout"}
+    ],
+    "plastic_owner": "plastic source print and MCP print_timeline",
+    "verifiers": [
+      {"kind": "contract", "id": "cargo:plastic-cli::bf9_timeline_scope::bf9_print_filters_overlapping_items_without_retiming_or_replacing_the_timeline"}
+    ],
+    "status": "verified",
+    "notes": "Plastic adds range and track filters to the full source surface. Excerpts keep original times and exact item anchors but cannot replace the timeline."
+  },
+  {
+    "id": "source.print.grep",
+    "area": "chat-ergonomics",
+    "title": "Find timeline items without shell search permissions",
+    "reference_evidence": [
+      {"kind": "doc", "ref": "cli/commands/source.md:25", "quote": "Each `oldText` is copied exactly from `print_timeline`, whitespace included"}
+    ],
+    "plastic_owner": "plastic source print --grep and MCP print_timeline grep",
+    "verifiers": [
+      {"kind": "contract", "id": "cargo:plastic-cli::bf9_timeline_scope::bf9_grep_finds_literal_text_without_a_shell_search"}
+    ],
+    "status": "verified",
+    "notes": "The grep filter is a Plastic addition. It returns exact anchors for matching items without adding tool permissions."
+  },
+  {
+    "id": "verify.scoped-checks",
+    "area": "chat-ergonomics",
+    "title": "Verify local edits without a full Whisper retake scan",
+    "reference_evidence": [
+      {"kind": "doc", "ref": "cli/commands/verify.md:13", "quote": "Text output is a numbered list with a suggested fix per issue"}
+    ],
+    "plastic_owner": "plastic verify and MCP verify_timeline",
+    "verifiers": [
+      {"kind": "contract", "id": "cargo:plastic-cli::bf9_timeline_scope::bf9_verify_limits_joins_and_can_skip_whisper_on_a_long_project"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_scopes_gap_findings_by_the_gap_not_the_clip"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_scopes_a_source_overrun_to_the_uncovered_end"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_checks_cached_fragments_in_quick_mode_and_honors_scope"}
+    ],
+    "status": "verified",
+    "notes": "The synthetic project compares local and full checks. A fake Whisper decoder proves that the skip leaves acoustic joins enabled."
+  },
+  {
+    "id": "chat.saved-preview-guidance",
+    "area": "chat-ergonomics",
+    "title": "Use a saved preview to check the edited range",
+    "reference_evidence": [
+      {"kind": "doc", "ref": "cli/commands/preview.md:7", "quote": "Renders the timeline as it is on disk to a small 720p, 30 fps MP4"}
+    ],
+    "plastic_owner": "crates/plastic-preview/src/chat/process.rs",
+    "verifiers": [
+      {"kind": "unit", "id": "cargo:plastic-preview::bin/plastic-preview::chat::process::tests::bf9_chat_prompt_guides_both_providers_to_scoped_plastic_tools"}
+    ],
+    "status": "verified",
+    "notes": "The fake agents receive distinct instructions for a saved preview and a live open window."
+  }
+]

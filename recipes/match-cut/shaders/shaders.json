@@ -1,0 +1,16 @@
+{
+  "film": {
+    "name": "35mm grain, gate weave & vignette",
+    "file": "film.glsl",
+    "params": { "grain": 0.07, "grainSize": 1.6, "weave": 0.8, "flicker": 0.03, "vignette": 0.35, "matte": 0, "matteAspect": 2.39 },
+    "controls": {
+      "grain": { "label": "Grain amount", "min": 0, "max": 0.2, "step": 0.005 },
+      "grainSize": { "label": "Grain size", "min": 1, "max": 4, "step": 0.1 },
+      "weave": { "label": "Gate weave (px)", "min": 0, "max": 3, "step": 0.1 },
+      "flicker": { "label": "Exposure flicker", "min": 0, "max": 0.1, "step": 0.005 },
+      "vignette": { "label": "Vignette", "min": 0, "max": 1, "step": 0.01, "format": "percent" },
+      "matte": { "label": "2.39 letterbox", "min": 0, "max": 1, "step": 1, "toggle": true },
+      "matteAspect": { "label": "Letterbox aspect", "min": 1.78, "max": 2.76, "step": 0.01 }
+    }
+  }
+}

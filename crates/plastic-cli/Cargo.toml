@@ -1,0 +1,22 @@
+[package]
+name = "plastic-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "plastic"
+path = "src/main.rs"
+
+[dependencies]
+plastic-core.workspace = true
+plastic-media.workspace = true
+plastic-render.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+clap = { version = "4", features = ["derive"] }
+png = "0.18.1"
+sha2 = "0.11.1"
+hex = "0.4.3"
+hound = "3.5.1"

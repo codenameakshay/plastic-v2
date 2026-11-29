@@ -1,0 +1,49 @@
+<PremiereData>
+<Sequence ObjectUID="primary"><Name>Main Edit</Name><TrackGroups>
+  <TrackGroup><First>0</First><Second ObjectRef="1"/></TrackGroup>
+  <TrackGroup><First>1</First><Second ObjectRef="2"/></TrackGroup>
+</TrackGroups></Sequence>
+
+<VideoTrackGroup ObjectID="1"><FrameRect>0,0,1920,1080</FrameRect>
+  <TrackGroup><FrameRate>8467200000</FrameRate><Tracks><Track ObjectURef="v1"/><Track ObjectURef="v2"/></Tracks></TrackGroup>
+</VideoTrackGroup>
+<AudioTrackGroup ObjectID="2"><TrackGroup><Tracks><Track ObjectURef="a1"/></Tracks></TrackGroup></AudioTrackGroup>
+<VideoClipTrack ObjectUID="v1"><ClipTrack><Track><Index>0</Index><Name>Bottom</Name></Track>
+  <ClipItems><TrackItems><TrackItem ObjectRef="56"/></TrackItems></ClipItems></ClipTrack></VideoClipTrack>
+<VideoClipTrack ObjectUID="v2"><ClipTrack><Track><Index>1</Index><Name>Picture</Name></Track>
+  <ClipItems><TrackItems><TrackItem ObjectRef="3"/><TrackItem ObjectRef="55"/></TrackItems></ClipItems></ClipTrack></VideoClipTrack>
+<AudioClipTrack ObjectUID="a1"><ClipTrack><Track><Index>0</Index><Name>Dialogue</Name></Track>
+  <ClipItems><TrackItems><TrackItem ObjectRef="4"/></TrackItems></ClipItems></ClipTrack></AudioClipTrack>
+<VideoClipTrackItem ObjectID="3"><ClipTrackItem><TrackItem><Start>254016000000</Start><End>1016064000000</End></TrackItem>
+  <SubClip ObjectRef="5"/><ComponentOwner><Components ObjectRef="10"/></ComponentOwner><HeadTransition ObjectRef="16"/>
+</ClipTrackItem></VideoClipTrackItem>
+<AudioClipTrackItem ObjectID="4"><ClipTrackItem><TrackItem><Start>127008000000</Start><End>1143072000000</End></TrackItem>
+  <SubClip ObjectRef="6"/><HeadTransition ObjectRef="17"/><TailTransition ObjectRef="18"/>
+</ClipTrackItem></AudioClipTrackItem>
+<SubClip ObjectID="5"><Name>Picture shot</Name><Clip ObjectRef="7"/></SubClip>
+<SubClip ObjectID="6"><Name>Audio shot</Name><Clip ObjectRef="8"/></SubClip>
+<VideoClip ObjectID="7"><Clip><Source ObjectRef="21"/><InPoint>508032000000</InPoint><OutPoint>1270080000000</OutPoint></Clip></VideoClip>
+<AudioClip ObjectID="8"><Gain>0.8</Gain><Clip><Source ObjectRef="22"/><InPoint>381024000000</InPoint><OutPoint>1397088000000</OutPoint></Clip></AudioClip>
+<VideoComponentChain ObjectID="10"><ComponentChain><Components>
+  <Component ObjectRef="11"/><Component ObjectRef="12"/></Components></ComponentChain></VideoComponentChain>
+<VideoFilterComponent ObjectID="11"><MatchName>AE.ADBE AECrop</MatchName><Component><Params><Param ObjectRef="19"/><Param ObjectRef="20"/></Params></Component></VideoFilterComponent>
+<VideoFilterComponent ObjectID="12"><MatchName>AE.ADBE Unported</MatchName><Component/></VideoFilterComponent>
+<VideoTransitionTrackItem ObjectID="16"><TransitionTrackItem><TrackItem><Start>254016000000</Start><End>317520000000</End></TrackItem><MatchName>AE.ADBE Cross Dissolve New</MatchName></TransitionTrackItem></VideoTransitionTrackItem>
+<AudioTransitionTrackItem ObjectID="17"><TransitionTrackItem><TrackItem><Start>127008000000</Start><End>190512000000</End></TrackItem><MatchName>Constant Gain</MatchName></TransitionTrackItem></AudioTransitionTrackItem>
+<AudioTransitionTrackItem ObjectID="18"><TransitionTrackItem><TrackItem><Start>1016064000000</Start><End>1143072000000</End></TrackItem><MatchName>Constant Power</MatchName></TransitionTrackItem></AudioTransitionTrackItem>
+<VideoComponentParam ObjectID="19"><Name>Left</Name><ParameterID>1</ParameterID><StartKeyframe>0,12.5</StartKeyframe></VideoComponentParam>
+<VideoComponentParam ObjectID="20"><Name>Top</Name><ParameterID>2</ParameterID><Keyframes>0,5,0;254016000000,10,0</Keyframes></VideoComponentParam>
+<VideoMediaSource ObjectID="21"><MediaSource><Media ObjectURef="shared"/></MediaSource></VideoMediaSource>
+<AudioMediaSource ObjectID="22"><MediaSource><Media ObjectURef="shared"/></MediaSource></AudioMediaSource>
+<Media ObjectUID="shared"><ActualMediaFilePath>/missing/original.mov</ActualMediaFilePath><RelativePath>media\linked.mov</RelativePath>
+  <VideoStream ObjectRef="24"/><AudioStream ObjectRef="25"/></Media>
+<VideoStream ObjectID="24"><FrameRect>0,0,1920,1080</FrameRect><Duration>2540160000000</Duration></VideoStream>
+<AudioStream ObjectID="25"><Duration>2540160000000</Duration></AudioStream>
+<Title ObjectID="55"/>
+<VideoClipTrackItem ObjectID="56"><ClipTrackItem><TrackItem><End>254016000000</End></TrackItem><SubClip ObjectRef="57"/></ClipTrackItem></VideoClipTrackItem>
+<SubClip ObjectID="57"><Name>Nested cut</Name><Clip ObjectRef="58"/></SubClip>
+<VideoClip ObjectID="58"><Clip><Source ObjectRef="59"/></Clip></VideoClip>
+<VideoSequenceSource ObjectID="59"><SequenceSource><Sequence ObjectURef="nested"/></SequenceSource></VideoSequenceSource>
+<Sequence ObjectUID="nested"><Name>Nested sequence</Name><TrackGroups><TrackGroup><Second ObjectRef="99"/></TrackGroup></TrackGroups></Sequence>
+<VideoTrackGroup ObjectID="99"><FrameRect>0,0,1920,1080</FrameRect><TrackGroup><FrameRate>8467200000</FrameRate></TrackGroup></VideoTrackGroup>
+</PremiereData>

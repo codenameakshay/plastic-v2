@@ -1,0 +1,29 @@
+{
+  "cli.audio.fx": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","fx","$project","clip","--pan","-0.5","--de-ess","{\"amount\":0.5}","--volume-keys","[{\"time\":0,\"value\":100},{\"time\":1,\"value\":40}]"],"fields":{"/changed":true,"/items/0/item":"clip","/items/0/fx/pan":-0.5,"/items/0/fx/deEsser/freq":6500.0,"/items/0/fx/volumeKeyframes/1/time":1.0}},
+      {"args":["source","print","$project","--tsx"],"plain":true,"output":"volumeKeyframes={[{\"time\":0.0,\"value\":100.0},{\"time\":1.0,\"value\":40.0}]}"},
+      {"args":["audio","fx","$project","clip"],"fields":{"/changed":false,"/items/0/fx/pan":-0.5},"unchanged":true},
+      {"args":["audio","fx","$project","clip","--pan","2"],"error":"pan must be in -1..=1"},
+      {"args":["audio","fx","$project","title","--pan","0.5"],"error":"item title has no sound"}
+    ]
+  },
+  "cli.audio.fx.eq": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","levels","$project","--points","3"],"fields":{"/dbfs/2":{"range":[-14,-8]}},"unchanged":true},
+      {"args":["audio","fx","$project","clip","--eq","[{\"kind\":\"highPass\",\"freq\":4000}]"],"fields":{"/items/0/fx/eq/0/kind":"highPass"}},
+      {"args":["audio","levels","$project","--points","3"],"fields":{"/dbfs/2":{"range":[-40,-28]}},"unchanged":true}
+    ]
+  },
+  "cli.audio.duck": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["audio","duck","$project","--music","Video","--amount","-9"],"fields":{"/changed":true,"/items/0/item":"clip","/items/0/fx/duck/amountDb":-9.0,"/items/0/fx/duck/release":0.4}},
+      {"args":["source","print","$project","--tsx"],"plain":true,"output":"duck={{\"amountDb\":-9.0,\"attack\":0.15,\"release\":0.4,\"thresholdDb\":-35.0}}"},
+      {"args":["audio","duck","$project","--music","clip","--off"],"fields":{"/changed":true,"/items/0/item":"clip"}},
+      {"args":["audio","duck","$project","--music","nowhere"],"error":"no track or item nowhere"}
+    ]
+  }
+}

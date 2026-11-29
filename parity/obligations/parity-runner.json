@@ -1,0 +1,246 @@
+[
+  {
+    "id": "parity.node.resolved-browser",
+    "area": "parity",
+    "title": "Launch Node renderer tests with the resolved browser",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app export --help",
+        "quote": "Usage: bundle export [options] <project> [out]"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::parity_contract::parity_node_verifier_uses_the_resolved_browser"
+      }
+    ],
+    "status": "verified",
+    "notes": "The Node renderer verifier launches the browser selected by the CLI. This is Plastic proof infrastructure."
+  },
+  {
+    "id": "parity.cargo.shared-build-receipts",
+    "area": "parity",
+    "title": "Reuse Cargo receipts for unchanged crate inputs",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app export --help",
+        "quote": "Usage: bundle export [options] <project> [out]"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity/receipt_inputs.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::incremental_cargo_keys_follow_path_dependencies_not_other_crates"
+      }
+    ],
+    "status": "verified",
+    "notes": "Only the verifier that depends on an edited path crate runs again. This is Plastic proof infrastructure."
+  },
+  {
+    "id": "parity.cargo.bounded-batches",
+    "area": "parity",
+    "title": "Run bounded Cargo batches and retry unfinished tests singly",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app export --help",
+        "quote": "Usage: bundle export [options] <project> [out]"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::cargo_splits_large_targets_into_batches_of_at_most_25"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::cargo_retries_only_unfinished_tests_singly_after_timeout"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::cargo_timeout_does_not_retry_a_batch_that_already_exited_with_failure"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic proof infrastructure for parity with the reference editor commands. This is not a reference-editor runner behavior."
+  },
+  {
+    "id": "parity.gui.frozen-binaries",
+    "area": "parity",
+    "title": "Keep GUI proof bound to frozen binaries during Cargo tests",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app export --help",
+        "quote": "Usage: bundle export [options] <project> [out]"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::full_parity_keeps_frozen_gui_binaries_when_cargo_relinks_release"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::full_parity_marks_mid_run_changes_in_only_the_affected_row"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::full_parity_ignores_generated_gui_caches_without_losing_receipts"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic proof infrastructure for the reference editor commands. A full run uses its frozen binaries and withholds only the proof whose inputs change."
+  },
+  {
+    "id": "parity.cache.contract-inputs",
+    "area": "parity",
+    "title": "Reject a cached parity report after a contract edit",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app export --help",
+        "quote": "Usage: bundle export [options] <project> [out]"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::cached_heatmap_rejects_changed_contract_inputs"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::gui_fixture_fingerprint_includes_referenced_media"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic proof infrastructure for the reference editor command contracts. Contract edits and real-project media edits invalidate saved proof."
+  },
+  {
+    "id": "parity.gui.fast-refresh",
+    "area": "parity",
+    "title": "Refresh the heatmap with fresh headless and matching GUI proof",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "GUI proof drives the real editor by input."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_carries_a_matching_full_run_into_the_heatmap"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_invalidates_binary_harness_inputs_and_command_independently"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_keeps_missing_new_and_corrupt_gui_receipts_open"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_carries_cargo_and_node_until_inputs_change"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::incremental_keeps_publishing_when_a_test_fails_or_times_out"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::incremental_gui_keys_follow_the_selected_step_file"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::incremental_withholds_a_pass_carried_before_its_input_changed"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_checks_renderer_sources_and_the_obligations_verifier_list"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_fingerprints_ignored_renderer_dependencies"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::filtered_gui_pass_does_not_seed_the_full_run_store"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_distinguishes_identical_rebuilds_from_backdated_source_edits"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::full_run_that_fails_to_publish_never_supplies_gui_passes"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::overlapping_full_runs_do_not_expose_a_previous_gui_pass"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::fast_parity_rejects_a_gui_store_replaced_during_validation"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::cached_full_report_rechecks_gui_receipts_after_ignored_runtime_changes"
+      }
+    ],
+    "status": "verified",
+    "notes": "Unfiltered heatmap and filtered fast runs carry the exact receipt from an isolated full run without rerunning GUI proof or changing the receipt store. Fast refresh rejects a receipt if the store supersedes it during validation."
+  },
+  {
+    "id": "parity.gui.fresh-preview-build",
+    "area": "parity",
+    "title": "Reject stale preview builds before GUI proof",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "GUI proof drives the real editor by input."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::gui_refuses_to_launch_a_stale_preview_build"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic proof infrastructure for editor parity. This does not describe a reference-editor build check."
+  },
+  {
+    "id": "parity.gui.editor-lifetime",
+    "area": "parity",
+    "title": "Close the detached fake editor's lease on verifier timeout",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "GUI proof drives the real editor by input."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/parity.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::gui_verifier_timeout_closes_detached_editor_lease"
+      }
+    ],
+    "status": "verified",
+    "notes": "The headless verifier proves that a detached fake editor exits when verifier timeout closes its stdin lease. It does not launch or verify the real editor."
+  }
+]

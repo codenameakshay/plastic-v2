@@ -1,0 +1,85 @@
+[
+  {
+    "id": "export.code.adaptive-workers",
+    "area": "export-performance",
+    "title": "Size the export code worker pool without changing the frames",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app export --help",
+        "quote": "--fps"
+      }
+    ],
+    "plastic_owner": "crates/plastic-render/src/export.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-render::lib::export::code_workers::tests::p5_idle_at_least_half_the_logical_cores_up_to_eight"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-render::lib::export::code_workers::tests::p5_idle_uses_heterogeneous_headroom_and_active_or_busy_leaves_more"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-render::lib::export::code_workers::tests::p5_memory_pressure_limits_workers_and_missing_signals_fail_conservatively"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-render::lib::export::code_workers::tests::p5_override_is_positive_and_bounded"
+      },
+      {
+        "kind": "golden",
+        "id": "cargo:plastic-render::lib::export::tests::p5_code_prerender_is_byte_exact_at_one_four_and_ten_workers"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic export performance. Worker count changes neither the capture bytes nor the composited frame."
+  },
+  {
+    "id": "export.code.exact-duplicate-frames",
+    "area": "export-performance",
+    "title": "Skip rasterization only for a proven duplicate frame",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/code.md:1896",
+        "quote": "The contract"
+      }
+    ],
+    "plastic_owner": "tools/code-render/render.mjs",
+    "verifiers": [
+      {
+        "kind": "golden",
+        "id": "node:tools/code-render/p5_duplicate_frames.test.mjs::p5_only_reuses_exact_inert_holds"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic export performance. Compares encoded PNG bytes with reuse disabled and checks that animation and unproved inputs always capture."
+  },
+  {
+    "id": "export.code.encode-overlap",
+    "area": "export-performance",
+    "title": "Stream ready code frames to the video encoder in order",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app export --help",
+        "quote": "--fps"
+      }
+    ],
+    "plastic_owner": "crates/plastic-render/src/export.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-render::lib::export::code_overlap::tests::p5_overlap_backpressure_and_worker_error"
+      },
+      {
+        "kind": "golden",
+        "id": "cargo:plastic-render::lib::export::tests::p5_overlapped_prores_matches_sequential_and_keeps_frame_order"
+      }
+    ],
+    "status": "verified",
+    "notes": "Sequential and overlapped ProRes files must match byte for byte. Time-coded bars verify frame order, and video input must start before code prerender completes."
+  }
+]

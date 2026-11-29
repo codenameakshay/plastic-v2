@@ -1,0 +1,88 @@
+[
+  {
+    "id": "chat-skill.accessibility",
+    "area": "chat-skill",
+    "title": "Accessibility",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "chat-skills/accessibility/SKILL.md:1",
+        "quote": "Accessibility"
+      }
+    ],
+    "plastic_owner": "skills/plastic-chat/accessibility",
+    "verifiers": [{"kind": "workflow", "id": "gui:chat-skills-toggle"}],
+    "status": "verified",
+    "notes": "Checks that only the enabled guide reaches the fake agent and that the guide matches plastic docs."
+  },
+  {
+    "id": "chat-skill.brand-safe",
+    "area": "chat-skill",
+    "title": "Brand safe",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "chat-skills/brand-safe/SKILL.md:1",
+        "quote": "Brand safe"
+      }
+    ],
+    "plastic_owner": "skills/plastic-chat/brand-safe",
+    "verifiers": [{"kind": "workflow", "id": "gui:chat-skills-toggle"}],
+    "status": "verified",
+    "notes": "Checks that only the enabled guide reaches the fake agent and that the guide matches plastic docs."
+  },
+  {
+    "id": "chat-skill.compliance",
+    "area": "chat-skill",
+    "title": "Compliance",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "chat-skills/compliance/SKILL.md:1",
+        "quote": "Compliance"
+      }
+    ],
+    "plastic_owner": "skills/plastic-chat/compliance",
+    "verifiers": [{"kind": "workflow", "id": "gui:chat-skills-toggle"}],
+    "status": "verified",
+    "notes": "Checks that only the enabled guide reaches the fake agent and that the guide matches plastic docs."
+  },
+  {
+    "id": "chat-skill.model-selection",
+    "area": "chat-skill",
+    "title": "Select and remember a chat model and effort",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "dist/renderer/assets/installErrorTelemetry-DSDxhSss.js:13",
+        "quote": "[\"fable\",\"opus\",\"sonnet\"]"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/chat.rs",
+    "verifiers": [
+      {"kind": "workflow", "id": "gui:chat-model-selection"},
+      {"kind": "unit", "id": "cargo:plastic-preview::bin/plastic-preview::app::tests::chat_models_survive_publication_and_project_reopen"},
+      {"kind": "unit", "id": "cargo:plastic-preview::bin/plastic-preview::chat::process::tests::chosen_claude_model_and_effort_reach_the_cli_on_start_and_resume"}
+    ],
+    "status": "verified",
+    "notes": "Plastic uses the local Claude Code and Codex CLIs. Tests check argument delivery and persistence, not provider access."
+  },
+  {
+    "id": "chat-skill.caption-gallery-install",
+    "area": "chat-skill",
+    "title": "Install the caption preset gallery beside the technique guides",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/techniques/synced-captions.md:10",
+        "quote": "![Caption preset gallery](previews/caption-presets.jpg)"
+      }
+    ],
+    "plastic_owner": "skills/plastic/techniques/previews",
+    "verifiers": [
+      {"kind": "workflow", "id": "cargo:plastic-cli::agent_surface::skills_install_the_rendered_caption_gallery_beside_its_guides"}
+    ],
+    "status": "verified",
+    "notes": "Installs the rendered JPEG beside both guides in a temporary home and checks removal. The gallery generator checks reproducibility separately."
+  }
+]

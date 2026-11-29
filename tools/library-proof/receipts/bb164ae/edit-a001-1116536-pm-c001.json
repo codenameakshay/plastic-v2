@@ -1,0 +1,262 @@
+{
+  "id": "workflow.library.edit-a001-1116536-pm-c001",
+  "buildCommit": "d39dc4201a30a381415e39eab116f544744d53b7",
+  "rendererMerge": "bb164aeba11a3fa6f7c8cc7dc14dd11f4812fc72",
+  "binaries": {
+    "target/release/plastic": "d54454034bfef79c249374341dba9e4a6494adcba024a2574da49b88c7fe64b6"
+  },
+  "run": "edit-a001-1116536-pm-c001/run-Om734u",
+  "started": "2026-11-23T05:37:21.366Z",
+  "finished": "2026-11-23T06:05:40.584Z",
+  "status": "verified",
+  "priority": 0,
+  "originalBundle": {
+    "before": "e4482c7acd3877291404b537058627b503906f1c23af9a3b6a2deec8872c064d",
+    "after": "e4482c7acd3877291404b537058627b503906f1c23af9a3b6a2deec8872c064d",
+    "ok": true,
+    "afterExact": "e4482c7acd3877291404b537058627b503906f1c23af9a3b6a2deec8872c064d",
+    "unchanged": true
+  },
+  "verifyOriginals": {
+    "ok": true,
+    "checked": 109,
+    "changed": 0
+  },
+  "import": {
+    "ok": true,
+    "warnings": 0,
+    "unsupported": 0,
+    "elapsed": {
+      "program": "plastic",
+      "phase": "import",
+      "seconds": 17.211,
+      "code": 0,
+      "signal": null,
+      "load1Min": 34.222,
+      "load1Max": 37.006,
+      "load1Last": 35.083,
+      "cores": 18
+    },
+    "samples": []
+  },
+  "savedTimeline": {
+    "duration": 1981.1333,
+    "frames": 118868,
+    "clips": 1541
+  },
+  "transcript": {
+    "caches": 2,
+    "matchedSources": 2,
+    "words": 14615
+  },
+  "verify": {
+    "ok": true,
+    "errors": 0,
+    "joinScanErrors": 0,
+    "authoredAdvisories": 98
+  },
+  "look": true,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "c4b72fb1c13458edaa4bf4c28731b997ecd7027f259fab5a05874086c8fad8a0",
+    "joins": 0
+  },
+  "full": {
+    "ok": true,
+    "probeMode": "videotoolbox",
+    "frames": 118868,
+    "duration": 1981.133333,
+    "sha256": "6eb3fdb89e5f8506c037e6257f485237f2d8db36b9163fa6e736328b5fd81d9e",
+    "joins": 98,
+    "seconds": 1288.35,
+    "bytes": 1502924288,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "1981.133333",
+          "nb_frames": "118868",
+          "nb_read_frames": "118868"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "1981.133333",
+          "nb_frames": "92867"
+        }
+      ],
+      "format": {
+        "duration": "1981.133333"
+      }
+    },
+    "decoder": {
+      "state": "end",
+      "frames": 118868,
+      "dropped": 0,
+      "duplicated": 0
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 1502924288,
+      "freeAfter": 133453926400
+    },
+    "renderStats": {
+      "audio_over_unity": 0,
+      "audio_peak": 0.8211973905563354,
+      "code_frames_rendered": 4541,
+      "decoder_restarts": 196,
+      "fps": 92.2985221607729,
+      "frames": 118868,
+      "seconds": 1287.864607333
+    },
+    "previousSha256": "2e1472a9ec42bff97e812d04f201d4902d0e68b8199ab35bd062f0c966664f56",
+    "identicalToPrevious": false
+  },
+  "referenceDuration": 1981.161333,
+  "comparisons": {
+    "previousBuild": "2b5ed0e2fab93744e83119c9cb311dddc1f8cf05",
+    "sameOriginalBundle": true,
+    "previousRangeSha256": "9830ee63f78b949516b75909f391762b5615f16e2c22d343e7e850d53acd9509",
+    "sameRangeAsPrevious": false,
+    "sameRangeAsExact": false,
+    "lookPngs": {
+      "compared": 3,
+      "matches": 3,
+      "differ": []
+    },
+    "decodedPngs": {
+      "compared": 10,
+      "matches": 10,
+      "differ": []
+    }
+  },
+  "disk": {
+    "startFreeBytes": 136196435968,
+    "minFreeBytes": 126193811456,
+    "preCleanupFreeBytes": 131943395328
+  },
+  "failures": [],
+  "verifiers": {
+    "node:tools/library-proof/workflows.test.mjs::edit-a001-1116536-pm-c001": {
+      "outcome": "passed",
+      "execution": "ran",
+      "exitCode": 0,
+      "phases": [
+        {
+          "program": "bash",
+          "phase": "bash",
+          "seconds": 0.031,
+          "code": 0,
+          "signal": null,
+          "load1Min": 21.339,
+          "load1Max": 21.339,
+          "load1Last": 21.339,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "import",
+          "seconds": 13.277,
+          "code": 0,
+          "signal": null,
+          "load1Min": 20.745,
+          "load1Max": 21.339,
+          "load1Last": 20.745,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "show",
+          "seconds": 0.016,
+          "code": 0,
+          "signal": null,
+          "load1Min": 20.745,
+          "load1Max": 20.745,
+          "load1Last": 20.745,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "verify",
+          "seconds": 9.303,
+          "code": 0,
+          "signal": null,
+          "load1Min": 20.604,
+          "load1Max": 20.745,
+          "load1Last": 20.604,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "source",
+          "seconds": 0.025,
+          "code": 0,
+          "signal": null,
+          "load1Min": 20.604,
+          "load1Max": 20.604,
+          "load1Last": 20.604,
+          "cores": 18
+        },
+        {
+          "program": "bash",
+          "phase": "bash",
+          "seconds": 0.033,
+          "code": 0,
+          "signal": null,
+          "load1Min": 20.604,
+          "load1Max": 20.604,
+          "load1Last": 20.604,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "render",
+          "seconds": 39.596,
+          "code": 0,
+          "signal": null,
+          "load1Min": 19.229,
+          "load1Max": 22.205,
+          "load1Last": 22.205,
+          "cores": 18
+        },
+        {
+          "program": "ffprobe",
+          "phase": "ffprobe",
+          "seconds": 2.437,
+          "code": 0,
+          "signal": null,
+          "load1Min": 22.108,
+          "load1Max": 22.205,
+          "load1Last": 22.108,
+          "cores": 18
+        }
+      ],
+      "samples": [],
+      "range": {
+        "ok": true,
+        "from": 1,
+        "to": 11,
+        "frames": 600,
+        "duration": 10,
+        "sha256": "c6366eff4955d9c2bacc53d146dd923cd1286400b301ae5d4075e9e614599a88",
+        "joins": 0,
+        "authoredAdvisories": 98
+      },
+      "timeoutSeconds": 270
+    }
+  },
+  "cloneCleanup": {
+    "removed": "Edit @A001_1116536 pm_C001.bundle"
+  }
+}

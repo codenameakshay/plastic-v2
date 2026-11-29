@@ -1,0 +1,250 @@
+[
+  {
+    "id": "workflow.library.best-moments-vertical-reels",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: best-moments-vertical-reels",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:4",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::best-moments-vertical-reels"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-core::lib::bundle::tests::portrait_import_preserves_manual_and_baked_camera_framing"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-core::lib::bundle::tests::imported_offsets_match_each_canvas_and_slot_after_save_and_source_apply"
+      },
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/crop.test.mjs::best-moments-camera-crop"
+      }
+    ],
+    "status": "verified",
+    "notes": "Full import: 0.10 s. Exact imports: 0.12 / 0.11 s. The full MP4 decoded 12,581 frames at 1080×1920 at 60 fps in 209.683333 seconds. MP4 SHA-256: 2c2b591ba2e7a531ed056dae6411c4fdbf21eddfe9252ef872496eb69a0bffcd. All 4 exact verifiers ran fresh and passed, including the ten-sample camera crop. Release build: 50f576d (includes #122). Original bundle SHA-256 before proof, after proof, and after the exact verifier: 411b01bd866cf25d716ac1dbd9dd5ece0a2a4424ff05cb7a9098a9d1734a377f (unchanged). The runner removed the MP4 and frame caches. The proof driver removed the private clone. Lowest sampled free space: 144.38 GiB. Receipt: tools/library-proof/receipts/deterministic-raster/best-moments-vertical-reels.json."
+  },
+  {
+    "id": "workflow.library.cancelling-my-openai-plan",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: cancelling-my-openai-plan",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:50",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::cancelling-my-openai-plan"
+      }
+    ],
+    "status": "verified",
+    "notes": "Deterministic-raster release build 50f576d includes PR #122. Full-proof import: 12.76 s. Exact verifier import: 18.52 s. The full MP4 decoded 69,143 frames at 1920×1080 at 60 fps in 1152.383333 seconds. MP4 SHA-256: 1d546d9ff024c510d590c8bb15f6f75edd87501c445e1b3a3782a899b4dc983e. The exact Node verifier ran fresh and passed. The original bundle SHA-256 matched before proof, after the full proof, and after the exact verifier: 1d49656eeb4ae0dfb2edfa198938659464c52be942f233546fb3c285a7c1383c. The proof removed the private clone, export staging, and frame caches. See tools/library-proof/receipts/pr122/cancelling-my-openai-plan.json."
+  },
+  {
+    "id": "workflow.library.cancelling-my-openai-plan-reels",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: cancelling-my-openai-plan-reels",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:4",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::cancelling-my-openai-plan-reels"
+      }
+    ],
+    "status": "verified",
+    "notes": "Full import: 15.23 s. Exact imports: 11.41 s. The full MP4 decoded 20,563 frames at 1080×1920 at 60 fps in 342.716667 seconds. MP4 SHA-256: 7dc16fe81210b4d0e7ce17ac689dc8a55cd06ff7447a393e2e17e5d8bba07427. The exact verifier ran fresh and passed. Release build: 50f576d (includes #122). Original bundle SHA-256 before proof, after proof, and after the exact verifier: 6612ba169a4471f34db088f405393591f64842d673d23eecec0344cb04b692db (unchanged). The runner removed the MP4 and frame caches. The proof driver removed the private clone. Lowest sampled free space: 136.05 GiB. Receipt: tools/library-proof/receipts/deterministic-raster/cancelling-my-openai-plan-reels.json."
+  },
+  {
+    "id": "workflow.library.edit-2026-11-11-17-37-37",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: edit-2026-11-11-17-37-37",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:50",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::edit-2026-11-11-17-37-37"
+      }
+    ],
+    "status": "verified",
+    "notes": "Deterministic-raster release build 50f576d includes PR #122. Full-proof import: 23.32 s. Exact verifier import: 15.28 s. The full MP4 decoded 74,666 frames at 1920×1080 at 60 fps in 1244.433333 seconds. MP4 SHA-256: 4295c48937b625a8e6ff177c402ab3efefde724589c728fbd0a697f6747ef920. The exact Node verifier ran fresh and passed. The original bundle SHA-256 matched before proof, after the full proof, and after the exact verifier: a6c0102a5f77a8704c2f70faf555a21614c0b49a45d3836220c193f0523ddbfb. The proof removed the private clone, export staging, and frame caches. See tools/library-proof/receipts/pr122/edit-2026-11-11-17-37-37.json."
+  },
+  {
+    "id": "workflow.library.edit-2026-11-11-17-37-37-2",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: edit-2026-11-11-17-37-37-2",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:50",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::edit-2026-11-11-17-37-37-2"
+      }
+    ],
+    "status": "verified",
+    "notes": "Deterministic-raster release build 50f576d includes PR #122. Full-proof import: 55.61 s. Exact verifier import: 71.32 s. The full MP4 decoded 77,219 frames at 1920×1080 at 60 fps in 1286.983333 seconds. MP4 SHA-256: e8acd76eebd2ace13abe3cbadb0fb5598f948558d75a0dabd356556551ad54f4. The exact Node verifier ran fresh and passed. The original bundle SHA-256 matched before proof, after the full proof, and after the exact verifier: 9f51e4cbdb8e8d3d7f48d875753bff2d14bb20fa217e8bf7a3222160a8629f28. The proof removed the private clone, export staging, and frame caches. See tools/library-proof/receipts/pr122/edit-2026-11-11-17-37-37-2.json."
+  },
+  {
+    "id": "workflow.library.edit-a001-1116536-pm-c001",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: edit-a001-1116536-pm-c001",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:50",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::edit-a001-1116536-pm-c001"
+      }
+    ],
+    "status": "verified",
+    "notes": "Deterministic-raster release build 50f576d includes PR #122. Full-proof import: 23.52 s. Exact verifier import: 28.27 s. The full MP4 decoded 118,868 frames at 1920×1080 at 60 fps in 1981.133333 seconds. MP4 SHA-256: 9705be8b55eb07159b8ff40f4aef9c03715e4b82fee4201b6eee8856c71db471. The exact Node verifier ran fresh and passed. The original bundle SHA-256 matched before proof, after the full proof, and after the exact verifier: 461005b6eb0339a85842cd8b766744d2037ebe5a92bb6f3bf7fab455a8dc18c3. The proof removed the private clone, export staging, and frame caches. See tools/library-proof/receipts/pr122/edit-a001-1116536-pm-c001.json."
+  },
+  {
+    "id": "workflow.library.make-7-vertical-reels-9",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: make-7-vertical-reels-9",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:50",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::make-7-vertical-reels-9"
+      }
+    ],
+    "status": "verified",
+    "notes": "Full import: 24.90 s. Exact imports: 18.93 s. The full MP4 decoded 10,228 frames at 1080×1920 at 30 fps in 340.933333 seconds. MP4 SHA-256: c6fa066f8f71d8e07dac6521ae2139ccadf5a5d80d7215714dbc9bcbdcf5bcf7. The exact verifier ran fresh and passed. Release build: 50f576d (includes #122). Original bundle SHA-256 before proof, after proof, and after the exact verifier: 0ec96b17e444966f9e8ea762a88753b12602cdde60fee3967212850fe934b51d (unchanged). The runner removed the MP4 and frame caches. The proof driver removed the private clone. Lowest sampled free space: 81.60 GiB. Receipt: tools/library-proof/receipts/deterministic-raster/make-7-vertical-reels-9.json."
+  },
+  {
+    "id": "workflow.library.match-cut-sfx-edit",
+    "area": "workflows",
+    "title": "Import and verify an empty timeline: match-cut-sfx-edit",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/project.md:8",
+        "quote": "empty project; --open opens it in the reference editor"
+      },
+      {
+        "kind": "mcp-tool",
+        "ref": "app:cli.mjs:126",
+        "quote": "Make a project from one of the reference editor's recipes: its files under recipe/"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/empty-import.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/empty-import.test.mjs::match-cut-sfx-edit"
+      }
+    ],
+    "status": "verified",
+    "notes": "Import only by user decision (2026-11-22). The private copy has an empty timeline. The proof imports 12 bundled audio files and two linked video entries with scratch stand-ins for the original recordings. Plastic copies recipe/ unchanged. Verify passes with only the \"timeline is empty\" warning. No export or playback is tested."
+  },
+  {
+    "id": "workflow.library.my-agents-have-agents",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: my-agents-have-agents",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:50",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::my-agents-have-agents"
+      }
+    ],
+    "status": "verified",
+    "notes": "Full import: 41.15 s. Exact imports: 20.80 s. The full MP4 decoded 153,050 frames at 1920×1080 at 60 fps in 2550.833333 seconds. MP4 SHA-256: bc32f420948a39d6669dbe4e51ad89f6e998bb2f7757c076cc0293667a91dc87. The exact verifier ran fresh and passed. Release build: 50f576d (includes #122). Original bundle SHA-256 before proof, after proof, and after the exact verifier: b60e22e49e32f29ab2d79cc05233116d1a67a36e6e10ae604bf406cd863fa4d5 (unchanged). The runner removed the MP4 and frame caches. The proof driver removed the private clone. Lowest sampled free space: 130.89 GiB. Receipt: tools/library-proof/receipts/deterministic-raster/my-agents-have-agents.json."
+  },
+  {
+    "id": "workflow.library.the-reviewer-gets-reviewed-reels",
+    "area": "workflows",
+    "title": "Import, verify, and render a range: the-reviewer-gets-reviewed-reels",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/export.md:4",
+        "quote": "app export <project> <out>"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/workflows.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/workflows.test.mjs::the-reviewer-gets-reviewed-reels"
+      }
+    ],
+    "status": "verified",
+    "notes": "Full import: 13.13 s. Exact imports: 13.44 s. The full MP4 decoded 18,395 frames at 1080×1920 at 60 fps in 306.583333 seconds. MP4 SHA-256: cb1f7d606a02405da3131d094ed6e6b8c51b142e4c1eba427d3340c0b66caed9. The exact verifier ran fresh and passed. Release build: 50f576d (includes #122). Original bundle SHA-256 before proof, after proof, and after the exact verifier: d262dcdc016e9d406a08f592e5296ca5a50b1487199caaa55a5c24a7c1ee907f (unchanged). The runner removed the MP4 and frame caches. The proof driver removed the private clone. Lowest sampled free space: 141.18 GiB. Receipt: tools/library-proof/receipts/deterministic-raster/the-reviewer-gets-reviewed-reels.json."
+  },
+  {
+    "id": "workflow.library.untitled-project",
+    "area": "workflows",
+    "title": "Import and verify an empty timeline: untitled-project",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/project.md:8",
+        "quote": "empty project; --open opens it in the reference editor"
+      }
+    ],
+    "plastic_owner": "tools/library-proof/empty-import.test.mjs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/library-proof/empty-import.test.mjs::untitled-project"
+      }
+    ],
+    "status": "verified",
+    "notes": "Import only by user decision (2026-11-22). The private copy opens with no media, tracks, items, or recipe directory. Verify passes with only the \"timeline is empty\" warning."
+  }
+]

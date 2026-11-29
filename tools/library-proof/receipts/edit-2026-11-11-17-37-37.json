@@ -1,0 +1,116 @@
+{
+  "id": "workflow.library.edit-2026-11-11-17-37-37",
+  "run": "edit-2026-11-11-17-37-37/run-TzC1Jr",
+  "started": "2026-11-22T15:20:49.852Z",
+  "finished": "2026-11-22T16:38:02.480Z",
+  "buildCommit": "2b5ed0e2fab93744e83119c9cb311dddc1f8cf05",
+  "binaries": {
+    "target/release/plastic": "ee2ec06177671f3214a985f11139e904a31624a6f168a95b5cddba6c277a5263"
+  },
+  "originalBundle": {
+    "before": "56c6bbbddd334fe8ef97b82291ace90c201c20b991fd84c2440d7ad203e7398c",
+    "after": "56c6bbbddd334fe8ef97b82291ace90c201c20b991fd84c2440d7ad203e7398c",
+    "ok": true
+  },
+  "verifyOriginals": {
+    "ok": true,
+    "checked": 5,
+    "changed": 0
+  },
+  "import": {
+    "ok": true,
+    "warnings": 0,
+    "unsupported": 0
+  },
+  "savedTimeline": {
+    "duration": 1244.4250000000006,
+    "frames": 74666,
+    "clips": 377
+  },
+  "transcript": {
+    "caches": 2,
+    "matchedSources": 2,
+    "words": 9890
+  },
+  "verify": {
+    "ok": true,
+    "errors": 0,
+    "joinScanErrors": 0,
+    "authoredAdvisories": 283
+  },
+  "look": true,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "c4dbd984c11ab839c5e816bc809898f25f4589c29eff2203fbdabaf1fb6fbd37",
+    "joins": 1
+  },
+  "full": {
+    "ok": true,
+    "probeMode": "ffprobe",
+    "corroboratingProbe": {
+      "mode": "videotoolbox",
+      "frames": 74666,
+      "dropped": 0,
+      "duplicated": 0
+    },
+    "expectedFrames": 74666,
+    "frames": 74666,
+    "duration": 1244.433333,
+    "sha256": "930d05aa1d0d00dbd88dce52fdb28a14f68134bf272da9b2751fd339fbf9d7ce",
+    "joins": 283,
+    "seconds": 2908.99,
+    "rssBytes": 276709376,
+    "bytes": 2431021143,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "1244.433333",
+          "nb_frames": "74666",
+          "nb_read_frames": "74666"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "1244.433333",
+          "nb_frames": "58334",
+          "nb_read_frames": "58333"
+        }
+      ],
+      "format": {
+        "duration": "1244.433333"
+      }
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 2431021143,
+      "freeAfter": 136863678464
+    }
+  },
+  "referenceDuration": 1244.48,
+  "disk": {
+    "startFreeBytes": 130420047872,
+    "minFreeBytes": 130417754112,
+    "preCleanupFreeBytes": 134430990336
+  },
+  "failures": [],
+  "verifiers": {
+    "node:tools/library-proof/workflows.test.mjs::edit-2026-11-11-17-37-37": {
+      "outcome": "passed",
+      "execution": "ran",
+      "detail": "Test ran and passed"
+    }
+  },
+  "status": "verified"
+}

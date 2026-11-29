@@ -1,0 +1,65 @@
+[
+  {
+    "id": "cli.project.save-as.history",
+    "area": "cli",
+    "title": "Keep revision history and transcripts in a deterministic archive",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/project.md:2103",
+        "quote": "regenerable bytes (`proxies/`, `cache/`, `.revs/`) are left out"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/library.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_files::save_as_keeps_history_and_transcripts_in_a_deterministic_archive"
+      }
+    ],
+    "status": "verified",
+    "notes": "The recording preview publishes its PID so project open can complete without a window. The contract compares archive bytes across time, reopens the copy, checks transcript and history, and restores the earlier edit with undo. The reference editor omits .revs; keeping history is a Plastic requirement."
+  },
+  {
+    "id": "cli.project.open.missing-media",
+    "area": "cli",
+    "title": "Warn about missing media when opening a project copy",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/project.md:2232",
+        "quote": "Footage that was already missing is named in the result rather than failing the write"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/library.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_files::project_open_names_missing_sources_and_keeps_timeline_items"
+      }
+    ],
+    "status": "verified",
+    "notes": "A recording preview completes project open without a window. The test checks each named warning on stderr and in JSON for archives, outside bundles, and in-library bundles. It compares the copied timeline and checks that the inputs stay intact. The reference editor documents missing media at Save As and relink, not the open-time report."
+  },
+  {
+    "id": "ui.panel.captions.behind-subject.retry-fresh-mask",
+    "area": "ui",
+    "title": "Request a fresh subject mask when retrying a failed render",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "dist/renderer/assets/EditorRoute-VzoHSqow.js:875337",
+        "quote": "Pick the style again to retry"
+      }
+    ],
+    "plastic_owner": "crates/plastic-render/src/source_mattes.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::r6_caption_matte::r6_caption_retry_asks_for_a_fresh_mask"
+      }
+    ],
+    "status": "verified",
+    "notes": "The headless renderer regenerates the failed window and reuses both another window on the same source and the cached mask on a different source. The verifier does not click Retry in the editor or establish the reference editor's cache behavior."
+  }
+]

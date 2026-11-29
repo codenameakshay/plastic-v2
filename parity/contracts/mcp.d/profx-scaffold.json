@@ -1,0 +1,8 @@
+{
+  "mcp.apply_timeline.fx": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"apply_timeline","arguments":{"project":"$project","edits":[{"oldText":"<clip\n","newText":"<clip\n        denoise={{amount:0.4}}\n"}]},"content":[{"json":{"/applied":true}}],"effect":[{"source":{"/project/tracks/1/items/0/look/fx/denoise/amount":0.4}}]}
+    ]
+  }
+}

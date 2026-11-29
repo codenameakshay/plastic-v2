@@ -1,0 +1,1151 @@
+[
+  {
+    "id": "mcp.add_media",
+    "area": "mcp",
+    "title": "add_media",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:905",
+        "quote": "add_media :: Import files or links into a project (probe, thumbnails, waveform, proxy on device)"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::ytdlp_repairs_without_path_and_is_shared_by_media_callers"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::media_add_copy_owns_its_bytes_and_rolls_back_a_rejected_import"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_media::mcp_add_prepares_proxy_poster_and_waveform_from_bundle_copy"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_files::mcp_add_media_links_external_files_unless_copy_is_requested"
+      }
+    ],
+    "status": "verified",
+    "notes": "Deliberate difference per parity/DECISIONS.md#external-imports-stay-linked (user decision 2026-11-22): local files outside temp and download folders stay linked in place; copy:true copies them into the bundle. The stdio test proves the default reference and an explicit copy that owns its bytes after the original changes. Separate contracts check links, rollback, and derivative files. Status to be set to deliberate at the verification run."
+  },
+  {
+    "id": "mcp.app_context",
+    "area": "mcp",
+    "title": "app_context",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4504",
+        "quote": "app_context :: What the app shows: project, playhead, selection, zoom, export state, open tabs."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui-proof:r5-app-context"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui-proof:r5-export-status"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::r5_gui_context::r5_cli_and_mcp_return_displayed_frame_and_export_state_without_opening_a_window"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::front_editor_commands_target_the_first_live_window_in_native_order"
+      }
+    ],
+    "status": "verified",
+    "notes": "Background window proofs check the displayed frame after a seek, selection, zoom, and active export state. Plastic lists windows rather than the reference editor tabs."
+  },
+  {
+    "id": "mcp.apply_timeline",
+    "area": "mcp",
+    "title": "apply_timeline",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:534",
+        "quote": "apply_timeline :: Changes the timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::stdio_images_edit_history_and_undo"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-preview::bin/plastic-preview::bf8_live_cache::bf8_chat_apply_repaints_a_warm_subframe_gap_before_the_turn_ends"
+      }
+    ],
+    "status": "verified",
+    "notes": "Applies a pinned exact-text edit and checks the resulting source."
+  },
+  {
+    "id": "mcp.auth_status",
+    "area": "mcp",
+    "title": "auth_status",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:34",
+        "quote": "auth_status :: Whether the reference editor is signed in and as whom, or the sign-in still open with its link or code"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded auth and sign-in."
+  },
+  {
+    "id": "mcp.cancel_job",
+    "area": "mcp",
+    "title": "cancel_job",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:5141",
+        "quote": "cancel_job :: Stop a running job: an export stops and leaves no file"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::background_jobs::cancel_kills_the_render_and_preserves_the_existing_destination"
+      }
+    ],
+    "status": "verified",
+    "notes": "Cancels live encoding, removes staging and preserves the existing destination."
+  },
+  {
+    "id": "mcp.caption_from_transcript",
+    "area": "mcp",
+    "title": "caption_from_transcript",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2596",
+        "quote": "caption_from_transcript :: A <track kind=\"caption\"> for the current timeline built from the media transcripts (transcribing any not cached yet, in seconds)"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::caption_presets_build_and_reuse_a_bound_matte_that_occludes_text_in_look"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_caption_from_transcript"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::mcp_captions_recognize_a_source_without_a_saved_transcript"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::mcp_captions_keep_saved_words_and_recognize_only_missing_sources"
+      }
+    ],
+    "status": "verified",
+    "notes": "Covers cached, fresh, and mixed inputs. Preserves corrected words, fills an uncached audible source, previews without writes, and saves timed captions and the transcript together."
+  },
+  {
+    "id": "mcp.capture_web_page",
+    "area": "mcp",
+    "title": "capture_web_page",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1175",
+        "quote": "capture_web_page :: Screenshot a web page in a headless Chrome: the first screen, the full page, or one element"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::mcp_capture_loads_its_node_modules_with_spaces_in_the_checkout_path"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_capture_web_page"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::capture_batch_keeps_normal_motion_only_when_requested"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks viewport, full-page, and selector pixels in MCP image blocks and verifies the imported PNG matches the response."
+  },
+  {
+    "id": "mcp.check_timeline",
+    "area": "mcp",
+    "title": "check_timeline",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:427",
+        "quote": "check_timeline :: Report what apply_timeline would change for the same edits or source, without writing."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_check_timeline"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks the proposed edit and reads the original title back without a write."
+  },
+  {
+    "id": "mcp.clone_voice",
+    "area": "mcp",
+    "title": "clone_voice",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3735",
+        "quote": "clone_voice :: Clone a voice from recordings of one speaker: project media (with `project`) or file paths, with `from`/`to` cutting the same stretch of every so"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded ElevenLabs voices and cloning."
+  },
+  {
+    "id": "mcp.create_project",
+    "area": "mcp",
+    "title": "create_project",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:243",
+        "quote": "create_project :: Create an empty project bundle."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_create_project"
+      }
+    ],
+    "status": "verified",
+    "notes": "Creates an empty project and reads its saved canvas and tracks."
+  },
+  {
+    "id": "mcp.detect_scenes",
+    "area": "mcp",
+    "title": "detect_scenes",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4098",
+        "quote": "detect_scenes :: Shot changes in a video, as source seconds (offline)."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_detect_scenes"
+      }
+    ],
+    "status": "verified",
+    "notes": "Finds the fixture's hard cut in source seconds."
+  },
+  {
+    "id": "mcp.detect_silence",
+    "area": "mcp",
+    "title": "detect_silence",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3902",
+        "quote": "detect_silence :: Silent stretches in a media file’s audio (offline)"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_detect_silence"
+      }
+    ],
+    "status": "verified",
+    "notes": "Finds the known quiet interval and the resulting cut window."
+  },
+  {
+    "id": "mcp.docs",
+    "area": "mcp",
+    "title": "docs",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4874",
+        "quote": "docs :: Documentation for a CLI command or technique (source, verify, look, code, 3d-scenes, ...)"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_docs"
+      }
+    ],
+    "status": "verified",
+    "notes": "Reads the source topic from a real MCP request."
+  },
+  {
+    "id": "mcp.download_media",
+    "area": "mcp",
+    "title": "download_media",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1004",
+        "quote": "download_media :: Download what a link points at into a project: the video behind a post on YouTube, X, Instagram, TikTok or another video site, or a video, aud"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_download_media"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_docs_contract::workflows::cli_download_and_media_add_select_a_real_stream_at_the_height_cap"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_files::mcp_download_media_extracts_a_video_from_a_page_and_registers_it_without_placement"
+      }
+    ],
+    "status": "verified",
+    "notes": "The actual yt-dlp extractor follows an embedded video from a loopback page. The stdio contract checks the requests, saved bundle bytes, decoded poster and waveform, and absence of placement. Other contracts cover direct and capped HLS downloads. A live site-specific extractor still needs a permitted public sample and separate network proof."
+  },
+  {
+    "id": "mcp.export_video",
+    "area": "mcp",
+    "title": "export_video",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4821",
+        "quote": "export_video :: Render the project to a video file"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_export_video"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::export_quality_presets_change_video_and_mkv_has_the_requested_geometry"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::background_jobs::slow_mcp_export_returns_a_live_job_without_no_wait"
+      }
+    ],
+    "status": "verified",
+    "notes": "Probes the rendered MP4 for the requested frame count, frame rate, and codecs."
+  },
+  {
+    "id": "mcp.filmstrip",
+    "area": "mcp",
+    "title": "filmstrip",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1912",
+        "quote": "filmstrip :: Evenly spaced frames of a video tiled into one image, left to right then down, with the source time of each tile."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_filmstrip"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::media_sheet_levels_and_filmstrip_use_source_pixels_and_tile_width"
+      }
+    ],
+    "status": "verified",
+    "notes": "Decodes MCP PNG payloads and compares each tile with its requested source frame, including reordered times."
+  },
+  {
+    "id": "mcp.generate_music",
+    "area": "mcp",
+    "title": "generate_music",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3242",
+        "quote": "generate_music :: Compose instrumental music with Sonilo and place it on a \"Music\" track: a pending audio item is filled with the finished track"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted video, character, ElevenLabs voice, music and SFX generation."
+  },
+  {
+    "id": "mcp.generate_sfx",
+    "area": "mcp",
+    "title": "generate_sfx",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3389",
+        "quote": "generate_sfx :: Generate a sound effect with ElevenLabs and place it on an \"SFX\" track: a pending audio item is filled with the MP3"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted video, character, ElevenLabs voice, music and SFX generation."
+  },
+  {
+    "id": "mcp.generate_video",
+    "area": "mcp",
+    "title": "generate_video",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2754",
+        "quote": "generate_video :: Generate a video clip from a prompt with a hosted model and put it on the timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted video, character, ElevenLabs voice, music and SFX generation."
+  },
+  {
+    "id": "mcp.generate_voice",
+    "area": "mcp",
+    "title": "generate_voice",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3071",
+        "quote": "generate_voice :: Narrate text with a hosted ElevenLabs v3 voice and place it on the timeline: a pending audio item is filled with the MP3, and its word timings"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted video, character, ElevenLabs voice, music and SFX generation."
+  },
+  {
+    "id": "mcp.generation_status",
+    "area": "mcp",
+    "title": "generation_status",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2978",
+        "quote": "generation_status :: The state of a generation started by generate_video or generate_image"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded hosted generation (user decision 2026-11-22, fourth round). Local Codex image generation and placement stay in scope. Plastic's local image generation returns in the same call. It does not expose a hosted job ID to query, wait for, or cancel."
+  },
+  {
+    "id": "mcp.grab_frame",
+    "area": "mcp",
+    "title": "grab_frame",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1826",
+        "quote": "grab_frame :: One frame of a video or image at a source time, returned as an image."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::stdio_images_edit_history_and_undo"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_grab_frame"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::mcp_grab_frame_caps_transparent_pngs_without_changing_the_cli_export"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::grab_outputs_raw_ranges_exact_crops_and_encoded_quality"
+      },
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_grab_frame_agrees_with_adjacent_preview_samples"}
+    ],
+    "status": "verified",
+    "notes": "Omitted width requests native dimensions. Oversized replies keep PNG alpha and fit the 4 MiB encoded budget without changing CLI exports. Width zero is rejected."
+  },
+  {
+    "id": "mcp.job_status",
+    "area": "mcp",
+    "title": "job_status",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4974",
+        "quote": "job_status :: Waits on a job a tool handed back in place of its result (export_video does after a few seconds, any other tool once it runs past about "
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::background_jobs::detached_export_completes_after_launching_cli_exits"
+      }
+    ],
+    "status": "verified",
+    "notes": "Reads a persistent export by job_id and checks the done status and firstEnd transitions."
+  },
+  {
+    "id": "mcp.list_media",
+    "area": "mcp",
+    "title": "list_media",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:850",
+        "quote": "list_media :: Media in a project with on-disk status"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_list_media"
+      }
+    ],
+    "status": "verified",
+    "notes": "Reports the fixture media as missing while preserving its timeline reference."
+  },
+  {
+    "id": "mcp.list_projects",
+    "area": "mcp",
+    "title": "list_projects",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:143",
+        "quote": "list_projects :: Projects in the library, the most recently edited first, with their bundle paths"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_list_projects"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks library order and resolved bundle paths."
+  },
+  {
+    "id": "mcp.list_voices",
+    "area": "mcp",
+    "title": "list_voices",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3523",
+        "quote": "list_voices :: The account’s own voices for generate_voice: favourites, recent voices and its clones."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded ElevenLabs voices and cloning."
+  },
+  {
+    "id": "mcp.look",
+    "area": "mcp",
+    "title": "look",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4338",
+        "quote": "look :: Composited frames of the timeline as the editor shows them, returned as images"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_look"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::doc_look_keeps_small_pngs_and_caps_the_combined_mcp_images"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::r4_live_cli::cli_and_mcp_render_live_pixels_using_the_project_directory"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::r4_live_cli::look_live_frame_does_not_depend_on_legacy_editor_preview_cache"
+      }
+    ],
+    "status": "verified",
+    "notes": "The registered app-channel contract checks that the live snapshot's unsaved pixels and playhead override the saved file, with no editor window. It does not compare those pixels with the native preview. The other contracts check compositing and the image reply budget."
+  },
+  {
+    "id": "mcp.matte_media",
+    "area": "mcp",
+    "title": "matte_media",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4171",
+        "quote": "matte_media :: Separate the subject of a video or image from its background on a hosted GPU (costs credits); video mattes find people, image mattes the main sub"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::mcp_matte_cutout_embeds_the_png"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::matte_fast_occlusion_writes_a_hard_mask_and_force_replaces_its_cache"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n6_audio_matte_media::mcp_delivers_real_subject_pngs_and_a_timed_h264_mask"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n9_matte_defaults::mcp_retains_the_mp4_without_writing_to_the_working_directory"
+      }
+    ],
+    "status": "verified",
+    "notes": "Without out, MCP embeds a still PNG or returns a retained H.264 video as matte.mp4. Contracts decode the embedded still matte and alpha cutout, check the timed explicit MP4, and probe the retained file after the worker exits. Matting uses local Apple Vision, without the hosted service."
+  },
+  {
+    "id": "mcp.measure_loudness",
+    "area": "mcp",
+    "title": "measure_loudness",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3975",
+        "quote": "measure_loudness :: Integrated loudness (LUFS), loudness range, true peak and mean/max volume of a media file (offline)."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_measure_loudness"
+      }
+    ],
+    "status": "verified",
+    "notes": "Real MCP calls check all five metrics using a cut-signal source and known PCM amplitudes."
+  },
+  {
+    "id": "mcp.open_in_app",
+    "area": "mcp",
+    "title": "open_in_app",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4602",
+        "quote": "open_in_app :: Open a project in its own tab in the running app, behind the tab in front."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_open_waits_for_the_requested_project_and_leaves_focus_alone_by_default"
+      }
+    ],
+    "status": "verified",
+    "notes": "The recording preview checks the project and initial time, --no-activate, the ready PID, and reuse without focus. Explicit focus sends the matching PID and path to the Swift stand-in. No window or visible activation was tested."
+  },
+  {
+    "id": "mcp.pause",
+    "area": "mcp",
+    "title": "pause",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4783",
+        "quote": "pause :: Pause playback in the app."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_playback_targets_the_named_or_front_project_and_returns_its_ack"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_playback_does_not_report_success_for_an_editor_refusal"
+      }
+    ],
+    "status": "verified",
+    "notes": "Stdio MCP sends pause to the selected project's mailbox and returns the acknowledged paused state. Editor refusals now return an MCP error. Actual playhead stability still belongs to app-play-and-pause in tools/gui-proof/app_steps.py."
+  },
+  {
+    "id": "mcp.play",
+    "area": "mcp",
+    "title": "play",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4746",
+        "quote": "play :: Start playback in the app."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_playback_targets_the_named_or_front_project_and_returns_its_ack"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_playback_does_not_report_success_for_an_editor_refusal"
+      }
+    ],
+    "status": "verified",
+    "notes": "Stdio MCP sends play to the first live window when the project is omitted and returns the acknowledged playing state. Editor refusals now return an MCP error. Actual playhead advance still belongs to app-play-and-pause in tools/gui-proof/app_steps.py."
+  },
+  {
+    "id": "mcp.preview",
+    "area": "mcp",
+    "title": "preview",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/preview.md:2120",
+        "quote": "`app mcp` serves the same render as the `preview` tool"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/preview.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_preview"
+      }
+    ],
+    "status": "verified",
+    "notes": "Writes a 720p review clip with audio and checks reuse on the second call."
+  },
+  {
+    "id": "mcp.print_timeline",
+    "area": "mcp",
+    "title": "print_timeline",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:295",
+        "quote": "print_timeline :: The canonical timeline.tsx for a project: header (aspect, duration, media table, diagnostics, rev) and the tree"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::stdio_images_edit_history_and_undo"
+      }
+    ],
+    "status": "verified",
+    "notes": "Canonical source, revision, bounds and edited opacity are asserted."
+  },
+  {
+    "id": "mcp.probe_media",
+    "area": "mcp",
+    "title": "probe_media",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1740",
+        "quote": "probe_media :: What a media file is: kind, duration, size, frame rate, codec, audio"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_probe_media"
+      }
+    ],
+    "status": "verified",
+    "notes": "Probes video, a still with and without a known suffix, and audio with cover art. Checks kind and corresponding stream details."
+  },
+  {
+    "id": "mcp.process_audio",
+    "area": "mcp",
+    "title": "process_audio",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2238",
+        "quote": "process_audio :: Clean voice, remove background music from speech, or split singing vocals and instruments"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_process_audio"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n6_audio_matte_audio::mcp_cleanup_reduces_noise_without_silencing_the_signal"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n6_audio_matte_audio::mcp_separation_labels_real_vocal_and_music_wavs"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks that voice cleanup reduces noise, preserves the active signal, and imports both labeled WAVs without changing the timeline. Offline BS-Roformer runs distinguish both labeled WAVs for remove-music and split-vocals against the independent voice and music signals and confirm their duration."
+  },
+  {
+    "id": "mcp.screenshot",
+    "area": "mcp",
+    "title": "screenshot",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4427",
+        "quote": "screenshot :: A tab's whole window area as an image (app must be running)."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_screenshot_sends_the_native_capture_only_to_the_requested_window"
+      }
+    ],
+    "status": "verified",
+    "notes": "Stand-ins record the requested PID and exact -l window selector. Stdio MCP returns the captured PNG bytes and does not capture after the project closes. Live capture with macOS Screen Recording permission was not exercised."
+  },
+  {
+    "id": "mcp.search_footage",
+    "area": "mcp",
+    "title": "search_footage",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1289",
+        "quote": "search_footage :: Video footage for a shot, found across stock libraries (Pexels, Pixabay), archives (Internet Archive, Wikimedia Commons) and, on plans with we"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded footage, music and SFX library search."
+  },
+  {
+    "id": "mcp.search_music",
+    "area": "mcp",
+    "title": "search_music",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1460",
+        "quote": "search_music :: Tracks from the music library, ranked by how well each fits `query`, `genre` and `mood`; a filter nothing matches is dropped and the res"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded footage, music and SFX library search."
+  },
+  {
+    "id": "mcp.search_sfx",
+    "area": "mcp",
+    "title": "search_sfx",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:1629",
+        "quote": "search_sfx :: Sound effects from the reference editor's library, ranked by how well each fits `query` within `category`"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded footage, music and SFX library search."
+  },
+  {
+    "id": "mcp.search_transcript",
+    "area": "mcp",
+    "title": "search_transcript",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2481",
+        "quote": "search_transcript :: Find a phrase across every media of a project that has a transcript (from transcribe_media)"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::mcp_rejects_wrong_input_without_adding_media_and_handles_empty_search"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_search_transcript"
+      }
+    ],
+    "status": "verified",
+    "notes": "Finds a phrase in cached source words and checks its timeline projection."
+  },
+  {
+    "id": "mcp.search_voices",
+    "area": "mcp",
+    "title": "search_voices",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:3629",
+        "quote": "search_voices :: Search the ElevenLabs voice library, most-used voices first; needs a query or a filter"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::mcp_search_voices_filters_the_local_catalog"
+      }
+    ],
+    "status": "excluded",
+    "notes": "Owner excluded ElevenLabs voices and cloning."
+  },
+  {
+    "id": "mcp.seek",
+    "area": "mcp",
+    "title": "seek",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:4694",
+        "quote": "seek :: Move the app playhead (timeline seconds)."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_playback_targets_the_named_or_front_project_and_returns_its_ack"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::c1_cli_controls::mcp_playback_does_not_report_success_for_an_editor_refusal"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::f1_seek::tests::f1_app_control_seeks_reveal_the_frame_and_caption"
+      }
+    ],
+    "status": "verified",
+    "notes": "Stdio MCP sends a fractional timeline time to the named project's mailbox, even when another project is in front. Editor refusals return an MCP error. The headless mailbox regression checks the destination frame and viewport. Window capture through app-context-and-seek still needs to check the updated viewport."
+  },
+  {
+    "id": "mcp.sign_in",
+    "area": "mcp",
+    "title": "sign_in",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:0",
+        "quote": "sign_in :: Sign in to the reference editor"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [],
+    "status": "excluded",
+    "notes": "Owner excluded auth and sign-in."
+  },
+  {
+    "id": "mcp.timeline_history",
+    "area": "mcp",
+    "title": "timeline_history",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:688",
+        "quote": "timeline_history :: Saved timeline revisions, newest first."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::stdio_images_edit_history_and_undo"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks the saved revision and writer."
+  },
+  {
+    "id": "mcp.transcribe_media",
+    "area": "mcp",
+    "title": "transcribe_media",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2347",
+        "quote": "transcribe_media :: The transcript of a media file’s audio (any video or audio in the project), with per-word timings, in seconds"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_transcribe_media"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::transcribe_ranges_filter_words_without_slicing_the_source_clock"
+      }
+    ],
+    "status": "verified",
+    "notes": "Recognizes a known phrase and checks word timings. A second MCP call reads the saved transcript and its timeline projection."
+  },
+  {
+    "id": "mcp.undo_timeline",
+    "area": "mcp",
+    "title": "undo_timeline",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:750",
+        "quote": "undo_timeline :: Restore the previous timeline revision, or a specific rev from timeline_history."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::stdio_images_edit_history_and_undo"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_undo_timeline"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::agent_surface::caption_correction_regenerates_from_the_transcript_and_undo_restores_bytes"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks default undo against the saved source. The existing verifier covers explicit revision undo."
+  },
+  {
+    "id": "mcp.verify_timeline",
+    "area": "mcp",
+    "title": "verify_timeline",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:575",
+        "quote": "verify_timeline :: Lint the timeline: overlaps, gaps, off-screen text, clips past their source, missing media."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_verify_timeline"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::joins_regression::fix_joins_heals_a_recorded_filler_but_keeps_a_later_manual_split"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_verify::verify_timeline_distinguishes_clipped_and_off_canvas_text"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_verify::title_collision_adds_one_warning_to_cli_and_mcp_json"
+      },
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_black_checks_the_composite_even_without_layout_controls"},
+      {"kind": "contract", "id": "cargo:plastic-cli::bf11_verify_precision::bf11_checks_the_delivery_grid_and_scopes_frame_gap_findings"}
+    ],
+    "status": "verified",
+    "notes": "Checks overlaps, gaps, missing media, source overruns, and clipped or fully off-canvas text. A colliding title adds one warning to CLI and MCP JSON without removing existing fields or changing the project."
+  },
+  {
+    "id": "mcp.waveform_image",
+    "area": "mcp",
+    "title": "waveform_image",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2041",
+        "quote": "waveform_image :: The audio of a media file drawn as an image."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_waveform_image"
+      }
+    ],
+    "status": "verified",
+    "notes": "Decodes the waveform PNG and compares the quiet and loud sections."
+  },
+  {
+    "id": "mcp.waveform_levels",
+    "area": "mcp",
+    "title": "waveform_levels",
+    "reference_evidence": [
+      {
+        "kind": "mcp-tool",
+        "ref": "crawls/app-mcp.txt:2106",
+        "quote": "waveform_levels :: Peak and RMS audio levels (0-1) sampled across a media file; for finding silence, beats or the loudest moment."
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/mcp_tools.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::parity_mcp_contract::contract_mcp_waveform_levels"
+      }
+    ],
+    "status": "verified",
+    "notes": "Real MCP calls check normalized peak and RMS and RMS in dBFS for a known PCM fixture, including the default window count."
+  }
+]

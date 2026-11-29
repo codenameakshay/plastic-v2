@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>dev.plastic.editor</string>
+    <key>CFBundleName</key>
+    <string>Plastic</string>
+    <key>CFBundleDisplayName</key>
+    <string>Plastic</string>
+    <key>CFBundleExecutable</key>
+    <string>plastic-preview</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@PLASTIC_VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@PLASTIC_BUILD_VERSION@</string>
+    <key>PlasticBuildRevision</key>
+    <string>@PLASTIC_REVISION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>

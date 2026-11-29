@@ -1,0 +1,107 @@
+//! `plastic code check`: lint a graphic, then render frames across its duration, with no project involved.
+
+use anyhow::{Context, Result, bail};
+use plastic_core::model::{Content, Item, Look, Media, MediaKind, Project, Track, TrackKind};
+use plastic_core::time::Time;
+use plastic_render::export::{Frames, prerender_code};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+const FPS: u32 = 30;
+
+/// A one-graphic project in memory; each `--asset name=file` becomes project media the graphic reads as `assets.<name>`.
+fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, asset_args: &[String]) -> Result<Project> {
+    let mut media = BTreeMap::new();
+    let mut assets = BTreeMap::new();
+    for arg in asset_args {
+        let (name, target, offset, looping) = crate::parse_asset_arg(arg)?;
+        let file = std::fs::canonicalize(crate::shellexpand_home(target)).with_context(|| format!("--asset {name}: no file {target}"))?;
+        let kind = crate::probe_media_kind(&file)?;
+        if !matches!(kind, MediaKind::Image { .. } | MediaKind::Video { .. }) {
+            bail!("--asset {name}: {target} is not an image or video");
+        }
+        let id = format!("asset-{name}");
+        media.insert(id.clone(), Media { name: file.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()), path: file, kind });
+        assets.insert(name, plastic_core::model::AssetRef::new(id, offset, looping));
+    }
+    media.insert("graphic".to_string(), Media { name: "graphic".into(), path: PathBuf::new(), kind: MediaKind::Code { source, width, height, assets } });
+    let item = Item { id: "graphic".into(), name: "graphic".into(), start: plastic_core::time::Time::ZERO, end: crate::secs_to_time(duration), content: Content::Code { media: "graphic".into(), src_in: plastic_core::time::Time::ZERO, look: Look::default() }, hidden: false, z_index: 0.0, unsupported: Default::default() };
+    Ok(Project {
+        id: "code-check".into(),
+        name: "code-check".into(),
+        canvas: plastic_core::model::Canvas { width, height, fps: FPS, sample_rate: 48_000 },
+        media,
+        tracks: vec![Track { unsupported: Default::default(), id: "graphics".into(), name: "Graphics".into(), kind: TrackKind::Video, visible: true, muted: false, items: vec![item], locked: Default::default(), solo: Default::default() }],
+        provenance: None,
+        markers: Default::default(),
+    })
+}
+
+pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usize, Option<&Path>, Option<&Path>)>, asset_args: &[String]) -> Result<serde_json::Value> {
+    if !duration.is_finite() || duration <= 0.0 {
+        bail!("--duration must be a positive number of seconds");
+    }
+    if samples.is_some_and(|(frames, _, _)| frames < 6) {
+        bail!("--frames must be at least 6");
+    }
+    if size.0 == 0 || size.1 == 0 {
+        bail!("--width and --height must be positive");
+    }
+    let source = crate::read_source_arg(file)?;
+    let findings = plastic_media::code::lint_source_findings(&crate::repo_root(), &source)
+        .with_context(|| format!("graphic {}: lint unavailable", file.display()))?;
+    if !findings.is_empty() {
+        return Ok(json!({ "ok": false, "file": file, "findings": findings }));
+    }
+
+    let mut p = scratch_project(source, size, duration, asset_args)?;
+    let dir = crate::TempDir::new()?;
+    let cancel = plastic_media::cancel::Cancel::new();
+    let Some((frames, sheet, out)) = samples else {
+        let renderer = Frames::new(std::sync::Arc::new(p), &dir.0, size.0, size.1)?;
+        let mut checker = plastic_media::code::CodeRenderer::spawn_for_check(&crate::repo_root(), &cancel, &dir.0)?;
+        let retries = checker.open_for_check(&renderer.code_clip("graphic")?)?;
+        return Ok(json!({ "ok": true, "file": file, "findings": findings, "compiled": true, "retries": retries }));
+    };
+    let frames_dir = out.map_or_else(|| dir.0.join("frames"), Path::to_path_buf);
+    std::fs::create_dir_all(&frames_dir).with_context(|| format!("create {}", frames_dir.display()))?;
+    let total = crate::secs_to_time(duration).frame_ceil(FPS).max(1);
+    let mut blank_project = p.clone();
+    blank_project.tracks.clear();
+    let blank = Frames::new(std::sync::Arc::new(blank_project), &dir.0, size.0, size.1)?.render(0)?.to_vec();
+
+    // Pack the sparse source samples into one batch to keep a warm renderer.
+    // Each one-frame item still reads the graphic at its original source time.
+    let count = frames as u64;
+    let samples: Vec<_> = (0..count).map(|i| i * (total - 1) / (count - 1)).collect();
+    let graphic = p.tracks[0].items.pop().context("missing check graphic")?;
+    p.tracks[0].items = samples.iter().enumerate().map(|(i, &source)| {
+        let mut item = graphic.clone();
+        item.id = format!("check-{i}");
+        item.start = Time::of_frame(i as u64, FPS);
+        item.end = Time::of_frame(i as u64 + 1, FPS);
+        if let Content::Code { src_in, .. } = &mut item.content {
+            *src_in = Time::of_frame(source, FPS);
+        }
+        item
+    }).collect();
+    let mut renderer = Frames::new(std::sync::Arc::new(p), &dir.0, size.0, size.1)?;
+    prerender_code(&mut renderer, 0..count, &crate::repo_root(), 1, &cancel)
+        .context("render graphic check samples")?;
+    let (mut report, mut tiles, mut labels) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, k) in samples.into_iter().enumerate() {
+        let at = k as f64 / f64::from(FPS);
+        let rgba = renderer.render(i as u64).with_context(|| format!("graphic fails at {at:.2}s"))?.to_vec();
+        let path = frames_dir.join(format!("frame-{at:.3}.png"));
+        crate::write_png(&path, size.0, size.1, &rgba)?;
+        report.push(json!({ "at": at, "painted": rgba != blank, "frame": path }));
+        tiles.push(path);
+        labels.push(format!("{at:.2}s"));
+    }
+    if let Some(sheet) = sheet {
+        crate::inspect::contact_sheet(&tiles, &labels, 3, 480, sheet)?;
+    }
+    let painted = report.iter().filter(|r| r["painted"] == true).count();
+    Ok(json!({ "ok": painted > 0, "file": file, "findings": findings, "frames": report, "painted": painted, "sheet": sheet }))
+}

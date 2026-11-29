@@ -1,0 +1,23 @@
+{
+  "callout-dismiss-mid": "7e3b195c92329920a4f7b26fbe5071aef25c852729b81351b316fefc34b3e88c",
+  "callout-end": "03dae9445316a38cc347475f114d82f1bad57a3f7734d2d32817f6f38c48e193",
+  "callout-mid": "7e3b195c92329920a4f7b26fbe5071aef25c852729b81351b316fefc34b3e88c",
+  "dim-end": "14529d0bf2513cc15a6d8c6f0da9d934d8147227dc74c37fe526ee477468631c",
+  "empty-with-cursors": "e4b27450cb8cf843522a35601a8f36fb994d57184ac9cdfbb1ebaec3b8c13284",
+  "focus-end": "362cfc36a7442b31ffac414c62beaad50cdae3115193b5983c4087d3cb4903e9",
+  "focus-mid": "3db4df6df18abfdea935dafc0f0d123bf8f1025d7898c99d0ab5405cc6c13bb8",
+  "long-line-with-gutter": "6a7af10867faf85cb986a3826b0623bae063fede7a1c284f27274a448bcefc87",
+  "morph-before": "f632c397b50b17bdc8d9ed7feee83c59e8b5dd8b3d353144d1ebed6a7a712cf2",
+  "morph-complete": "1305c04c115cce506c68d4a0103f92e81af32d0e4442b5fcefa3236ddeb26946",
+  "morph-half": "f207a68a115bc884ac1d8649d48f125aa512c0259ff7f1f15fd7cabffe72c47b",
+  "morph-quarter": "38e2404d4e4d7158be5a366860599ef207c32a48aaed649b080d4ab828390795",
+  "morph-three-quarters": "4f6645aff4e549d93846c7b5781e5f82f779306ade1eaf32d8ff5087933182bc",
+  "scroll-end": "1aecf078da2ec638ce611db7e79ab1712c74656101243388b5c29f59a165b7ad",
+  "scroll-mid": "e0e7a9508b55e28239ec01ee0722ea6bce2eb7dfe36042491a406c4d57652bde",
+  "second-morph-complete": "e6d70ee77c068d91999bd115b593a836a612cb8239812fb458ceac6964409f1f",
+  "second-morph-half": "7c813fc4af119ed3ff21272798fa8c6c0bef3ae99de743bce5bb01fbac686a21",
+  "type-after-line-reveal": "baca794ff9fec552d34586c3cb5f03d2ea2182f35d7936f10302879f7d63c54f",
+  "type-before-line-reveal": "c18c99f5f2f7260a628114e44357597660d7045191b8e98a4d8de94695a8313d",
+  "typing-complete": "43235e5252b309970b044182efa07a32789e7444dbf3222b43d69c9df8d876d1",
+  "typing-with-unicode-and-tab": "93efa4e617f708664d52448263c632fc5f5341d1f94f071b3f592be9aa6b1e93"
+}

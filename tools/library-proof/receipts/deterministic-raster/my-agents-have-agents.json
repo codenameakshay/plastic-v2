@@ -1,0 +1,112 @@
+{
+  "id": "workflow.library.my-agents-have-agents",
+  "buildCommit": "50f576dc88cf81cfe53343f7ceb53b8c080897df",
+  "rendererMerge": "a5add3fea40581e6496408d745b589462bc5d327",
+  "binaries": {
+    "target/release/plastic": "36a924b09294e72bf24a3f76779a0c69ee914b648049a2a321942b017ddad5ce"
+  },
+  "run": "my-agents-have-agents/run-RXGRBF",
+  "started": "2026-11-23T18:12:17.265Z",
+  "finished": "2026-11-23T19:22:45.824Z",
+  "status": "verified",
+  "priority": 0,
+  "originalBundle": {
+    "before": "b60e22e49e32f29ab2d79cc05233116d1a67a36e6e10ae604bf406cd863fa4d5",
+    "clone": "b60e22e49e32f29ab2d79cc05233116d1a67a36e6e10ae604bf406cd863fa4d5",
+    "after": "b60e22e49e32f29ab2d79cc05233116d1a67a36e6e10ae604bf406cd863fa4d5",
+    "afterExact": "b60e22e49e32f29ab2d79cc05233116d1a67a36e6e10ae604bf406cd863fa4d5",
+    "unchanged": true
+  },
+  "verifyOriginals": {
+    "changed": 0,
+    "checked": 18,
+    "ok": true,
+    "exit": 0,
+    "signal": null
+  },
+  "import": {
+    "fullSeconds": 41.152,
+    "exactSeconds": [
+      20.796
+    ],
+    "warnings": [],
+    "unsupported": 0
+  },
+  "savedTimeline": {
+    "duration": 2550.818,
+    "frames": 153050,
+    "clips": 3319
+  },
+  "authoredAdvisories": 177,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "16828c70310df4279730eca47f5b5b9c31cc4aa3eda0e84ed856d1db4838b26a",
+    "joins": 1
+  },
+  "full": {
+    "ok": true,
+    "probeMode": "videotoolbox",
+    "frames": 153050,
+    "duration": 2550.833333,
+    "sha256": "bc32f420948a39d6669dbe4e51ad89f6e998bb2f7757c076cc0293667a91dc87",
+    "seconds": 3755.02,
+    "bytes": 2591714016,
+    "joins": 177,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "2550.833333",
+          "nb_frames": "153050",
+          "nb_read_frames": "153050"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "2550.833333",
+          "nb_frames": "119572"
+        }
+      ],
+      "format": {
+        "duration": "2550.833333"
+      }
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 2591714016,
+      "freeAfter": 143747473408
+    }
+  },
+  "disk": {
+    "startFreeBytes": 163301240832,
+    "minFreeBytes": 140542550016
+  },
+  "exactDriver": "named-verifiers",
+  "verifiers": {
+    "node:tools/library-proof/workflows.test.mjs::my-agents-have-agents": {
+      "outcome": "passed",
+      "execution": "ran",
+      "detail": "ok 1 - my-agents-have-agents\n# pass 1\n# fail 0"
+    }
+  },
+  "localEvidence": {
+    "full": ".local/proofs/library/my-agents-have-agents/run-RXGRBF",
+    "fullTiming": ".local/library-reproof-b/my-agents-have-agents.full.GQ4upR",
+    "exact": ".local/library-reproof-b/my-agents-have-agents.exact.VJe4kk"
+  },
+  "cloneCleanup": {
+    "removed": ".local/proofs/library/my-agents-have-agents/My Agents Have Agents.bundle",
+    "freeAfter": 146155753472
+  }
+}

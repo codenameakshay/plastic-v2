@@ -1,0 +1,120 @@
+{
+  "id": "workflow.library.edit-2026-11-11-17-37-37-2",
+  "run": "edit-2026-11-11-17-37-37-2/run-8Qh2gf",
+  "started": "2026-11-22T16:43:34.589Z",
+  "finished": "2026-11-22T18:33:54.005Z",
+  "buildCommit": "2b5ed0e2fab93744e83119c9cb311dddc1f8cf05",
+  "binaries": {
+    "target/release/plastic": "ee2ec06177671f3214a985f11139e904a31624a6f168a95b5cddba6c277a5263"
+  },
+  "originalBundle": {
+    "before": "8d1e087cbc41b870256dd0802ab7406c9883c1999a3de168dbce6ad18a52621a",
+    "after": "8d1e087cbc41b870256dd0802ab7406c9883c1999a3de168dbce6ad18a52621a",
+    "ok": true
+  },
+  "verifyOriginals": {
+    "ok": true,
+    "checked": 15,
+    "changed": 0
+  },
+  "import": {
+    "ok": true,
+    "warnings": 0,
+    "unsupported": 0
+  },
+  "savedTimeline": {
+    "duration": 1286.967,
+    "frames": 77219,
+    "clips": 863
+  },
+  "transcript": {
+    "caches": 2,
+    "matchedSources": 2,
+    "words": 9910
+  },
+  "verify": {
+    "ok": true,
+    "errors": 0,
+    "joinScanErrors": 0,
+    "authoredAdvisories": 313
+  },
+  "look": true,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "30ccff13a15470491c07320d181e18a3e3f2b70966837138f3baf9845816555b",
+    "joins": 1
+  },
+  "full": {
+    "ok": true,
+    "probeMode": "videotoolbox",
+    "decoder": {
+      "state": "end",
+      "frames": 77219,
+      "dropped": 0,
+      "duplicated": 0
+    },
+    "expectedFrames": 77219,
+    "frames": 77219,
+    "duration": 1286.983333,
+    "sha256": "dfc82d55cc0ed3e6373d6b82d76805a85b752b898609351e835aaa2ae59003fd",
+    "joins": 313,
+    "seconds": 5741.47,
+    "rssBytes": 358744064,
+    "bytes": 2438432756,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "1286.983333",
+          "nb_frames": "77219",
+          "nb_read_frames": "77219"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "1286.983333",
+          "nb_frames": "60329"
+        }
+      ],
+      "format": {
+        "duration": "1286.983333"
+      }
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 2438432756,
+      "freeAfter": 141349875712
+    }
+  },
+  "referenceDuration": 1287.082667,
+  "disk": {
+    "startFreeBytes": 136160006144,
+    "minFreeBytes": 130980278272,
+    "preCleanupFreeBytes": 138900033536
+  },
+  "failures": [],
+  "verifiers": {
+    "node:tools/library-proof/workflows.test.mjs::edit-2026-11-11-17-37-37-2": {
+      "outcome": "failed",
+      "execution": "ran",
+      "detail": "No matching test reported a pass"
+    }
+  },
+  "status": "open",
+  "verifierDiagnostic": {
+    "sameTest": true,
+    "elapsedSeconds": 270.693464833,
+    "error": "Import: command timed out"
+  }
+}

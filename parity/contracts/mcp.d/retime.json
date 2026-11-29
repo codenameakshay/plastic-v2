@@ -1,0 +1,8 @@
+{
+  "mcp.retime_media.ramp_freeze": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"retime_media","arguments":{"project":"$project","item":"clip","ramp":[{"time":0,"value":1},{"time":1,"value":0.5}],"freeze":{"at":2,"hold":0.25},"interpolation":"blend"},"content":[{"json":{"/item":"clip","/speed/interpolation":"blend"}}],"effect":[{"source":{"/project/tracks/1/items/0/speed/interpolation":"blend"}}]}
+    ]
+  }
+}

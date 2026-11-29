@@ -1,0 +1,11 @@
+/target
+*.mp4
+*.mov
+*.wav
+.DS_Store
+/.plastic-cache
+__pycache__/
+
+# Local worker worktrees, fixtures, proofs and scratch
+/.worktrees/
+/.local/

@@ -1,0 +1,122 @@
+{
+  "id": "workflow.library.edit-2026-11-11-17-37-37-2",
+  "buildCommit": "50f576dc88cf81cfe53343f7ceb53b8c080897df",
+  "rendererMerge": "a5add3fea40581e6496408d745b589462bc5d327",
+  "releaseCliSha256": "b69275ec6533d8a08b27b193119d9d8bf684decd4511bc8524e1b3e5b42728d4",
+  "run": "edit-2026-11-11-17-37-37-2/run-QdAh7U",
+  "started": "2026-11-23T16:54:39.825Z",
+  "fullFinished": "2026-11-23T18:04:19.303Z",
+  "exactImported": "2026-11-23T18:04:23.506Z",
+  "status": "verified",
+  "priority": 0,
+  "originalBundle": {
+    "beforeSha256": "9f51e4cbdb8e8d3d7f48d875753bff2d14bb20fa217e8bf7a3222160a8629f28",
+    "afterSha256": "9f51e4cbdb8e8d3d7f48d875753bff2d14bb20fa217e8bf7a3222160a8629f28",
+    "ok": true,
+    "afterExactSha256": "9f51e4cbdb8e8d3d7f48d875753bff2d14bb20fa217e8bf7a3222160a8629f28",
+    "cloneSha256": "9f51e4cbdb8e8d3d7f48d875753bff2d14bb20fa217e8bf7a3222160a8629f28",
+    "unchanged": true
+  },
+  "verifyOriginals": {
+    "ok": true,
+    "checked": 15,
+    "changed": 0
+  },
+  "import": {
+    "seconds": 55.612,
+    "exit": 0,
+    "maxLoad1": 28.43408203125
+  },
+  "savedTimeline": {
+    "duration": 1286.967,
+    "frames": 77219,
+    "clips": 863
+  },
+  "authoredJoins": 313,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "09815b3b39e1ba18d0b01d5dce983bba7454cd15e0ebfffe6512480308b088ac",
+    "joins": 1
+  },
+  "full": {
+    "ok": true,
+    "frames": 77219,
+    "duration": 1286.983333,
+    "sha256": "e8acd76eebd2ace13abe3cbadb0fb5598f948558d75a0dabd356556551ad54f4",
+    "joins": 313,
+    "renderSeconds": 3733.06,
+    "bytes": 2438205576,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "1286.983333",
+          "nb_frames": "77219",
+          "nb_read_frames": "77219"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "1286.983333",
+          "nb_frames": "60329"
+        }
+      ],
+      "format": {
+        "duration": "1286.983333"
+      }
+    },
+    "decoder": {
+      "frames": 77219,
+      "finished": true,
+      "dropped": 0,
+      "duplicated": 0
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 2438205576,
+      "freeAfter": 156599005184
+    }
+  },
+  "referenceDuration": 1287.082667,
+  "disk": {
+    "fullExportStartFreeBytes": 115646754816,
+    "minimumSampledFreeBytes": 110653214720
+  },
+  "verifier": {
+    "id": "node:tools/library-proof/workflows.test.mjs::edit-2026-11-11-17-37-37-2",
+    "outcome": "passed",
+    "execution": "ran",
+    "exitCode": 0,
+    "import": {
+      "seconds": 71.317,
+      "exit": 0,
+      "maxLoad1": 67.5205078125
+    },
+    "range": {
+      "ok": true,
+      "from": 1,
+      "to": 11,
+      "frames": 600,
+      "duration": 10,
+      "sha256": "34df1b2af3c2d5cfbbbd12a0d3cab01676348e07b91fd8e506a4ec221e37e364",
+      "joins": 1,
+      "authoredAdvisories": 313
+    }
+  },
+  "fullFailures": [],
+  "privateCloneCleanup": {
+    "removed": "Edit @2026-11-11 17-37-37 2.bundle",
+    "cacheAndMoviesAbsent": true
+  }
+}

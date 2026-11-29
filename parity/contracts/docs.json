@@ -1,0 +1,283 @@
+{
+  "3d-scene-templates": {
+    "title": "# Start a 3D shot",
+    "safe_examples": 1,
+    "obligations": {
+      "doc.technique.3d-scene-templates": ["Choose the scene closest to the shot you need.","plastic code check scene.tsx"],
+      "doc.technique.3d-scene-templates.interior": ["## Interior","Vertical mullion","args={[planks,128,128,RGBAFormat]}","Table contact","Wall behind camera","Floor lamp"],
+      "doc.technique.3d-scene-templates.night-city": ["## Night city","Use one `instancedMesh`","modelMatrix * instanceMatrix","{city(true)}","<fogExp2","above the rooftops"],
+      "doc.technique.3d-scene-templates.outdoor-golden-hour": ["## Outdoor golden hour","attributes-position","attributes-color","name=\"Pines\"","name=\"Sky\"","attach=\"environment\"","lower the camera"],
+      "doc.technique.3d-scene-templates.space": ["## Space","float fbm","name=\"Atmosphere\"","name=\"Moon\""],
+      "doc.technique.3d-scene-templates.studio-product": ["## Studio product","EquirectangularReflectionMapping","penumbra={0.55}","<latheGeometry","transmission={0.96}"]
+    }
+  },
+  "3d-scenes": {
+    "title": "# Animate a 3D camera",
+    "safe_examples": 4,
+    "obligations": {
+      "doc.technique.3d-scenes": ["Use `Canvas` for geometry, lighting, and a camera that moves around a subject.", "plastic graphic ./demo.plastic orbit.tsx --at 0.5 --duration 2", "plastic look ./demo.plastic --at 0.25,0.5,1.5,2.25,2.75", "The footage must remain visible around the 3D object."],
+      "doc.technique.3d-scenes.three-js-or-generated-video": ["Use Three.js when the editor needs to change a shape, material, or camera move."],
+      "doc.technique.3d-scenes.camera-rig": ["Use `lookAt` to point the camera at a position.","Plastic applies camera props on each frame."],
+      "doc.technique.3d-scenes.checks": ["plastic code check orbit.tsx","Look for a stationary subject and a changing view."],
+      "doc.technique.3d-scenes.geometry-and-subjects": ["<latheGeometry","<extrudeGeometry","<bufferGeometry","The child bar must swing around its fixed pivot."],
+      "doc.technique.3d-scenes.instancing": ["use an `instancedMesh` with a column-major matrix per instance", "attach=\"instanceColor\"", "The second instance turns 90 degrees, scales up"],
+      "doc.technique.3d-scenes.light": ["environment map to reflect","bright window in the HDR environment map","room geometry blocks direct light","Set `castShadow` on the light and blockers","Use the outdoor template for distance fog.","shadow-camera-right={10}","shadow-radius={5}","toneMappingExposure"],
+      "doc.technique.3d-scenes.materials": ["meshStandardMaterial","meshPhysicalMaterial","Keep the liquid inside a transmissive vessel opaque.","clearcoat={1}","sheen={1}","toneMapped={false}"],
+      "doc.technique.3d-scenes.procedural-textures": ["Use `dataTexture` with a typed array for procedural textures.", "colorSpace={SRGBColorSpace}", "wrapS={RepeatWrapping}", "repeat={[2,1]}"],
+      "doc.technique.3d-scenes.shaders": ["#include <tonemapping_fragment>", "#include <colorspace_fragment>", "The swatches must match at the start and end.", "horizon-to-zenith gradient", "Share the direction with the key light and environment map", "window size from world position", "`instanceMatrix`", "additive Fresnel rim"],
+      "doc.technique.3d-scenes.scene-skeleton": ["export default function Graphic({ time, width, height })","<Canvas camera="]
+    }
+  },
+  "app": {
+    "title": "# The editor window",
+    "safe_examples": 1,
+    "obligations": {
+      "doc.command.app": ["plastic app open","plastic app context","uses the front Plastic window","it reports `running: false` and an empty `windows` list","`seek` takes timeline seconds"]
+    }
+  },
+  "audio": {
+    "title": "# Transcripts and audio",
+    "safe_examples": 1,
+    "obligations": {
+      "doc.command.audio": ["plastic audio transcribe","plastic audio levels","plastic audio process","plastic jumpcut ./demo.plastic --fillers --words \"actually,okay,you know,I would say,like,right\"","The comma-separated words or phrases in `--words` replace the default list.","standalone \"like\" and \"right\", which still need a filler cue","Plastic uses a centered 15 ms audio crossfade at a filler cut."],
+      "doc.command.audio.audible-caption-track": ["`audio captions` recognizes only the audible sources that have no saved words.", "The preview leaves the transcript unchanged.", "plastic audio search ./demo.plastic \"brown fox\""],
+      "doc.command.audio.bundle-transcript-cache": ["it saves source timings and reuses a cache if the media file, requested language, and Whisper model still match the last result", "`--force` invalidates the old result before it runs recognition again."],
+      "doc.command.audio.captions": ["prints the proposed TSX track without saving","`--apply` rebuilds the first caption track"],
+      "doc.command.audio.levels": ["Levels reports normalized `peak` and `rms` amplitudes from 0 to 1"],
+      "doc.command.audio.waveform-peak-rms": ["in `dbfs`. The command uses 200 windows unless you pass `--points` (up to 5,000)."],
+      "doc.command.audio.loudness-and-peak": ["Loudness reports integrated LUFS, loudness range, true peak, and mean and"],
+      "doc.command.audio.standalone-audio-measurements": ["You can also measure an audio or video file without adding it to the project."],
+      "doc.command.audio.reject-no-audio": ["These measurements reject a source with no audio stream."],
+      "doc.command.audio.search-existing-transcript": ["`audio search` reports source and timeline matches. It uses saved timings and does not run recognition.","Search ignores case and punctuation."],
+      "doc.command.audio.caption-timing-retained": ["and keeps the word timings for later edits."],
+      "doc.command.audio.silence-detection": ["plastic audio silence ./demo.plastic interview --threshold -38 --min 0.35"],
+      "doc.command.audio.timeline-word-projection": ["With `--timeline`, trims, playback speed, and repeated uses affect the reported times."],
+      "doc.command.audio.transcript-language-detection": ["`--language` defaults to `auto`"],
+      "doc.command.audio.transcript-word-times": ["Formats are text, words, JSON, SRT, and VTT","output uses the original file's clock"],
+      "doc.command.audio.transcripts": ["using Whisper on this Mac","it saves source timings and reuses a cache"],
+      "doc.command.audio.voice-cleanup": ["--workflow voice-cleanup","Cleanup makes a new asset."],
+      "doc.command.audio.voice-cleanup-and-stem-splitting": ["--workflow voice-cleanup","--workflow remove-music","Separation uses a local engine installed by `--setup`"]
+    }
+  },
+  "audio-reuse": {
+    "title": "# Reuse recorded audio",
+    "safe_examples": 2,
+    "obligations": {
+      "doc.technique.audio-reuse": ["Start with the intended range and a loudness reading.","creates dialogue and music assets without changing existing items"],
+      "doc.technique.audio-reuse.choose-the-output": ["Read the `stems` array","The excerpt starts at source second zero.","--workflow split-vocals --from 2 --to 6","--workflow voice-cleanup --from 2 --to 6","--workflow split-vocals --place"],
+      "doc.technique.audio-reuse.place-and-fit": ["Set `in` and `out` on placed audio in source seconds.","Align bed changes with visual cuts and lower the bed under speech.","Repeat it after seven beats","id=\"transition-hit\"","plastic preview ./demo.plastic --from 1 --to 5 --out reuse-review.mp4","if the timeline already has them or the recipe or user asks for them","replacement-captions.sh"]
+    }
+  },
+  "behind-subject-compositing": {
+    "title": "# Put type behind the speaker",
+    "safe_examples": 2,
+    "obligations": {
+      "doc.technique.behind-subject-compositing": ["Plastic uses Apple Vision to make person mattes for the overlapping footage.","plastic cutout ./demo.plastic clip","These commands prepare missing mattes and save the bindings."],
+      "doc.technique.behind-subject-compositing.code-graphics": ["## Code graphics","Keep the graphic's root transparent"],
+      "doc.technique.behind-subject-compositing.custom-captions": ["captionText=\"Make space for the idea\"","captionComposition={{ mode: \"behind-subject\", fallback: \"front\" }}"],
+      "doc.technique.behind-subject-compositing.other-layers": ["make a separate person-only copy of the original clip","Place the Cutout track above the graphics and keep the original clip below them.","--occlusion --from 0 --to 6 --out subject-mask.mkv","alphamerge[person]"],
+      "doc.technique.behind-subject-compositing.synced-captions": ["plastic audio captions ./demo.plastic --preset behind-subject --apply","Plastic saves the bindings with the captions"]
+    }
+  },
+  "capture": {
+    "title": "# Capture a webpage",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.command.capture": ["Capture takes one or more HTTP(S) URLs","headless Chromium","For multiple URLs, `--out` takes a directory.","Use `system` to follow this Mac's appearance.","Check the result because Chromium can leave the page unchanged."],
+      "doc.command.capture.clean-profile": ["with a clean browser context"],
+      "doc.command.capture.collision-safe-image-name": ["same name adds a numeric suffix."],
+      "doc.command.capture.http-errors-still-captured": ["If a page returns an HTTP error, Plastic still writes the image"],
+      "doc.command.capture.reduced-motion-and-entrance-wait": ["By default, Plastic requests reduced motion.","`--wait` for late content."],
+      "doc.command.capture.the-browser": ["headless Chromium with a clean browser context","`plastic doctor` to check the browser","Set `PLASTIC_CHROME` to the path of a Chromium binary"],
+      "doc.command.capture.what-it-captures": ["first matching DOM element","the full scrollable document","1440×900 CSS pixels at 2× scale"]
+    }
+  },
+  "code": {
+    "title": "# Code graphics",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.command.code": ["A `<code>` item is a TSX program that returns the picture for one frame","## Put a graphic behind a person","plastic mattes ./demo.plastic","The band stays visible at the sides."],
+      "doc.command.code.checking-a-graphic": ["plastic code check tag.tsx --duration 2 --sheet tag.png","if it paints nothing at the sampled times"],
+      "doc.command.code.data-driven-graphics": ["The generator replaces `__COLOR__` with a color value before Plastic renders the graphic.", "plastic source apply ./cues.plastic cues.tsx --eval"],
+      "doc.command.code.project-media-inside-a-graphic": ["target can also be the name or ID of existing project media","`codeComposition.assets`","Video assets are silent"],
+      "doc.command.code.the-contract": ["one synchronous default function","Return native JSX or SVG","`width`, `height`","`assets`"],
+      "doc.command.code.what-the-lint-rejects": ["React hooks, `drei`, Three.js loaders, network requests, and dynamic imports are unavailable","The lint rejects system font stacks","## Read lint findings","All three commands must reject it.","plastic source apply ./demo.plastic rejected-edit.tsx"]
+    }
+  },
+  "color-grading": {
+    "title": "# Match the color of a reference",
+    "safe_examples": 2,
+    "obligations": {
+      "doc.technique.color-grading": ["Start with exposure and white balance. Then adjust contrast and saturation.","## Read the grading fields","## Try a grading recipe"],
+      "doc.technique.color-grading.check-it": ["Compare matching beats, including faces and highlights, both with and without the grade.", "Plastic warns about a malformed grade field and applies the valid fields."],
+      "doc.technique.color-grading.grade-like-a-reference": ["The dry run measures the shot and proposes settings without saving.", "plastic grade ./demo.plastic clip --reference reference.jpg", "A lower reference distance helps check the direction", "source matching example", "A source match writes wheels, a master curve, and saturation.", "editable `hueVsSat` and `hueVsHue` curves"],
+      "doc.technique.color-grading.lut-files": ["Plastic copies an authored LUT into the project's `luts/` folder.", "plastic source check ./demo.plastic lut.tsx", "Source print writes the project-relative path.", "The TSX header lists the bundle's LUT files.", "A valid copy stays even if another error rejects the timeline.", "plastic source apply ./moved.plastic timeline.tsx", "The graded frame now shows the full effect, and the ungraded frame stays the same."],
+      "doc.technique.color-grading.correct-underwater-or-tinted-footage": ["## Correct a cool cast on one shot","Stop before red overtakes blue in the midtones."],
+      "doc.technique.color-grading.reading-the-fields": ["## Read the grading fields","The input and look examples put red on opposite sides of neutral.","red lift in the shadows, green gamma in the midtones, and separate red and green tone curves"],
+      "doc.technique.color-grading.recipes": ["## Try a grading recipe","The contrast recipe spreads the darker and lighter patches apart."],
+      "doc.technique.color-grading.measure-don-t-guess": ["--stats --sheet before.jpg","--compare --reference reference.jpg"],
+      "doc.technique.color-grading.where-the-grade-goes": ["A grade on an adjustment layer affects the tracks beneath it over that item's time range."]
+    }
+  },
+  "download": {
+    "title": "# Download existing media",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.command.download": ["Use a link you are allowed to download","Direct media URLs without filters or cookies and local file URLs use curl","For audio extraction, Plastic replaces the output extension with `.m4a` unless you specify `.mp3`."],
+      "doc.command.download.the-downloader": ["Plastic tries its managed yt-dlp first, then a working yt-dlp on PATH","verifies it against checksums","Add URLs after `--update` to download them after the update."]
+    }
+  },
+  "export": {
+    "title": "# Export a video file",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.command.export": ["`export` uses the same renderer as `render`","MP4 and MKV use H.264. WebM uses VP9.","`--format` must match the extension."],
+      "doc.command.export.standalone-headless": ["It reads the saved project without the editor and sends progress to","plastic export ./demo.plastic final"],
+      "doc.command.export.default-format-resolution-fps": ["The first command writes `final.mp4`.","By default, `export` uses 30 fps and", "1280×960 for 4:3.", "A bare CLI export uses 30 fps", "For 1080p60 delivery, pass `--size 1920x1080 --fps 60`.", "the CLI prints one warning on stderr", "The editor's Export dialog starts at 1080p with Auto frame rate.", "MCP `export_video` keeps the canvas frame rate unless you set"],
+      "doc.command.export.export-diary": ["The log names the encoder and reports elapsed time for each render phase.", "It records graphics screenshot retries and the render outcome."],
+      "doc.command.export.one-export-per-project": ["One export can run per project across foreground CLI, background jobs, and MCP.","plastic export ./comparison.plastic comparison.mp4"],
+      "doc.command.export.progress-and-job-record": ["plastic jobs list --json","the output path, state, progress, and log path."]
+    }
+  },
+  "history": {
+    "title": "# Restore a saved revision",
+    "safe_examples": 1,
+    "obligations": {
+      "doc.command.history": ["previous saved states, newest first.","The first undo restores the latest snapshot."],
+      "doc.command.history.undo-produces-revision": ["a `before undo` revision.","undo restores the state before the first"],
+      "doc.command.history.no-op-does-not-create-revision": ["An unchanged save adds no revision."],
+      "doc.command.history.snapshot-retention": ["History lists up to 20 previous saved states, newest first."],
+      "doc.command.history.timeline-only-restore": ["It keeps the current source media records"]
+    }
+  },
+  "look": {
+    "title": "# Inspect the composited timeline",
+    "safe_examples": 5,
+    "obligations": {
+      "doc.command.look": ["Times are timeline seconds.","It renders the **saved** project without moving the playhead.","With `--range`, the CLI samples at one-second intervals unless you set `--every`."],
+      "doc.command.look.color": ["`--stats` reports frame measurements","without grades, sliders, or LUTs","a distance to a still"],
+      "doc.command.look.graded-before-after": ["`--compare` saves another version without grades, sliders, or LUTs in `before/`"],
+      "doc.command.look.headless-fallback": ["or zero when closed","It renders the **saved** project"],
+      "doc.command.look.reference-distance": ["`--reference` implies statistics and reports a distance"]
+    }
+  },
+  "media": {
+    "title": "# Project media and source frames",
+    "safe_examples": 2,
+    "obligations": {
+      "doc.command.media": ["plastic media ls ./demo.plastic","plastic media add ./demo.plastic interview.mov","plastic media probe ./demo.plastic interview"],
+      "doc.command.media.download-then-import": ["Links download into the project folder","plastic media add ./demo.plastic \"https://example.com/clip.mp4\""],
+      "doc.command.media.matte-video-and-image": ["A video matte is a grayscale MKV; a still-image matte is a PNG."],
+      "doc.command.media.cache-scenes": ["Plastic caches scene cuts per project, source file, and threshold."],
+      "doc.command.media.cache-mattes-by-stretch": ["`matte` and `cutout` cache results by source, range, and mode.", "Use `--force` to recompute a cached result.", "--from 1 --to 1.25 --out later.mkv", "--out soft.mkv", "--out second-mask.mkv"],
+      "doc.command.media.seeing-the-media": ["defaults to PNG.","`filmstrip` returns a sheet and sample times.","All sampling times are source seconds."],
+      "doc.command.media.grab-past-end-last-frame": ["its last frame."],
+      "doc.command.media.filename-relink": ["find them by exact file name","plastic media relink ./demo.plastic --folder ./new-location"],
+      "doc.command.media.luma-deciles": ["`levels` reports luma deciles from 0 to 1"],
+      "doc.command.media.binary-stdout": ["Use `--out -` for bytes on stdout."],
+      "doc.command.media.raw-pixels": ["Raw formats are `rgb`, `rgba`, and `gray`."],
+      "doc.command.media.raw-frame-run": ["writes raw frames back to back."],
+      "doc.command.media.reading-pixels": ["## Read raw pixels", "The first command writes packed RGBA rows.", "Higher quality preserves more source detail in this example.", "--filter lanczos --format rgba", "--filter area --format jpeg --quality 0.25", "A frame run uses RGB unless you set `--format`.", "Use `--at` and `--quality` only for a single frame.", "--height 36 --filter bicubic --format png"],
+      "doc.command.media.sheet-grid-fractions": ["`--grid` marks tenths of each tile with brighter lines at the halfway points."],
+      "doc.command.media.separating-the-subject": ["Apple Vision mattes isolate people","`media cutout` makes a transparent PNG"],
+      "doc.command.media.hard-occlusion-matte": ["check that the person is white and the background is black", "--out hard.mkv"],
+      "doc.command.media.transparent-still-cutout": ["check that the person stays opaque and the background is transparent", "The cutout keeps the original colors of fully opaque pixels.", "--out foreground.png"]
+    }
+  },
+  "motion-graphics": {
+    "title": "# Carry an object between beats",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.technique.motion-graphics": ["Use one `<code>` item when the same objects need to move across several beats.","plastic look ./edit.plastic --range 0.5,1.5 --every 0.25"],
+      "doc.technique.motion-graphics.grid-lines-in-the-background": ["Use a line or a grid only if the viewer needs it to read data.","The same footage stays visible around the graphic."],
+      "doc.technique.motion-graphics.horizontal-lines-and-underlines": ["Skip decorative underlines.","Keep the chart baseline because it marks zero."],
+      "doc.technique.motion-graphics.orange-and-purple": ["Pick one accent from the footage or brand.","Do not use orange or purple without a reason in the brief."],
+      "doc.technique.motion-graphics.typefaces-and-weight": ["Use Inter at weight 500 in the code graphic.","Put the Manrope headline on a separate text track above the graphic at weight 500."],
+      "doc.technique.motion-graphics.uppercase-labels-and-breadcrumbs": ["Use sentence case.","The headline changes in place."],
+      "doc.technique.motion-graphics.one-continuous-piece-not-slides": ["The dot remains on screen during the transition."]
+    }
+  },
+  "preview": {
+    "title": "# Render a review clip",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.command.preview": ["Preview renders the saved project to a 720-pixel-tall MP4 at 30 fps with sound.","The result reports the path"],
+      "doc.command.preview.local-proxy-player-file": ["Preview renders the saved project to a 720-pixel-tall MP4 at 30 fps with sound.","The result reports the path"],
+      "doc.command.preview.atomic-latest-file": ["publishes the finished file in one step."],
+      "doc.command.preview.reuses-undo-segments": ["undo, it can reuse the segments from the first preview."]
+    }
+  },
+  "project": {
+    "title": "# Projects",
+    "safe_examples": 1,
+    "obligations": {
+      "doc.command.project": ["Each row lists the project ID, display name,","`create` makes an empty 1920×1080 project"],
+      "doc.command.project.package-missing-media-warning": ["It creates a directory, copies source media, and reports files already missing."],
+      "doc.command.project.rename-stable-folder": ["A rename changes only the display name."],
+      "doc.command.project.resolve-bundle-and-id": ["Plastic checks the path first, then an exact ID, then a folder or display name.", "Names ignore case and must identify one project."],
+      "doc.command.project.trash-not-unlink": ["`rm` moves a valid closed project to macOS Trash."]
+    }
+  },
+  "proxy": {
+    "title": "# Make a video proxy",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.command.proxy.selected-videos": ["Pass several IDs or names to build proxies only for those videos.", "plastic media proxy ./demo.plastic camera-b camera --res 720p", "both selected videos are `ready`"]
+    }
+  },
+  "shader": {
+    "title": "# Timeline shaders",
+    "safe_examples": 0,
+    "obligations": {
+      "doc.command.shader": ["Write GLSL ES 3.00 with `void main()`","A `<shader>` replaces the composite below it"],
+      "doc.command.shader.checking-a-shader": ["The first command runs GLSL preflight for new or changed shaders"],
+      "doc.command.shader.from-a-file": ["`template` replaces inline `source` with a GLSL path relative to the timeline TSX file","## Share defaults in a shader manifest","The printed item keeps the relative `template` path"],
+      "doc.command.shader.the-contract": ["assign `fragColor`","`u_input`","`u_resolution`","`u_time`, `u_duration`"],
+      "doc.command.shader.where-it-renders": ["Put the shader on a video track above the footage it affects. Tracks above the shader draw over the result."]
+    }
+  },
+  "skill": {
+    "title": "# Plastic video editing",
+    "safe_examples": 5,
+    "obligations": {
+      "doc.skill.reference": ["Plastic reads and writes a local `.plastic` folder.","Use the CLI or MCP to edit it.","It reserves the time but draws nothing and blocks export."],
+      "doc.skill.reference.color": ["Fit a reference grade","Compare representative frames before and after.","Use the reference file directly"],
+      "doc.skill.reference.habits": ["Keep existing item IDs.","Use `--expect-rev` to stop if the project changed since you read it","Keep unrelated tracks and user changes intact","recover both the item and its ID"],
+      "doc.skill.reference.hearing": ["plastic audio transcribe","plastic audio loudness","plastic audio captions ./demo.plastic --apply","plastic audio silence ./demo.plastic interview","plastic audio levels ./demo.plastic interview --points 100"],
+      "doc.skill.reference.seeing": ["Sample before and after cuts.","A contact sheet shows a sequence, but it does not prove smooth motion."],
+      "doc.skill.reference.the-app": ["Do not start a window or move the human's playhead unless it helps the task.","When `look` can read the open editor, it shows live edits.","CLI `preview` and `export` use the saved project"],
+      "doc.skill.reference.without-the-app-show-every-edit-in-the-chat": ["If the user cannot see the editor, render the changed range","Attach the returned MP4 or link the actual file","plastic preview ./demo.plastic --from 0.25 --to 1.25 --out edit-review.mp4"]
+    }
+  },
+  "source": {
+    "title": "# Timeline source",
+    "safe_examples": 4,
+    "obligations": {
+      "doc.command.source": ["plastic source print","plastic source check","plastic source apply","The first track draws above the next.","If you omit the file, `check` and `apply` read the bundle's `timeline.tsx`."],
+      "doc.command.source.check-without-writes": ["`check` reports operations, conflicts, and diagnostics without saving."],
+      "doc.command.source.color": ["The TSX header lists project LUTs.", "An unusable LUT file is an error.", "For a portable file LUT, see [the LUT workflow]", "Put `match` inside `colorGrade`"],
+      "doc.command.source.match-reference-media": ["## Match a video or a graded timeline frame", "plastic source check ./demo.plastic matches.tsx", "matches a frame at 1.5 seconds", "The video reference stays outside the project media list.", "any adjustments that affect only the reference.", "leaves out adjustments above the target that span both the target and the reference"],
+      "doc.command.source.center-crop-and-aspect-refill": ["The first image fills the square frame and crops the sides.", "The first image refills for the new aspect.", "The second keeps the same explicit scale.", "The picture on the second video track fills the canvas outside the split and only its slot during the split.","The last image grows with its authored keyframes"],
+      "doc.command.source.exact-text-patch": ["Exact `oldText` anchors must match once and must not overlap.","Pass the edits to `check_timeline`, then `apply_timeline`."],
+      "doc.command.source.over-mcp": ["Over MCP, `print_timeline` pages by one-based line number.","`check_timeline`, then `apply_timeline`"],
+      "doc.command.source.preferred-conflict-side": ["`--prefer editor` keeps the editor's version of same-item conflicts."]
+    }
+  },
+  "synced-captions": {
+    "title": "# Add captions that follow the edit",
+    "safe_examples": 2,
+    "obligations": {
+      "doc.technique.synced-captions": ["Preview the TSX track without saving before replacing an existing track.","Keep the word timings with their text when you make corrections."]
+    }
+  },
+  "verify": {
+    "title": "# Check the saved edit",
+    "safe_examples": 2,
+    "obligations": {
+      "doc.command.verify": ["finds missing media, pending items, and timeline issues such as gaps, overlaps, or source overruns"],
+      "doc.command.verify.exit-on-error": ["A report with `ok: false` exits with status 1."],
+      "doc.command.verify.off-frame-captions": ["The report warns about `outside`, not `inside`."],
+      "doc.command.verify.orphaned-graphics": ["The report warns when no item uses a code media record.", "The apply keeps code media records that the timeline still uses."]
+    }
+  }
+}

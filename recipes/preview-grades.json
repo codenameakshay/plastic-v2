@@ -1,0 +1,58 @@
+{
+  "grade.black-and-white": {
+    "saturation": 0,
+    "curves": { "master": [[0.25, 0.20], [0.75, 0.80]] }
+  },
+  "grade.bleach-bypass": {
+    "saturation": 0.55,
+    "curves": { "master": [[0.20, 0.13], [0.80, 0.87]] }
+  },
+  "grade.brighter-darker": {
+    "gamma": [0.15, 0.15, 0.15]
+  },
+  "grade.cooler": {
+    "gain": [-0.03, 0, 0.04],
+    "lift": [0, 0, 0.03]
+  },
+  "grade.day-for-night": {
+    "gamma": [-0.57, -0.49, -0.30],
+    "lift": [0, 0, 0.08],
+    "gain": [-0.20, 0, 0.08],
+    "saturation": 0.30,
+    "curves": { "master": [[0.5, 0.28], [1, 0.6]] }
+  },
+  "grade.film": {
+    "lut": { "source": { "kind": "preset", "name": "faded-film" }, "intensity": 0.75, "stage": "look" }
+  },
+  "grade.golden-hour": {
+    "gain": [0.08, 0.03, -0.08],
+    "gamma": [0.03, 0, -0.03],
+    "saturation": 1.08
+  },
+  "grade.moody": {
+    "gamma": [-0.10, -0.10, -0.10],
+    "lift": [0, 0, 0.04],
+    "saturation": 0.85,
+    "curves": { "master": [[0.25, 0.20], [0.75, 0.80]] }
+  },
+  "grade.more-contrast": {
+    "curves": { "master": [[0.25, 0.20], [0.75, 0.80]] }
+  },
+  "grade.more-vivid-muted": {
+    "saturation": 1.15,
+    "curves": { "hue_vs_sat": [[0.12, 0], [0.20, 0.08], [0.28, 0]] }
+  },
+  "grade.softer-faded": {
+    "saturation": 0.90,
+    "curves": { "master": [[0, 0.05], [0.25, 0.27], [0.75, 0.76], [1, 0.95]] }
+  },
+  "grade.teal-and-orange": {
+    "lift": [0, 0.02, 0.08],
+    "gain": [0.06, 0, -0.05],
+    "curves": { "hue_vs_hue": [[0.25, 0], [0.33, 0.1], [0.45, 0]] }
+  },
+  "grade.warmer": {
+    "gain": [0.04, 0, -0.04],
+    "gamma": [0.02, 0, -0.02]
+  }
+}

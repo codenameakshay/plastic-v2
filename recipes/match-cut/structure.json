@@ -1,0 +1,385 @@
+{
+  "name": "Match-Cut SFX Edit",
+  "aspect": "4:3",
+  "frame": [
+    1440,
+    1080
+  ],
+  "end": 18.4,
+  "blackAt": 17.7,
+  "music": {
+    "media": "soundtrack.m4a",
+    "start": 0,
+    "end": 17.7,
+    "in": 0,
+    "volume": 82,
+    "note": "The original edit's music: a quiet intro to 4.85 (the swell carries it), the drop at 4.85 playing to 10.85, silence for the breather 10.85-14.7, the final burst from 14.7, cut dead at 17.7. Slot edges are its accents."
+  },
+  "slots": [
+    {
+      "id": "cold",
+      "section": "open",
+      "start": 0,
+      "end": 4.85,
+      "pick": "the cold open: a spoken line (see Cold open) or one calm, slow shot that sets up who or what this is"
+    },
+    {
+      "id": "a1",
+      "section": "a",
+      "start": 4.85,
+      "end": 5.23,
+      "pick": "the drop: the biggest single action you have (a slam, a jump, a crash, a throw)"
+    },
+    {
+      "id": "a2",
+      "section": "a",
+      "start": 5.23,
+      "end": 5.6,
+      "pick": "fast motion: running, a swing, a spin"
+    },
+    {
+      "id": "a3",
+      "section": "a",
+      "start": 5.6,
+      "end": 5.98,
+      "pick": "a contact: a hit, a landing, a catch"
+    },
+    {
+      "id": "a4",
+      "section": "a",
+      "start": 5.98,
+      "end": 6.16,
+      "pick": "a flurry shot: one instant of action"
+    },
+    {
+      "id": "a5",
+      "section": "a",
+      "start": 6.16,
+      "end": 6.35,
+      "pick": "a flurry shot: another instant, a different clip"
+    },
+    {
+      "id": "a6",
+      "section": "a",
+      "start": 6.35,
+      "end": 6.54,
+      "pick": "motion that continues the direction of a5"
+    },
+    {
+      "id": "a7",
+      "section": "a",
+      "start": 6.54,
+      "end": 6.73,
+      "pick": "a quick contact"
+    },
+    {
+      "id": "a8",
+      "section": "a",
+      "start": 6.73,
+      "end": 7.1,
+      "pick": "a wide: the scale of the action, many people or a big space"
+    },
+    {
+      "id": "a9",
+      "section": "a",
+      "start": 7.1,
+      "end": 7.48,
+      "pick": "a close detail mid-action: hands, feet, a face straining"
+    },
+    {
+      "id": "a10",
+      "section": "a",
+      "start": 7.48,
+      "end": 7.85,
+      "pick": "a leap or a rise: something going up"
+    },
+    {
+      "id": "a11",
+      "section": "a",
+      "start": 7.85,
+      "end": 8.23,
+      "pick": "the fall or landing that answers a10: something coming down"
+    },
+    {
+      "id": "hold",
+      "section": "hold",
+      "start": 8.23,
+      "end": 8.98,
+      "pick": "a held hero moment while the music plays on: a stare, a breath, a wind-up before the next burst"
+    },
+    {
+      "id": "b1",
+      "section": "b",
+      "start": 8.98,
+      "end": 9.16,
+      "pick": "a hard hit"
+    },
+    {
+      "id": "b2",
+      "section": "b",
+      "start": 9.16,
+      "end": 9.35,
+      "pick": "a flurry shot: one instant of action"
+    },
+    {
+      "id": "b3",
+      "section": "b",
+      "start": 9.35,
+      "end": 9.54,
+      "pick": "a flurry shot: another instant, a different clip"
+    },
+    {
+      "id": "b4",
+      "section": "b",
+      "start": 9.54,
+      "end": 9.73,
+      "pick": "a quick contact or flash of speed"
+    },
+    {
+      "id": "b5",
+      "section": "b",
+      "start": 9.73,
+      "end": 10.1,
+      "pick": "a whole readable movement"
+    },
+    {
+      "id": "b6",
+      "section": "b",
+      "start": 10.1,
+      "end": 10.29,
+      "pick": "a close detail: hands, feet, eyes"
+    },
+    {
+      "id": "b7",
+      "section": "b",
+      "start": 10.29,
+      "end": 10.48,
+      "pick": "a leap, a throw or a swing building up"
+    },
+    {
+      "id": "b8",
+      "section": "b",
+      "start": 10.48,
+      "end": 10.85,
+      "pick": "the biggest hit of the middle: a crash, a slam, a fall; the music cuts out after it"
+    },
+    {
+      "id": "breath",
+      "section": "breath",
+      "start": 10.85,
+      "end": 14.7,
+      "pick": "the breather, with no music: a second spoken line, or a calm close-up (a face after the effort)"
+    },
+    {
+      "id": "f1",
+      "section": "f",
+      "start": 14.7,
+      "end": 15.08,
+      "pick": "the music slams back in: a striking close-up or silhouette in motion"
+    },
+    {
+      "id": "f2",
+      "section": "f",
+      "start": 15.08,
+      "end": 15.45,
+      "pick": "a flash of action"
+    },
+    {
+      "id": "f3",
+      "section": "f",
+      "start": 15.45,
+      "end": 15.83,
+      "pick": "a hero image: a silhouette, a face, a signature move"
+    },
+    {
+      "id": "f4",
+      "section": "f",
+      "start": 15.83,
+      "end": 16.01,
+      "pick": "a flash of action, a different clip"
+    },
+    {
+      "id": "f5",
+      "section": "f",
+      "start": 16.01,
+      "end": 16.39,
+      "pick": "a contact or a landing"
+    },
+    {
+      "id": "f6",
+      "section": "f",
+      "start": 16.39,
+      "end": 16.58,
+      "pick": "a flash of speed"
+    },
+    {
+      "id": "f7",
+      "section": "f",
+      "start": 16.58,
+      "end": 16.95,
+      "pick": "a leap, a throw or a swing building up"
+    },
+    {
+      "id": "f8",
+      "section": "f",
+      "start": 16.95,
+      "end": 17.7,
+      "pick": "the final action: a strike, a throw, a jump or a slam whose contact lands at 17.6; the picture cuts to black at 17.7"
+    }
+  ],
+  "fixedSfx": [
+    {
+      "name": "Swell",
+      "media": "swell.m4a",
+      "start": 0.55,
+      "end": 4.85,
+      "volume": 40
+    },
+    {
+      "name": "Riser",
+      "media": "riser.m4a",
+      "start": 2.85,
+      "end": 4.85,
+      "volume": 60
+    },
+    {
+      "name": "Click",
+      "media": "click.m4a",
+      "start": 4.25,
+      "end": 4.73,
+      "volume": 70
+    },
+    {
+      "name": "Drop",
+      "media": "impact-big.m4a",
+      "start": 4.85,
+      "end": 7.35,
+      "volume": 65
+    },
+    {
+      "name": "Hold whoosh",
+      "media": "whoosh-soft.m4a",
+      "start": 8.23,
+      "end": 8.98,
+      "volume": 45
+    },
+    {
+      "name": "End impact",
+      "media": "end-impact.m4a",
+      "start": 17.7,
+      "end": 18.4,
+      "volume": 80
+    }
+  ],
+  "subHit": {
+    "media": "sub-hit.m4a",
+    "volume": 45,
+    "at": "every slot start from a1 on, except hold and breath"
+  },
+  "actionSfx": [
+    {
+      "media": "impact-big.m4a",
+      "volume": 60,
+      "length": 1.5,
+      "for": "something huge: an explosion, a crash, a fall from height, a big slam"
+    },
+    {
+      "media": "impact.m4a",
+      "volume": 60,
+      "length": 0.8,
+      "for": "a hard contact: a hit, a punch or kick, a tackle, a weight dropped, a door slammed"
+    },
+    {
+      "media": "thump.m4a",
+      "volume": 60,
+      "length": 0.45,
+      "for": "a body landing, a foot planting, a ball caught, a heavy step"
+    },
+    {
+      "media": "contact.m4a",
+      "volume": 55,
+      "length": 0.6,
+      "for": "a light touch: a hand slap, a high five, a grip, a tap"
+    },
+    {
+      "media": "whoosh.m4a",
+      "volume": 40,
+      "length": 0.8,
+      "lead": 0.2,
+      "for": "fast motion: a leap's push-off, a swing, a spin, something rushing past the lens"
+    },
+    {
+      "media": "click.m4a",
+      "volume": 60,
+      "length": 0.48,
+      "for": "a small mechanical action: a click, a buckle, a camera, a switch, a trigger"
+    },
+    {
+      "media": "whoosh-soft.m4a",
+      "volume": 35,
+      "length": 0.6,
+      "lead": 0.2,
+      "for": "a cut with no clear action"
+    }
+  ],
+  "grade": {
+    "wheels": {
+      "lift": {
+        "y": -0.02,
+        "b": 0.025
+      },
+      "gamma": {
+        "r": 0.015,
+        "b": -0.015
+      },
+      "gain": {
+        "r": 0.05,
+        "g": 0.015,
+        "b": -0.05
+      }
+    },
+    "curves": {
+      "master": [
+        [
+          0.06,
+          0
+        ],
+        [
+          0.25,
+          0.19
+        ],
+        [
+          0.5,
+          0.47
+        ],
+        [
+          0.75,
+          0.78
+        ],
+        [
+          1,
+          0.97
+        ]
+      ],
+      "hueVsSat": [
+        [
+          0.22,
+          0
+        ],
+        [
+          0.33,
+          -0.3
+        ],
+        [
+          0.5,
+          -0.25
+        ],
+        [
+          0.6,
+          0
+        ]
+      ]
+    },
+    "saturation": 0.82
+  }
+}

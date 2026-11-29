@@ -1,0 +1,44 @@
+[
+  {
+    "id": "reframe.subject.canvas",
+    "area": "reframe",
+    "title": "Follow a subject with editable full-frame keyframes",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "dist/library-worker.js:1405084",
+        "quote": "source:\"subject-tracking\""
+      }
+    ],
+    "plastic_owner": "crates/plastic-render/src/reframe.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-render::lib::reframe::tests::editable_keys_follow_subject_in_full_frame_and_pip"
+      }
+    ],
+    "status": "verified",
+    "notes": "Renderer API contract: interpolates missing detections and preserves editable keys after reopening. The Vision footage test is separate; CLI integration travels in the handoff patch."
+  },
+  {
+    "id": "reframe.subject.slot",
+    "area": "reframe",
+    "title": "Follow a subject inside a picture-in-picture slot",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "dist/library-worker.js:1405084",
+        "quote": "source:\"subject-tracking\""
+      }
+    ],
+    "plastic_owner": "crates/plastic-render/src/reframe.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-render::lib::reframe::tests::editable_keys_follow_subject_in_full_frame_and_pip"
+      }
+    ],
+    "status": "verified",
+    "notes": "Renderer API contract: subject stays inside the active slot crop after reopening. The Vision footage test is separate; CLI integration travels in the handoff patch."
+  }
+]

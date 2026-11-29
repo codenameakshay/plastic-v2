@@ -1,0 +1,122 @@
+{
+  "id": "workflow.library.cancelling-my-openai-plan",
+  "buildCommit": "50f576dc88cf81cfe53343f7ceb53b8c080897df",
+  "rendererMerge": "a5add3fea40581e6496408d745b589462bc5d327",
+  "releaseCliSha256": "b69275ec6533d8a08b27b193119d9d8bf684decd4511bc8524e1b3e5b42728d4",
+  "run": "cancelling-my-openai-plan/run-Vyo8UA",
+  "started": "2026-11-23T16:32:32.902Z",
+  "fullFinished": "2026-11-23T16:53:20.611Z",
+  "exactImported": "2026-11-23T16:53:21.493Z",
+  "status": "verified",
+  "priority": 0,
+  "originalBundle": {
+    "beforeSha256": "1d49656eeb4ae0dfb2edfa198938659464c52be942f233546fb3c285a7c1383c",
+    "afterSha256": "1d49656eeb4ae0dfb2edfa198938659464c52be942f233546fb3c285a7c1383c",
+    "ok": true,
+    "afterExactSha256": "1d49656eeb4ae0dfb2edfa198938659464c52be942f233546fb3c285a7c1383c",
+    "cloneSha256": "1d49656eeb4ae0dfb2edfa198938659464c52be942f233546fb3c285a7c1383c",
+    "unchanged": true
+  },
+  "verifyOriginals": {
+    "ok": true,
+    "checked": 5,
+    "changed": 0
+  },
+  "import": {
+    "seconds": 12.756,
+    "exit": 0,
+    "maxLoad1": 9.16162109375
+  },
+  "savedTimeline": {
+    "duration": 1152.38,
+    "frames": 69143,
+    "clips": 482
+  },
+  "authoredJoins": 0,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "682133c8401c6ef7bb1be635d81dfdeec51b03b877d2dad8947febe034be4ece",
+    "joins": 0
+  },
+  "full": {
+    "ok": true,
+    "frames": 69143,
+    "duration": 1152.383333,
+    "sha256": "1d546d9ff024c510d590c8bb15f6f75edd87501c445e1b3a3782a899b4dc983e",
+    "joins": 0,
+    "renderSeconds": 1030.3,
+    "bytes": 641198768,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "1152.383333",
+          "nb_frames": "69143",
+          "nb_read_frames": "69143"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "1152.383333",
+          "nb_frames": "54019"
+        }
+      ],
+      "format": {
+        "duration": "1152.383333"
+      }
+    },
+    "decoder": {
+      "frames": 69143,
+      "finished": true,
+      "dropped": 0,
+      "duplicated": 0
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 641198768,
+      "freeAfter": 108509315072
+    }
+  },
+  "referenceDuration": 1152.425354,
+  "disk": {
+    "fullExportStartFreeBytes": 99058638848,
+    "minimumSampledFreeBytes": 87619207168
+  },
+  "verifier": {
+    "id": "node:tools/library-proof/workflows.test.mjs::cancelling-my-openai-plan",
+    "outcome": "passed",
+    "execution": "ran",
+    "exitCode": 0,
+    "import": {
+      "seconds": 18.525,
+      "exit": 0,
+      "maxLoad1": 33.19189453125
+    },
+    "range": {
+      "ok": true,
+      "from": 1,
+      "to": 5,
+      "frames": 240,
+      "duration": 4,
+      "sha256": "9a8528369a8c1d31f04d7e9df26e7b96a28ad0f8f88b2d1be8501d6940ba2963",
+      "joins": 0,
+      "authoredAdvisories": 0
+    }
+  },
+  "fullFailures": [],
+  "privateCloneCleanup": {
+    "removed": "Cancelling My OpenAI Plan.bundle",
+    "cacheAndMoviesAbsent": true
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "format": "cardboard-project",
+  "version": 1,
+  "media": [
+    {"mediaId":"camera", "nativePath":"media/camera.mp4", "ownedByBundle":true},
+    {"mediaId":"screen", "nativePath":"media/screen.mp4", "ownedByBundle":true}
+  ],
+  "project": {
+    "id": "layout-proof",
+    "name": "Camera and screen",
+    "aspectRatio": "16:9",
+    "createdAt": "2026-11-19T00:00:00.000Z",
+    "updatedAt": "2026-11-19T00:00:00.000Z",
+    "media": [
+      {"id":"camera", "data":{"type":"video", "fileName":"camera.mp4", "format":"mp4", "width":640, "height":360, "duration":8, "frameRate":30, "hasAudio":false}},
+      {"id":"screen", "data":{"type":"video", "fileName":"screen.mp4", "filePath":"media/screen.mp4", "format":"mp4", "width":640, "height":360, "duration":6, "frameRate":30, "hasAudio":false}}
+    ],
+    "tracks": [
+      {"id":"layout", "name":"Layout", "type":"layout", "order":0, "visible":true},
+      {"id":"cam", "name":"Camera", "type":"video", "order":1, "visible":true},
+      {"id":"display", "name":"Screen", "type":"video", "order":2, "visible":true}
+    ],
+    "timelineItems": [
+      {"id":"camera-shot", "trackId":"cam", "type":"video", "mediaItemId":"camera", "startTime":0, "endTime":6, "trimStart":0, "trimEnd":6},
+      {"id":"screen-shot", "trackId":"display", "type":"video", "mediaItemId":"screen", "startTime":2, "endTime":6, "trimStart":2, "trimEnd":6},
+      {"id":"split", "name":"Split", "trackId":"layout", "type":"adjustment", "adjustmentKind":"layout", "layoutPresetId":"split-horizontal", "layoutSlots":[{"slotIndex":0,"trackId":"display"},{"slotIndex":1,"trackId":"cam"}], "startTime":2, "endTime":4, "trimStart":0, "trimEnd":2},
+      {"id":"pip", "name":"Picture in picture", "trackId":"layout", "type":"adjustment", "adjustmentKind":"layout", "layoutPresetId":"pip-bottom-right", "layoutSlots":[{"slotIndex":0,"trackId":"display"},{"slotIndex":1,"trackId":"cam"}], "startTime":4, "endTime":6, "trimStart":0, "trimEnd":2},
+      {"id":"zoom", "name":"Zoom", "trackId":"layout", "type":"adjustment", "adjustmentKind":"zoom", "zoomScale":1.4, "zoomCenterX":0.5, "zoomCenterY":0.5, "zoomEaseDuration":0.8, "startTime":4.2, "endTime":6, "trimStart":0, "trimEnd":1.8}
+    ]
+  }
+}

@@ -1,0 +1,243 @@
+{
+  "id": "workflow.library.cancelling-my-openai-plan",
+  "buildCommit": "d39dc4201a30a381415e39eab116f544744d53b7",
+  "rendererMerge": "bb164aeba11a3fa6f7c8cc7dc14dd11f4812fc72",
+  "binaries": {
+    "target/release/plastic": "d54454034bfef79c249374341dba9e4a6494adcba024a2574da49b88c7fe64b6"
+  },
+  "run": "cancelling-my-openai-plan/run-ogqLLe",
+  "started": "2026-11-23T04:26:36.597Z",
+  "finished": "2026-11-23T04:41:40.602Z",
+  "status": "verified",
+  "priority": 0,
+  "originalBundle": {
+    "before": "1bcee1b8bbde3e24986efc40f07567c0f062e5d38bdbb55acc9a1cce0e8cc611",
+    "after": "1bcee1b8bbde3e24986efc40f07567c0f062e5d38bdbb55acc9a1cce0e8cc611",
+    "ok": true,
+    "afterExact": "1bcee1b8bbde3e24986efc40f07567c0f062e5d38bdbb55acc9a1cce0e8cc611",
+    "unchanged": true
+  },
+  "verifyOriginals": {
+    "ok": true,
+    "checked": 5,
+    "changed": 0
+  },
+  "import": {
+    "ok": true,
+    "warnings": 0,
+    "unsupported": 0,
+    "elapsed": {
+      "program": "plastic",
+      "phase": "import",
+      "seconds": 11.115,
+      "code": 0,
+      "signal": null,
+      "load1Min": 13.74,
+      "load1Max": 16.563,
+      "load1Last": 16.357,
+      "cores": 18
+    },
+    "samples": []
+  },
+  "savedTimeline": {
+    "duration": 1152.38,
+    "frames": 69143,
+    "clips": 482
+  },
+  "transcript": {
+    "caches": 1,
+    "matchedSources": 1,
+    "words": 4320
+  },
+  "verify": {
+    "ok": true,
+    "errors": 0,
+    "joinScanErrors": 0,
+    "authoredAdvisories": 0
+  },
+  "look": true,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "0381c7f972a636e973cae35de5b2b1e7afceb8a0b17caee8ea1806fd1bc3ca06",
+    "joins": 0
+  },
+  "full": {
+    "ok": true,
+    "probeMode": "videotoolbox",
+    "frames": 69143,
+    "duration": 1152.383333,
+    "sha256": "91387f69752e72ee14cccfb2d8accdc99fc31ede0f2b573b058ad225bda37bf7",
+    "joins": 0,
+    "seconds": 703.47,
+    "bytes": 641190749,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "1152.383333",
+          "nb_frames": "69143",
+          "nb_read_frames": "69143"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "1152.383333",
+          "nb_frames": "54019"
+        }
+      ],
+      "format": {
+        "duration": "1152.383333"
+      }
+    },
+    "decoder": {
+      "state": "end",
+      "frames": 69143,
+      "dropped": 0,
+      "duplicated": 0
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 641190749,
+      "freeAfter": 123935657984
+    },
+    "renderStats": {
+      "audio_over_unity": 0,
+      "audio_peak": 0.5590972900390625,
+      "code_frames_rendered": 1655,
+      "decoder_restarts": 134,
+      "fps": 98.29634066706579,
+      "frames": 69143,
+      "seconds": 703.413774417
+    }
+  },
+  "referenceDuration": 1152.425354,
+  "disk": {
+    "startFreeBytes": 126828662784,
+    "minFreeBytes": 123252215808,
+    "preCleanupFreeBytes": 123281096704
+  },
+  "failures": [],
+  "verifiers": {
+    "node:tools/library-proof/workflows.test.mjs::cancelling-my-openai-plan": {
+      "outcome": "passed",
+      "execution": "ran",
+      "exitCode": 0,
+      "phases": [
+        {
+          "program": "bash",
+          "phase": "bash",
+          "seconds": 0.056,
+          "code": 0,
+          "signal": null,
+          "load1Min": 16.233,
+          "load1Max": 16.233,
+          "load1Last": 16.233,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "import",
+          "seconds": 15.611,
+          "code": 0,
+          "signal": null,
+          "load1Min": 15.654,
+          "load1Max": 17.09,
+          "load1Last": 16.843,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "show",
+          "seconds": 0.023,
+          "code": 0,
+          "signal": null,
+          "load1Min": 16.843,
+          "load1Max": 16.843,
+          "load1Last": 16.843,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "verify",
+          "seconds": 10.57,
+          "code": 0,
+          "signal": null,
+          "load1Min": 16.843,
+          "load1Max": 18.056,
+          "load1Last": 17.571,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "source",
+          "seconds": 0.018,
+          "code": 0,
+          "signal": null,
+          "load1Min": 17.571,
+          "load1Max": 17.571,
+          "load1Last": 17.571,
+          "cores": 18
+        },
+        {
+          "program": "bash",
+          "phase": "bash",
+          "seconds": 0.058,
+          "code": 0,
+          "signal": null,
+          "load1Min": 17.571,
+          "load1Max": 17.571,
+          "load1Last": 17.571,
+          "cores": 18
+        },
+        {
+          "program": "plastic",
+          "phase": "render",
+          "seconds": 6.355,
+          "code": 0,
+          "signal": null,
+          "load1Min": 17.571,
+          "load1Max": 19.607,
+          "load1Last": 19.607,
+          "cores": 18
+        },
+        {
+          "program": "ffprobe",
+          "phase": "ffprobe",
+          "seconds": 0.4,
+          "code": 0,
+          "signal": null,
+          "load1Min": 19.607,
+          "load1Max": 19.607,
+          "load1Last": 19.607,
+          "cores": 18
+        }
+      ],
+      "samples": [],
+      "range": {
+        "ok": true,
+        "from": 1,
+        "to": 5,
+        "frames": 240,
+        "duration": 4,
+        "sha256": "41ea925ec5dbdc2abe18845543cfd66cfd9cb31d73aded6aac757823e07a8a34",
+        "joins": 0,
+        "authoredAdvisories": 0
+      },
+      "timeoutSeconds": 270
+    }
+  },
+  "cloneCleanup": {
+    "removed": "Cancelling My OpenAI Plan.bundle"
+  }
+}

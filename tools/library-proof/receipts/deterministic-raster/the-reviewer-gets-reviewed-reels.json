@@ -1,0 +1,112 @@
+{
+  "id": "workflow.library.the-reviewer-gets-reviewed-reels",
+  "buildCommit": "50f576dc88cf81cfe53343f7ceb53b8c080897df",
+  "rendererMerge": "a5add3fea40581e6496408d745b589462bc5d327",
+  "binaries": {
+    "target/release/plastic": "36a924b09294e72bf24a3f76779a0c69ee914b648049a2a321942b017ddad5ce"
+  },
+  "run": "the-reviewer-gets-reviewed-reels/run-5Te8DM",
+  "started": "2026-11-23T18:02:01.239Z",
+  "finished": "2026-11-23T18:11:03.320Z",
+  "status": "verified",
+  "priority": 0,
+  "originalBundle": {
+    "before": "d262dcdc016e9d406a08f592e5296ca5a50b1487199caaa55a5c24a7c1ee907f",
+    "clone": "d262dcdc016e9d406a08f592e5296ca5a50b1487199caaa55a5c24a7c1ee907f",
+    "after": "d262dcdc016e9d406a08f592e5296ca5a50b1487199caaa55a5c24a7c1ee907f",
+    "afterExact": "d262dcdc016e9d406a08f592e5296ca5a50b1487199caaa55a5c24a7c1ee907f",
+    "unchanged": true
+  },
+  "verifyOriginals": {
+    "changed": 0,
+    "checked": 19,
+    "ok": true,
+    "exit": 0,
+    "signal": null
+  },
+  "import": {
+    "fullSeconds": 13.128,
+    "exactSeconds": [
+      13.444
+    ],
+    "warnings": [],
+    "unsupported": 0
+  },
+  "savedTimeline": {
+    "duration": 306.5783,
+    "frames": 18395,
+    "clips": 274
+  },
+  "authoredAdvisories": 17,
+  "range": {
+    "ok": true,
+    "from": 1,
+    "to": 11,
+    "frames": 600,
+    "duration": 10,
+    "sha256": "392bfb9d31f8d18f9e74106c20d2f61c82ce858742e5218d96894d360a3b8308",
+    "joins": 0
+  },
+  "full": {
+    "ok": true,
+    "probeMode": "videotoolbox",
+    "frames": 18395,
+    "duration": 306.583333,
+    "sha256": "cb1f7d606a02405da3131d094ed6e6b8c51b142e4c1eba427d3340c0b66caed9",
+    "seconds": 362.22,
+    "bytes": 688741045,
+    "joins": 17,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1080,
+          "height": 1920,
+          "r_frame_rate": "60/1",
+          "start_time": "0.000000",
+          "duration": "306.583333",
+          "nb_frames": "18395",
+          "nb_read_frames": "18395"
+        },
+        {
+          "codec_type": "audio",
+          "r_frame_rate": "0/0",
+          "start_time": "0.000000",
+          "duration": "306.583333",
+          "nb_frames": "14373"
+        }
+      ],
+      "format": {
+        "duration": "306.583333"
+      }
+    },
+    "cleanup": {
+      "removed": "full.mp4",
+      "bytes": 688741045,
+      "freeAfter": 160846327808
+    }
+  },
+  "disk": {
+    "startFreeBytes": 151700221952,
+    "minFreeBytes": 151588421632
+  },
+  "exactDriver": "named-verifiers",
+  "verifiers": {
+    "node:tools/library-proof/workflows.test.mjs::the-reviewer-gets-reviewed-reels": {
+      "outcome": "passed",
+      "execution": "ran",
+      "detail": "ok 1 - the-reviewer-gets-reviewed-reels\n# pass 1\n# fail 0"
+    }
+  },
+  "localEvidence": {
+    "full": ".local/proofs/library/the-reviewer-gets-reviewed-reels/run-5Te8DM",
+    "fullTiming": ".local/library-reproof-b/the-reviewer-gets-reviewed-reels.full.dBKuAr",
+    "exact": ".local/library-reproof-b/the-reviewer-gets-reviewed-reels.exact.aJemtA"
+  },
+  "cloneCleanup": {
+    "removed": ".local/proofs/library/the-reviewer-gets-reviewed-reels/The Reviewer Gets Reviewed — Reels.bundle",
+    "freeAfter": 160610070528
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "mcp.set_effects": {
+    "fixture": "tiny",
+    "calls": [
+      {"tool":"set_effects","arguments":{"project":"$project","item":"clip","effects":{"sharpen":{"amount":0.6,"radius":1.5},"dropShadow":{"color":"#000000","opacity":0.6,"distance":12,"angle":135,"blur":18}}},"content":[{"json":{"/item":"clip","/fx/sharpen/amount":0.6,"/fx/dropShadow/distance":12.0}}],"effect":[{"source":{"/project/tracks/1/items/0/look/fx/sharpen/radius":1.5}}]}
+    ]
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "cli.fx.set": {
+    "fixture": "tiny",
+    "steps": [
+      {
+        "args": [
+          "fx",
+          "set",
+          "$project",
+          "clip",
+          "{\"keyer\":{\"type\":\"chroma\",\"color\":\"#00ff00\",\"tolerance\":0.25},\"mask\":{\"shape\":{\"type\":\"ellipse\",\"x\":0.5,\"y\":0.5,\"w\":0.4,\"h\":0.5},\"feather\":24}}"
+        ],
+        "fields": {
+          "/item": "clip",
+          "/fx/keyer/type": "chroma",
+          "/fx/mask/feather": 24.0
+        }
+      },
+      {
+        "args": [
+          "fx",
+          "set",
+          "$project",
+          "clip",
+          "{\"keyer\":{\"type\":\"luma\",\"low\":0.1,\"high\":0.9},\"mask\":null}"
+        ],
+        "fields": {
+          "/fx": {
+            "keyer": {
+              "type": "luma",
+              "low": 0.1,
+              "high": 0.9,
+              "softness": 0.0,
+              "invert": false
+            }
+          }
+        }
+      },
+      {
+        "args": [
+          "fx",
+          "show",
+          "$project",
+          "clip"
+        ],
+        "fields": {
+          "/fx/keyer/high": 0.9
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "undo",
+          "$project"
+        ]
+      },
+      {
+        "args": [
+          "fx",
+          "show",
+          "$project",
+          "clip"
+        ],
+        "fields": {
+          "/fx/keyer/type": "chroma",
+          "/fx/mask/shape/type": "ellipse"
+        },
+        "unchanged": true
+      },
+      {
+        "args": [
+          "fx",
+          "set",
+          "$project",
+          "clip",
+          "{\"glow\":{\"radius\":4}}"
+        ],
+        "error": "missing field `color`"
+      },
+      {
+        "args": [
+          "fx",
+          "set",
+          "$project",
+          "clip",
+          "{\"motionBlur\":{\"shutter\":0.5},\"cornerPin\":{\"corners\":[[0,0],[1,0],[1,1],[0,1]]}}"
+        ],
+        "error": "cornerPin cannot be combined with motionBlur"
+      },
+      {
+        "args": [
+          "source",
+          "print",
+          "$project",
+          "--tsx"
+        ],
+        "plain": true,
+        "output": "keyer={{"
+      }
+    ]
+  },
+  "cli.fx.set.tsx-spelling": {
+    "fixture": "tiny",
+    "steps": [
+      {
+        "args": [
+          "fx",
+          "set",
+          "$project",
+          "clip",
+          "{\"secondary\": {\"qualifier\": {\"hue\": [0, 30], \"saturation\": [0.2, 1], \"luma\": [0, 1], \"softness\": 0.1}, \"colorGrade\": {\"saturation\": 0}}, \"mask\": {\"shape\": {\"type\": \"rect\", \"x\": 0.5, \"y\": 0.5, \"w\": 0.5, \"h\": 0.5, \"roundness\": 0}, \"feather\": 0, \"track\": {\"at\": 1.5, \"x\": 0.5, \"y\": 0.5, \"size\": 0.1}}}"
+        ],
+        "fields": {
+          "/fx/secondary/colorGrade/saturation": 0.0,
+          "/fx/mask/track/at": 1.5
+        }
+      },
+      {
+        "args": [
+          "fx",
+          "show",
+          "$project",
+          "clip"
+        ],
+        "fields": {
+          "/fx/secondary/qualifier/hue": [
+            0.0,
+            30.0
+          ],
+          "/fx/mask/track/at": 1.5
+        },
+        "unchanged": true
+      }
+    ]
+  }
+}

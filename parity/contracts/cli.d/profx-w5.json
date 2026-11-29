@@ -1,0 +1,66 @@
+{
+  "cli.scopes.waveform": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["scopes","$project","--at","0.5","--kind","waveform","-o","$dir/waveform.png"],"unchanged":true,
+       "fields":{"/frames/0/scopes/0/kind":"waveform","/frames/0/scopes/0/out":"$dir/waveform.png"}}
+    ]
+  },
+  "cli.color.auto": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["color","auto","$project","clip","--at","0.5","--dry-run"],"unchanged":true,"fields":{"/item":"clip","/mode":"wb","/dryRun":true,"/sliders/exposure":0.0}},
+      {"args":["color","auto","$project","clip","--at","0.5","--mode","color"],"fields":{"/mode":"color","/dryRun":false,"/sliders/temperature":0.0}}
+    ]
+  },
+  "cli.export.edl": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","$dir/edit.edl","--format","edl"],"files":[{"text":{"path":"edit.edl","contains":"001  AX       V     C        00:00:00:00"}},{"text":{"path":"edit.edl","contains":"* FROM CLIP NAME: clip.mp4"}}]}
+    ]
+  },
+  "cli.export.otio": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","$dir/edit.otio","--format","otio"],"files":[{"text":{"path":"edit.otio","contains":"\"OTIO_SCHEMA\": \"Clip.2\""}},{"text":{"path":"edit.otio","contains":"\"active_media_reference_key\": \"DEFAULT_MEDIA\""}}]}
+    ]
+  },
+  "cli.export.vtt": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","$dir/final.mp4","--vtt","--size","320x180"],"fields":{"/vtt":"$dir/final.vtt"},"files":[{"text":{"path":"final.vtt","contains":"WEBVTT"}}]}
+    ]
+  },
+  "cli.export.subtitle-track": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","$dir/subtitle.mp4","--subtitle-track","--size","320x180"],"error":"--subtitle-track needs at least one visible caption"},
+      {"args":["export","$project","$dir/subtitle.webm","--subtitle-track"],"error":"--subtitle-track requires an MP4 or MOV output"}
+    ]
+  },
+  "cli.export.overlays": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","$dir/overlay.mp4","--timecode","01:00:00:00","--watermark-image","$dir/still.png,top-left,0.5","--size","320x180"],
+       "files":[{"probe":{"path":"overlay.mp4","fields":{"/streams/0/codec_name":"h264","/streams/0/width":320}}}]},
+      {"args":["export","$project","$dir/bad.mp4","--timecode","25:00:00:00"],"error":"is out of range"}
+    ]
+  },
+  "cli.export.alpha": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","$dir/alpha.mov","--alpha","--size","320x180"],"files":[{"probe":{"path":"alpha.mov","fields":{"/streams/0/codec_name":"prores","/streams/0/profile":"4444"}}}]},
+      {"args":["export","$project","$dir/alpha.mp4","--alpha"],"error":"--alpha writes ProRes 4444 and needs a .mov output"}
+    ]
+  },
+  "cli.export.presets": {
+    "fixture": "tiny",
+    "steps": [
+      {"args":["export","$project","$dir/out.mp4","--preset","web-1080p30","--preset","prores"],
+       "fields":{"/exports/0/out":"$dir/out-web-1080p30.mp4","/exports/1/out":"$dir/out-prores.mov"},
+       "files":[{"probe":{"path":"out-web-1080p30.mp4","fields":{"/streams/0/height":1080}}},{"probe":{"path":"out-prores.mov","fields":{"/streams/0/codec_name":"prores"}}}]},
+      {"args":["export","$project","$dir/dup.mp4","--preset","reel","--preset","reel"],"error":"alias each other"},
+      {"args":["export","$project","$dir/odd.mp4","--preset","vimeo"],"error":"unknown preset vimeo"}
+    ]
+  }
+}

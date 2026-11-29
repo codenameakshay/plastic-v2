@@ -1,0 +1,5 @@
+{
+  "effects": {"title": "# Pro effects on a clip", "safe_examples": 0, "obligations": {}},
+  "retime": {"title": "# Speed ramps and freeze frames", "safe_examples": 0, "obligations": {}},
+  "tracking": {"title": "# Track a point or faces", "safe_examples": 0, "obligations": {}}
+}

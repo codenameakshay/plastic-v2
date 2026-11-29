@@ -1,0 +1,18 @@
+{
+  "tex-static": "24b18ddf510a4a8137bfe1b009b7e6eaedee081bd7ad6721b568c11ae1489712",
+  "write-first": "41d2e1ce3a6cdcd870a26e1cadace8b60776cd5567e0044a8779da116f86da75",
+  "write-staggered": "b04740c6b9f65e803a481a26988ad5e249eac9a24518d117bd19f58f0f0b52c1",
+  "write-fill": "22636a6c8483d62faae32303c075a4e97f8e66fa852e38422fd0f4f34838bef0",
+  "write-done": "32d3aa875ad1165e5edb713e97fe4373f90176549caf498fda3486ebc0ff272b",
+  "match-mid": "fca10bbe21ce83c4767933ac48768f1d37be3eaaed22fa7db7c1d5a2d5fd96fd",
+  "match-done": "ccc3689d0351ac4b9dfec8c48270f570bc3dfcd19d85dd90d8a3019d755a4093",
+  "match-chained-mid": "0560014cecb8d346fd80daf5f98524287759baa6bac103bb904956e6e179bb43",
+  "match-chained-done": "442741ce5e0adfd13e9c4d37753b9c175bbfc8790968ce7a47dc9bb052a0a0aa",
+  "shape-start": "8b8343ba9cd8173436e9e7d01010538aead8986e3cfdfcd1493da6a2747942a3",
+  "shape-mid": "d2694ea6fa5f2f951722b8e287b06fc84b16eb0f66e71e83621fcf3fea94f834",
+  "shape-done": "9bb5e046030fc3b6bac295be10d7b7dd0a2d5d8cb2574a16cb515feb981b51cc",
+  "compound-mid": "95b459bc4bafb811d344926d09c63ff23a179626edd2532be95ac6d75a3c124c",
+  "compound-done": "91ccb4ec36d4c0fcddeafef80e0ba958f68388eb29362c8f0139106398d294ee",
+  "compound-shrink": "b2fc7e2ab2e32c401bd9c3ae4c17e0fcfe4af5375024803e212e9e76967994a3",
+  "compound-end": "6898c078b92b35d0410946b00d1dbe3efca2fb2af908208f4ad2747c46fb4cf3"
+}

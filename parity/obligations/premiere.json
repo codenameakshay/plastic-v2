@@ -1,0 +1,123 @@
+[
+  {
+    "id": "cli.project.import-premiere",
+    "area": "cli",
+    "title": "app project import-premiere",
+    "reference_evidence": [
+      {
+        "kind": "code",
+        "ref": "app project import-premiere --help",
+        "quote": "Usage: bundle project import-premiere [options] <file>"
+      },
+      {
+        "kind": "code",
+        "ref": "crawls/app-commands.txt:206",
+        "quote": "app project import-premiere"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/premiere_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::gzip_native_graph_keeps_trims_split_audio_fades_and_crop"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::multi_sequence_requires_explicit_name_or_id_and_reports_missing_media"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::gzip_xml_limit_applies_after_decompression"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::reports_unattached_transitions_and_ignores_duplicate_item_refs"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::malformed_trim_is_reported_instead_of_starting_at_zero"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::unsupported_track_groups_are_reported_without_disturbing_video"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::dangling_effect_references_are_visible_without_losing_the_clip"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::rejects_canvas_dimensions_outside_the_render_limit"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::premiere_cmd::tests::dispatch_writes_new_bundle_for_requested_sequence"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::r7_project::r7_premiere_import_covers_bundles_effect_and_transition_list"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_premiere::premiere_cli_and_mcp_save_the_selected_timeline_and_report_skipped_items"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks native gzip XML, sequence selection, missing and resolved media, cuts, split audio, and the documented effects and transitions. Verifies that nested clips are skipped, unsupported effects are reported, and the original file is unchanged."
+  },
+  {
+    "id": "cli.project.import-premiere.sequence",
+    "area": "cli",
+    "title": "app project import-premiere --sequence",
+    "reference_evidence": [
+      {
+        "kind": "flag",
+        "ref": "app project import-premiere --help",
+        "quote": "--sequence <name>"
+      },
+      {
+        "kind": "flag",
+        "ref": "crawls/app-commands.txt:238",
+        "quote": "--sequence"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/premiere_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::premiere::tests::multi_sequence_requires_explicit_name_or_id_and_reports_missing_media"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-cli::bin/plastic::premiere_cmd::tests::dispatch_writes_new_bundle_for_requested_sequence"
+      }
+    ],
+    "status": "verified",
+    "notes": "Selects a sequence by name or id; multiple top-level sequences require a choice."
+  },
+  {
+    "id": "mcp.import_premiere",
+    "area": "mcp",
+    "title": "Import the requested Premiere sequence over MCP",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "cli/commands/project.md",
+        "quote": "app project import-premiere <file> [--sequence <name|id>]"
+      }
+    ],
+    "plastic_owner": "crates/plastic-cli/src/premiere_cmd.rs",
+    "verifiers": [
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::bin/plastic::premiere_cmd::tests::mcp_imports_the_selected_sequence"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-cli::n1_premiere::premiere_cli_and_mcp_save_the_selected_timeline_and_report_skipped_items"
+      }
+    ],
+    "status": "verified",
+    "notes": "Keep the tested Plastic MCP extension. The stdio verifier imports a selected Premiere sequence into a new bundle and checks the saved tracks and skip report. The reference editor's shipped app:cli.mjs registers project import-premiere only on the CLI. There is no the reference editor MCP contract to match."
+  }
+]

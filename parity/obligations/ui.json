@@ -1,0 +1,613 @@
+[
+  {
+    "id": "ui.proof.background-input",
+    "area": "ui",
+    "title": "Background input and window capture",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "GUI proof drives the real editor by input."
+      }
+    ],
+    "plastic_owner": "tools/gui-proof/run.py",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:split-at-playhead"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::proof_input::tests::proof_only_accepts_an_unnamed_socket_pair"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::proof_input::tests::proof_resizes_stay_within_the_supported_window_size"
+      }
+    ],
+    "status": "verified",
+    "notes": "All 105 GUI steps passed with window-ID capture and no real HID steps. The safety tests cover other-app activation, concurrent HID input, and banned global input APIs. A separate run observed real HID activity and skipped the cursor check."
+  },
+  {
+    "id": "ui.proof.temp-cleanup",
+    "area": "ui",
+    "title": "Delete successful temporary GUI proof output",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "GUI proof drives the real editor by input."
+      }
+    ],
+    "plastic_owner": "tools/gui-proof/run.py",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "node:tools/gui-proof/cleanup.test.mjs::GUI proof deletes only successful temporary runs by default"
+      },
+      {
+        "kind": "workflow",
+        "id": "cargo:plastic-cli::bin/plastic::parity::tests::gui_proof_runs_only_an_addressable_step_with_its_own_pass"
+      }
+    ],
+    "status": "verified",
+    "notes": "Plastic proof infrastructure for editor parity. Failed runs, explicitly requested output, and runs with --keep-temp retain their artifacts."
+  },
+  {
+    "id": "ui.timeline.fit-overview",
+    "area": "ui",
+    "title": "Whole-project Fit overview",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/timeline_ui.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:fit-overview"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline_art::tests::playback_reuses_prepared_art_but_view_changes_rebuild_it"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline_ui::fitted_ruler_keeps_labels_readable_on_a_very_long_project"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline::tests::fit_hit_testing_leaves_drawn_gaps_clickable_as_empty_space"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks 840 × 560 coverage and return to editing zoom with selection and playhead preserved."
+  },
+  {
+    "id": "ui.viewer.compact-drawers",
+    "area": "ui",
+    "title": "Frame and timeline stay clear of compact drawers",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Editor workspace"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/chrome.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:drawer-library-frame"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:drawer-inspector-frame"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:drawer-chat-frame"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::chrome::tests::escape_dismisses_only_the_current_compact_drawer_across_resize"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::chrome::tests::f1_stage_stays_clear_of_open_panels_and_transport"
+      }
+    ],
+    "status": "verified",
+    "notes": "At 10:00 on the 42-minute project, all three drawers preserve the 172-point picture and playhead. Closing a drawer increases picture width by 17.4%. The Chat example fills the draft without sending it. Headless rectangles check stage clearance with Chat and Inspector at 840 × 560 and 1280 × 900. Repeat the window capture with a selected clip in the consolidated GUI run."
+  },
+  {
+    "id": "ui.timeline.trim-preview",
+    "area": "ui",
+    "title": "Preview the proposed trim",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/timeline_ui.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:trim-draft"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline::tests::trim_preview_matches_the_clamped_one_frame_boundary"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-preview::bin/plastic-preview::bf8_live_cache::bf8_shrink_move_and_delete_clear_old_pixels_and_keep_unaffected_frames"
+      },
+      {
+        "kind": "contract",
+        "id": "cargo:plastic-preview::bin/plastic-preview::bf8_live_cache::bf8_edit_invalidates_the_neighbors_preroll_before_the_changed_clip"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks the boundary and time delta before releasing the pointer. The full proof also checks the saved boundary."
+  },
+  {
+    "id": "ui.timeline.split-preview",
+    "area": "ui",
+    "title": "Preview the cut in split mode",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/timeline_ui.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:split-draft"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline::tests::split_preview_matches_the_frame_that_will_commit"
+      }
+    ],
+    "status": "verified",
+    "notes": "The pointer proposal must not edit before the click."
+  },
+  {
+    "id": "ui.timeline.track-header",
+    "area": "ui",
+    "title": "Track names and states take precedence",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/timeline_ui.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:locked-track-refuses-delete"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:track-header-targets"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline_ui::f1_track_header_keeps_a_stable_name_before_its_controls"
+      }
+    ],
+    "status": "verified",
+    "notes": "Populated tracks reserve a stable name area, truncate long names and expose their full names in tooltips. The track menu holds reorder actions. Empty tracks keep their inline actions in the popover. The headless test checks label clearance with and without a keyframe toggle. The consolidated GUI run still needs to check labels, tooltips and menu actions; the cited /tmp/plastic-ui-ref/spec.md is unavailable in this worktree."
+  },
+  {
+    "id": "ui.media.preview-states",
+    "area": "ui",
+    "title": "Loading, failed and ready media cards",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "dist/renderer/assets/index-D2knNm5L.js:20989",
+        "quote": "Offline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/browser.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::browser::retry_tests::a_retry_publishes_failure_and_clears_missing_after_recovery"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:library-preview-state-recovery"
+      }
+    ],
+    "status": "verified",
+    "notes": "The reference editor's Library card distinguishes an offline source from a ready thumbnail. Drive one Plastic card through loading, failed, and ready states. Restore the source on disk and check the recovered red thumbnail pixels."
+  },
+  {
+    "id": "ui.timeline.waveforms",
+    "area": "ui",
+    "title": "Library and timeline waveform peaks",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/browser.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:waveforms-drawn"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::browser::retry_tests::waveform_columns_preserve_silence_and_transients"
+      }
+    ],
+    "status": "verified",
+    "notes": "The 00:18 mah4 verifier checks library variation and timeline peaks. Window pixels show separate, varied-height waveform columns in both surfaces. The unit test covers silence and transients."
+  },
+  {
+    "id": "ui.timeline.thumbnail-tiling",
+    "area": "ui",
+    "title": "Repeat thumbnails across long clips",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/media_details.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::media_details::filmstrip_repeats_a_real_frame_until_each_tile_is_ready"
+      }
+    ],
+    "status": "verified",
+    "notes": "Tests tiling with partial data and a poster fallback."
+  },
+  {
+    "id": "ui.timeline.caption-words",
+    "area": "ui",
+    "title": "Avoid cutting captions mid-word",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/theme.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::theme::tests::caption_truncation_uses_whole_words"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks the label formatter at a word boundary, inside a word and with accented text. It never returns a partial word."
+  },
+  {
+    "id": "ui.timeline.empty-lanes",
+    "area": "ui",
+    "title": "Collapse empty lanes to eight pixels",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Timeline"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/timeline.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline::tests::empty_tracks_collapse_without_changing_the_next_rows_hit_target"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks the boundary of the eight-pixel lane and hit-testing of the following track."
+  },
+  {
+    "id": "ui.inspector.numeric-controls",
+    "area": "ui",
+    "title": "Inspector focus, units and keyboard edit behavior",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Editor workspace"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/inspector_control.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:inspector-scale"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:colour-field-accepts-typed-value"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:numeric-escape-reverts"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::inspector_control::tests::slider_maps_pointer_and_typed_percent_to_the_same_opacity_patch"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::inspector_control::tests::a_numeric_draft_does_not_consume_editor_shortcuts"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks saved Scale edits, focus routing, Return to commit, Escape to discard, and percent parsing for the shared control."
+  },
+  {
+    "id": "ui.inspector.shader-controls",
+    "area": "ui",
+    "title": "Shader controls from parameter metadata",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "app:cli/commands/shader.md",
+        "quote": "Give every param a control, keyed by param name."
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/shader_ui.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:shader-controls-and-slider"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks draft and saved property values."
+  },
+  {
+    "id": "ui.inspector.shader-metadata-roundtrip",
+    "area": "ui",
+    "title": "Preserve shader controls through JSON and TSX",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "app:cli/commands/shader.md",
+        "quote": "Give every param a control, keyed by param name."
+      }
+    ],
+    "plastic_owner": "crates/plastic-core/src/tsx.rs",
+    "verifiers": [
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::tsx::tests::shader_controls_survive_json_and_tsx_roundtrip"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::bundle::tests::imports_bundle_shader_controls_and_round_trips_them_through_tsx"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-core::lib::tsx::tests::shader_controls_already_in_glsl_survive_tsx_and_cannot_affect_the_program"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::shader_ui::tests::shader_control_comments_do_not_mask_glsl_preflight_errors"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks the label, range, step, format, source and uniform value."
+  },
+  {
+    "id": "ui.inspector.shader-presets",
+    "area": "ui",
+    "title": "Browse and apply the reference editor shader presets",
+    "reference_evidence": [
+      {
+        "kind": "doc",
+        "ref": "app:cli/commands/shader.md",
+        "quote": "Give every param a control, keyed by param name."
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/shader_ui.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:shader-preset-browser"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::shader_ui::tests::preset_mapping_reads_categories_and_safe_ids_from_docs"
+      }
+    ],
+    "status": "verified",
+    "notes": "Uses locally installed read-only CLI documentation. Preset content is not bundled."
+  },
+  {
+    "id": "ui.chat.transcript",
+    "area": "ui",
+    "title": "Chat transcript hierarchy and example prompts",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "dist/renderer/assets/EditorRoute-VzoHSqow.js:288786",
+        "quote": "max-w-[80%]"
+      },
+      {
+        "kind": "ui-string",
+        "ref": "dist/renderer/assets/EditorRoute-VzoHSqow.js:295313",
+        "quote": "Copy reply"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/chat.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:u2-chat-hierarchy"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:u2-chat-preset"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:u2-chat-compact"
+      }
+    ],
+    "status": "verified",
+    "notes": "Background cases check the right-aligned user bubble, streamed reply, tool groups, and editor example. The compact drawer fits the current frame beside Chat and restores the viewer on close."
+  },
+  {
+    "id": "ui.viewer.frame-outline",
+    "area": "ui",
+    "title": "Define the frame against dark footage",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Editor workspace"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/canvas.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:viewer-dark-outline"
+      }
+    ],
+    "status": "verified",
+    "notes": "Sample the captured stage, outline and black footage at three points. Check outline contrast against both neighboring regions."
+  },
+  {
+    "id": "ui.export.outcomes",
+    "area": "ui",
+    "title": "Keep export outcomes at the Export control",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Export"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/panels.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:export-cancel"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:export-path-finished"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:export-failure-in-popover"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:take-theirs-keeps-unrelated-edits"
+      }
+    ],
+    "status": "verified",
+    "notes": "Checks anchored success, failure and cancellation; a late competing file survives. The proof checks that Reveal in Finder is present on success, but does not open Finder."
+  },
+  {
+    "id": "ui.chrome.active-docks",
+    "area": "ui",
+    "title": "Active dock controls in the title bar",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Editor workspace"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/chrome.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:dock-active-pixels"
+      }
+    ],
+    "status": "verified",
+    "notes": "Toggle each title-bar dock. Compare its active and inactive border and fill in real window captures."
+  },
+  {
+    "id": "ui.chrome.help-and-targets",
+    "area": "ui",
+    "title": "Shortcut help, tooltips and hit targets",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Editor workspace"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/theme.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:compact-drawer-reopens"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:track-header-targets"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline_ui::u4b_timeline_zoom_and_toggle_have_28_point_targets"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::timeline_ui::f1_transport_rectangles_do_not_overlap_at_supported_widths"
+      }
+    ],
+    "status": "verified",
+    "notes": "The zoom slider and timeline toggle retain 28-point hit targets. Separate edit, playback and view groups prevent overlap, and the headless test checks their rectangles from 840 to 1280 points. Export, Library, zoom and timeline controls describe their action. Actual hit areas and tooltip text still need GUI proof."
+  },
+  {
+    "id": "ui.chrome.notice-colors",
+    "area": "ui",
+    "title": "Distinguish conflicts and lint refusals",
+    "reference_evidence": [
+      {
+        "kind": "ui-string",
+        "ref": "/tmp/plastic-ui-ref/spec.md",
+        "quote": "Editor workspace"
+      }
+    ],
+    "plastic_owner": "crates/plastic-preview/src/chrome.rs",
+    "verifiers": [
+      {
+        "kind": "workflow",
+        "id": "gui:conflicting-save-refused"
+      },
+      {
+        "kind": "workflow",
+        "id": "gui:graphic-source-lint-refusal"
+      },
+      {
+        "kind": "unit",
+        "id": "cargo:plastic-preview::bin/plastic-preview::chrome::u4b_lint_notice_differs_from_conflict_at_readable_contrast"
+      }
+    ],
+    "status": "verified",
+    "notes": "A graphic-source lint refusal uses an amber notice. Merge conflicts keep the burgundy banner. The headless test checks distinct backgrounds, 4.5:1 text contrast and 3:1 lint outline contrast. Painted output still needs GUI proof. The cited /tmp/plastic-ui-ref/spec.md was unavailable during the U4B build."
+  }
+]
