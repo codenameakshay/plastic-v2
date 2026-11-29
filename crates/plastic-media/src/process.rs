@@ -2,6 +2,38 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub const HOMEBREW_PATHS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
+
+#[cfg(target_os = "macos")]
+pub fn prepare_bundle_tool_path() -> Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::process::CommandExt;
+
+    let Ok(exe) = std::env::current_exe().and_then(|exe| exe.canonicalize()) else { return Ok(()) };
+    if !exe.parent().is_some_and(|dir| dir.ends_with("Contents/MacOS"))
+        || !exe.ancestors().nth(3).is_some_and(|dir| dir.extension() == Some(OsStr::new("app")))
+    {
+        return Ok(());
+    }
+    let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
+    let mut dirs: Vec<_> = std::env::split_paths(&path).collect();
+    let original_len = dirs.len();
+    for dir in HOMEBREW_PATHS.map(PathBuf::from) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    if dirs.len() == original_len {
+        return Ok(());
+    }
+    let mut args = std::env::args_os();
+    let program = args.next().context("missing executable name")?;
+    let error = Command::new(exe).arg0(program).args(args)
+        .env("PATH", std::env::join_paths(dirs)?)
+        .exec();
+    Err(error).context("restart Plastic with Homebrew on PATH")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Cleanup {
     Voice,

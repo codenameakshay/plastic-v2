@@ -745,6 +745,22 @@ fn cache_dir_for(override_path: Option<std::ffi::OsString>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Caches/plastic/code"))
 }
 
+/// The folder that holds `tools/code-render`: `PLASTIC_HOME`, else the nearest folder above the
+/// running binary (a checkout, or `Plastic.app/Contents/Resources`), else the build checkout.
+pub fn runtime_root() -> PathBuf {
+    if let Some(root) = std::env::var_os("PLASTIC_HOME") {
+        return root.into();
+    }
+    runtime_root_above(std::env::current_exe().and_then(|exe| exe.canonicalize()).ok().as_deref())
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+}
+
+fn runtime_root_above(exe: Option<&Path>) -> Option<PathBuf> {
+    exe?.ancestors()
+        .flat_map(|dir| [dir.to_owned(), dir.join("Resources")])
+        .find(|dir| dir.join("tools/code-render/render.mjs").is_file())
+}
+
 pub fn frame_path(key: &str, time: Time) -> PathBuf {
     cache_dir().join(key).join(format!("{}.png", time.0))
 }
@@ -767,6 +783,26 @@ mod tests {
         ));
         fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
         Ok(dir)
+    }
+
+    #[test]
+    fn runtime_root_finds_a_checkout_or_the_app_resources() -> Result<()> {
+        let dir = unique_dir("runtime-root")?;
+        let app = dir.join("Plastic.app/Contents");
+        fs::create_dir_all(app.join("MacOS"))?;
+        fs::create_dir_all(app.join("Resources/tools/code-render"))?;
+        fs::write(app.join("Resources/tools/code-render/render.mjs"), "")?;
+        fs::create_dir_all(dir.join("tools/code-render"))?;
+        fs::write(dir.join("tools/code-render/render.mjs"), "")?;
+        for executable in ["plastic", "plastic-preview"] {
+            assert_eq!(runtime_root_above(Some(&app.join("MacOS").join(executable))), Some(app.join("Resources")));
+        }
+        for executable in ["target/release/plastic-preview", "target/debug/plastic-preview", "target/debug/deps/plastic_preview-test"] {
+            assert_eq!(runtime_root_above(Some(&dir.join(executable))), Some(dir.clone()));
+        }
+        assert_eq!(runtime_root_above(Some(Path::new("/nowhere/bin/plastic"))), None);
+        fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     #[test]

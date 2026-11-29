@@ -80,7 +80,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Import a reference editor project directory or bundle into a .plastic project (the source is read-only).
+    /// Import a project directory or bundle with project.json into a .plastic project (timeline.tsx is optional; the source is read-only).
     Import { bundle: PathBuf, #[arg(short, long)] out: PathBuf },
     /// Streams, size and frame index of a media file.
     Probe { file: PathBuf },
@@ -320,7 +320,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: AppCmd,
     },
-    /// Prepare person mattes for every behind-subject code/caption item (the reference editor's captionComposition), so the people beneath draw in front of it.
+    /// Prepare person mattes for every behind-subject code/caption item, so the people beneath draw in front of it.
     Mattes { #[arg(value_parser = library::resolve_project)] project: PathBuf },
     /// Place a synthesized sound effect: whoosh, riser, hit, click, pop or ding.
     Sfx {
@@ -2270,15 +2270,7 @@ fn probe_media_kind(path: &Path) -> Result<plastic_core::model::MediaKind> {
 }
 
 fn repo_root() -> PathBuf {
-    if let Some(root) = std::env::var_os("PLASTIC_HOME") {
-        return PathBuf::from(root);
-    }
-    if let Ok(bin) = executable()
-        && let Some(root) = bin.ancestors().find(|dir| dir.join("tools/code-render/render.mjs").is_file())
-    {
-        return root.to_owned();
-    }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    plastic_media::code::runtime_root()
 }
 
 fn executable() -> Result<PathBuf> {
@@ -2416,6 +2408,8 @@ fn look_without_missing_mattes(p: &mut Project, dir: &Path, frames: &[u64]) -> V
 }
 
 fn main() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    plastic_media::process::prepare_bundle_tool_path()?;
     let mut args = std::env::args_os();
     let program = args.next().context("missing executable name")?;
     if Path::new(&program).file_name().is_some_and(|name| name == "ffmpeg")

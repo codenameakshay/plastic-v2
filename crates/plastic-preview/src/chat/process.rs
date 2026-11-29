@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use plastic_core::{history, model::Project};
 use plastic_media::cancel::Cancel;
+use plastic_media::process::HOMEBREW_PATHS;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -37,7 +38,7 @@ fn search_path<'a>(path: &'a OsStr, home: Option<&'a Path>) -> impl Iterator<Ite
             home.into_iter()
                 .flat_map(|home| [home.join(".local/bin"), home.join(".cargo/bin")]),
         )
-        .chain(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from))
+        .chain(HOMEBREW_PATHS.into_iter().chain(["/usr/bin", "/bin"]).map(PathBuf::from))
         .filter(|dir| dir.is_absolute())
 }
 

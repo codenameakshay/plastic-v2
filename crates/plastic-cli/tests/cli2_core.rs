@@ -17,7 +17,9 @@ fn import_help_describes_suffix_independent_read_only_bundle_input() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let help = String::from_utf8(output.stdout).unwrap();
-    assert!(help.contains("reference editor project directory or bundle"), "{help}");
+    assert!(help.contains("project directory or bundle"), "{help}");
+    assert!(help.contains("project.json"), "{help}");
+    assert!(help.contains("timeline.tsx is optional"), "{help}");
     assert!(help.contains("source is read-only"), "{help}");
 }
 

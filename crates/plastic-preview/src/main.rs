@@ -562,9 +562,7 @@ type RendererPorts = (
 type SharedAhead = Arc<std::sync::Mutex<Lookahead>>;
 
 fn repo_root() -> PathBuf {
-    std::env::var_os("PLASTIC_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    plastic_media::code::runtime_root()
 }
 
 fn to_bgra(rgba: &[u8]) -> Vec<u8> {
@@ -4537,6 +4535,8 @@ impl Render for Preview {
 }
 
 fn main() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    plastic_media::process::prepare_bundle_tool_path()?;
     let mut raw_args = std::env::args_os().skip(1);
     if raw_args.next().as_deref() == Some(std::ffi::OsStr::new(chat::supervisor::MODE)) {
         std::process::exit(chat::supervisor::run(raw_args)?);

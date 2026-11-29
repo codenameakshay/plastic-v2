@@ -204,16 +204,18 @@ plastic mcp install --agent all</code></pre>
       <div class="cards two">
         <article class="card reveal">
           <h3>Before first launch</h3>
-          <pre><code>brew install ffmpeg whisper-cpp
+          <pre><code>xattr -dr com.apple.quarantine /Applications/Plastic.app
+brew install ffmpeg whisper-cpp node
 npx playwright install chromium-headless-shell</code></pre>
-          <p>ffmpeg does decode and encode, whisper.cpp does transcription, and the Chrome shell renders code and React graphics.</p>
+          <p>Move Plastic.app to Applications first. This build isn't notarized yet, so the first line lets it open. ffmpeg decodes and encodes, whisper.cpp transcribes, and the Chrome shell renders React graphics (skip it if Google Chrome is installed).</p>
         </article>
         <article class="card reveal" style="--d:.08s">
           <h3>Then hand it to your agent</h3>
-          <pre><code>plastic doctor
+          <pre><code>ln -s /Applications/Plastic.app/Contents/MacOS/plastic /opt/homebrew/bin/plastic
+plastic doctor
 plastic skills install --agent all
 plastic mcp install --agent all</code></pre>
-          <p>Requires macOS on Apple silicon.</p>
+          <p><code>plastic doctor</code> lists anything still missing, such as the speech model. Requires macOS on Apple silicon.</p>
         </article>
       </div>
       <p class="mono foot reveal"><a href="https://github.com/codenameakshay/plastic-v2/releases">All releases</a> · <a href="https://github.com/codenameakshay/plastic-v2">Build from source</a></p>

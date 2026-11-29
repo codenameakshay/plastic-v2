@@ -65,8 +65,12 @@ A project is a plain folder with a `project.json`. You can cut it in the editor 
 
 ## Install
 
+**Download:** get Plastic.app for Apple silicon from the [latest release](https://github.com/codenameakshay/plastic-v2/releases/latest). The release notes list the setup steps.
+
+**From source:**
+
 ```sh
-brew install ffmpeg whisper-cpp
+brew install ffmpeg whisper-cpp node
 cd tools/code-render && npm ci && cd ../..
 npx playwright install chromium-headless-shell   # or set PLASTIC_CHROME to a Chrome binary
 mkdir -p ~/Library/Application\ Support/plastic/models

@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const TEST: &str = "r6_caption_retry_asks_for_a_fresh_mask";
 const CHILD: &str = "PLASTIC_R6_MATTE_TEST_ROOT";
+const APP_TEST: &str = "r6_downloaded_app_uses_its_bundled_matte_detector";
 
 struct Scratch(PathBuf);
 
@@ -46,6 +47,15 @@ FileHandle.standardError.write(Data("first \(first) frames \(count)\n".utf8))
 
 #[test]
 fn r6_caption_retry_asks_for_a_fresh_mask() {
+    run_test_harness(TEST, false);
+}
+
+#[test]
+fn r6_downloaded_app_uses_its_bundled_matte_detector() {
+    run_test_harness(APP_TEST, true);
+}
+
+fn run_test_harness(test: &str, relocated_app: bool) {
     if let Some(root) = std::env::var_os(CHILD) {
         render_retry(Path::new(&root));
         return;
@@ -54,27 +64,46 @@ fn r6_caption_retry_asks_for_a_fresh_mask() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    // Tests run in parallel threads; the counter keeps same-nanosecond fixtures apart.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path =
-        std::env::temp_dir().join(format!("plastic-r6-matte-{}-{n}-{nonce}", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "plastic-r6-matte-{}-{n}-{nonce}",
+        std::process::id()
+    ));
     fs::create_dir(&path).unwrap();
     let scratch = Scratch(path);
-    for dir in ["tools/matte", "home", "library", "tmp", "cache"] {
+    let current_exe = std::env::current_exe().unwrap();
+    let (executable, runtime_root) = if relocated_app {
+        let contents = scratch.0.join("Plastic.app/Contents");
+        let executable = contents.join("MacOS/r6_caption_matte");
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        fs::copy(current_exe, &executable).unwrap();
+        let resources = contents.join("Resources");
+        fs::create_dir_all(resources.join("tools/code-render")).unwrap();
+        fs::write(resources.join("tools/code-render/render.mjs"), "").unwrap();
+        (executable, resources)
+    } else {
+        (current_exe, scratch.0.clone())
+    };
+    fs::create_dir_all(runtime_root.join("tools/matte")).unwrap();
+    fs::write(runtime_root.join("tools/matte/matte.swift"), DETECTOR).unwrap();
+    for dir in ["fixtures", "home", "library", "tmp", "cache"] {
         fs::create_dir_all(scratch.0.join(dir)).unwrap();
     }
-    fs::write(scratch.0.join("tools/matte/matte.swift"), DETECTOR).unwrap();
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", TEST, "--nocapture"])
-        .env(CHILD, &scratch.0)
+    let mut command = Command::new(executable);
+    command
+        .args(["--exact", test, "--nocapture"])
+        .env(CHILD, scratch.0.join("fixtures"))
         .env("HOME", scratch.0.join("home"))
         .env("PLASTIC_LIBRARY", scratch.0.join("library"))
         .env("TMPDIR", scratch.0.join("tmp"))
-        .env("PLASTIC_HOME", &scratch.0)
-        .env("PLASTIC_CODE_CACHE", scratch.0.join("cache"))
-        .output()
-        .unwrap();
+        .env("PLASTIC_CODE_CACHE", scratch.0.join("cache"));
+    if relocated_app {
+        command.env_remove("PLASTIC_HOME");
+    } else {
+        command.env("PLASTIC_HOME", runtime_root);
+    }
+    let output = command.output().unwrap();
     assert!(
         output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
         "{}\n{}",
@@ -136,7 +165,12 @@ fn render_retry(root: &Path) {
     })).unwrap();
     let project = Arc::new(project);
     let mut frames = Frames::new(project.clone(), root, 32, 32).unwrap();
-    let requests = |id| fs::read_to_string(root.join(format!("{id}.mp4.matte-runs"))).unwrap();
+    let requests = |id| {
+        let path = root.join(format!("{id}.mp4.matte-runs"));
+        fs::read_to_string(&path).unwrap_or_else(|error| {
+            panic!("read fixture detector log {}: {error}", path.display())
+        })
+    };
 
     frames.render(0).unwrap();
     assert_eq!(requests("control"), "request 0\n");

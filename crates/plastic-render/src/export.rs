@@ -100,8 +100,7 @@ impl Frames {
             retime: Default::default(),
             tracking: Default::default(),
             matte_cache: Default::default(),
-            matte_root: std::env::var_os("PLASTIC_HOME").map(PathBuf::from)
-                .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
+            matte_root: plastic_media::code::runtime_root(),
             matte_cancel: Cancel::new(),
             preview_video_probe: None,
             exporting: false,

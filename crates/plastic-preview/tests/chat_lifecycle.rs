@@ -21,6 +21,39 @@ fn send_prompt(mut pipe: impl Write, prompt: &[u8]) {
     pipe.write_all(prompt).unwrap();
 }
 
+#[test]
+#[cfg(target_os = "macos")]
+fn bundled_editor_keeps_finder_path_and_finds_homebrew_tools() {
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    let path = std::env::temp_dir().join(format!("plastic-bundle-path-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let scratch = Scratch(path);
+    let bin = scratch.0.join("Plastic.app/Contents/MacOS");
+    std::fs::create_dir_all(&bin).unwrap();
+    let editor = bin.join("plastic-preview");
+    std::fs::copy(env!("CARGO_BIN_EXE_plastic-preview"), &editor).unwrap();
+
+    let finder_path = "/usr/bin:/bin:/usr/sbin:/sbin";
+    let mut child = Command::new(editor)
+        .args(["--chat-supervisor", "/bin/sh", "-c", "printf '%s' \"$PATH\""])
+        .env("PATH", finder_path)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut lease = child.stdin.take().unwrap();
+    send_prompt(&mut lease, b"");
+    let status = wait(&mut child).unwrap_or_else(|| {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("bundled editor did not exit");
+    });
+    assert!(status.success());
+    let output = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    assert_eq!(output, format!("{finder_path}:/opt/homebrew/bin:/usr/local/bin"));
+}
+
 fn wait(child: &mut Child) -> Option<ExitStatus> {
     let end = Instant::now() + LIMIT;
     while Instant::now() < end {

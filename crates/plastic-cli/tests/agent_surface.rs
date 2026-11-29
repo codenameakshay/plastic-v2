@@ -1133,6 +1133,27 @@ fn skills_keep_user_files_and_refuse_to_replace_a_foreign_executable() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn bundled_cli_finds_homebrew_ffmpeg_on_the_gui_path() {
+    let Some(ffmpeg) = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].into_iter()
+        .find(|path| Path::new(path).is_file()) else {
+        eprintln!("Homebrew ffmpeg unavailable; skipping bundle PATH check");
+        return;
+    };
+    let s = Scratch::new();
+    let binary = s.path("Plastic.app/Contents/MacOS/plastic");
+    fs::create_dir_all(binary.parent().unwrap()).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_plastic"), &binary).unwrap();
+    let output = s.plastic(&binary)
+        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        .env_remove("PLASTIC_HOME")
+        .args(["doctor", "--json"])
+        .output().unwrap();
+    let diagnosis: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(diagnosis["tools"]["ffmpeg"], json!(ffmpeg), "{diagnosis}");
+}
+
+#[test]
 fn doctor_uses_the_relocated_binarys_sidecars_even_through_a_link() {
     let s = Scratch::new();
     let checkout = s.path("relocated worktree");
