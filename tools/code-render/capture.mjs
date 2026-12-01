@@ -131,6 +131,19 @@ function timeoutError() {
 let injectedTimeouts = process.env.NODE_ENV === "test"
   ? Number(process.env.PLASTIC_TEST_CAPTURE_TIMEOUTS ?? 0) : 0;
 
+// Opens the CDP session that captures frames, sized to the frame. Chrome 158 lays a new session's
+// captures out at the window's content size, 87 px shorter than the Playwright viewport, so the
+// bottom of every frame came out black. Pinning this session's metrics keeps the whole frame.
+// The screen fields match Playwright's viewport emulation; without them the page sees an 800x600 screen.
+export async function captureSession(page, width, height) {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setDeviceMetricsOverride", {
+    width, height, deviceScaleFactor: 1, mobile: false,
+    screenWidth: width, screenHeight: height, screenOrientation: { angle: 0, type: "landscapePrimary" },
+  });
+  return session;
+}
+
 export async function captureWithRetry(timeouts, capture, reopen) {
   const { value: bytes, retries } = await retryTimeouts(timeouts, async (timeout, retries) => {
     if (retries === timeouts.length - 1) await reopen();

@@ -9,7 +9,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 import path from "node:path";
 import { build, transform } from "esbuild";
 import { chromium } from "playwright-core";
-import { captureWithRetry, captureWithin, resolveBrowser } from "./capture.mjs";
+import { captureSession, captureWithRetry, captureWithin, resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -170,7 +170,7 @@ async function loadPage({ width, height, assets, html, previewKey }) {
       await document.fonts.ready;
     });
     if (pageErrors.length) throw new Error(pageErrors.join("\n"));
-    cdp = await next.context().newCDPSession(next);
+    cdp = await captureSession(next, width, height);
     await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
   } catch (err) {
     await next.close().catch(() => {});
