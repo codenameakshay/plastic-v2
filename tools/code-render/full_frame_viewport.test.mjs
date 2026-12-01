@@ -85,3 +85,22 @@ for (const [width, height] of [[1920, 1080], [1080, 1920]]) {
     }
   });
 }
+
+test("the capture session keeps the page's screen metrics", { timeout: 60_000 }, async () => {
+  const { chromium } = await import("playwright-core");
+  const { captureSession, resolveBrowser } = await import("./capture.mjs");
+  const browser = await chromium.launch({ executablePath: resolveBrowser().path, headless: true });
+  try {
+    for (const [width, height] of [[1920, 1080], [1080, 1920]]) {
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+      const metrics = () => page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio,
+        screen.width, screen.height, screen.orientation.type, screen.orientation.angle]);
+      const before = await metrics();
+      await captureSession(page, width, height);
+      assert.deepEqual(await metrics(), before, `${width}x${height}`);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
