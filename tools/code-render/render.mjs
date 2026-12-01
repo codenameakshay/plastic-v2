@@ -7,7 +7,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 import path from "node:path";
 import { build, transform } from "esbuild";
 import { chromium, errors } from "playwright-core";
-import { captureWithin, captureWithRetry, resolveBrowser, retryTimeouts } from "./capture.mjs";
+import { captureSession, captureWithin, captureWithRetry, resolveBrowser, retryTimeouts } from "./capture.mjs";
 import { analyze } from "./lint.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -267,7 +267,7 @@ function screenshot(clip, fast, timeout) {
     return clip.page.screenshot({ omitBackground: true, type: "png", timeout });
   }
   return captureWithin((async () => {
-    const session = clip.screenshotSession ??= await clip.page.context().newCDPSession(clip.page);
+    const session = clip.screenshotSession ??= await captureSession(clip.page, clip.width, clip.height);
     if (!clip.transparent) {
       await session.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
       clip.transparent = true;
