@@ -45,7 +45,7 @@ pub(crate) fn fingerprint(source: &Path) -> Result<String> {
     ensure!(metadata.is_file(), "proxy source is not a file");
     let mut key = blake3::Hasher::new();
     key.update(path.as_os_str().as_encoded_bytes());
-    key.update(&metadata.dev().to_le_bytes());
+    // No device number: macOS can renumber an APFS volume across a reboot, which orphaned every proxy.
     key.update(&metadata.ino().to_le_bytes());
     key.update(&metadata.ctime().to_le_bytes());
     key.update(&metadata.ctime_nsec().to_le_bytes());

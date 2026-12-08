@@ -16,7 +16,7 @@ python3 -B tools/gui-proof/run.py --only app-play-and-pause
 PLASTIC_GUI_INVISIBLE=1 python3 -B tools/gui-proof/run.py --only bf13-seek-scrub
 PLASTIC_GUI_INVISIBLE=1 python3 -B tools/gui-proof/run.py --only bf21-stale-editor --keep-temp
 PLASTIC_GUI_INVISIBLE=1 python3 -B tools/gui-proof/run.py --only bf22-stabilize-edit
-# also bf22-stabilize-analyse, -multi, -compare, -badge and -hot-reload
+# also bf22-stabilize-analyse, -multi, -compare, -badge, -hot-reload and -stale-restamp
 PLASTIC_GUI_INVISIBLE=1 python3 -B tools/gui-proof/run.py --only fx-key-edit --keep-temp
 # also fx-mask-edit and fx-audio-edit
 PLASTIC_GUI_INVISIBLE=1 python3 -B tools/gui-proof/run.py --only long-edit-playback-and-seek --keep-temp

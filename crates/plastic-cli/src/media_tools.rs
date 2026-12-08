@@ -476,8 +476,18 @@ pub(crate) fn state_dir(root: &Path, name: &str, create: bool) -> Result<Option<
     Ok(Some(dir))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Device, inode, length, mtime and ctime. Comparisons ignore the device number, because macOS can
+/// renumber an APFS volume across a reboot; it stays in the saved form so existing caches still load.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub(crate) struct FileStamp(u64, u64, u64, i64, i64, i64, i64);
+
+impl PartialEq for FileStamp {
+    fn eq(&self, other: &Self) -> bool {
+        (self.1, self.2, self.3, self.4, self.5, self.6) == (other.1, other.2, other.3, other.4, other.5, other.6)
+    }
+}
+
+impl Eq for FileStamp {}
 
 impl FileStamp {
     fn new(m: &fs::Metadata) -> Self {
@@ -490,7 +500,7 @@ impl FileStamp {
     }
 
     fn same_file(self, other: Self) -> bool {
-        (self.0, self.1) == (other.0, other.1)
+        self.1 == other.1
     }
 }
 
@@ -1098,6 +1108,23 @@ fn partial_sibling(out: &Path, ext: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_cache_stamps_ignore_a_renumbered_volume() {
+        let dir = test_dir("stamp-device");
+        let file = dir.join("clip.mov");
+        fs::write(&file, "clip").unwrap();
+        let stamp = FileStamp::regular(&file).unwrap();
+        // A stamp saved before macOS renumbered the volume, in the saved (array) form.
+        let mut saved = serde_json::to_value(stamp).unwrap();
+        saved[0] = (stamp.0 + 2).into();
+        let renumbered: FileStamp = serde_json::from_value(saved).unwrap();
+        assert_eq!(FileStamp::regular(&file), Some(renumbered));
+        assert!(renumbered.same_file(stamp));
+        fs::write(&file, "edited clip").unwrap();
+        assert_ne!(FileStamp::regular(&file), Some(renumbered));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     fn test_dir(name: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();

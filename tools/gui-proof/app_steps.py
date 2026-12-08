@@ -220,7 +220,9 @@ def lease_project_open(argv):
     watcher.start()
     # The real CLI launches its preview detached from the CLI's lifetime, with
     # no stdin. This group leader keeps both processes on the runner's lease.
-    reply = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    # The CLI normally starts its editor in a new session; keep it in this group so the lease owns it.
+    env = {**os.environ, "PLASTIC_PROOF_KEEP_EDITOR_GROUP": "1"}
+    reply = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env)
     print(json.dumps(dict(code=reply.returncode, stdout=reply.stdout, stderr=reply.stderr)), flush=True)
     watcher.join()
 

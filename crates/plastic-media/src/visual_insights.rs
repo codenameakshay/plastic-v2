@@ -20,9 +20,10 @@ pub struct VisualSegment {
 }
 
 /// A cheap check for rejecting stale search entries without rehashing media on the UI thread.
+/// It leaves out the device number: macOS can renumber an APFS volume across a reboot or remount,
+/// which made every saved analysis stale. Stamps saved with a `device` field still load.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceStamp {
-    device: u64,
     inode: u64,
     len: u64,
     modified: (i64, i64),
@@ -34,7 +35,7 @@ impl SourceStamp {
         let m = source.metadata().with_context(|| format!("inspect {}", source.display()))?;
         ensure!(m.is_file(), "source media is not a file");
         Ok(Self {
-            device: m.dev(), inode: m.ino(), len: m.len(),
+            inode: m.ino(), len: m.len(),
             modified: (m.mtime(), m.mtime_nsec()), changed: (m.ctime(), m.ctime_nsec()),
         })
     }
