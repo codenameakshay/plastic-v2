@@ -1,15 +1,17 @@
 //! Leaves a trace of every editor exit in `<project>/.plastic/editor.log`, next to app.json.
 //! The start line records the process group and session, so a launcher that kills its group is
 //! visible. Panics, SIGTERM, SIGHUP, SIGINT and clean quits each add a line with the last frame and
-//! revision. A start line with no exit line after it means SIGKILL, which can't be caught.
+//! revision, and a launch that ends by returning from `main` adds an exit line. A start line with no
+//! line after it means SIGKILL or a native crash, which can't be caught here.
 // ponytail: the log only grows by a few lines per launch; rotate it if it ever matters.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::os::fd::IntoRawFd;
 use std::path::Path;
-use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
 static FD: AtomicI32 = AtomicI32::new(-1);
+static ENDED: AtomicBool = AtomicBool::new(false);
 static FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
@@ -17,6 +19,7 @@ const SIGHUP: i32 = 1;
 const SIGINT: i32 = 2;
 const SIGTERM: i32 = 15;
 const SIG_DFL: usize = 0;
+const SIG_IGN: usize = 1;
 
 unsafe extern "C" {
     fn signal(sig: i32, handler: usize) -> usize;
@@ -28,8 +31,27 @@ unsafe extern "C" {
     fn getsid(pid: i32) -> i32;
 }
 
-pub(crate) fn install(project: &Path) {
-    let Ok(file) = OpenOptions::new().create(true).append(true).open(project.join(".plastic/editor.log")) else { return };
+/// Held by `main`. Dropping it logs an exit that no other line explains, such as an error returned
+/// before the window opened; without it that launch would read as a SIGKILL.
+pub(crate) struct Session;
+
+impl Drop for Session {
+    fn drop(&mut self) { end("exit main returned"); }
+}
+
+fn open(project: &Path) -> Option<File> {
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    // A project from elsewhere must not send these lines through a symlink into another file.
+    #[cfg(target_os = "macos")]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, 0x0100); // O_NOFOLLOW
+    #[cfg(target_os = "linux")]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, 0x20000); // O_NOFOLLOW
+    options.open(project.join(".plastic/editor.log")).ok()
+}
+
+pub(crate) fn install(project: &Path) -> Session {
+    let Some(file) = open(project) else { return Session };
     let fd = file.into_raw_fd();
     FD.store(fd, Ordering::SeqCst);
     // SAFETY: plain libc queries with no pointers.
@@ -44,8 +66,16 @@ pub(crate) fn install(project: &Path) {
         default(info);
     }));
     for sig in [SIGHUP, SIGINT, SIGTERM] {
-        // SAFETY: on_signal only uses async-signal-safe calls (write, signal, raise).
-        unsafe { signal(sig, on_signal as extern "C" fn(i32) as usize) };
+        hook(sig);
+    }
+    Session
+}
+
+/// Logs `sig` before it ends the process. A signal the launcher ignored (nohup) stays ignored.
+fn hook(sig: i32) {
+    // SAFETY: on_signal only uses async-signal-safe calls (write, signal, raise).
+    unsafe {
+        if signal(sig, on_signal as extern "C" fn(i32) as usize) == SIG_IGN { signal(sig, SIG_IGN); }
     }
 }
 
@@ -57,7 +87,12 @@ pub(crate) fn record(frame: u64, revision: &str) {
 }
 
 pub(crate) fn quit() {
-    line(&format!("quit {}{}", last_frame(), last_revision()));
+    end(&format!("quit {}{}", last_frame(), last_revision()));
+}
+
+/// Writes the one line that says how the process ended without a signal.
+fn end(text: &str) {
+    if !ENDED.swap(true, Ordering::SeqCst) { line(text); }
 }
 
 fn last_frame() -> String {
@@ -125,11 +160,46 @@ fn push_number(push: &mut impl FnMut(&[u8]), mut value: u64, base: u64) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_refuses_a_symlink_and_records_one_exit_line() {
+        let project = std::env::temp_dir().join(format!("plastic-exit-log-{}", std::process::id()));
+        let log = project.join(".plastic/editor.log");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(project.join("elsewhere"), &log).unwrap();
+        assert!(open(&project).is_none(), "the log must not follow a symlink");
+        assert!(!project.join("elsewhere").exists());
+        std::fs::remove_file(&log).unwrap();
+        FD.store(open(&project).unwrap().into_raw_fd(), Ordering::SeqCst);
+        // main returned without a quit, a signal or a panic: the launch must not read as a SIGKILL.
+        drop(Session);
+        quit();
+        drop(Session);
+        FD.store(-1, Ordering::SeqCst);
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.ends_with(" exit main returned\n"), "{text}");
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn an_ignored_signal_stays_ignored() {
+        // SAFETY: only changes this test process's SIGHUP disposition, and restores the default.
+        unsafe {
+            signal(SIGHUP, SIG_IGN);
+            hook(SIGHUP);
+            assert_eq!(signal(SIGHUP, SIG_DFL), SIG_IGN, "nohup must keep protecting the editor");
+            hook(SIGHUP);
+            assert_eq!(signal(SIGHUP, SIG_DFL), on_signal as extern "C" fn(i32) as usize);
+        }
+    }
+
     #[test]
     fn numbers_format_without_allocating() {
         let mut out = Vec::new();
         for (value, base) in [(0, 10), (7038, 10), (0xb854b932e7b0, 16), (u64::MAX, 10)] {
-            super::push_number(&mut |bytes: &[u8]| out.extend_from_slice(bytes), value, base);
+            push_number(&mut |bytes: &[u8]| out.extend_from_slice(bytes), value, base);
             out.push(b' ');
         }
         assert_eq!(String::from_utf8(out).unwrap(), "0 7038 b854b932e7b0 18446744073709551615 ");

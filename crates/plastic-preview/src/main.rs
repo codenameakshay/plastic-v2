@@ -4632,7 +4632,7 @@ fn main() -> Result<()> {
         Err(error) => return Err(error),
     };
     app::AppFiles::check_state_directory(&dir)?;
-    exit_log::install(&dir);
+    let _exit_log = exit_log::install(&dir);
     let windows = project_sleep::WindowSession::register(&dir)?;
     let (mut app_files, project) = match app::AppFiles::open(&dir) {
         Ok(opened) => opened,
