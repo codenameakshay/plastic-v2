@@ -39,6 +39,7 @@ import bf13_seek_scrub
 import bf17_rate_steps
 import bf19_stabilize
 import bf21_stale_editor
+import editor_exit_log
 import bf22_stabilize_ui
 import fx_inspector_ui
 
@@ -119,7 +120,7 @@ CAPTURE_ONLY_STEPS = (IDLE_WORKFLOW_STEPS - u1_inspector_actions.SOCKET_STEPS - 
                       - ROUND_UI_STEPS.keys() - BF18_STEPS - {r16_playback_steps.STEP, R5_EXPORT_OVERRIDE}
                       - bf17_rate_steps.STEPS) | {
     "app-context-and-seek", "app-play-and-pause", "app-screenshot", TRASH_FAILURE, TRASH_RECOVERY,
-    bf19_stabilize.STEP, bf21_stale_editor.STEP, *bf22_stabilize_ui.STEPS, *fx_inspector_ui.STEPS,
+    bf19_stabilize.STEP, bf21_stale_editor.STEP, editor_exit_log.STEP, *bf22_stabilize_ui.STEPS, *fx_inspector_ui.STEPS,
 }
 
 
@@ -1909,7 +1910,7 @@ def proof_main():
         require_invisible_bf18()
     except RuntimeError as error:
         parser.error(str(error))
-    if ONLY in OPEN_ROW_STEPS.keys() | ROUND_UI_STEPS.keys() | {"w3-menu-save-as", R5_EXPORT_OVERRIDE, bf19_stabilize.STEP, bf21_stale_editor.STEP, *bf22_stabilize_ui.STEPS, *fx_inspector_ui.STEPS} and os.environ.get("PLASTIC_GUI_INVISIBLE") != "1":
+    if ONLY in OPEN_ROW_STEPS.keys() | ROUND_UI_STEPS.keys() | {"w3-menu-save-as", R5_EXPORT_OVERRIDE, bf19_stabilize.STEP, bf21_stale_editor.STEP, editor_exit_log.STEP, *bf22_stabilize_ui.STEPS, *fx_inspector_ui.STEPS} and os.environ.get("PLASTIC_GUI_INVISIBLE") != "1":
         parser.error("this proof requires PLASTIC_GUI_INVISIBLE=1")
     requested_capture_only = os.environ.get("PLASTIC_GUI_CAPTURE_ONLY") == "1"
     CAPTURE_ONLY = ONLY in CAPTURE_ONLY_STEPS or requested_capture_only
@@ -2005,6 +2006,9 @@ def run_proof(args, parser):
     if ONLY == bf21_stale_editor.STEP:
         step(ONLY, None, lambda: (True, bf21_stale_editor.exercise(sys.modules[__name__])),
              delay=0, suite="bf21", screenshot=OUT / "restart-to-update.png")
+    if ONLY == editor_exit_log.STEP:
+        step(ONLY, None, lambda: (True, editor_exit_log.exercise(sys.modules[__name__])),
+             delay=0, suite="exit-log", screenshot=OUT / f"{ONLY}.png")
     if ONLY in bf22_stabilize_ui.STEPS:
         assert run(BIN / "plastic-preview", "--r4-proof-capability", timeout=5).strip() == "r4-proof"
         step(ONLY, None, lambda: (True, bf22_stabilize_ui.STEPS[ONLY](sys.modules[__name__])),

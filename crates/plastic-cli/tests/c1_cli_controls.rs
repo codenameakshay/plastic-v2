@@ -74,6 +74,29 @@ fn next_request_with_rate(project: &Path, cmd: &str, at: Option<f64>, rate: Opti
 }
 
 #[test]
+fn cli_open_starts_the_editor_outside_the_callers_process_group() {
+    // An agent harness kills the process group of a finished shell command; the editor must not be in it.
+    let f = Fixture::new();
+    stub_preview(&f);
+    executable(&f, "bin/plastic-preview", r#"#!/bin/bash
+set -euo pipefail
+# Supports --no-activate; never talks to the desktop.
+g=$(/bin/ps -o pgid= -p $$)
+printf '%s %s\n' "$$" "${g// /}" > "$1/launch-group"
+printf '{"pid":%s}\n' "$$" > "$1/.plastic/stub-state"
+/bin/mv "$1/.plastic/stub-state" "$1/.plastic/app.json"
+i=0
+while [ -d "$1" ] && [ "$i" -lt 200 ] && [ ! -f "$1/stub-stop" ]; do /bin/sleep 0.05; i=$((i+1)); done
+"#);
+    let project = f.project.to_str().unwrap();
+    passed(run(stub_cli(&f).args(["--json", "app", "open", project]), None));
+    let group = fs::read_to_string(f.project.join("launch-group")).unwrap();
+    let (pid, pgid) = group.trim().split_once(' ').unwrap();
+    fs::write(f.project.join("stub-stop"), "").unwrap();
+    assert_eq!(pid, pgid, "the editor must lead its own process group, not join the caller's");
+}
+
+#[test]
 fn cli_open_and_create_send_only_the_requested_focus() {
     let f = Fixture::new();
     stub_preview(&f);

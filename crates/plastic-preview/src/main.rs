@@ -1,6 +1,7 @@
 mod app;
 mod bf18_verify;
 mod bf22_stabilize;
+mod exit_log;
 mod fx_inspector;
 mod fx_sound;
 mod video_export_range;
@@ -3699,6 +3700,7 @@ impl Preview {
             let geometry = self.editor_geometry(window);
             let status = if self.read_only() { Some("Restart to update · this project is read-only") } else { self.note.as_deref() };
             let state = serde_json::json!({"pid": std::process::id(), "playhead": self.target as f64 / self.fps as f64, "frame": self.target, "shown_frame":self.shown, "selection": self.selected, "selections":self.selection, "browser_selection":self.browser_selected, "source_file":self.source_watch.as_ref().map(|w|&w.path), "playing": self.playing.is_some(), "dirty": self.dirty, "read_only": self.read_only(), "read_only_reason": self.read_only_reason, "revision": self.app.revision, "exporting": exporting, "last_command": self.app.last_command, "status": status, "prompt": if self.close_prompt.visible() { Some("Unsaved changes") } else { self.prompt.as_ref().map(|p| p.label) }, "inline": self.inline.as_ref().map(|e| &e.field.text), "item_frame": item_frame, "geometry": geometry, "renders": self.renders, "command_renders": self.command_renders});
+            exit_log::record(self.target, &self.app.revision);
             let mut state = state;
             state["playback_rate"] = serde_json::json!(self.playback_rate);
             state["pro"] = serde_json::json!({"transport": self.transport.proof(), "tool": self.tools.proof(), "meters": self.meters.proof(), "viewer": self.viewer.proof(), "workspace": self.workspace_mode.proof(), "source": self.source_marks.proof()});
@@ -4630,6 +4632,7 @@ fn main() -> Result<()> {
         Err(error) => return Err(error),
     };
     app::AppFiles::check_state_directory(&dir)?;
+    exit_log::install(&dir);
     let windows = project_sleep::WindowSession::register(&dir)?;
     let (mut app_files, project) = match app::AppFiles::open(&dir) {
         Ok(opened) => opened,
@@ -4694,6 +4697,7 @@ fn main() -> Result<()> {
         let fonts = theme::Fonts::load(cx);
         let shutdown = renderer.clone();
         cx.on_app_quit(move |_| {
+            exit_log::quit();
             shutdown.borrow_mut().take();
             async {}
         }).detach();

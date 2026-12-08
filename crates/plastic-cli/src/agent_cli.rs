@@ -322,6 +322,19 @@ fn open_project(project: &Path, at: Option<f64>, focus: bool, inherit: bool) -> 
     if !focus {
         cmd.arg("--no-activate");
     }
+    // Run a background editor in its own session. Otherwise it joins the caller's process group, and an
+    // agent harness that kills the group of a finished shell command takes the editor down silently.
+    // A foreground open keeps the terminal's group; the GUI proof lease keeps the editor on purpose.
+    if !inherit && std::env::var_os("PLASTIC_PROOF_KEEP_EDITOR_GROUP").is_none() {
+        use std::os::unix::process::CommandExt;
+        unsafe extern "C" {
+            fn setsid() -> i32;
+        }
+        // SAFETY: setsid is async-signal-safe after fork, and no other child setup runs here.
+        unsafe {
+            cmd.pre_exec(|| if setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+        }
+    }
     let mut child = cmd.spawn().with_context(|| {
         format!(
             "run {} (build plastic-preview next to plastic)",
