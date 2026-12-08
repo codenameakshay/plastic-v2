@@ -136,14 +136,36 @@ fn version(text: &str) -> String {
 }
 
 fn cache_path(project: &Path, source: &Path, kind: &str, helper: &str, settings: &str) -> Result<PathBuf> {
+    cache_path_with(project, source, kind, helper, settings, false)
+}
+
+/// `legacy` rebuilds the key used before stamps dropped the device number, with the current device.
+fn cache_path_with(project: &Path, source: &Path, kind: &str, helper: &str, settings: &str, legacy: bool) -> Result<PathBuf> {
     let abs = source.canonicalize().context("resolve tracking source")?;
-    let stamp = serde_json::to_string(&SourceStamp::read(&abs)?)?;
+    let mut stamp = serde_json::to_string(&SourceStamp::read(&abs)?)?;
+    if legacy {
+        let device = std::os::unix::fs::MetadataExt::dev(&abs.metadata()?);
+        stamp = format!("{{\"device\":{device},{}", &stamp[1..]);
+    }
     let mut key = blake3::Hasher::new();
     for part in [version(helper).as_bytes(), abs.as_os_str().as_encoded_bytes(), stamp.as_bytes(), settings.as_bytes()] {
         key.update(&(part.len() as u64).to_le_bytes());
         key.update(part);
     }
     Ok(project.join(".plastic/tracking").join(format!("{kind}-v1-{}.json", key.finalize().to_hex())))
+}
+
+/// Reads a cached track. A track saved under the key from before stamps dropped the device number
+/// still loads, and is copied to the current key so it survives the next volume renumber.
+fn read_tracked<T: Serialize + DeserializeOwned>(
+    project: &Path, source: &Path, kind: &str, helper: &str, settings: &str,
+) -> Result<T> {
+    let path = cache_path(project, source, kind, helper, settings)?;
+    read_cache(&path).or_else(|error| {
+        let legacy: T = read_cache(&cache_path_with(project, source, kind, helper, settings, true)?).map_err(|_| error)?;
+        let _ = publish(project, &path, &legacy);
+        Ok(legacy)
+    })
 }
 
 fn read_cache<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -180,7 +202,9 @@ pub fn track_point(
 ) -> Result<PointTrack> {
     check_seed(&seed)?;
     let path = cache_path(project, source, "point", POINT_HELPER, &seed_key(&seed))?;
-    if !refresh && let Ok(track) = read_cache::<PointTrack>(&path) && track.valid() {
+    if !refresh && let Ok(track) = read_tracked::<PointTrack>(project, source, "point", POINT_HELPER, &seed_key(&seed))
+        && track.valid()
+    {
         return Ok(track);
     }
     let index = pts_index_cached(source)?;
@@ -196,7 +220,7 @@ pub fn track_point(
 
 pub fn load_point(project: &Path, source: &Path, seed: &PointRef) -> Result<PointTrack> {
     let read = || -> Result<PointTrack> {
-        let track: PointTrack = read_cache(&cache_path(project, source, "point", POINT_HELPER, &seed_key(seed))?)?;
+        let track: PointTrack = read_tracked(project, source, "point", POINT_HELPER, &seed_key(seed))?;
         ensure!(track.valid(), "invalid point track");
         Ok(track)
     };
@@ -208,7 +232,7 @@ pub fn load_point(project: &Path, source: &Path, seed: &PointRef) -> Result<Poin
 /// Detects faces on every frame of `source`, or reads the cached boxes.
 pub fn track_faces(project: &Path, source: &Path, refresh: bool, cancel: &Cancel, progress: impl FnMut(usize, usize)) -> Result<Faces> {
     let path = cache_path(project, source, "faces", FACE_HELPER, "")?;
-    if !refresh && let Ok(faces) = read_cache::<Faces>(&path) && faces.valid() {
+    if !refresh && let Ok(faces) = read_tracked::<Faces>(project, source, "faces", FACE_HELPER, "") && faces.valid() {
         return Ok(faces);
     }
     let index = pts_index_cached(source)?;
@@ -223,7 +247,7 @@ pub fn track_faces(project: &Path, source: &Path, refresh: bool, cancel: &Cancel
 
 pub fn load_faces(project: &Path, source: &Path) -> Result<Faces> {
     let read = || -> Result<Faces> {
-        let faces: Faces = read_cache(&cache_path(project, source, "faces", FACE_HELPER, "")?)?;
+        let faces: Faces = read_tracked(project, source, "faces", FACE_HELPER, "")?;
         ensure!(faces.valid(), "invalid face track");
         Ok(faces)
     };
@@ -291,5 +315,10 @@ mod tests {
         let cached = load_point(&dir.0, &clip, &seed).unwrap();
         assert_eq!(cached.lost(), track.lost());
         assert!(load_point(&dir.0, &clip, &PointRef { x: 0.2, ..seed }).is_err());
+        // A track saved before stamps dropped the device number still loads, and moves to the new key.
+        let current = cache_path(&dir.0, &clip, "point", POINT_HELPER, &seed_key(&seed)).unwrap();
+        fs::rename(&current, cache_path_with(&dir.0, &clip, "point", POINT_HELPER, &seed_key(&seed), true).unwrap()).unwrap();
+        assert_eq!(load_point(&dir.0, &clip, &seed).unwrap().lost(), track.lost());
+        assert!(current.is_file(), "the old track was not copied to the current key");
     }
 }

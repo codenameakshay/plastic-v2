@@ -45,7 +45,7 @@ def snapshot(proof, bundle):
 
 
 def durable_files(bundle):
-    ignored = {"app.json", "command.json"}
+    ignored = {"app.json", "command.json", "editor.log"}
     paths = []
     for path in bundle.rglob("*"):
         if not path.is_file():
