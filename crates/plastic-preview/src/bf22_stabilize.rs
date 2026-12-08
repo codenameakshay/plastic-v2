@@ -168,15 +168,23 @@ pub(crate) fn source_of(project: &Project, dir: &Path, item: &Item) -> Option<Pa
     project.media_path(dir, media)
 }
 
-/// The stabilized source that a preview error says has no current analysis, with its model.
+/// The stabilized source that a preview error says has no current analysis, with the model to analyse.
 /// Analysing it again only restamps when the file's bytes are unchanged, so it is the fix to offer.
 pub(crate) fn stale_source(project: &Project, dir: &Path, detail: &str) -> Option<(PathBuf, StabilizeModel)> {
     if !detail.contains("No current stabilization analysis for ") { return None; }
+    // The message names the model it lacks. Another clip of the same file may use the other model, and
+    // analysing that one would change nothing.
+    let model = if detail.contains(". Run plastic media stabilize --model perspective first") {
+        StabilizeModel::Perspective
+    } else {
+        StabilizeModel::Similarity
+    };
     let named = |path: &Path| detail.contains(&format!("analysis for {}. ", path.display()));
     project.tracks.iter().flat_map(|track| &track.items).find_map(|item| {
-        let settings = settings_of(item)?;
+        settings_of(item)?;
         let source = source_of(project, dir, item)?;
-        (named(&source) || source.canonicalize().is_ok_and(|path| named(&path))).then_some((source, settings.model))
+        // A missing file can't be analysed again: leave it to the usual preview actions.
+        (source.is_file() && (named(&source) || source.canonicalize().is_ok_and(|path| named(&path)))).then_some((source, model))
     })
 }
 
@@ -636,6 +644,26 @@ mod tests {
         assert!(strip(&base, |media| media == "other").is_none(), "no stabilized clip of that media");
         let idle = State::default();
         assert!(picture(&idle, &base, Path::new("/nonexistent")).is_none(), "no job and no compare: the real project");
+    }
+
+    #[test]
+    fn a_stale_error_names_the_file_and_the_model_to_analyse_again() {
+        let dir = std::env::temp_dir().join(format!("plastic-bf24-stale-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cam = dir.join("cam.mp4");
+        std::fs::write(&cam, "camera").unwrap();
+        // Clip b uses the similarity model; clip d, later in the project, uses perspective on the same file.
+        let base = apply(&project(false), &toggle_edit(&project(false), &select(&["d"]), "d", true));
+        let model = json!({"look": {"stabilize": {"model": "perspective"}}});
+        let base = apply(&base, &field_edit(&base, &select(&["d"]), "d", &model));
+        let error = |model| format!("{:#}", plastic_media::stabilize::load_model(&dir, &cam, model).err().unwrap());
+        for model in [StabilizeModel::Perspective, StabilizeModel::Similarity] {
+            assert_eq!(stale_source(&base, &dir, &error(model)), Some((cam.clone(), model)), "{}", error(model));
+        }
+        assert_eq!(stale_source(&base, &dir, "decode failed"), None);
+        let missing = error(StabilizeModel::Similarity);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(stale_source(&base, &dir, &missing), None, "a missing file keeps the usual preview actions");
     }
 
     #[test]
