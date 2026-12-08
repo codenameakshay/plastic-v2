@@ -108,6 +108,30 @@ fn cancelled_worker_is_reaped_without_waiting_for_an_output_line() {
 }
 
 #[test]
+fn a_stamp_saved_before_the_volume_was_renumbered_is_still_current() {
+    // macOS can give an APFS volume a new device number across a reboot. A stamp that differs only
+    // in `device`, saved by older builds, must still match the unchanged file.
+    let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
+    let source = scratch.0.join("camera.mov");
+    let cancel = Cancel::new();
+    fs::write(&source, "camera file bytes").unwrap();
+    private_dir(&scratch.0.join(".plastic"), false).unwrap();
+    let cache = Cache::new(&scratch.0, &source).unwrap();
+    private_dir(&cache.root, false).unwrap();
+    publish_json(&cache.data(&content_key(&source, &cancel).unwrap()), &fixture_path()).unwrap();
+    analyze(&scratch.0, &source, false, &cancel, |_, _| panic!("cache miss")).unwrap();
+    let mut locator: serde_json::Value = serde_json::from_slice(&fs::read(&cache.locator).unwrap()).unwrap();
+    let device = std::os::unix::fs::MetadataExt::dev(&fs::metadata(&source).unwrap());
+    locator["stamp"]["device"] = (device + 2).into();
+    fs::write(&cache.locator, serde_json::to_vec(&locator).unwrap()).unwrap();
+    assert_eq!(status(&scratch.0, &source), Status::Current);
+    assert!(load(&scratch.0, &source).is_ok());
+    locator["stamp"]["len"] = 1.into();
+    fs::write(&cache.locator, serde_json::to_vec(&locator).unwrap()).unwrap();
+    assert_eq!(status(&scratch.0, &source), Status::Stale, "a real change still makes the stamp stale");
+}
+
+#[test]
 fn cache_reuses_same_bytes_at_another_path_and_rejects_an_edit() {
     let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
     let source = scratch.0.join("source.mov");

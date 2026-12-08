@@ -102,7 +102,8 @@ pub(crate) fn cached_language(project: &Path, id: &str, source: &Path) -> Result
 
 fn transcript_identity(path: &Path, model: &Path, requested: &str) -> Result<(PathBuf, String)> {
     let stamp = |meta: fs::Metadata| {
-        (meta.dev(), meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec())
+        // No device number: macOS can renumber an APFS volume across a reboot.
+        (meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec())
     };
     let file = path.canonicalize()?;
     let media_stamp = stamp(fs::metadata(&file)?);

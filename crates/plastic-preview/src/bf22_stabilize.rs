@@ -168,6 +168,18 @@ pub(crate) fn source_of(project: &Project, dir: &Path, item: &Item) -> Option<Pa
     project.media_path(dir, media)
 }
 
+/// The stabilized source that a preview error says has no current analysis, with its model.
+/// Analysing it again only restamps when the file's bytes are unchanged, so it is the fix to offer.
+pub(crate) fn stale_source(project: &Project, dir: &Path, detail: &str) -> Option<(PathBuf, StabilizeModel)> {
+    if !detail.contains("No current stabilization analysis for ") { return None; }
+    let named = |path: &Path| detail.contains(&format!("analysis for {}. ", path.display()));
+    project.tracks.iter().flat_map(|track| &track.items).find_map(|item| {
+        let settings = settings_of(item)?;
+        let source = source_of(project, dir, item)?;
+        (named(&source) || source.canonicalize().is_ok_and(|path| named(&path))).then_some((source, settings.model))
+    })
+}
+
 /// Video clips on unlocked tracks whose media is the same file as `primary`'s, like `--apply-all`.
 fn same_source<'a>(project: &'a Project, dir: &Path, primary: &Item) -> Vec<&'a Item> {
     let Content::Video { media, .. } = &primary.content else { return Vec::new() };
@@ -255,12 +267,19 @@ impl Preview {
             return;
         };
         let refresh = self.stabilize.status(&self.dir, &source) == Status::Current;
+        self.start_stabilize_analysis_for(source, StabilizeModel::Similarity, refresh);
+    }
+
+    /// Analyses `source` in the background. Without `refresh`, an unchanged file reuses its saved
+    /// camera path and only gets a new stamp, which takes about a second.
+    pub(crate) fn start_stabilize_analysis_for(&mut self, source: PathBuf, model: StabilizeModel, refresh: bool) {
+        if self.refuse_read_only() || self.stabilize.job.is_some() { return; }
         let cancel = Cancel::new();
         let progress: Arc<[AtomicUsize; 2]> = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
         let (send, result) = channel();
         let (dir, worker_source, worker_cancel, worker_progress) = (self.dir.clone(), source.clone(), cancel.clone(), progress.clone());
         std::thread::spawn(move || {
-            let work = plastic_media::stabilize::analyze(&dir, &worker_source, refresh, &worker_cancel, |done, total| {
+            let work = plastic_media::stabilize::analyze_model(&dir, &worker_source, model, refresh, &worker_cancel, |done, total| {
                 worker_progress[1].store(total, Ordering::Relaxed);
                 worker_progress[0].store(done, Ordering::Relaxed);
             });

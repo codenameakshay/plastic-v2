@@ -79,7 +79,8 @@ fn decode_window_words(
     let identity = || -> Result<_> {
         let stamp = |path: &Path| -> Result<_> {
             let meta = fs::metadata(path)?;
-            Ok((meta.dev(), meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()))
+            // No device number: macOS can renumber an APFS volume across a reboot.
+            Ok((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()))
         };
         Ok((stamp(source)?, stamp(model)?))
     };

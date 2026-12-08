@@ -14,6 +14,7 @@ MULTI = "bf22-stabilize-multi"
 COMPARE = "bf22-stabilize-compare"
 BADGE = "bf22-stabilize-badge"
 RELOAD = "bf22-stabilize-hot-reload"
+STALE = "bf22-stabilize-stale-restamp"
 TICKS = 705600000
 DEFAULT = {"mode": "lock", "strength": 1.0, "zoom": "auto"}
 
@@ -300,4 +301,36 @@ def hot_reload(proof):
         ed.quit()
 
 
-STEPS = {EDIT: edit, ANALYSE: analyse, MULTI: multi, COMPARE: compare, BADGE: badge, RELOAD: hot_reload}
+def stale_restamp(proof):
+    """A stale stamp offers Re-stabilize, never clip removal, and the restamp reuses the saved path."""
+    bundle = fixture(proof, STALE)
+    cli(proof, "media", "stabilize", bundle, "source", "--apply-all", "--mode", "lock", "--json")
+    locators = list((bundle / ".plastic/stabilize").glob("source-*.json"))
+    paths = list((bundle / ".plastic/stabilize").glob("path-v1-*.json"))
+    assert len(locators) == 1 and len(paths) == 1, (locators, paths)
+    good = json.loads(locators[0].read_text())
+    broken = json.loads(json.dumps(good))
+    broken["stamp"]["inode"] += 1  # same bytes, a stamp the file no longer matches
+    locators[0].write_text(json.dumps(broken))
+    tracked = paths[0].stat().st_mtime_ns
+    ed, ui = editor(proof)
+    try:
+        before = proof.project()
+        ui.wait(lambda: {"viewer_preview_error", "viewer_restabilize"} <= ui.targets().keys(), seconds=40)
+        offered = sorted(ui.targets())
+        assert "viewer_remove_failed_clip" not in offered and "viewer_retry_preview" not in offered, offered
+        r5.action(ui, "activate_control", control="viewer_restabilize")
+        ui.wait(lambda: (s := ui.app())["shown_frame"] == s["frame"]
+                and "viewer_preview_error" not in s["geometry"]["targets"], seconds=60)
+        assert json.loads(locators[0].read_text())["stamp"] == good["stamp"]
+        assert paths[0].stat().st_mtime_ns == tracked, "the restamp re-tracked instead of reusing the path"
+        assert proof.project() == before and not ui.app()["dirty"]
+        r5.capture(ui, STALE)
+        return {"offered": [t for t in offered if t.startswith("viewer_")], "restamped": True,
+                "reused_path": True, "os_input": False}
+    finally:
+        ed.quit()
+
+
+STEPS = {EDIT: edit, ANALYSE: analyse, MULTI: multi, COMPARE: compare, BADGE: badge, RELOAD: hot_reload,
+         STALE: stale_restamp}

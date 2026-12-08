@@ -886,8 +886,15 @@ impl Preview {
         let scrub_picture_visible = self.timeline_scrub.is_some() && self.shown != u64::MAX && self.error.is_none();
         let picture = self.image.clone().filter(|_| picture_visible || scrub_picture_visible);
         use crate::icons::Icon;
+        // A stale stabilization stamp fails every frame of that camera file. Offer the restamp, never
+        // "Remove failed clip", which would delete the user's camera clips.
+        let stale_stabilization = self.error.as_ref()
+            .and_then(|(_, detail)| crate::bf22_stabilize::stale_source(&self.project, &self.dir, detail));
         let message = if self.asleep() {
             Some((Icon::Video, false, "Project asleep", "Switch back to this project to resume the preview."))
+        } else if stale_stabilization.is_some() {
+            Some((Icon::Video, true, "Stabilization out of date",
+                "Re-stabilize to check this camera file again. Unchanged footage reuses its saved analysis."))
         } else if self.error.is_some() {
             Some((Icon::Video, true, "Preview unavailable", "Retry the frame or check which clip couldn’t be read."))
         } else if self.total == 0 && !library_open {
@@ -968,7 +975,16 @@ impl Preview {
                         message.child(self.chrome.measured.mark("viewer_preview_error"))
                             .child(self.notice_details_button("preview", detail, cx))
                             .when(self.details_open("preview", detail), |message| message.child(self.notice_detail(detail)))
-                            .when_some(*frame, |message, frame| {
+                            .when_some(stale_stabilization.clone(), |message, (source, model)| {
+                                message.child(self.chrome.measured.editor_action(t::keyboard_button(crate::chrome::primary_button(
+                                    "restabilize-source", "Re-stabilize")), "viewer_restabilize", cx, move |this, window, cx| {
+                                        window.focus(&this.focus);
+                                        this.pause();
+                                        this.start_stabilize_analysis_for(source.clone(), model, false);
+                                        cx.notify();
+                                    }))
+                            })
+                            .when_some(frame.filter(|_| stale_stabilization.is_none()), |message, frame| {
                                 message.child(self.chrome.measured.target(t::keyboard_button(crate::chrome::primary_button(
                                     "retry-preview", "Retry preview")), "viewer_retry_preview")
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -979,7 +995,7 @@ impl Preview {
                                         cx.notify();
                                     })))
                             })
-                            .when_some(self.failed_visible_clip(), |message, item| {
+                            .when_some(self.failed_visible_clip().filter(|_| stale_stabilization.is_none()), |message, item| {
                                 message.child(self.chrome.measured.target(t::keyboard_button(panels::button(
                                     "remove-failed-clip", "Remove failed clip")), "viewer_remove_failed_clip")
                                     .on_click(cx.listener(move |this, _, window, cx| {
