@@ -20,3 +20,4 @@ export { codeBlock, TypeOn, Focus, Dim, ScrollTo, Callout, MorphCode } from "./c
 export { Morph } from "./morph/index.mjs";
 export { Tex, Write, TransformMatchingTex } from "./tex/model.mjs";
 export { MotionBlur } from "./blur.mjs";
+export { WriteOn, writeOnPen } from "./write-on.mjs";

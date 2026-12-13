@@ -84,6 +84,42 @@ export default function Graphic({ time, width, height }) {
 - `shutter={0}` draws one sharp frame.
 - Do not fake motion blur with `filter: blur()`. It blurs in every direction and pops on and off.
 
+## Write handwriting on
+
+Use `WriteOn` from `plastic/motion` to make handwriting appear as if a pen writes it. It shows real text through a soft mask that moves left to right. The edge of the mask leans like cursive (12° by default), so tall loops fade in and are not cut. `writeOnPen` tells you where the edge is, so a pen image can stay on the ink.
+
+```tsx
+import { WriteOn, writeOnPen } from "plastic/motion";
+
+export default function Graphic({ time, width, height, assets }) {
+	const line = {
+		time, text: "Simti si likhai", start: 7.4, end: 9.4,
+		style: { position: "absolute", left: 120, top: 200, fontFamily: "Marck Script", fontSize: 64, color: "#2b2723" },
+	};
+	const pen = writeOnPen(line);
+	// The pen image is 160 x 160 and its nib is at (12, 148). Put the nib on (pen.x, pen.y).
+	return (
+		<div style={{ position: "relative", width, height }}>
+			<WriteOn {...line} />
+			<img src={assets.pen.url} style={{
+				position: "absolute", width: 160, height: 160, opacity: pen.writing ? 1 : 0,
+				left: 120 + pen.x - 12, top: 200 + pen.y - 148, transformOrigin: "12px 148px",
+			}} />
+		</div>
+	);
+}
+```
+
+- `writeOnPen` returns `{ x, y, angle, progress, writing }`. `x` and `y` are in the `WriteOn` box. Add the box `left` and `top` to get a position on the frame. `y` is on the baseline of the line being written. `progress` goes from 0 to 1. `writing` is false before `start`, after `end`, and while the pen is lifted between words.
+- Pass the same `text`, `start`, `end`, `style`, `words`, `lineHeight`, `slant`, and `feather` to both. Build them once, as in the example.
+- The nib offset is the point of the pen image that touches the paper, in image pixels. Subtract it from `pen.x` and `pen.y`, so the nib sits on the ink. Set `transformOrigin` to the nib if you also rotate the image.
+- Time is spread over the glyphs by their width, with a quick hop over each space. To sync with a song, pass `words={[{ start: 7.4, end: 8.0 }, ...]}`, one entry per word, in reading order. A word does not show before its `start`. Set `end` to the end of the last word.
+- Use `\n` in `text` for more lines. A line is finished before the next one starts. Set `lineHeight` if you need it.
+- Place the box with `left`, `top`, or `transform` in `style`. Do not use `margin` or `padding`. Text is left aligned.
+- Pick a joined cursive font for joined handwriting. See `plastic docs fonts`. Set `slant` to 0 for upright fonts.
+- Before `start` nothing shows. Add `hold` to show the whole text instead. After `end` the plain text shows.
+- Do not cut letters with a hard clip wipe, such as one `clip-path` or `overflow: hidden` box that grows. It slices tall loops and looks mechanical.
+
 ## Use headlines, a shared accent, and a data baseline
 
 Use sentence case. Put the change of subject in the headline. Skip labels that repeat it. If the viewer needs a progress marker, put one in a fixed place.

@@ -24,7 +24,7 @@ const IMPORTS = {
       "Create", "FadeIn", "FadeOut", "GrowFrom", "Indicate", "MoveTo", "Rotate", "Transform",
       "timeline", "step", "seq", "parallel", "together", "stagger", "easings", "Scene",
       "CodeBlock", "codeBlock", "TypeOn", "Focus", "Dim", "ScrollTo", "Callout", "MorphCode",
-      "Tex", "Write", "TransformMatchingTex", "Morph", "MotionBlur"],
+      "Tex", "Write", "TransformMatchingTex", "Morph", "MotionBlur", "WriteOn", "writeOnPen"],
   },
 };
 
