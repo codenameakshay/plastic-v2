@@ -226,7 +226,7 @@ pub(crate) fn against_sheet(project: &[std::path::PathBuf], reference: &[Option<
     let scratch = crate::TempDir::new()?;
     let blank = scratch.0.join("blank.png");
     let mut black = vec![0u8; (tile_width as usize) * (tile_height as usize) * 4];
-    for px in black.chunks_exact_mut(4) { px[3] = 255; }
+    for px in black.as_chunks_mut::<4>().0 { px[3] = 255; }
     crate::write_png(&blank, tile_width, tile_height, &black)?;
     let (mut tiles, mut labels) = (Vec::new(), Vec::new());
     for cell in cells {
@@ -319,7 +319,7 @@ mod tests {
 
         // Stills work at any timestamp; audio-only files are rejected.
         let still = scratch.0.join("still.png");
-        crate::write_png(&still, 16, 16, &vec![0, 255, 0, 255].repeat(16 * 16)).unwrap();
+        crate::write_png(&still, 16, 16, &[0, 255, 0, 255].repeat(16 * 16)).unwrap();
         let still_ref = Against::open(still.to_str().unwrap(), 0.0).unwrap();
         let green = still_ref.reference_rgba(5.0, 16, 16).unwrap();
         assert!(green[1] > 200 && green[0] < 60, "still should stay green, got {:?}", &green[..4]);
