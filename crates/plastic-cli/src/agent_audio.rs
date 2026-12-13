@@ -161,6 +161,17 @@ fn transcribe_with(
             .filter(|entry| entry.0 == fingerprint && !entry.1.is_empty())
             .map(|entry| (entry.1, entry.2))
     };
+    // Narration made by `plastic voice` already carries its words on the source clock, exactly
+    // aligned for ElevenLabs takes; recognizing it again would only blur those times.
+    let narrated = id.filter(|id| !a.force && id.starts_with("voice-")).and_then(|id| {
+        let heard = history::read_sidecar(&a.project, "transcript.json").ok()??;
+        let words: Vec<SpokenWord> = crate::parse_transcript(&heard).ok()?.into_iter()
+            .filter(|w| w.media.as_deref() == Some(id))
+            .filter_map(|w| w.src.map(|(start, end)| SpokenWord { text: w.text, start, end }))
+            .collect();
+        (!words.is_empty()).then(|| (words, if a.language == "auto" { "en".to_owned() } else { a.language.clone() }))
+    });
+    let cached = narrated.or(cached);
     let hit = cached.is_some();
     let (words, language) = match cached {
         Some(result) => result,
@@ -662,6 +673,24 @@ mod tests {
         assert!(format!("{error:#}").contains("older, different, or unverified"), "{error:#}");
         assert!(!cache.exists());
         drop(editor);
+    }
+
+    #[test]
+    fn narration_returns_the_words_voice_stored_without_recognizing_again() {
+        let dir = sample();
+        let mut p = Project::load(&dir.0).unwrap();
+        let media = p.media.remove("interview").unwrap();
+        p.media.insert("voice-1".into(), media);
+        if let Content::Audio { media, .. } = &mut p.tracks.iter_mut().find(|t| t.id == "audio").unwrap().items[0].content { *media = "voice-1".into(); }
+        p.save(&dir.0).unwrap();
+        let stored = r#"[{"text":"Ark","start":5.1,"end":5.3,"media":"voice-1","src":[2.1,2.3]}]"#;
+        let (p, rev) = Project::load_revision(&dir.0).unwrap();
+        history::save_with_history_and_sidecar_if_revision(&p, &dir.0, "seed", &rev, "transcript.json", stored.as_bytes(), None).unwrap();
+        let mut narration = args(&dir, false, false);
+        narration.media = "voice-1".into();
+        let result = transcribe_with(narration, &dir.0.join("model.bin"), |_, _| panic!("narration must not be recognized again")).unwrap();
+        assert_eq!(result["words"], json!([{"text": "Ark", "start": 2.1, "end": 2.3}]));
+        assert_eq!(result["cached"], true);
     }
 
     #[test]
