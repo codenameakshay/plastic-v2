@@ -828,13 +828,16 @@ fn run(
         input.send(protocol.initial())?;
         if claude { control.prompt_accepted.store(true, Ordering::Release); }
     }
+    // Claude can report a result and then resume when a background agent it started reports back,
+    // so keep reading its output until it exits. Codex's app server waits for more input instead.
+    let read_after_result = matches!(protocol, TurnProtocol::Claude(_));
     let (status, stream, stderr) = thread::scope(|s| -> Result<_> {
         let setup = (|| -> io::Result<_> {
             let output = thread::Builder::new().spawn_scoped(s, move || {
                 let mut stream = stream::Stream::default();
                 let mut failure = None;
                 for_lines(stdout, 1024 * 1024, |line| {
-                    if stream.finished || failure.is_some() { return; }
+                    if (stream.finished && !read_after_result) || failure.is_some() { return; }
                     let Ok(value) = serde_json::from_slice(line) else { return };
                     match protocol.receive(&value, &mut stream, control) {
                         Ok(events) => {

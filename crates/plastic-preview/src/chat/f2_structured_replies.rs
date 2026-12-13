@@ -349,3 +349,28 @@ fn f2_codex_reads_account_starts_resumes_and_answers_the_live_turn() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn claude_output_after_a_background_agent_wakes_it_still_reaches_the_chat() -> Result<()> {
+    let fake = r#"#!/bin/sh
+IFS= read -r prompt
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"background"}' \
+  '{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting on the stock agent."}]}}' \
+  '{"type":"result","subtype":"success","session_id":"background"}'
+/bin/sleep 0.3
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Exported after the stock agent reported."}]}}' \
+  '{"type":"result","subtype":"success","session_id":"background"}'
+"#;
+    let fixture = Fixture::new(Provider::Claude, fake)?;
+    let mut chat = Conversation::new(Some(Provider::Claude));
+    let mut request = fixture.request("Build the reel");
+    request.choice = Default::default();
+    assert!(chat.launch(request, Fixture::start));
+    fixture.pump(&mut chat, |chat| chat.active.is_none());
+    let replies: Vec<_> = chat.model.rows.iter().filter_map(|row| match row {
+        Row::Assistant { text, .. } => Some(text.as_str()),
+        _ => None,
+    }).collect();
+    assert!(replies.iter().any(|text| text.contains("Exported after the stock agent reported.")), "{replies:?}");
+    Ok(())
+}
