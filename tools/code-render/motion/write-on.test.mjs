@@ -246,3 +246,72 @@ test("forward and reverse frames are identical and the graphic passes the draw c
     }
   });
 });
+
+test("empty or whitespace text renders without throwing and never reports writing", { timeout: 120_000 }, async (t) => {
+  const probe = (text) => `import { WriteOn, writeOnPen } from "plastic/motion";
+export default function Graphic({ time, width, height }) {
+  const pen = writeOnPen({ time, text: ${JSON.stringify(text)}, start: 0, end: 1, style: ${STYLE} });
+  return <div style={{ width, height, position: "relative" }}>
+    <WriteOn time={time} text={${JSON.stringify(text)}} start={0} end={1} style={${STYLE}} />
+    {pen.writing ? <div style={{ position: "absolute", inset: 0, background: "#f00" }} /> : null}
+  </div>;
+}`;
+  await withRenderer(t, async ({ open, frame }) => {
+    for (const text of ["", "   "]) {
+      await open(probe(text));
+      const img = await frame(0.5);
+      assert.equal(inkColumns(img).length, 0, `unexpected ink or writing=true for ${JSON.stringify(text)}`);
+    }
+  });
+});
+
+test("writeOnPen reports writing=false before the first word, during long pauses, between lines and after the last word", { timeout: 120_000 }, async (t) => {
+  const words = "[{ start: 0.3, end: 0.6 }, { start: 1.2, end: 1.5 }, { start: 2.0, end: 2.3 }]";
+  const probe = `import { writeOnPen } from "plastic/motion";
+export default function Graphic({ time, width, height }) {
+  const pen = writeOnPen({ time, text: "HH HH\\nHH", start: 0, end: 3, style: ${STYLE}, words: ${words} });
+  return <div style={{ width, height, position: "relative" }}>
+    {pen.writing ? <div style={{ position: "absolute", left: 0, top: 0, width: 10, height: 10, background: "#f00" }} /> : null}
+  </div>;
+}`;
+  await withRenderer(t, async ({ open, frame }) => {
+    await open(probe);
+    const isWriting = async (time) => alphaAt(await frame(time), 5, 5) > 0;
+    assert.equal(await isWriting(0.15), false, "before first word start");
+    assert.equal(await isWriting(0.45), true, "during first word");
+    assert.equal(await isWriting(0.8), false, "paused between words before glide");
+    assert.equal(await isWriting(1.15), false, "gliding between words");
+    assert.equal(await isWriting(1.35), true, "during second word");
+    assert.equal(await isWriting(1.75), false, "between lines");
+    assert.equal(await isWriting(2.15), true, "during third word");
+    assert.equal(await isWriting(2.6), false, "after last word before end");
+  });
+});
+
+test("negative slant leans left going up and stays centred on the pen, and feather=0 avoids NaN", { timeout: 120_000 }, async (t) => {
+  await withRenderer(t, async ({ open, frame }) => {
+    await open(graphic("plain"));
+    const plain = await frame(1);
+    const penSource = `import { writeOnPen } from "plastic/motion";
+export default function Graphic({ time, width, height }) {
+  const pen = writeOnPen({ time, text: "HHHHHHHH", start: 0, end: 1, style: ${STYLE}, slant: -12 });
+  return <div style={{ width, height, position: "relative" }}>
+    <div style={{ position: "absolute", left: 20 + pen.x - 1, top: 10 + pen.y - 30, width: 2, height: 30, background: "#f00" }} />
+  </div>;
+}`;
+    await open(penSource);
+    const pen = penOf(await frame(0.5));
+    await open(graphic("write", { extra: "slant={-12}" }));
+    const reveal = await frame(0.5);
+    const lean = Math.tan(-12 * Math.PI / 180);
+    const base = crossing(reveal, plain, pen.baseline - 2);
+    const top = crossing(reveal, plain, pen.baseline - 40);
+    assert.ok(Math.abs(base - pen.x) <= 1.2, `negative slant edge ${base.toFixed(2)} vs pen ${pen.x.toFixed(2)}`);
+    assert.ok(Math.abs(top - base - 38 * lean) <= 1.5, `negative slant lean ${(top - base).toFixed(2)} vs ${(38 * lean).toFixed(2)}`);
+    // feather=0 should produce a sharp edge with visible ink on the left and none on the right.
+    await open(graphic("write", { extra: "feather={0}" }));
+    const hard = await frame(0.5);
+    const cols = inkColumns(hard);
+    assert.ok(cols.length > 40 && Math.max(...cols) < Math.max(...inkColumns(plain)) - 20, `feather=0 cols ${cols.length}`);
+  });
+});
