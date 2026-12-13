@@ -678,14 +678,16 @@ fn stop_group(group: i32) {
 }
 
 /// Image models sometimes return another shape (887x1774 for 9:16). Center-crop such a PNG to the
-/// requested aspect in `scratch`; a PNG within a pixel of it is returned unchanged.
+/// requested aspect in `scratch`; a PNG within a pixel of it, or of the other orientation, is returned unchanged.
 fn fit_aspect(path: &Path, Aspect(w, h): Aspect, scratch: &Path) -> Result<PathBuf> {
     let mut decoder = png::Decoder::new(BufReader::new(File::open(path).context("open generated PNG")?));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().context("decode generated PNG")?;
     let (width, height) = (reader.info().width, reader.info().height);
     let off = (i64::from(width) * i64::from(h) - i64::from(height) * i64::from(w)).unsigned_abs();
-    if width == 0 || height == 0 || off <= u64::from(w.max(h)) {
+    // A flipped orientation would lose most of the picture, so check_image rejects it instead.
+    let flipped = (i64::from(width) - i64::from(height)).signum() * (i64::from(w) - i64::from(h)).signum() < 0;
+    if width == 0 || height == 0 || flipped || off <= u64::from(w.max(h)) {
         return Ok(path.to_path_buf());
     }
     let size = reader.output_buffer_size().filter(|&n| n <= 256 * 1024 * 1024).context("generated PNG exceeds the decode limit")?;
@@ -828,6 +830,7 @@ printf '%s\n' '{"type":"thread.started","thread_id":"fixture"}' '{"type":"turn.s
         let fitted = fit_aspect(&png, Aspect(9, 16), &tmp.0).unwrap();
         assert_eq!(check_image(&fitted, Aspect(9, 16)).unwrap(), (22, 40));
         assert_eq!(fit_aspect(&fitted, Aspect(9, 16), &tmp.0).unwrap(), fitted);
+        assert_eq!(fit_aspect(&png, Aspect(16, 9), &tmp.0).unwrap(), png);
     }
 
     #[test]
