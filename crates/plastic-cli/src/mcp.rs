@@ -500,6 +500,17 @@ fn timeline_tool(project: &Path, args: &Value, apply: bool) -> Result<Vec<Value>
 }
 
 /// Shared TSX check/apply path for CLI and MCP, bound to a single loaded revision snapshot.
+/// Items with attributes Plastic keeps but cannot render, such as a misspelt `textShadow`. Export refuses them.
+fn unrendered(project: &Project) -> Vec<Value> {
+    project.tracks.iter().flat_map(|track| &track.items).filter_map(|item| {
+        let keys: Vec<_> = item.unsupported.keys()
+            .filter(|key| !item.inert_source_attribute(key) && key.as_str() != "captionComposition")
+            .collect();
+        (!keys.is_empty()).then(|| json!({ "item": item.id, "attributes": keys,
+            "note": "kept but not rendered, and export refuses the item; check the spelling against `plastic docs source`" }))
+    }).collect()
+}
+
 pub(crate) fn timeline_candidate(
     project: &Path,
     snapshot: (&Project, &str),
@@ -559,6 +570,7 @@ pub(crate) fn timeline_candidate(
             "matched": a.matched,
             "would_ingest": a.ingest,
             "would_import_luts": lut_imports,
+            "unrendered": unrendered(&a.project),
             "items": a.project.item_count(),
             "revision": read_rev,
         }));
@@ -591,6 +603,7 @@ pub(crate) fn timeline_candidate(
         "matched": a.matched,
         "ingested": ingested,
         "imported_luts": lut_imports,
+        "unrendered": unrendered(&a.project),
         "revision": revision,
     }))
 }
@@ -791,6 +804,17 @@ mod tests {
         assert_eq!(std::fs::read(project.join("project.json")).unwrap(), before);
         assert_eq!(plastic_core::history::list(&project).unwrap(), history_before);
         drop(editor_lock);
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn source_check_names_attributes_plastic_cannot_render() {
+        let project = project();
+        let file = project.parent().unwrap().join("shadowed.tsx");
+        std::fs::write(&file, r#"<timeline aspect="9:16"><track kind="video" name="Titles"><text id="cap" start={0} end={1} textContent="hi" textShadow="0 2px 8px #0008" shadowBlur={8} /></track></timeline>"#).unwrap();
+        let report = super::super::run(Cmd::Source { cmd: super::super::SourceCmd::Check { project: project.clone(), file, eval: false, prefer: "file".into() } }).unwrap();
+        assert_eq!(report["unrendered"][0]["item"], "cap", "{report}");
+        assert_eq!(report["unrendered"][0]["attributes"], json!(["textShadow"]), "{report}");
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
