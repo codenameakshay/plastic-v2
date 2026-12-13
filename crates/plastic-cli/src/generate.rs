@@ -524,6 +524,7 @@ fn invoke(
         );
     };
     let mut completed = false;
+    let mut limited = false;
     let mut thread_id = None;
     #[derive(serde::Deserialize)]
     struct Event<'a> {
@@ -533,6 +534,7 @@ fn invoke(
     }
     for line in BufReader::new(File::open(&log)?.take(EVENT_LIMIT + 1)).split(b'\n') {
         let line = line?;
+        limited |= String::from_utf8_lossy(&line).to_ascii_lowercase().contains("usage limit");
         let Ok(event) = serde_json::from_slice::<Event>(&line) else {
             continue;
         };
@@ -547,6 +549,10 @@ fn invoke(
             _ => {}
         }
     }
+    ensure!(
+        status.success() && completed || !limited,
+        "Codex reached its usage limit, so image generation is unavailable until the limit resets"
+    );
     ensure!(
         status.success() && completed,
         "Codex image generation failed ({status}); check the ChatGPT login and retry"
@@ -877,6 +883,7 @@ printf '%s\n' '{"type":"thread.started","thread_id":"fixture"}' '{"type":"turn.s
         for (i, (width, body, error)) in [
             (2, "printf 'not a png' > generated.png; printf '%s\\n' '{\"type\":\"turn.completed\"}'", "decode generated PNG"),
             (2, "printf '%s\\n' '{\"type\":\"turn.failed\",\"error\":{\"message\":\"fixture private text\"}}'; exit 5", "check the ChatGPT login"),
+            (2, "printf '%s\\n' '{\"type\":\"turn.failed\",\"error\":{\"message\":\"You have hit your usage limit\"}}'; exit 1", "reached its usage limit"),
             (2, "printf '%s\\n' '{\"type\":\"turn.completed\"}'", "did not write generated.png"),
         ].into_iter().enumerate() {
             let root = tmp.0.join(i.to_string());
