@@ -34,6 +34,8 @@ mod transcription;
 mod visual;
 mod update;
 mod ytdlp;
+mod elevenlabs;
+mod stock;
 mod generate;
 mod premiere_cmd;
 mod proxy_cmd;
@@ -245,14 +247,14 @@ enum Cmd {
     },
     /// Find a spoken phrase in the transcript (run `transcribe` first); returns timeline times.
     Search { #[arg(value_parser = library::resolve_project)] project: PathBuf, phrase: String },
-    /// Generate narration on this Mac (system voices) and place it on the timeline; --captions adds word-timed captions.
+    /// Generate narration (macOS system voices or ElevenLabs) and place it on the timeline; --captions adds word-timed captions.
     Voice {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
         text: String,
         /// Timeline second to start at.
         #[arg(long, default_value_t = 0.0)]
         at: f64,
-        /// A voice from `plastic voices` (default: the system voice).
+        /// A voice from `plastic voices` (default: the system voice, or George on ElevenLabs). ElevenLabs takes a voice_id or part of a name.
         #[arg(long)]
         voice: Option<String>,
         /// Audio track id to place it on (created as "Narration" if missing).
@@ -260,6 +262,8 @@ enum Cmd {
         track: Option<String>,
         #[arg(long)]
         captions: bool,
+        #[command(flatten)]
+        engine: VoiceEngineArgs,
     },
     /// Change any properties of one item with a JSON patch, e.g. '{"look":{"opacity":0.5}}' or '{"text":"Hi"}'.
     Set {
@@ -349,15 +353,22 @@ enum Cmd {
         #[arg(long, default_value_t = 25)]
         volume: u32,
     },
-    /// System voices available to `plastic voice` (download natural "Premium" voices in System Settings > Accessibility > Spoken Content).
+    /// Voices available to `plastic voice`: macOS system voices, or with --engine elevenlabs your ElevenLabs voices and its shared library.
     Voices {
-        /// Only names containing this text.
+        /// Only names containing this text (ElevenLabs also matches descriptions and labels, e.g. "indian male energetic").
         #[arg(long)]
         search: Option<String>,
         /// Only this language, e.g. en or en_GB.
         #[arg(long)]
         language: Option<String>,
+        #[arg(long, value_enum, default_value = "say")]
+        engine: VoiceEngine,
+        /// Most ElevenLabs voices to return.
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
     },
+    /// Search stock photos or videos (Pexels with a key, else Openverse) and return direct URLs with license and credit; add one with `plastic media add <project> <url>`.
+    Stock(stock::Args),
     /// Change the frame shape (e.g. 9:16 for a vertical version); background clips are refilled to cover the frame.
     Reframe {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
@@ -1657,7 +1668,7 @@ fn prepare_caption_mattes(p: &mut Project, project: &Path, preset: &str) -> Resu
     Ok((made, staged.publish(project)?))
 }
 
-fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Option<String>, captions: bool) -> Result<serde_json::Value> {
+fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Option<String>, captions: bool, engine: &VoiceEngineArgs) -> Result<serde_json::Value> {
     use plastic_core::model::*;
     use plastic_core::ops::{Op, add_media, apply};
     if text.trim().is_empty() {
@@ -1670,14 +1681,21 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     let id = format!("voice-{n}");
     let work = TempDir::new()?;
     let generated = work.0.join(format!("{id}.wav"));
-    let mut cmd = std::process::Command::new("say");
-    cmd.arg("-o").arg(&generated).arg(format!("--data-format=LEF32@{}", p.canvas.sample_rate));
-    if let Some(v) = voice {
-        cmd.args(["-v", v]);
-    }
-    let status = cmd.arg(text).status().context("run say")?;
-    if !status.success() {
-        bail!("say failed (check the voice name with `plastic voices`)");
+    if engine.engine == VoiceEngine::Elevenlabs {
+        let options = elevenlabs::Options { model: engine.model.clone(), speed: engine.speed, stability: engine.stability, style: engine.style };
+        elevenlabs::speak(text, voice, &options, p.canvas.sample_rate, &generated)?;
+    } else {
+        ensure!(engine.model.is_none() && engine.speed.is_none() && engine.stability.is_none() && engine.style.is_none(),
+            "--model, --speed, --stability and --style need --engine elevenlabs");
+        let mut cmd = std::process::Command::new("say");
+        cmd.arg("-o").arg(&generated).arg(format!("--data-format=LEF32@{}", p.canvas.sample_rate));
+        if let Some(v) = voice {
+            cmd.args(["-v", v]);
+        }
+        let status = cmd.arg(text).status().context("run say")?;
+        if !status.success() {
+            bail!("say failed (check the voice name with `plastic voices`)");
+        }
     }
     let duration = secs_to_time(plastic_media::probe::probe(&generated)?.duration);
     let file = plastic_core::history::with_asset_write(project, || {
@@ -3268,7 +3286,8 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
         }
         Cmd::Motion { cmd } => motion_cmd::run(cmd),
         Cmd::Graphic { project, file, at, duration, track, check: _, assets } => graphic_cmd(&project, &file, at, duration, track, &assets),
-        Cmd::Voice { project, text, at, voice, track, captions } => voice_cmd(&project, &text, at, voice.as_deref(), track, captions),
+        Cmd::Voice { project, text, at, voice, track, captions, engine } => voice_cmd(&project, &text, at, voice.as_deref(), track, captions, &engine),
+        Cmd::Stock(args) => stock::run(args),
         Cmd::Cutout { project, item, invert } => cutout_cmd(&project, &item, invert),
         Cmd::Mattes { project } => mattes_cmd(&project),
         Cmd::Projects { root } => library::list(root.as_deref()),
@@ -3385,7 +3404,11 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             }
             place_sound(&project, &format!("music-{mood}"), &plastic_media::sfx::music_samples(m, to - from, bpm), from, volume, "Music", &format!("{mood} music"))
         }
-        Cmd::Voices { search, language } => {
+        Cmd::Voices { search, language, engine: VoiceEngine::Elevenlabs, limit } => {
+            Ok(json!({ "engine": "elevenlabs", "voices": elevenlabs::voices(search.as_deref(), language.as_deref(), limit)?,
+                "hint": "Pass a voice_id to `plastic voice --engine elevenlabs --voice <id>`. preview_url plays a sample." }))
+        }
+        Cmd::Voices { search, language, .. } => {
             // Apple's novelty voices: fine for jokes, not for narration.
             const NOVELTY: &[&str] = &["Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox"];
             let out = std::process::Command::new("say").args(["-v", "?"]).output().context("run say")?;
@@ -3856,6 +3879,28 @@ fn publish_stem(p: &Project, project: &Path, path: &Path, base: &str) -> Result<
         }
     }
     bail!("no free media id for {base}")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum VoiceEngine { Say, Elevenlabs }
+
+#[derive(clap::Args, Clone)]
+struct VoiceEngineArgs {
+    /// `say` uses macOS voices; `elevenlabs` uses ELEVENLABS_API_KEY or the Keychain item elevenlabs-api-key.
+    #[arg(long, value_enum, default_value = "say")]
+    engine: VoiceEngine,
+    /// ElevenLabs model, e.g. eleven_multilingual_v2 (default), eleven_v3 (reads [excited]-style tags) or eleven_flash_v2_5.
+    #[arg(long)]
+    model: Option<String>,
+    /// ElevenLabs delivery speed, 0.7 to 1.2.
+    #[arg(long)]
+    speed: Option<f64>,
+    /// ElevenLabs stability, 0 to 1; lower is more expressive.
+    #[arg(long)]
+    stability: Option<f64>,
+    /// ElevenLabs style exaggeration, 0 to 1.
+    #[arg(long)]
+    style: Option<f64>,
 }
 
 struct TempDir(PathBuf);

@@ -849,7 +849,7 @@ mod tests {
             "waveform_image", "waveform_levels", "process_audio", "export_video", "job_status", "cancel_job", "open_in_app", "seek", "play", "pause",
             "screenshot", "generate_voice", "list_voices", "search_voices", "generate_music", "generate_sfx", "docs",
             "generate_image", "list_recipes", "read_recipe", "write_recipe", "proxy_status", "make_proxy", "import_premiere",
-            "set_effects", "track_media", "retime_media", "scopes", "auto_color", "audio_effects"]);
+            "search_stock_images", "set_effects", "track_media", "retime_media", "scopes", "auto_color", "audio_effects"]);
         let tools = r[1]["result"]["tools"].as_array().unwrap();
         for name in ["play", "app_command"] {
             let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
