@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import { readFile, writeFile } from "node:fs/promises";
+import { totalmem } from "node:os";
 import { fileURLToPath } from "node:url";
 import { LEGACY_SCOPE } from "../format-ids.mjs";
 
@@ -69,8 +70,13 @@ try {
     headless: true,
     // GPU raster can make transformed text depend on earlier frames.
     // Use CPU raster for exact captures, while keeping SwiftShader for WebGL.
+    // cc never rasters tiles past its tile memory budget (a few hundred MB by default) and draws them
+    // transparent, and which tiles miss changes between draws. Many composited layers (MotionBlur copies
+    // of a big scene) pass it, so frames dropped content at random. The budget is a cap, not an allocation.
+    // Capped at 2 GB (or an eighth of RAM) per worker so two export workers stay inside Plastic's memory
+    // budget; 1 GB was enough for 259 layers of 4302x4148. ponytail: a frame that needs more can still drop tiles.
     args: ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
-      "--disable-gpu-rasterization"],
+      "--disable-gpu-rasterization", `--force-gpu-mem-available-mb=${Math.round(Math.min(2048, totalmem() / 8 / 2 ** 20))}`],
   });
 } catch (err) {
   await reply(fail(err));

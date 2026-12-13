@@ -2,6 +2,7 @@
 // the full-resolution export renderer or its disk cache.
 import { createInterface } from "node:readline";
 import { readFile, writeFile } from "node:fs/promises";
+import { totalmem } from "node:os";
 import { fileURLToPath } from "node:url";
 import { LEGACY_SCOPE } from "../format-ids.mjs";
 
@@ -40,7 +41,9 @@ const reply = (obj) => new Promise((resolve) => process.stdout.write(JSON.string
 const fail = (err) => ({ ok: false, error: err instanceof Error ? err.message : String(err) });
 
 let browser;
-const previewFlags = ["--disable-frame-rate-limit", "--disable-gpu-vsync"];
+// The tile memory budget matches render.mjs, so many composited layers do not drop tiles.
+const previewFlags = ["--disable-frame-rate-limit", "--disable-gpu-vsync",
+  `--force-gpu-mem-available-mb=${Math.round(Math.min(2048, totalmem() / 8 / 2 ** 20))}`];
 try {
   browser = await chromium.launch({
     executablePath: resolveBrowser().path,
