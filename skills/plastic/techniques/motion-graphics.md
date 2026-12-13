@@ -48,6 +48,42 @@ graphic is static, or if the graphic depends on assets.
 
 If the underlying footage is bright, choose a title color with more contrast or add a local backing shape.
 
+## Add motion blur to fast moves
+
+Real footage blurs along the direction of travel, because the shutter stays open while things move. A fast graphic that is sharp in every frame looks fake next to it. Use `MotionBlur` from `plastic/motion` for whip pans, flying or falling layers, and text exits.
+
+`MotionBlur` draws the scene at several times inside one frame's shutter and averages them. The smear follows the real motion, with no spread in other directions. It also works on transparent graphics over video.
+
+```tsx
+import { MotionBlur } from "plastic/motion";
+
+export default function Graphic({ time, width, height }) {
+	const fly = (t) => {
+		const p = Math.min(1, t / 0.4);
+		const eased = 1 - Math.pow(1 - p, 3);
+		return (
+			<div style={{
+				position: "absolute", top: "40%", left: -width * 0.2 + width * 0.6 * eased,
+				width: width * 0.2, height: width * 0.2, borderRadius: 24, background: "#8de2c0",
+			}} />
+		);
+	};
+	return (
+		<div style={{ width, height, position: "relative" }}>
+			<MotionBlur time={time} render={fly} />
+		</div>
+	);
+}
+```
+
+- `render` is a function of time. Compute the position from the `t` it gets, not from the outer `time`.
+- Use `shutter={180}` (the default) and `samples` of 6 to 12. The limit is 32.
+- Set `fps` to the export frame rate if it is not 30. The blur spans `shutter / 360 / fps` seconds, centered on the frame time, so the sharp pose does not shift.
+- Blur only what moves. Wrap the moving layer, not the whole frame, when the background is still. `MotionBlur` fills its positioned parent.
+- Each sample draws the layer again. Eight samples cost about eight times the layer's drawing work. Keep the wrapped layer small.
+- `shutter={0}` draws one sharp frame.
+- Do not fake motion blur with `filter: blur()`. It blurs in every direction and pops on and off.
+
 ## Use headlines, a shared accent, and a data baseline
 
 Use sentence case. Put the change of subject in the headline. Skip labels that repeat it. If the viewer needs a progress marker, put one in a fixed place.

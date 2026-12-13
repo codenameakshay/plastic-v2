@@ -240,6 +240,10 @@ export default function Graphic({ time, width, height }) {
 
 ![A mint diamond centered after the camera pans and zooms](motion-kit/shapes.png)
 
+## Blur fast moves
+
+Wrap a fast layer in `<MotionBlur time={time} render={t => ...} />` to get shutter motion blur along its path. It draws `samples` copies (default 8, 180° shutter) and averages them. See [motion blur](motion-graphics.md#add-motion-blur-to-fast-moves). Never fake it with `filter: blur()`.
+
 ## Set the pace and render a review
 
 - Give each beat one job. A beat is one change the viewer needs to notice. Let the code edit land before you highlight its result. If narration explains a step, time the next cue to the end of that thought.

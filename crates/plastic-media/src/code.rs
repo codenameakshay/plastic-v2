@@ -699,6 +699,7 @@ fn renderer_key_for(repo_root: &Path, entry: &str) -> Result<String> {
         "tools/format-ids.mjs",
         "tools/code-render/capture.mjs",
         "tools/code-render/image-mips.mjs",
+        "tools/code-render/user-fonts.mjs",
         "tools/code-render/package-lock.json",
         "tools/code-render/lint.mjs",
         "tools/code-render/runtime/core.js",
@@ -706,6 +707,7 @@ fn renderer_key_for(repo_root: &Path, entry: &str) -> Result<String> {
         "tools/code-render/runtime/lottie.jsx",
         "tools/code-render/runtime/p5.jsx",
         "tools/code-render/motion/index.jsx",
+        "tools/code-render/motion/blur.mjs",
         "tools/code-render/motion/scene.jsx",
         "tools/code-render/motion/shapes.mjs",
         "tools/code-render/motion/animations.mjs",
@@ -727,7 +729,27 @@ fn renderer_key_for(repo_root: &Path, entry: &str) -> Result<String> {
     }
     let browser = std::str::from_utf8(&output.stdout)?.trim_end_matches(['\r', '\n']);
     hash_file(&mut hasher, Path::new(browser))?;
+    hash_bytes(&mut hasher, user_fonts_fingerprint().as_bytes());
     Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Fonts from `plastic fonts install` change how graphics that name them draw (user-fonts.mjs).
+fn user_fonts_fingerprint() -> String {
+    let Some(home) = std::env::var_os("HOME") else { return String::new() };
+    let Ok(entries) = fs::read_dir(Path::new(&home).join("Library/Fonts")) else { return String::new() };
+    let mut files: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let meta = entry.metadata().ok()?;
+            (name.starts_with("plastic-") && name.ends_with(".ttf")).then(|| {
+                let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                format!("{name}:{}:{}", meta.len(), modified.map_or(0, |d| d.as_millis()))
+            })
+        })
+        .collect();
+    files.sort();
+    files.join("\n")
 }
 
 fn hash_bytes(hasher: &mut blake3::Hasher, bytes: &[u8]) {
@@ -1158,6 +1180,7 @@ setInterval(() => {{}}, 1000);
             "tools/format-ids.mjs",
             "tools/code-render/capture.mjs",
             "tools/code-render/image-mips.mjs",
+        "tools/code-render/user-fonts.mjs",
             "tools/code-render/package-lock.json",
             "tools/code-render/lint.mjs",
             "tools/code-render/runtime/core.js",
@@ -1165,6 +1188,7 @@ setInterval(() => {{}}, 1000);
             "tools/code-render/runtime/lottie.jsx",
             "tools/code-render/runtime/p5.jsx",
             "tools/code-render/motion/index.jsx",
+            "tools/code-render/motion/blur.mjs",
             "tools/code-render/motion/scene.jsx",
             "tools/code-render/motion/shapes.mjs",
             "tools/code-render/motion/animations.mjs",

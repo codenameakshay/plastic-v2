@@ -19,3 +19,4 @@ export { codeBlock, TypeOn, Focus, Dim, ScrollTo, Callout, MorphCode } from "./c
 // Tex and Morph source digest: 82cc43b3b92c8eb9d089502ba5a76f27efab270c9cdeb72e2220cd2ae6393a81
 export { Morph } from "./morph/index.mjs";
 export { Tex, Write, TransformMatchingTex } from "./tex/model.mjs";
+export { MotionBlur } from "./blur.mjs";

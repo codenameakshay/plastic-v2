@@ -3020,8 +3020,8 @@ mod tests {
         std::fs::write(root.join("tools/code-render/package-lock.json"), "{}")?;
         std::fs::write(root.join("assets/fonts/InterVariable.woff2"), "test font")?;
         for file in [
-            "capture.mjs", "image-mips.mjs", "lint.mjs", "runtime/core.js", "runtime/r3f.jsx", "runtime/lottie.jsx", "runtime/p5.jsx",
-            "motion/index.jsx", "motion/scene.jsx", "motion/shapes.mjs", "motion/animations.mjs",
+            "capture.mjs", "image-mips.mjs", "user-fonts.mjs", "lint.mjs", "runtime/core.js", "runtime/r3f.jsx", "runtime/lottie.jsx", "runtime/p5.jsx",
+            "motion/index.jsx", "motion/blur.mjs", "motion/scene.jsx", "motion/shapes.mjs", "motion/animations.mjs",
             "motion/easing.mjs", "motion/timeline.mjs",
         ] {
             std::fs::write(root.join("tools/code-render").join(file), "test")?;
@@ -3480,8 +3480,8 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         std::fs::create_dir_all(root.join("tools/code-render/motion")).unwrap();
         std::fs::write(root.join("tools/format-ids.mjs"), "export {};\n").unwrap();
         for file in [
-            "capture.mjs", "image-mips.mjs", "lint.mjs", "runtime/core.js", "runtime/r3f.jsx", "runtime/lottie.jsx", "runtime/p5.jsx",
-            "motion/index.jsx", "motion/scene.jsx", "motion/shapes.mjs", "motion/animations.mjs",
+            "capture.mjs", "image-mips.mjs", "user-fonts.mjs", "lint.mjs", "runtime/core.js", "runtime/r3f.jsx", "runtime/lottie.jsx", "runtime/p5.jsx",
+            "motion/index.jsx", "motion/blur.mjs", "motion/scene.jsx", "motion/shapes.mjs", "motion/animations.mjs",
             "motion/easing.mjs", "motion/timeline.mjs",
         ] {
             std::fs::write(root.join("tools/code-render").join(file), "test").unwrap();
