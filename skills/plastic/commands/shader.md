@@ -2,6 +2,14 @@
 
 A `<shader>` replaces the composite below it on every frame within its placement. Put the shader on a video track above the footage it affects. Tracks above the shader draw over the result.
 
+## Solid colour card
+
+A shader that never reads `u_input` generates the whole frame, so it works as a full-frame colour card (for example a yellow card behind big words). `verify` counts such a card as covering the frame, at full amount with region `all`.
+
+```tsx
+<shader name="Yellow card" start={2} end={3} shaderComposition={{ source: 'void main() { fragColor = vec4(0.98, 0.99, 0.56, 1.0); }', amount: 1, region: "all" }} />
+```
+
 ## Shader composition
 
 This shader shifts the red and blue samples by a fraction of the frame width. Add it to a video track in the timeline TSX.

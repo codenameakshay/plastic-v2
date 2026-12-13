@@ -1079,7 +1079,20 @@ fn coverage<'a>(p: &'a Project, window: &DrawWindow<'_>, track: &str, t: Time, c
                 Coverage::Overlay
             } else { Coverage::None };
         }
-        Content::Shader(shader) => return if shader.amount > 0. { Coverage::Overlay } else { Coverage::None },
+        Content::Shader(shader) => {
+            // A full-strength shader that never reads the layers below generates the whole frame,
+            // like a solid colour card; one that reads `u_input` only filters what is beneath.
+            let fading = local.secs() < f64::from(shader.fade_in) || (window.item.end - t).secs() < f64::from(shader.fade_out);
+            return if shader.amount <= 0. {
+                Coverage::None
+            } else if shader.amount >= 1. && !fading && shader.region == plastic_core::model::ShaderRegion::All
+                && !shader.source.contains("u_input")
+            {
+                Coverage::Background
+            } else {
+                Coverage::Overlay
+            };
+        }
         Content::Text { text, .. } if text.trim().is_empty() => return Coverage::None,
         _ => {}
     }
@@ -1403,6 +1416,28 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
         let black: Vec<_> = findings.iter().filter(|f| f.message.starts_with("black from")).collect();
         assert_eq!(black.len(), 1, "an invisible track cannot fill a visible gap: {findings:?}");
+    }
+
+    #[test]
+    fn a_solid_shader_card_under_an_inset_is_not_black() {
+        let card = |source: &str| Content::Shader(Box::new(plastic_core::model::ShaderItem {
+            source: source.into(), params: Default::default(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: Default::default(),
+        }));
+        let mut inset = Look::default();
+        inset.transform = plastic_core::model::Transform { scale: 0.4, ..Default::default() };
+        let gaps = |source: &str| {
+            let dir = test_dir("shader-card");
+            let p = project(&dir, vec![
+                track("insets", TrackKind::Video, vec![item("inset", 1000, 2000, Content::Image { media: "still".into(), look: inset.clone() })]),
+                track("cards", TrackKind::Video, vec![item("card", 1000, 2000, card(source))]),
+                track("shots", TrackKind::Video, vec![item("a", 0, 1000, image("still")), item("b", 2000, 3000, image("still"))]),
+            ]);
+            let black: Vec<_> = lint(&p, &dir).into_iter().filter(|f| f.message.starts_with("black from")).collect();
+            std::fs::remove_dir_all(dir).unwrap();
+            black.len()
+        };
+        assert_eq!(gaps("void main() { fragColor = vec4(1.0, 1.0, 0.6, 1.0); }"), 0, "a solid card fills the frame");
+        assert_eq!(gaps("void main() { fragColor = texture(u_input, v_uv); }"), 1, "a filter shader covers nothing by itself");
     }
 
     #[test]
