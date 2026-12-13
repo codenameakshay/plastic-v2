@@ -1108,9 +1108,16 @@ fn download_with_audio_format(
 /// `https://prod-1.storage.jamendo.com/?trackid=1670486&format=mp32` -> `jamendo-1670486.mp3`.
 fn generic_name(url: &str, ext: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
     let (host_path, query) = rest.split_once('?').unwrap_or((rest, ""));
-    let (host, path) = host_path.split_once('/').unwrap_or((host_path, ""));
-    let labels: Vec<_> = host.split(['.', ':']).filter(|l| !l.is_empty()).collect();
+    let (authority, path) = host_path.split_once('/').unwrap_or((host_path, ""));
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if let Some(inner) = host_port.strip_prefix('[') {
+        inner.split_once(']').map_or(inner, |(h, _)| h)
+    } else {
+        host_port.split_once(':').map_or(host_port, |(h, _)| h)
+    };
+    let labels: Vec<_> = host.split('.').filter(|l| !l.is_empty()).collect();
     let site = labels.len().checked_sub(2).and_then(|i| labels.get(i)).or(labels.first()).copied().unwrap_or("download");
     let leaf = path.rsplit('/').find(|segment| !segment.is_empty());
     let ids = query.split('&').filter_map(|pair| pair.split_once('=').map(|(_, v)| v))
@@ -1118,7 +1125,13 @@ fn generic_name(url: &str, ext: &str) -> String {
     let parts: Vec<String> = std::iter::once(site).chain(leaf).chain(ids).map(|part| {
         part.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
     }).collect();
-    format!("{}.{ext}", parts.join("-"))
+    let mut stem = parts.join("-");
+    if stem.len() > 100 {
+        stem.truncate(100);
+    }
+    let stem = stem.trim_end_matches('-');
+    let stem = if stem.is_empty() { "download" } else { stem };
+    format!("{stem}.{ext}")
 }
 
 pub fn project_media(first: PathBuf, media: Option<&str>) -> Result<PathBuf> {
@@ -1385,6 +1398,24 @@ mod media_writer_tests {
     fn generic_links_get_readable_names() {
         assert_eq!(generic_name("https://prod-1.storage.jamendo.com/?trackid=1670486&format=mp32", "mp3"), "jamendo-1670486.mp3");
         assert_eq!(generic_name("https://cdn.example.org/media/clip%20one?x=a", "mp4"), "example-clip-20one.mp4");
+    }
+
+    #[test]
+    fn generic_name_strips_ports_userinfo_fragments_and_caps_length() {
+        assert_eq!(generic_name("https://media.example.com:8443/track", "mp3"), "example-track.mp3");
+        for (url, expected) in [
+            ("https://user:topsecret@example.com/clip", "example-clip.mp4"),
+            ("https://user:topsecret@localhost/clip", "localhost-clip.mp4"),
+        ] {
+            let auth = generic_name(url, "mp4");
+            assert_eq!(auth, expected);
+            assert!(!auth.contains("user") && !auth.contains("topsecret"));
+        }
+        assert_eq!(generic_name("https://prod-1.storage.jamendo.com/?trackid=1670486#play", "mp3"), "jamendo-1670486.mp3");
+        let long_url = format!("https://media.example.com/{}", "a".repeat(300));
+        let long_name = generic_name(&long_url, "mp3");
+        assert!(long_name.ends_with(".mp3"));
+        assert!(long_name.len() <= 110, "expected <= 110 bytes, got {}: {long_name}", long_name.len());
     }
 
     #[test]

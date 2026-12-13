@@ -213,13 +213,16 @@ pub fn grab(file: &Path, out: Option<PathBuf>, options: GrabOptions) -> Result<V
         PathBuf::from(format!("{stem}-{time}.{}", output.extension()))
     });
     let stdout = out == Path::new("-");
-    let parent = out
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
     let stage = if stdout {
         TempDir::new()?
     } else {
+        let parent = match out.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            Some(dir) => {
+                fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+                dir
+            }
+            None => Path::new("."),
+        };
         TempDir::new_in(parent)?
     };
     let staged = stage.0.join(format!("frames.{}", output.extension()));
@@ -442,15 +445,65 @@ fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     (a.dev(), a.ino()) == (b.dev(), b.ino())
 }
 
-fn inside_directory(path: &Path, root: &Path) -> bool {
-    let Ok(root) = root.metadata() else { return false };
-    path.ancestors().any(|dir| dir.metadata().is_ok_and(|m| same_file(&m, &root)))
+fn resolve_matte_parent(parent: &Path) -> Result<PathBuf> {
+    use std::io::ErrorKind;
+    use std::path::Component;
+
+    let abs = if parent.is_absolute() {
+        parent.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .context("resolve matte output directory")?
+            .join(parent)
+    };
+    let components: Vec<Component<'_>> = abs.components().collect();
+    let mut existing = PathBuf::new();
+    let mut suffix_start = components.len();
+    for (idx, component) in components.iter().enumerate() {
+        let mut candidate = existing.clone();
+        candidate.push(component.as_os_str());
+        match fs::metadata(&candidate) {
+            Ok(meta) => {
+                ensure!(meta.is_dir(), "matte output parent is not a directory: {}", candidate.display());
+                existing = candidate;
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                match fs::symlink_metadata(&candidate) {
+                    Ok(_) => bail!("matte output parent contains a broken symlink: {}", candidate.display()),
+                    Err(err) if err.kind() == ErrorKind::NotFound => {
+                        suffix_start = idx;
+                        break;
+                    }
+                    Err(err) => return Err(err).context("resolve matte output directory"),
+                }
+            }
+            Err(error) => return Err(error).context("resolve matte output directory"),
+        }
+    }
+    ensure!(!existing.as_os_str().is_empty(), "resolve matte output directory");
+    let mut resolved = existing.canonicalize().context("resolve matte output directory")?;
+    for component in components[suffix_start..].iter().copied() {
+        match component {
+            Component::Normal(part) => resolved.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => bail!("matte output directory must not use '..' after a missing folder"),
+            Component::RootDir | Component::Prefix(_) => bail!("invalid matte output directory"),
+        }
+    }
+    Ok(resolved)
 }
 
-pub(super) fn check_matte_output(out: &Path, source: Option<&Path>) -> Result<()> {
-    let dir = output_parent(out).canonicalize().context("resolve matte output directory")?;
+fn inside_directory(path: &Path, root: &Path) -> bool {
+    if let Ok(root_meta) = root.metadata() {
+        return path.ancestors().any(|dir| dir.metadata().is_ok_and(|m| same_file(&m, &root_meta)));
+    }
+    resolve_matte_parent(root).is_ok_and(|resolved_root| path.starts_with(resolved_root))
+}
+
+fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Path) -> Result<()> {
+    let dir = resolve_matte_parent(output_parent(out))?;
     ensure_outside_library(&dir)?;
-    ensure!(!inside_directory(&dir, &crate::library::library_root(None)),
+    ensure!(!inside_directory(&dir, plastic_library),
         "matte must not write delivery files inside the Plastic library");
     ensure!(!dir.ancestors().any(|p| ["image-mattes", "video-mattes", "matte-media"]
         .iter().any(|name| named_under(p, ".plastic", name))),
@@ -469,22 +522,36 @@ pub(super) fn check_matte_output(out: &Path, source: Option<&Path>) -> Result<()
     Ok(())
 }
 
-fn with_matte_output(
-    out: Option<PathBuf>, filename: &str, source: &Path,
+pub(super) fn check_matte_output(out: &Path, source: Option<&Path>) -> Result<()> {
+    check_matte_output_in(out, source, &crate::library::library_root(None))
+}
+
+fn with_matte_output_in(
+    out: Option<PathBuf>, filename: &str, source: &Path, plastic_library: &Path,
     render: impl FnOnce(PathBuf) -> Result<Value>,
 ) -> Result<Value> {
+    if let Some(path) = &out {
+        check_matte_output_in(path, Some(source), plastic_library)?;
+    }
     crate::agent_cli::with_output(out, filename, |out| {
-        check_matte_output(&out, Some(source))?;
+        check_matte_output_in(&out, Some(source), plastic_library)?;
         let parent = output_parent(&out).canonicalize()?;
         let stage = TempDir::new_in(&parent).context("stage matte output")?;
         let staged = stage.0.join(out.file_name().context("matte output needs a filename")?);
         let mut report = render(staged.clone())?;
-        check_matte_output(&out, Some(source))?;
+        check_matte_output_in(&out, Some(source), plastic_library)?;
         ensure!(parent == output_parent(&out).canonicalize()?, "matte output directory changed");
         fs::rename(staged, &out).context("publish matte output")?;
         report["out"] = json!(out);
         Ok(report)
     })
+}
+
+fn with_matte_output(
+    out: Option<PathBuf>, filename: &str, source: &Path,
+    render: impl FnOnce(PathBuf) -> Result<Value>,
+) -> Result<Value> {
+    with_matte_output_in(out, filename, source, &crate::library::library_root(None), render)
 }
 
 fn legacy_matte(mut args: crate::agent_cli::MatteArgs, source: &Path, cutout: bool) -> Result<Value> {
@@ -861,5 +928,93 @@ pub fn transcript_status(
         // Imported words may still be usable in the edit, but without a
         // recognition identity they can't attest to the current source.
         Ok(CachedLanguage::Stale) | Err(_) => json!({ "state": "missing", "language": null }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matte_output_rejects_protected_directories_without_creating_them() {
+        let temp = TempDir::new().unwrap();
+        let source = temp.0.join("source.png");
+        fs::write(&source, b"source").unwrap();
+
+        let plastic_lib = temp.0.join("plastic-library");
+        fs::create_dir_all(&plastic_lib).unwrap();
+        let lib_injected = plastic_lib.join("injected");
+        let err = with_matte_output_in(
+            Some(lib_injected.join("cutout.png")),
+            "cutout.png",
+            &source,
+            &plastic_lib,
+            |_| panic!("render must not run for Plastic library path"),
+        ).unwrap_err();
+        assert!(format!("{err:#}").contains("Plastic library"), "{err:#}");
+        assert!(!lib_injected.exists(), "must not create directory inside Plastic library");
+
+        let [ref_parent, ref_name] = plastic_core::format_ids::LIBRARY_DIR;
+        let ref_injected = temp.0.join(ref_parent).join(ref_name).join("injected");
+        let err = with_matte_output(
+            Some(ref_injected.join("cutout.png")),
+            "cutout.png",
+            &source,
+            |_| panic!("render must not run for reference editor library path"),
+        ).unwrap_err();
+        assert!(format!("{err:#}").contains("reference editor"), "{err:#}");
+        assert!(!ref_injected.exists(), "must not create directory inside reference editor library");
+
+        let cache_injected = temp.0.join("demo.plastic/.plastic/matte-media/injected");
+        let err = with_matte_output(
+            Some(cache_injected.join("cutout.png")),
+            "cutout.png",
+            &source,
+            |_| panic!("render must not run for matte cache path"),
+        ).unwrap_err();
+        assert!(format!("{err:#}").contains("cache file"), "{err:#}");
+        assert!(!cache_injected.exists(), "must not create directory inside matte cache");
+
+        let traversal = temp.0.join("missing/../cutout.png");
+        assert!(check_matte_output(&traversal, Some(&source)).is_err());
+    }
+
+    #[test]
+    fn matte_output_accepts_and_creates_safe_nested_path() {
+        let temp = TempDir::new().unwrap();
+        let source = temp.0.join("source.png");
+        fs::write(&source, b"source").unwrap();
+        let out = temp.0.join("new/sub/matte.mp4");
+
+        check_matte_output(&out, Some(&source)).unwrap();
+        assert!(!temp.0.join("new").exists(), "check_matte_output must not create directories");
+
+        let report = with_matte_output(Some(out.clone()), "matte.mp4", &source, |staged| {
+            fs::write(&staged, b"matte-bytes")?;
+            Ok(json!({ "ok": true }))
+        }).unwrap();
+        assert_eq!(report["out"], json!(out));
+        assert_eq!(fs::read(&out).unwrap(), b"matte-bytes");
+    }
+
+    #[test]
+    fn grab_creates_missing_parent_directories() {
+        let temp = TempDir::new().unwrap();
+        let clip = temp.0.join("clip.mp4");
+        media_tools::ffmpeg([
+            Path::new("-v"), Path::new("error"),
+            Path::new("-f"), Path::new("lavfi"),
+            Path::new("-i"), Path::new("color=c=red:s=64x64:r=10:d=1"),
+            Path::new("-c:v"), Path::new("libx264"),
+            Path::new("-pix_fmt"), Path::new("yuv420p"),
+            Path::new("-y"), &clip,
+        ]).unwrap();
+
+        let out = temp.0.join("new/sub/frame.png");
+        let report = grab(&clip, Some(out.clone()), GrabOptions::default()).unwrap();
+        assert_eq!(report["out"], json!(out));
+        assert_eq!(report["width"], 64);
+        assert_eq!(report["height"], 64);
+        assert!(fs::read(&out).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
     }
 }

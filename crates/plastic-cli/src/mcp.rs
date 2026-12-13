@@ -503,8 +503,15 @@ fn timeline_tool(project: &Path, args: &Value, apply: bool) -> Result<Vec<Value>
 /// Items with attributes Plastic keeps but cannot render, such as a misspelt `textShadow`. Export refuses them.
 fn unrendered(project: &Project) -> Vec<Value> {
     project.tracks.iter().flat_map(|track| &track.items).filter_map(|item| {
+        let behind = item.behind_subject();
+        let pending = item.unsupported.get("pending").and_then(Value::as_bool) == Some(true);
         let keys: Vec<_> = item.unsupported.keys()
-            .filter(|key| !item.inert_source_attribute(key) && key.as_str() != "captionComposition")
+            .filter(|key| {
+                key.as_str() != crate::joins::provenance::KEY
+                    && !item.inert_source_attribute(key)
+                    && !(behind && key.as_str() == "captionComposition")
+                    && !(pending && key.as_str() == "pending")
+            })
             .collect();
         (!keys.is_empty()).then(|| json!({ "item": item.id, "attributes": keys,
             "note": "kept but not rendered, and export refuses the item; check the spelling against `plastic docs source`" }))
@@ -816,6 +823,59 @@ mod tests {
         assert_eq!(report["unrendered"][0]["item"], "cap", "{report}");
         assert_eq!(report["unrendered"][0]["attributes"], json!(["textShadow"]), "{report}");
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn unrendered_matches_verify_for_pending_provenance_and_caption_composition() {
+        use plastic_core::model::{Canvas, Content, Item, Look, TextStyle, Track, TrackKind};
+        use plastic_core::time::Time;
+        use std::collections::BTreeMap;
+
+        let text_item = |id: &str, unsupported: [(&str, Value); 1]| Item {
+            id: id.into(),
+            name: id.into(),
+            start: Time::ZERO,
+            end: Time::from_millis(2000),
+            content: Content::Text {
+                text: "hi".into(),
+                style: TextStyle::default(),
+                look: Look::default(),
+            },
+            hidden: false,
+            z_index: 0.0,
+            unsupported: unsupported
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect::<BTreeMap<_, _>>(),
+        };
+        let project = Project {
+            id: "p".into(),
+            name: "p".into(),
+            canvas: Canvas { width: 1920, height: 1080, fps: 30, sample_rate: 48_000 },
+            media: BTreeMap::new(),
+            tracks: vec![Track {
+                id: "v1".into(),
+                name: "Titles".into(),
+                kind: TrackKind::Video,
+                visible: true,
+                muted: false,
+                locked: false,
+                solo: false,
+                unsupported: BTreeMap::new(),
+                items: vec![
+                    text_item("opening", [("pending", json!(true))]),
+                    text_item("trimmed", [(crate::joins::provenance::KEY, json!([]))]),
+                    text_item("valid-behind", [("captionComposition", json!({ "mode": "behind-subject" }))]),
+                    text_item("bad-behind", [("captionComposition", json!({ "mode": "behind" }))]),
+                ],
+            }],
+            markers: Vec::new(),
+            provenance: None,
+        };
+        let reported = unrendered(&project);
+        assert_eq!(reported.len(), 1, "{reported:?}");
+        assert_eq!(reported[0]["item"], "bad-behind");
+        assert_eq!(reported[0]["attributes"], json!(["captionComposition"]));
     }
 
     #[test]

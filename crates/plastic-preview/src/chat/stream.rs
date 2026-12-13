@@ -8,6 +8,7 @@ use super::{Provider, f2_questions::{Incoming, Question, RequestId}};
 pub(super) enum Event {
     Session(String),
     Text(String),
+    NewText(String),
     CodexText { id: String, text: String },
     CodexDelta { id: String, text: String },
     Question(Arc<Question>),
@@ -53,6 +54,8 @@ pub struct Stream {
     partial_text: BTreeMap<u64, String>,
     partial_tools: BTreeMap<u64, (Value, String)>,
     any_text: bool,
+    new_reply: bool,
+    last_result: Option<String>,
     tools: BTreeSet<String>,
     session: Option<String>,
     pub success: bool,
@@ -110,10 +113,20 @@ impl Stream {
         }
     }
 
-    fn text(&mut self, value: &Value) -> Option<Event> {
-        let text = value.as_str().filter(|s| !s.is_empty())?;
+    fn emit_text(&mut self, text: &str) -> Option<Event> {
+        if text.is_empty() {
+            return None;
+        }
         self.any_text = true;
-        Some(Event::Text(text.into()))
+        Some(if std::mem::take(&mut self.new_reply) {
+            Event::NewText(text.into())
+        } else {
+            Event::Text(text.into())
+        })
+    }
+
+    fn text(&mut self, value: &Value) -> Option<Event> {
+        self.emit_text(value.as_str()?)
     }
 
     fn session(&mut self, value: &Value) -> Option<Event> {
@@ -203,11 +216,7 @@ impl Stream {
         } else {
             text
         };
-        if suffix.is_empty() {
-            return None;
-        }
-        self.any_text = true;
-        Some(Event::Text(suffix.into()))
+        self.emit_text(suffix)
     }
 
     fn claude(&mut self, value: &Value) -> Vec<Event> {
@@ -215,21 +224,28 @@ impl Stream {
             Some("system") if value["subtype"] == "init" => {
                 self.session(&value["session_id"]).into_iter().collect()
             }
-            Some("stream_event") => self.claude_partial(&value["event"]).into_iter().collect(),
+            Some("stream_event") => {
+                self.last_result = None;
+                self.claude_partial(&value["event"]).into_iter().collect()
+            }
             Some("assistant") => {
-                let Some(blocks) = value["message"]["content"].as_array() else {
-                    return vec![];
-                };
+                self.last_result = None;
+                let blocks = value["message"]["content"].as_array();
                 if let Some(error) = value["error"].as_str() {
                     self.error = Some(
                         blocks
-                            .iter()
-                            .find_map(|block| block["text"].as_str())
+                            .into_iter()
+                            .flatten()
+                            .find_map(|block| block["text"].as_str().filter(|s| !s.is_empty()))
                             .unwrap_or(error)
                             .into(),
                     );
+                    self.success = false;
                     return vec![];
                 }
+                let Some(blocks) = blocks else {
+                    return vec![];
+                };
                 blocks
                     .iter()
                     .filter_map(|block| match block["type"].as_str() {
@@ -258,6 +274,8 @@ impl Stream {
                 .collect(),
             Some("result") => {
                 self.finished = true;
+                self.partial_text.clear();
+                self.partial_tools.clear();
                 let mut events: Vec<_> = self.session(&value["session_id"]).into_iter().collect();
                 if value["is_error"] == true
                     || value["subtype"].as_str().is_some_and(|s| s != "success")
@@ -271,12 +289,22 @@ impl Stream {
                         .or_else(|| self.error.take())
                         .or_else(|| value["subtype"].as_str().map(str::to_owned));
                     self.success = false;
+                    self.any_text = false;
+                    self.new_reply = true;
+                    self.last_result = None;
                     return events;
                 }
                 self.success = true;
-                if !self.any_text {
+                self.error = None;
+                let result_text = value["result"].as_str().filter(|s| !s.is_empty());
+                if !self.any_text
+                    && result_text.is_some_and(|text| self.last_result.as_deref() != Some(text))
+                {
                     events.extend(self.text(&value["result"]));
                 }
+                self.last_result = result_text.map(str::to_owned);
+                self.any_text = false;
+                self.new_reply = true;
                 events
             }
             _ => vec![],
@@ -548,5 +576,96 @@ mod tests {
                 Event::ToolFinished { id: "search".into() },
             ]
         );
+    }
+
+    #[test]
+    fn claude_multi_phase_turn_starts_new_reply_without_duplicating_text() {
+        let (stream, events) = record(
+            Provider::Claude,
+            r#"
+{"type":"system","subtype":"init","session_id":"bg-session"}
+{"type":"stream_event","event":{"type":"message_start"}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Waiting "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"on agent."}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting on agent."}]}}
+{"type":"result","subtype":"success","session_id":"bg-session","result":"Waiting on agent."}
+{"type":"stream_event","event":{"type":"message_start"}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Exported "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"reel."}}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Exported reel."}]}}
+{"type":"result","subtype":"success","session_id":"bg-session","result":"Exported reel."}
+{"type":"result","subtype":"success","session_id":"bg-session","result":"Exported reel."}
+"#,
+        );
+        assert_eq!(
+            events,
+            [
+                Event::Session("bg-session".into()),
+                Event::Text("Waiting ".into()),
+                Event::Text("on agent.".into()),
+                Event::NewText("Exported ".into()),
+                Event::Text("reel.".into()),
+            ]
+        );
+        assert!(stream.success);
+        assert_eq!(stream.error, None);
+    }
+
+    #[test]
+    fn claude_post_wakeup_result_only_reply_emits_new_text() {
+        let (stream, events) = record(
+            Provider::Claude,
+            r#"
+{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting on agent."}]}}
+{"type":"result","subtype":"success","result":"Waiting on agent."}
+{"type":"result","subtype":"success","result":"Background finished."}
+"#,
+        );
+        assert_eq!(
+            events,
+            [
+                Event::Text("Waiting on agent.".into()),
+                Event::NewText("Background finished.".into()),
+            ]
+        );
+        assert!(stream.success);
+        assert_eq!(stream.error, None);
+    }
+
+    #[test]
+    fn claude_post_wakeup_assistant_error_clears_success_and_records_error() {
+        let (stream, events) = record(
+            Provider::Claude,
+            r#"
+{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting on agent."}]}}
+{"type":"result","subtype":"success","result":"Waiting on agent."}
+{"type":"assistant","error":"rate_limit","message":{"content":[{"type":"text","text":"Rate limit reached"}]}}
+"#,
+        );
+        assert_eq!(events, [Event::Text("Waiting on agent.".into())]);
+        assert!(!stream.success);
+        assert_eq!(stream.error.as_deref(), Some("Rate limit reached"));
+    }
+
+    #[test]
+    fn claude_recovery_result_clears_stale_error_and_partials() {
+        let (stream, events) = record(
+            Provider::Claude,
+            r#"
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Draft"}}}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Temporary failure"]}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Draft recovered."}]}}
+{"type":"result","subtype":"success","result":"Draft recovered."}
+"#,
+        );
+        assert_eq!(
+            events,
+            [
+                Event::Text("Draft".into()),
+                Event::NewText("Draft recovered.".into()),
+            ]
+        );
+        assert!(stream.success);
+        assert_eq!(stream.error, None);
     }
 }

@@ -14,7 +14,7 @@ plastic sfx ./demo.plastic whoosh --at 3.5 --volume 60
 
 The default engine, `say`, uses macOS system voices. `voices` lists them; pass an installed name with `--voice` or omit it for the system default.
 
-`--engine elevenlabs` uses ElevenLabs. The key comes from `ELEVENLABS_API_KEY` or the Keychain item `elevenlabs-api-key`. `voices --engine elevenlabs` searches your voices first, then the shared library; `--search` matches names, descriptions and labels such as accent, age and tone. Each result has a `voice_id`, labels and a `preview_url`. Pass the `voice_id`, or part of one of your voice names, to `--voice`. Without `--voice`, it uses George.
+`--engine elevenlabs` uses ElevenLabs. The key comes from `ELEVENLABS_API_KEY` or the Keychain item `elevenlabs-api-key`. `voices --engine elevenlabs` searches your voices first, then the shared library; `--search` matches names, descriptions and labels such as accent, age and tone. Each result has a `voice_id`, labels and a `preview_url`. Pass the `voice_id`, or part of a voice name (matching your voices first, then the shared library), to `--voice`. Without `--voice`, it uses George.
 
 An ElevenLabs take gets its word timings from ElevenLabs' own alignment, so captions and `search` land on the exact syllables (the report says `"word_timing": "elevenlabs"`). Each take is set to about -20 LUFS on the timeline (`volume` in the report) without pushing a peak past -1 dBTP, so takes from different models sit at one level.
 

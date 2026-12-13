@@ -257,7 +257,7 @@ enum Cmd {
         /// A voice from `plastic voices` (default: the system voice, or George on ElevenLabs). ElevenLabs takes a voice_id or part of a name.
         #[arg(long)]
         voice: Option<String>,
-        /// Audio track id to place it on (created as "Narration" if missing).
+        /// Audio track id or name to place it on (created if missing; default: "Narration").
         #[arg(long)]
         track: Option<String>,
         #[arg(long)]
@@ -367,7 +367,7 @@ enum Cmd {
         #[arg(long, default_value_t = 25)]
         limit: usize,
     },
-    /// Search stock photos or videos (Pexels with a key, else Openverse) and return direct URLs with license and credit; add one with `plastic media add <project> <url>`.
+    /// Search stock photos, videos or CC audio (Pexels with a key, else Openverse) and return direct URLs with license and credit; add one with `plastic media add <project> <url>`.
     Stock(stock::Args),
     /// Change the frame shape (e.g. 9:16 for a vertical version); background clips are refilled to cover the frame.
     Reframe {
@@ -1668,18 +1668,24 @@ fn prepare_caption_mattes(p: &mut Project, project: &Path, preset: &str) -> Resu
     Ok((made, staged.publish(project)?))
 }
 
-/// `voice --track` takes a track id or an audio track's name; a name that matches nothing makes a new audio track.
-fn narration_track(p: &mut plastic_core::model::Project, wanted: String) -> Result<String> {
+/// `voice --track` takes an audio track id or name; a name that matches nothing makes a new audio track.
+fn narration_track(p: &mut plastic_core::model::Project, wanted: String, explicit: bool) -> Result<String> {
     use plastic_core::model::TrackKind;
     use plastic_core::ops::{Op, apply};
-    let existing = p.tracks.iter().find(|t| t.id == wanted)
+    let wanted = wanted.trim().to_owned();
+    ensure!(!wanted.is_empty(), "--track must not be empty");
+    let existing = p.tracks.iter().find(|t| t.kind == TrackKind::Audio && t.id == wanted)
         .or_else(|| p.tracks.iter().find(|t| t.kind == TrackKind::Audio && t.name.eq_ignore_ascii_case(&wanted)))
         .map(|t| t.id.clone());
     if let Some(id) = existing {
         return Ok(id);
     }
-    let base: String = wanted.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let base = if base.trim_matches('-').is_empty() { "narration".to_owned() } else { base };
+    if explicit && p.tracks.iter().any(|t| t.id == wanted && t.kind != TrackKind::Audio) {
+        bail!("track {wanted} is not an audio track");
+    }
+    let raw: String = wanted.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let trimmed = raw.trim_matches('-');
+    let base = if trimmed.is_empty() { "narration".to_owned() } else { trimmed.to_owned() };
     let id = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
         .find(|id| p.tracks.iter().all(|t| &t.id != id)).unwrap_or(base);
     apply(p, &Op::AddTrack { id: id.clone(), name: wanted, kind: TrackKind::Audio, index: usize::MAX })?;
@@ -1689,13 +1695,33 @@ fn narration_track(p: &mut plastic_core::model::Project, wanted: String) -> Resu
 /// The integrated level each ElevenLabs narration take is set to on the timeline.
 const NARRATION_LUFS: f64 = -20.0;
 
+fn narration_volume(level: &plastic_media::loudness::Loudness, mono: bool) -> u16 {
+    if !level.integrated_lufs.is_finite()
+        || !level.true_peak_dbtp.is_finite()
+        || !level.max_volume_db.is_finite()
+        || level.integrated_lufs <= -69.9
+    {
+        return 100;
+    }
+    let timeline_lufs = if mono { level.integrated_lufs + 10.0 * 2.0_f64.log10() } else { level.integrated_lufs };
+    let target_vol = (100.0 * 10f64.powf((NARRATION_LUFS - timeline_lufs) / 20.0)).round();
+    let ceiling_vol = (100.0 * 10f64.powf((-1.0 - level.true_peak_dbtp) / 20.0)).floor();
+    target_vol.min(ceiling_vol).clamp(25.0, 200.0) as u16
+}
+
 fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Option<String>, captions: bool, engine: &VoiceEngineArgs) -> Result<serde_json::Value> {
     use plastic_core::model::*;
     use plastic_core::ops::{Op, add_media, apply};
     if text.trim().is_empty() {
         bail!("nothing to say");
     }
+    ensure!(at.is_finite() && at >= 0.0, "--at must be finite and nonnegative");
     let (mut p, rev) = Project::load_revision(project)?;
+    let (wanted_track, explicit_track) = match track {
+        Some(track) => (track, true),
+        None => ("Narration".into(), false),
+    };
+    let track = narration_track(&mut p, wanted_track, explicit_track)?;
     let transcript_snapshot = plastic_core::history::read_sidecar(project, "transcript.json")?;
     let dir = project.join("media");
     let n = (1..).find(|n| !p.media.contains_key(&format!("voice-{n}"))).unwrap_or(1);
@@ -1723,12 +1749,9 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     let duration = secs_to_time(plastic_media::probe::probe(&generated)?.duration);
     // ElevenLabs models deliver at levels several dB apart; bring each take to one narration level.
     let aligned_used = aligned.is_some();
-    let gain = if aligned_used {
+    let gain = if engine.engine == VoiceEngine::Elevenlabs {
         let level = plastic_media::loudness::loudness(&generated, None)?;
-        // Raise toward the narration level, but never push a peak above -1 dBTP.
-        let boost = (NARRATION_LUFS - level.integrated_lufs).min(-1.0 - level.true_peak_dbtp);
-        let volume = if boost.is_finite() { 100.0 * 10f64.powf(boost / 20.0) } else { 100.0 };
-        Gain { volume: volume.round().clamp(25.0, 200.0) as u16, ..Gain::UNITY }
+        Gain { volume: narration_volume(&level, true), ..Gain::UNITY }
     } else {
         Gain::UNITY
     };
@@ -1741,9 +1764,9 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
         }
         Ok(file)
     })?;
+    let files = PendingFiles(vec![file.clone()]);
     let rel = file.strip_prefix(project)?.to_path_buf();
     add_media(&mut p, &id, Media { name: file.file_name().unwrap_or_default().to_string_lossy().into_owned(), path: rel, kind: MediaKind::Audio { duration } })?;
-    let track = narration_track(&mut p, track.unwrap_or_else(|| "Narration".into()))?;
     let start = secs_to_time(at);
     let item = Item {
         id: id.clone(),
@@ -1798,8 +1821,11 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
             lines += 1;
         }
     }
-    plastic_core::history::save_with_history_and_sidecar_if_revision(
-        &p, project, &format!("voice {id}"), &rev, "transcript.json", &transcript, transcript_snapshot.as_deref(),
+    keep_pending_after_commit(
+        files,
+        plastic_core::history::save_with_history_and_sidecar_if_revision(
+            &p, project, &format!("voice {id}"), &rev, "transcript.json", &transcript, transcript_snapshot.as_deref(),
+        ),
     ).context("save voice project and transcript")?;
     Ok(json!({ "media": id, "seconds": duration.secs(), "caption_lines": lines, "volume": gain.volume,
         "word_timing": if aligned_used { "elevenlabs" } else { "whisper" } }))
@@ -4153,13 +4179,65 @@ mod tests {
 
     #[test]
     fn voice_track_accepts_a_name_and_creates_a_missing_one() {
+        use plastic_core::model::TrackKind;
+        use plastic_core::ops::{Op, apply};
         let mut p = Project { id: "p".into(), name: "p".into(),
             canvas: Canvas { width: 16, height: 16, fps: 30, sample_rate: 48_000 },
             media: BTreeMap::new(), tracks: vec![], provenance: None, markers: Default::default(), };
-        assert_eq!(narration_track(&mut p, "Narration".into()).unwrap(), "narration");
-        assert_eq!(narration_track(&mut p, "narration".into()).unwrap(), "narration");
-        assert_eq!(narration_track(&mut p, "Hook VO".into()).unwrap(), "hook-vo");
-        assert_eq!(p.tracks.len(), 2);
+        assert_eq!(narration_track(&mut p, "Narration".into(), false).unwrap(), "narration");
+        assert_eq!(narration_track(&mut p, "narration".into(), true).unwrap(), "narration");
+        assert_eq!(narration_track(&mut p, " Hook VO ".into(), true).unwrap(), "hook-vo");
+        assert_eq!(p.tracks.iter().find(|t| t.id == "hook-vo").unwrap().name, "Hook VO");
+        assert_eq!(narration_track(&mut p, "(Lead VO!)".into(), true).unwrap(), "lead-vo");
+        assert_eq!(p.tracks.len(), 3);
+
+        apply(&mut p, &Op::AddTrack { id: "video-1".into(), name: "Video".into(), kind: TrackKind::Video, index: 0 }).unwrap();
+        apply(&mut p, &Op::AddTrack { id: "hook".into(), name: "Hook Video".into(), kind: TrackKind::Video, index: 0 }).unwrap();
+        apply(&mut p, &Op::AddTrack { id: "hook-audio".into(), name: "Hook".into(), kind: TrackKind::Audio, index: usize::MAX }).unwrap();
+
+        assert_eq!(narration_track(&mut p, "hook".into(), true).unwrap(), "hook-audio");
+        assert!(narration_track(&mut p, "video-1".into(), true).is_err());
+        assert!(narration_track(&mut p, "   ".into(), true).is_err());
+
+        let dir = test_dir("voice-precheck");
+        p.save(&dir).unwrap();
+        let el = VoiceEngineArgs { engine: VoiceEngine::Elevenlabs, model: None, speed: None, stability: None, style: None };
+        for (at, track, expected) in [
+            (-1.0, None, "--at must be finite and nonnegative"),
+            (f64::NAN, None, "--at must be finite and nonnegative"),
+            (0.0, Some("video-1"), "is not an audio track"),
+            (0.0, Some("   "), "--track must not be empty"),
+        ] {
+            let err = voice_cmd(&dir, "hi", at, None, track.map(str::to_owned), false, &el).unwrap_err().to_string();
+            assert!(err.contains(expected), "expected {expected:?}, got {err:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn narration_volume_accounts_for_mono_headroom_and_invalid_readings() {
+        use plastic_media::loudness::Loudness;
+        let reading = |integrated_lufs, true_peak_dbtp, max_volume_db| Loudness {
+            integrated_lufs,
+            true_peak_dbtp,
+            range_lu: 0.0,
+            mean_volume_db: integrated_lufs,
+            max_volume_db,
+        };
+        assert_eq!(narration_volume(&reading(-23.0103, -6.0, -6.0), true), 100);
+        assert_eq!(narration_volume(&reading(-20.0, -6.0, -6.0), true), 71);
+        assert_eq!(narration_volume(&reading(-70.0, f64::NEG_INFINITY, f64::NEG_INFINITY), true), 100);
+        assert_eq!(narration_volume(&reading(-70.0, -6.0, -6.0), true), 100);
+        assert_eq!(narration_volume(&reading(f64::NAN, -6.0, -6.0), true), 100);
+        assert_eq!(narration_volume(&reading(-23.0, f64::NAN, -6.0), true), 100);
+
+        let peak_limited = narration_volume(&reading(-30.0, -4.0, -4.0), true);
+        assert_eq!(peak_limited, 141);
+        assert!(-4.0 + 20.0 * (f64::from(peak_limited) / 100.0).log10() <= -1.0);
+
+        let tight_peak = narration_volume(&reading(-30.0, -4.02, -4.02), true);
+        assert_eq!(tight_peak, 141);
+        assert!(-4.02 + 20.0 * (f64::from(tight_peak) / 100.0).log10() <= -1.0);
     }
 
     #[test]

@@ -12,7 +12,7 @@ plastic media add ./demo.plastic "https://images.pexels.com/photos/1/pexels-phot
 
 `--audio` searches Openverse for CC-licensed music (mostly Jamendo) and sound effects (mostly Freesound) with no key. `--category music` keeps only music; search effects such as "whoosh" or "hit" without a category. Audio results give `seconds`, `format`, `license` and `credit`. Use a music bed under narration and duck it under the voice with [audio duck](audio.md) instead of lowering the whole bed; put short whooshes or hits on cuts.
 
-Each result has a direct `url`, its size, `license`, `page` and a ready `credit` line. `--sheet` writes a contact sheet with 4 thumbnails per row in result order, so result 6 is row 2, column 2. Over MCP, `search_stock_images` returns the sheet as an image. Look at it before you choose.
+Each photo or video result has a direct `url`, its size, `license`, `page` and a ready `credit` line; audio results give `seconds` instead of a size or sheet. `--sheet` writes a contact sheet with 4 thumbnails per row in result order, so result 6 is row 2, column 2. Over MCP, `search_stock_images` returns the sheet as an image for photos and video. Look at it before you choose.
 
 Add a pick to the project with the media add command shown above or MCP `download_media`, then place it like any other still or clip. A still fills a 9:16 frame when placed full-frame; give it slow movement with transform keyframes so it does not sit dead. Keep the credits in the post description or an end card.
 

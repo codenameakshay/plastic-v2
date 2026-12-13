@@ -527,24 +527,41 @@ fn invoke(
     let mut limited = false;
     let mut thread_id = None;
     #[derive(serde::Deserialize)]
-    struct Event<'a> {
+    struct Event {
         #[serde(rename = "type")]
-        kind: &'a str,
-        thread_id: Option<&'a str>,
+        kind: String,
+        thread_id: Option<String>,
+        message: Option<Value>,
+        error: Option<Value>,
     }
     for line in BufReader::new(File::open(&log)?.take(EVENT_LIMIT + 1)).split(b'\n') {
         let line = line?;
-        limited |= String::from_utf8_lossy(&line).to_ascii_lowercase().contains("usage limit");
         let Ok(event) = serde_json::from_slice::<Event>(&line) else {
+            limited |= String::from_utf8_lossy(&line)
+                .to_ascii_lowercase()
+                .contains("usage limit");
             continue;
         };
-        match event.kind {
-            "thread.started" => thread_id = event.thread_id.map(str::to_owned),
+        match event.kind.as_str() {
+            "thread.started" => thread_id = event.thread_id,
             "turn.completed" => {
                 completed = true;
             }
-            "turn.started" | "turn.failed" | "error" => {
+            "turn.started" => {
                 completed = false;
+            }
+            "turn.failed" | "error" => {
+                completed = false;
+                let message = event.message.as_ref().and_then(Value::as_str);
+                let error = event.error.as_ref().and_then(|value| {
+                    value
+                        .as_str()
+                        .or_else(|| value.get("message").and_then(Value::as_str))
+                });
+                limited |= [message, error]
+                    .into_iter()
+                    .flatten()
+                    .any(|text| text.to_ascii_lowercase().contains("usage limit"));
             }
             _ => {}
         }
@@ -677,25 +694,54 @@ fn stop_group(group: i32) {
     unsafe { killpg(group, 9) };
 }
 
+const MAX_PNG_BYTES: usize = 64 * 1024 * 1024;
+
+fn verify_png_file(path: &Path) -> Result<(u32, u32)> {
+    let meta = fs::symlink_metadata(path).context("Codex did not write generated.png")?;
+    ensure!(
+        meta.is_file() && meta.nlink() == 1 && meta.len() <= MAX_PNG_BYTES as u64,
+        "Codex output must be a regular PNG with one link and at most 64 MiB"
+    );
+    let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?))
+        .read_info()
+        .context("decode generated PNG")?;
+    let info = decoder.info();
+    let (width, height) = (info.width, info.height);
+    ensure!(
+        info.animation_control.is_none(),
+        "generated PNG must be a still image"
+    );
+    let size = decoder
+        .output_buffer_size()
+        .filter(|&n| n <= MAX_PNG_BYTES)
+        .context("generated PNG exceeds the decode limit")?;
+    decoder
+        .next_frame(&mut vec![0; size])
+        .context("decode generated PNG pixels")?;
+    decoder.finish().context("read generated PNG end")?;
+    Ok((width, height))
+}
+
 /// Image models sometimes return another shape (887x1774 for 9:16). Center-crop such a PNG to the
 /// requested aspect in `scratch`; a PNG within a pixel of it, or of the other orientation, is returned unchanged.
 fn fit_aspect(path: &Path, Aspect(w, h): Aspect, scratch: &Path) -> Result<PathBuf> {
-    let mut decoder = png::Decoder::new(BufReader::new(File::open(path).context("open generated PNG")?));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA);
-    let mut reader = decoder.read_info().context("decode generated PNG")?;
-    let (width, height) = (reader.info().width, reader.info().height);
+    let (width, height) = verify_png_file(path)?;
     let off = (i64::from(width) * i64::from(h) - i64::from(height) * i64::from(w)).unsigned_abs();
     // A flipped orientation would lose most of the picture, so check_image rejects it instead.
     let flipped = (i64::from(width) - i64::from(height)).signum() * (i64::from(w) - i64::from(h)).signum() < 0;
     if width == 0 || height == 0 || flipped || off <= u64::from(w.max(h)) {
         return Ok(path.to_path_buf());
     }
-    let size = reader.output_buffer_size().filter(|&n| n <= 256 * 1024 * 1024).context("generated PNG exceeds the decode limit")?;
+    let mut decoder = png::Decoder::new(BufReader::new(File::open(path).context("open generated PNG")?));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().context("decode generated PNG")?;
+    let size = reader.output_buffer_size().filter(|&n| n <= MAX_PNG_BYTES).context("generated PNG exceeds the decode limit")?;
     let mut pixels = vec![0; size];
     let frame = reader.next_frame(&mut pixels).context("decode generated PNG pixels")?;
+    reader.finish().context("read generated PNG end")?;
     let rgba: Vec<u8> = match frame.color_type {
         png::ColorType::Rgba => pixels[..frame.buffer_size()].to_vec(),
-        png::ColorType::GrayscaleAlpha => pixels[..frame.buffer_size()].chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::GrayscaleAlpha => pixels[..frame.buffer_size()].as_chunks::<2>().0.iter().flat_map(|&p| [p[0], p[0], p[0], p[1]]).collect(),
         other => anyhow::bail!("generated PNG has unexpected colour type {other:?}"),
     };
     let (cw, ch) = if u64::from(width) * u64::from(h) > u64::from(height) * u64::from(w) {
@@ -715,16 +761,7 @@ fn fit_aspect(path: &Path, Aspect(w, h): Aspect, scratch: &Path) -> Result<PathB
 }
 
 fn check_image(path: &Path, Aspect(w, h): Aspect) -> Result<(u32, u32)> {
-    let meta = fs::symlink_metadata(path).context("Codex did not write generated.png")?;
-    ensure!(
-        meta.is_file() && meta.nlink() == 1 && meta.len() <= 64 * 1024 * 1024,
-        "Codex output must be a regular PNG with one link and at most 64 MiB"
-    );
-    let mut decoder = png::Decoder::new(BufReader::new(File::open(path)?))
-        .read_info()
-        .context("decode generated PNG")?;
-    let info = decoder.info();
-    let (width, height) = (info.width, info.height);
+    let (width, height) = verify_png_file(path)?;
     ensure!(
         width > 0
             && height > 0
@@ -732,18 +769,6 @@ fn check_image(path: &Path, Aspect(w, h): Aspect) -> Result<(u32, u32)> {
             && (i64::from(width) * i64::from(h) - i64::from(height) * i64::from(w)).unsigned_abs() <= u64::from(w.max(h)),
         "generated image is {width}x{height}; expected aspect {w}:{h}"
     );
-    ensure!(
-        info.animation_control.is_none(),
-        "generated PNG must be a still image"
-    );
-    let size = decoder
-        .output_buffer_size()
-        .filter(|&n| n <= 64 * 1024 * 1024)
-        .context("generated PNG exceeds the decode limit")?;
-    decoder
-        .next_frame(&mut vec![0; size])
-        .context("decode generated PNG pixels")?;
-    decoder.finish().context("read generated PNG end")?;
     let probe = plastic_media::probe::probe(path)?
         .video
         .context("generated PNG has no raster stream")?;
@@ -989,6 +1014,81 @@ printf '%s\n' '{"type":"turn.completed"}'
         png.truncate(png.len() - 4);
         fs::write(&path, png).unwrap();
         assert!(check_image(&path, Aspect(1, 1)).is_err());
+    }
+
+    #[test]
+    fn fit_aspect_rejects_symlinks_hardlinks_and_truncated_pngs_before_cropping() {
+        let tmp = TempDir::new().unwrap();
+        let valid_scratch = tmp.0.join("valid");
+        let rejected_scratch = tmp.0.join("rejected");
+        fs::create_dir(&valid_scratch).unwrap();
+        fs::create_dir(&rejected_scratch).unwrap();
+
+        let target = tmp.0.join("target.png");
+        crate::write_png(&target, 12, 16, &vec![128; 12 * 16 * 4]).unwrap();
+        let cropped = fit_aspect(&target, Aspect(9, 16), &valid_scratch).unwrap();
+        assert_eq!(check_image(&cropped, Aspect(9, 16)).unwrap(), (9, 16));
+
+        let symlink = tmp.0.join("symlink.png");
+        std::os::unix::fs::symlink(&target, &symlink).unwrap();
+        let err = fit_aspect(&symlink, Aspect(9, 16), &rejected_scratch).unwrap_err();
+        assert!(format!("{err:#}").contains("regular PNG with one link"), "{err:#}");
+        assert!(!rejected_scratch.join("fitted.png").exists());
+
+        let hardlink = tmp.0.join("hardlink.png");
+        fs::hard_link(&target, &hardlink).unwrap();
+        let err = fit_aspect(&hardlink, Aspect(9, 16), &rejected_scratch).unwrap_err();
+        assert!(format!("{err:#}").contains("regular PNG with one link"), "{err:#}");
+        assert!(!rejected_scratch.join("fitted.png").exists());
+
+        let truncated = tmp.0.join("truncated.png");
+        crate::write_png(&truncated, 12, 16, &vec![128; 12 * 16 * 4]).unwrap();
+        let mut bytes = fs::read(&truncated).unwrap();
+        bytes.truncate(bytes.len() - 4);
+        fs::write(&truncated, bytes).unwrap();
+        let err = fit_aspect(&truncated, Aspect(9, 16), &rejected_scratch).unwrap_err();
+        assert!(format!("{err:#}").contains("read generated PNG end"), "{err:#}");
+        assert!(!rejected_scratch.join("fitted.png").exists());
+    }
+
+    #[test]
+    fn usage_limit_detection_ignores_non_error_events() {
+        let tmp = TempDir::new().unwrap();
+        let cases = [
+            (
+                r#"
+printf '%s\n' \
+  '{"type":"thread.started","thread_id":"fixture"}' \
+  '{"type":"turn.started"}' \
+  '{"type":"item.completed","item":{"id":"msg-1","type":"agent_message","text":"The sign reads usage limit"}}' \
+  '{"type":"turn.failed","error":{"message":"fixture private text"}}'
+exit 5
+"#,
+                "check the ChatGPT login",
+                "reached its usage limit",
+            ),
+            (
+                r#"
+printf '%s\n' '{"type":"error","message":"You hit your \"usage limit\""}'
+exit 1
+"#,
+                "reached its usage limit",
+                "check the ChatGPT login",
+            ),
+        ];
+        for (i, (body, want, forbid)) in cases.into_iter().enumerate() {
+            let root = tmp.0.join(i.to_string());
+            fs::create_dir(&root).unwrap();
+            let args = fixture(&root);
+            let command = fake(&root, &args, 2, body);
+            let dir = args.project.clone();
+            let error = format!("{:#}", generate(args, command, Duration::from_secs(30)).unwrap_err());
+            assert!(error.contains(want), "{error}");
+            assert!(!error.contains(forbid), "{error}");
+            assert!(!error.contains("fixture private text"), "{error}");
+            let project = Project::load(&dir).unwrap();
+            assert!(project.media.is_empty() && project.tracks.iter().all(|t| t.items.is_empty()));
+        }
     }
 
     #[test]

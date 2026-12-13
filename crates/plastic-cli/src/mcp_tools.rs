@@ -392,7 +392,7 @@ pub fn list() -> Vec<Value> {
             "Narrate text, register the generated audio and place it on the timeline. engine say uses a macOS system voice; engine elevenlabs uses a natural ElevenLabs voice (pick one with search_voices engine elevenlabs). Prefer elevenlabs for voiceovers people will hear.",
             json!({
                 "text": string("What to say."), "voice": string("say: exact system voice name. elevenlabs: voice_id or part of a voice name."), "start": number("Timeline second, default 0."),
-                "track": string("Audio track id; if omitted, use a Narration track."), "captions": boolean("Add word-timed captions."),
+                "track": string("Audio track id or name; if omitted, use a Narration track."), "captions": boolean("Add word-timed captions."),
                 "engine": { "type": "string", "enum": ["say", "elevenlabs"], "description": "Default say." },
                 "model": string("ElevenLabs model: eleven_multilingual_v2 (default), eleven_v3 (expressive, reads tags like [excited] or [laughs]), eleven_flash_v2_5."),
                 "speed": number("ElevenLabs speed, 0.7 to 1.2."), "stability": number("ElevenLabs stability 0 to 1; lower is more expressive."),
@@ -1310,7 +1310,7 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
             let limit = a.positive("limit")?.unwrap_or(25);
             let mut report = run(Cmd::Voices { search, language, engine: voice_engine(&a)?, limit })?;
             report["voices"].as_array_mut().context("voice listing")?
-                .truncate(a.positive("limit")?.unwrap_or(25));
+                .truncate(limit);
             return Ok(mcp::text(&report));
         }
         "generate_music" => Cmd::Music {

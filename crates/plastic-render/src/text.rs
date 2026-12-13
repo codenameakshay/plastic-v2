@@ -311,12 +311,12 @@ impl TextPainter {
             "serif" => "Georgia",
             _ => first,
         };
-        let installed = self
-            .font_system
+        self.font_system
             .db()
             .faces()
-            .any(|face| face.families.iter().any(|(name, _)| name.eq_ignore_ascii_case(mapped)));
-        if installed { mapped.to_string() } else { "Inter".to_string() }
+            .flat_map(|face| &face.families)
+            .find_map(|(name, _)| name.eq_ignore_ascii_case(mapped).then(|| name.clone()))
+            .unwrap_or_else(|| "Inter".to_string())
     }
 
     fn shape_line(&mut self, line: &str, face: &Face, size: Size) -> Buffer {
@@ -572,6 +572,39 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn case_insensitive_helvetica_neue_resolves_to_canonical_face() {
+        let mut painter = TextPainter::new();
+        let installed = painter
+            .font_system
+            .db()
+            .faces()
+            .any(|face| face.families.iter().any(|(name, _)| name == "Helvetica Neue"));
+        let expected = if installed { "Helvetica Neue" } else { "Inter" };
+        assert_eq!(painter.resolve_family("helvetica neue"), expected);
+        assert_eq!(painter.resolve_family("'HELVETICA NEUE', sans-serif"), expected);
+
+        if installed {
+            let face = Face {
+                family: painter.resolve_family("helvetica neue"),
+                weight: 400,
+                italic: false,
+                ls_em: 0.0,
+            };
+            let buffer = painter.shape_line("Hello", &face, Size { f: 48.0, lh: 56.0, ls: 0.0 });
+            let run = buffer.layout_runs().next().unwrap();
+            assert!(!run.glyphs.is_empty());
+            for glyph in run.glyphs {
+                let info = painter.font_system.db().face(glyph.font_id).unwrap();
+                assert!(
+                    info.families.iter().any(|(name, _)| name == "Helvetica Neue"),
+                    "expected Helvetica Neue face, got {:?}",
+                    info.families,
+                );
+            }
+        }
+    }
 
     #[test]
     fn bundled_static_inter_faces_register_the_inter_family() {

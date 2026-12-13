@@ -1032,8 +1032,9 @@ pub fn grab(file: &Path, at: f64, out: &Path, width: u32) -> Result<()> {
     let result = (|| {
         let mut args: Vec<std::ffi::OsString> = vec!["-v".into(), "error".into()];
         // Input seeking skips a still image's only frame, even at 0 s.
-        if at > 0.0 {
-            args.extend(["-ss".into(), format!("{at:.3}").into()]);
+        let seek = format!("{:.3}", at.abs());
+        if seek != "0.000" {
+            args.extend(["-ss".into(), seek.into()]);
         }
         args.extend(["-i".into(), file.into(), "-an".into(), "-frames:v".into(), "1".into()]);
         if width > 0 {
@@ -1226,6 +1227,40 @@ mod tests {
     fn simultaneous_writes_to_same_output_use_distinct_partials() {
         let out = Path::new("/tmp/frame.png");
         assert_ne!(partial_sibling(out, "png"), partial_sibling(out, "png"));
+    }
+
+    #[test]
+    fn grabs_still_png_at_zero_and_sub_millisecond() {
+        let temp = crate::TempDir::new().unwrap();
+        let photo = temp.0.join("photo.png");
+        crate::write_png(&photo, 32, 48, &[200u8; 32 * 48 * 4]).unwrap();
+        let at_zero = temp.0.join("zero.png");
+        grab(&photo, 0.0, &at_zero, 0).unwrap();
+        assert!(fs::metadata(&at_zero).unwrap().len() > 0);
+        assert_eq!(dims(&at_zero), (32, 48));
+        let at_sub_ms = temp.0.join("sub-ms.png");
+        grab(&photo, 0.0001, &at_sub_ms, 0).unwrap();
+        assert!(fs::metadata(&at_sub_ms).unwrap().len() > 0);
+        assert_eq!(dims(&at_sub_ms), (32, 48));
+    }
+
+    #[test]
+    fn grabs_first_frame_of_video_at_zero() {
+        let temp = crate::TempDir::new().unwrap();
+        let clip = temp.0.join("testsrc.mp4");
+        ffmpeg([
+            Path::new("-v"), Path::new("error"),
+            Path::new("-f"), Path::new("lavfi"),
+            Path::new("-i"), Path::new("testsrc=duration=1:size=64x64:rate=10"),
+            Path::new("-c:v"), Path::new("libx264"),
+            Path::new("-pix_fmt"), Path::new("yuv420p"),
+            Path::new("-y"), &clip,
+        ]).unwrap();
+        let out = temp.0.join("first.png");
+        grab(&clip, 0.0, &out, 0).unwrap();
+        let bytes = fs::read(&out).unwrap();
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert_eq!(dims(&out), (64, 64));
     }
 }
 

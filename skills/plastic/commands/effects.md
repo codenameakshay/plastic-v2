@@ -51,7 +51,7 @@ Over MCP, `set_effects` takes the same object as `effects`.
 
 ## Defocus and rack focus
 
-`gaussianBlur` softens a video, image, text or graphic item by a radius in design pixels, and it can be keyframed. Pulling it from a large radius to 0 reads as a rack focus into the shot; a steady radius gives an out-of-focus background behind sharp text.
+`gaussianBlur` softens a video or image item by a radius in design pixels (up to 50), and it can be keyframed. Pulling it from a large radius to 0 reads as a rack focus into the shot; a steady radius gives an out-of-focus background behind sharp text.
 
 ```tsx
 <image id="rack" src="./a.png" start={0} end={1} gaussianBlur={0}
@@ -60,12 +60,12 @@ Over MCP, `set_effects` takes the same object as `effects`.
 
 ## Whip-pan between two shots
 
-A whip-pan is a hard cut hidden inside a streak. Keyframe `directionalBlur` and `x` on both sides of the cut: the outgoing shot streaks and slides out over its last 0.15 s, and the incoming shot arrives streaked and settles over its first 0.15 s. Scale both to 1.4 times the scale that makes each picture cover the frame (1.4 itself for a 9:16 picture; an explicit scale of 1 only fits the picture inside the frame), so a 150 design-pixel slide never shows the frame edge. Keyframe times are item seconds. Put a short whoosh centred on the cut (`plastic stock "whoosh" --audio`).
+A whip-pan is a hard cut hidden inside a streak. Keyframe `directionalBlur` and `x` on both sides of the cut: the outgoing shot streaks and slides out over its last 0.15 s, and the incoming shot arrives streaked and settles over its first 0.15 s. Scale both to 1.6 times the scale that makes each picture cover the frame (1.6 itself for a 9:16 picture; an explicit scale of 1 only fits the picture inside the frame), so a 150 design-pixel slide never shows the frame edge. Keyframe times are item seconds. Put a short whoosh centred on the cut (`plastic stock "whoosh" --audio`).
 
 ```tsx
-<image id="out" src="./a.png" start={0} end={1} transform={{scale:1.4}} directionalBlur={{amount:0,angle:0}}
+<image id="out" src="./a.png" start={0} end={1} transform={{scale:1.6}} directionalBlur={{amount:0,angle:0}}
 	keyframeTracks={[{property:"x",keyframes:[{time:0.85,value:0},{time:1,value:-150}]},{property:"directionalBlur",keyframes:[{time:0.85,value:0},{time:1,value:240}]}]} />
-<image id="in" src="./b.png" start={1} end={2} transform={{scale:1.4}} directionalBlur={{amount:0,angle:0}}
+<image id="in" src="./b.png" start={1} end={2} transform={{scale:1.6}} directionalBlur={{amount:0,angle:0}}
 	keyframeTracks={[{property:"x",keyframes:[{time:0,value:150},{time:0.15,value:0}]},{property:"directionalBlur",keyframes:[{time:0,value:240},{time:0.15,value:0}]}]} />
 ```
 

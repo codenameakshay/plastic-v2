@@ -88,7 +88,7 @@ Use `jumpcut --fillers`, `jumpcut --retakes`, or MCP `remove_words` to remove sp
 - [Voice and sound](commands/voice.md) covers narration (macOS voices, or natural ElevenLabs voices with `--engine elevenlabs`) and local music and sound effect presets. They place audio on the timeline. Check the result against the existing speech level.
 - If peaks prevent louder speech, use `plastic audio compress ./demo.plastic interview --replace` before normalizing the mix. The command keeps the original recording.
 - For a grade, follow **Fit a reference grade** in [color grading](techniques/color-grading.md). Compare representative frames before and after. Use the reference file directly instead of adding it to the project.
-- Use [download](commands/download.md) for existing footage links, [stock](commands/stock.md) for stock photos and video, and [capture](commands/capture.md) for web stills. Use material the user has permission to edit.
+- Use [download](commands/download.md) for existing footage links, [stock](commands/stock.md) for stock photos, video and CC audio, and [capture](commands/capture.md) for web stills. Use material the user has permission to edit.
 
 ## Share the result
 

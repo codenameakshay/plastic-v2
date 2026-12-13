@@ -117,6 +117,11 @@ fn transcript_identity(path: &Path, model: &Path, requested: &str) -> Result<(Pa
     Ok((file, hex::encode(Sha256::digest(identity.as_bytes()))))
 }
 
+fn is_generated_voice_id(id: &str) -> bool {
+    id.strip_prefix("voice-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn transcribe_with(
     a: TranscribeArgs,
     model: &Path,
@@ -132,126 +137,147 @@ fn transcribe_with(
         !a.timeline || id.is_some(),
         "--timeline requires media added to the project"
     );
-    // Serialize by media ID while recognizing. Different sources can run
-    // together; they only need to serialize the shared sidecar update.
-    let state = a.project.join(".plastic");
-    let _active = if let Some(id) = id {
-        let lock = plastic_core::history::with_asset_write(&a.project, || {
-            fs::create_dir_all(&state)?;
-            File::options().create(true).truncate(false).write(true)
-                .open(transcript_job(&a.project, id)).map_err(Into::into)
-        })?;
-        lock.lock().context("lock media transcription")?;
-        Some(lock)
-    } else {
-        None
-    };
-    let identity = |path: &Path| transcript_identity(path, model, &a.language);
-    let (file, fingerprint) = identity(&source.path)?;
     let cache = id.map(|id| transcript_cache(&a.project, id));
-    let cached = if a.force {
-        if let Some(cache) = &cache {
-            plastic_core::history::with_asset_write(&a.project, || invalidate_transcript_cache(cache))?;
-        }
-        None
-    } else {
-        cache.as_ref()
-            .and_then(|cache| fs::read(cache).ok())
-            .and_then(|bytes| serde_json::from_slice::<Recognition>(&bytes).ok())
-            .filter(|entry| entry.0 == fingerprint && !entry.1.is_empty())
-            .map(|entry| (entry.1, entry.2))
-    };
+    let cache_exists = cache.as_ref().is_some_and(|path| path.is_file());
     // Narration made by `plastic voice` already carries its words on the source clock, exactly
     // aligned for ElevenLabs takes; recognizing it again would only blur those times.
-    let narrated = id.filter(|id| !a.force && id.starts_with("voice-")).and_then(|id| {
-        let heard = history::read_sidecar(&a.project, "transcript.json").ok()??;
-        let words: Vec<SpokenWord> = crate::parse_transcript(&heard).ok()?.into_iter()
-            .filter(|w| w.media.as_deref() == Some(id))
-            .filter_map(|w| w.src.map(|(start, end)| SpokenWord { text: w.text, start, end }))
-            .collect();
-        (!words.is_empty()).then(|| (words, if a.language == "auto" { "en".to_owned() } else { a.language.clone() }))
-    });
-    let cached = narrated.or(cached);
-    let hit = cached.is_some();
-    let (words, language) = match cached {
-        Some(result) => result,
-        None => recognizer(&file, &a.language)?,
-    };
-    let _publish = if id.is_some() {
-        let lock = plastic_core::history::with_asset_write(&a.project, || {
-            File::options().create(true).truncate(false).write(true)
-                .open(state.join("transcribe.lock")).map_err(Into::into)
-        })?;
-        lock.lock().context("lock transcript publication")?;
-        Some(lock)
+    let narrated = if let Some(media_id) = id.filter(|id| !a.force && !cache_exists && is_generated_voice_id(id)) {
+        history::read_sidecar(&a.project, "transcript.json").ok().flatten()
+            .and_then(|heard| crate::parse_transcript(&heard).ok())
+            .map(|heard| {
+                heard.into_iter()
+                    .filter(|w| w.media.as_deref() == Some(media_id) && w.src.is_some())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|anchored| !anchored.is_empty())
+            .map(|anchored| {
+                let language = if a.language == "auto" { "en".to_owned() } else { a.language.clone() };
+                (anchored, language)
+            })
     } else {
         None
     };
-    let changed = "media or Whisper model changed while transcribing; retry";
-    ensure!(identity(&source.path).context(changed)?.1 == fingerprint, "{changed}");
-    let words = if let Some((id, cache)) = id.zip(cache.as_deref()) {
-        let before = history::read_sidecar(&a.project, "transcript.json")?;
-        let mut heard: Vec<Heard> = before
-            .as_deref()
-            .map(crate::parse_transcript)
-            .transpose()?
-            .unwrap_or_default();
-        let aligned: std::collections::BTreeSet<_> = heard
-            .iter()
-            .filter(|word| word.media.as_deref() == Some(id))
-            .flat_map(|word| word.aligned.iter().cloned())
-            .collect();
-        let timing = |(start, end): (f64, f64)| (start.to_bits(), end.to_bits());
-        let mut existing = BTreeMap::<_, std::collections::VecDeque<_>>::new();
-        if hit {
-            for word in heard.iter().filter(|word| word.media.as_deref() == Some(id)) {
-                if let Some(src) = word.src {
-                    existing.entry(timing(src)).or_default().push_back(word.text.as_str());
-                }
-            }
-        }
-        let anchored: Vec<_> = words
-            .iter()
-            .map(|w| Heard {
-                text: existing.get_mut(&timing((w.start, w.end)))
-                    .and_then(std::collections::VecDeque::pop_front).unwrap_or(&w.text).to_owned(),
-                start: w.start,
-                end: w.end,
-                media: Some(id.to_owned()),
-                src: Some((w.start, w.end)),
-                aligned: aligned.iter().cloned().collect(),
-            })
-            .collect();
-        heard.retain(|word| word.media.as_deref() != Some(id));
-        heard.extend(anchored.iter().cloned());
-        let output = if a.timeline {
+    let (words, language, hit) = if let Some((anchored, language)) = narrated {
+        let _ = transcript_identity(&source.path, model, &a.language)?;
+        let words = if a.timeline {
             crate::current_words(&p, &anchored)
         } else {
-            anchored.iter().map(|word| SpokenWord {
-                text: word.text.clone(), start: word.start, end: word.end
-            }).collect()
+            anchored.into_iter()
+                .filter_map(|w| w.src.map(|(start, end)| SpokenWord { text: w.text, start, end }))
+                .collect()
         };
-        if !hit && !a.force {
-            // A crash between the sidecar write and the cache write must
-            // leave a miss, not a previous recognition for this media.
-            plastic_core::history::with_asset_write(&a.project, || invalidate_transcript_cache(cache))?;
-        }
-        history::write_sidecar_if_revision(
-            &a.project,
-            "transcript.json",
-            &serde_json::to_vec_pretty(&heard)?,
-            &rev,
-            before.as_deref(),
-        )?;
-        if !hit && !words.is_empty() {
-            // This is a disposable cache. The guarded transcript above is authoritative.
-            let recognition = Recognition(fingerprint, words, language.clone(), Some(a.language));
-            let bytes = serde_json::to_vec(&recognition)?;
-            let _ = save_transcript_cache(&a.project, cache, &bytes);
-        }
-        output
+        (words, language, true)
     } else {
-        words
+        // Serialize by media ID while recognizing. Different sources can run
+        // together; they only need to serialize the shared sidecar update.
+        let state = a.project.join(".plastic");
+        let _active = if let Some(id) = id {
+            let lock = plastic_core::history::with_asset_write(&a.project, || {
+                fs::create_dir_all(&state)?;
+                File::options().create(true).truncate(false).write(true)
+                    .open(transcript_job(&a.project, id)).map_err(Into::into)
+            })?;
+            lock.lock().context("lock media transcription")?;
+            Some(lock)
+        } else {
+            None
+        };
+        let identity = |path: &Path| transcript_identity(path, model, &a.language);
+        let (file, fingerprint) = identity(&source.path)?;
+        let cached = if a.force {
+            if let Some(cache) = &cache {
+                plastic_core::history::with_asset_write(&a.project, || invalidate_transcript_cache(cache))?;
+            }
+            None
+        } else {
+            cache.as_ref()
+                .and_then(|cache| fs::read(cache).ok())
+                .and_then(|bytes| serde_json::from_slice::<Recognition>(&bytes).ok())
+                .filter(|entry| entry.0 == fingerprint && !entry.1.is_empty())
+                .map(|entry| (entry.1, entry.2))
+        };
+        let hit = cached.is_some();
+        let (words, language) = match cached {
+            Some(result) => result,
+            None => recognizer(&file, &a.language)?,
+        };
+        let _publish = if id.is_some() {
+            let lock = plastic_core::history::with_asset_write(&a.project, || {
+                File::options().create(true).truncate(false).write(true)
+                    .open(state.join("transcribe.lock")).map_err(Into::into)
+            })?;
+            lock.lock().context("lock transcript publication")?;
+            Some(lock)
+        } else {
+            None
+        };
+        let changed = "media or Whisper model changed while transcribing; retry";
+        ensure!(identity(&source.path).context(changed)?.1 == fingerprint, "{changed}");
+        let words = if let Some((id, cache)) = id.zip(cache.as_deref()) {
+            let before = history::read_sidecar(&a.project, "transcript.json")?;
+            let mut heard: Vec<Heard> = before
+                .as_deref()
+                .map(crate::parse_transcript)
+                .transpose()?
+                .unwrap_or_default();
+            let aligned: std::collections::BTreeSet<_> = heard
+                .iter()
+                .filter(|word| word.media.as_deref() == Some(id))
+                .flat_map(|word| word.aligned.iter().cloned())
+                .collect();
+            let timing = |(start, end): (f64, f64)| (start.to_bits(), end.to_bits());
+            let mut existing = BTreeMap::<_, std::collections::VecDeque<_>>::new();
+            if hit {
+                for word in heard.iter().filter(|word| word.media.as_deref() == Some(id)) {
+                    if let Some(src) = word.src {
+                        existing.entry(timing(src)).or_default().push_back(word.text.as_str());
+                    }
+                }
+            }
+            let anchored: Vec<_> = words
+                .iter()
+                .map(|w| Heard {
+                    text: existing.get_mut(&timing((w.start, w.end)))
+                        .and_then(std::collections::VecDeque::pop_front).unwrap_or(&w.text).to_owned(),
+                    start: w.start,
+                    end: w.end,
+                    media: Some(id.to_owned()),
+                    src: Some((w.start, w.end)),
+                    aligned: aligned.iter().cloned().collect(),
+                })
+                .collect();
+            heard.retain(|word| word.media.as_deref() != Some(id));
+            heard.extend(anchored.iter().cloned());
+            let output = if a.timeline {
+                crate::current_words(&p, &anchored)
+            } else {
+                anchored.iter().map(|word| SpokenWord {
+                    text: word.text.clone(), start: word.start, end: word.end
+                }).collect()
+            };
+            if !hit && !a.force {
+                // A crash between the sidecar write and the cache write must
+                // leave a miss, not a previous recognition for this media.
+                plastic_core::history::with_asset_write(&a.project, || invalidate_transcript_cache(cache))?;
+            }
+            history::write_sidecar_if_revision(
+                &a.project,
+                "transcript.json",
+                &serde_json::to_vec_pretty(&heard)?,
+                &rev,
+                before.as_deref(),
+            )?;
+            if !hit && !words.is_empty() {
+                // This is a disposable cache. The guarded transcript above is authoritative.
+                let recognition = Recognition(fingerprint, words, language.clone(), Some(a.language));
+                let bytes = serde_json::to_vec(&recognition)?;
+                let _ = save_transcript_cache(&a.project, cache, &bytes);
+            }
+            output
+        } else {
+            words
+        };
+        (words, language, hit)
     };
     let words: Vec<_> = words.into_iter()
         .filter(|word| word.start >= from && a.to.is_none_or(|to| word.start < to)).collect();
@@ -691,6 +717,124 @@ mod tests {
         let result = transcribe_with(narration, &dir.0.join("model.bin"), |_, _| panic!("narration must not be recognized again")).unwrap();
         assert_eq!(result["words"], json!([{"text": "Ark", "start": 2.1, "end": 2.3}]));
         assert_eq!(result["cached"], true);
+        let sidecar = crate::parse_transcript(&history::read_sidecar(&dir.0, "transcript.json").unwrap().unwrap()).unwrap();
+        assert_eq!((sidecar[0].start, sidecar[0].end), (5.1, 5.3));
+    }
+
+    #[test]
+    fn narration_shortcut_supports_timeline_range_and_editor_lock() {
+        let dir = sample();
+        let mut p = Project::load(&dir.0).unwrap();
+        let media = p.media.remove("interview").unwrap();
+        p.media.insert("voice-1".into(), media);
+        if let Content::Audio { media, .. } = &mut p.tracks.iter_mut().find(|t| t.id == "audio").unwrap().items[0].content { *media = "voice-1".into(); }
+        p.save(&dir.0).unwrap();
+        let stored = r#"[{"text":"Ark","start":5.1,"end":5.3,"media":"voice-1","src":[2.1,2.3]},{"text":"Live","start":5.5,"end":5.8,"media":"voice-1","src":[2.5,2.8]}]"#;
+        let (p, rev) = Project::load_revision(&dir.0).unwrap();
+        history::save_with_history_and_sidecar_if_revision(&p, &dir.0, "seed", &rev, "transcript.json", stored.as_bytes(), None).unwrap();
+        let editor = File::options().read(true).write(true).open(dir.0.join(".plastic/editor.lock")).unwrap();
+        editor.lock().unwrap();
+
+        let mut narration = args(&dir, true, false);
+        narration.media = "voice-1".into();
+        narration.from = Some(5.4);
+        narration.to = Some(5.9);
+        let result = transcribe_with(narration, &dir.0.join("model.bin"), |_, _| panic!("narration must not be recognized again")).unwrap();
+        assert_eq!(result["cached"], true);
+        assert_eq!(result["timeline"], true);
+        assert_eq!(result["words"], json!([{"text": "Live", "start": 5.5, "end": 5.8}]));
+        assert!(!dir.0.join(".plastic/transcribe.lock").exists());
+        assert!(!transcript_job(&dir.0, "voice-1").exists());
+        let sidecar = crate::parse_transcript(&history::read_sidecar(&dir.0, "transcript.json").unwrap().unwrap()).unwrap();
+        assert_eq!((sidecar[0].start, sidecar[0].end), (5.1, 5.3));
+        assert_eq!((sidecar[1].start, sidecar[1].end), (5.5, 5.8));
+        drop(editor);
+    }
+
+    #[test]
+    fn narration_shortcut_ignores_user_media_with_voice_prefix() {
+        assert!(is_generated_voice_id("voice-1"));
+        assert!(is_generated_voice_id("voice-42"));
+        assert!(!is_generated_voice_id("voice-"));
+        assert!(!is_generated_voice_id("voice-memo"));
+        assert!(!is_generated_voice_id("voice-over"));
+        assert!(!is_generated_voice_id("voice-clean"));
+
+        let dir = sample();
+        let mut p = Project::load(&dir.0).unwrap();
+        let media = p.media.remove("interview").unwrap();
+        p.media.insert("voice-memo".into(), media);
+        if let Content::Audio { media, .. } = &mut p.tracks.iter_mut().find(|t| t.id == "audio").unwrap().items[0].content { *media = "voice-memo".into(); }
+        p.save(&dir.0).unwrap();
+        let stored = r#"[{"text":"Stale","start":5.1,"end":5.3,"media":"voice-memo","src":[2.1,2.3]}]"#;
+        let (p, rev) = Project::load_revision(&dir.0).unwrap();
+        history::save_with_history_and_sidecar_if_revision(&p, &dir.0, "seed", &rev, "transcript.json", stored.as_bytes(), None).unwrap();
+
+        let calls = std::cell::Cell::new(0usize);
+        let mut req = args(&dir, false, false);
+        req.media = "voice-memo".into();
+        let result = transcribe_with(req, &dir.0.join("model.bin"), |_, _| {
+            calls.set(calls.get() + 1);
+            Ok((vec![SpokenWord { text: "Fresh".into(), start: 2.1, end: 2.4 }], "en".into()))
+        }).unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(result["cached"], false);
+        assert_eq!(result["words"], json!([{"text": "Fresh", "start": 2.1, "end": 2.4}]));
+    }
+
+    #[test]
+    fn narration_shortcut_does_not_mask_stale_cache_on_language_or_file_change() {
+        let dir = sample();
+        let mut p = Project::load(&dir.0).unwrap();
+        let media = p.media.remove("interview").unwrap();
+        p.media.insert("voice-1".into(), media);
+        if let Content::Audio { media, .. } = &mut p.tracks.iter_mut().find(|t| t.id == "audio").unwrap().items[0].content { *media = "voice-1".into(); }
+        p.save(&dir.0).unwrap();
+        let stored = r#"[{"text":"Ark","start":5.1,"end":5.3,"media":"voice-1","src":[2.1,2.3]}]"#;
+        let (p, rev) = Project::load_revision(&dir.0).unwrap();
+        history::save_with_history_and_sidecar_if_revision(&p, &dir.0, "seed", &rev, "transcript.json", stored.as_bytes(), None).unwrap();
+
+        let model = dir.0.join("model.bin");
+        let mut forced = args(&dir, false, true);
+        forced.media = "voice-1".into();
+        let result = transcribe_with(forced, &model, |_, lang| {
+            assert_eq!(lang, "en");
+            Ok((vec![SpokenWord { text: "Forced".into(), start: 2.1, end: 2.3 }], "en".into()))
+        }).unwrap();
+        assert_eq!(result["cached"], false);
+        assert_eq!(result["words"], json!([{"text": "Forced", "start": 2.1, "end": 2.3}]));
+
+        let mut cached_en = args(&dir, false, false);
+        cached_en.media = "voice-1".into();
+        let result = transcribe_with(cached_en, &model, |_, _| panic!("Whisper cache should hit for matching language")).unwrap();
+        assert_eq!(result["cached"], true);
+        assert_eq!(result["words"], json!([{"text": "Forced", "start": 2.1, "end": 2.3}]));
+
+        let calls = std::cell::Cell::new(0usize);
+        let mut hindi = args(&dir, false, false);
+        hindi.media = "voice-1".into();
+        hindi.language = "hi".into();
+        let result = transcribe_with(hindi, &model, |_, lang| {
+            calls.set(calls.get() + 1);
+            assert_eq!(lang, "hi");
+            Ok((vec![SpokenWord { text: "Hindi".into(), start: 2.1, end: 2.3 }], "hi".into()))
+        }).unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(result["cached"], false);
+        assert_eq!(result["language"], "hi");
+        assert_eq!(result["words"], json!([{"text": "Hindi", "start": 2.1, "end": 2.3}]));
+
+        fs::write(dir.0.join("source.wav"), b"updated audio bytes with different length").unwrap();
+        let mut changed = args(&dir, false, false);
+        changed.media = "voice-1".into();
+        changed.language = "hi".into();
+        let result = transcribe_with(changed, &model, |_, _| {
+            calls.set(calls.get() + 1);
+            Ok((vec![SpokenWord { text: "Relinked".into(), start: 2.1, end: 2.3 }], "hi".into()))
+        }).unwrap();
+        assert_eq!(calls.get(), 2);
+        assert_eq!(result["cached"], false);
+        assert_eq!(result["words"], json!([{"text": "Relinked", "start": 2.1, "end": 2.3}]));
     }
 
     #[test]
