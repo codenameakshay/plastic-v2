@@ -74,11 +74,19 @@ pub fn preview(project_dir: &Path, from: Option<f64>, to: Option<f64>, out: &Pat
 
 fn preview_range(p: &Project, from: Option<f64>, to: Option<f64>) -> Result<Range<u64>> {
     let total = plastic_core::plan::frames_before(p.duration(), FPS);
-    let at = |s| crate::frame_at_seconds(s, FPS);
-    let a = from.map(at).transpose()?.unwrap_or(0);
-    let b = to.map(at).transpose()?.unwrap_or(total).min(total);
-    anyhow::ensure!(a < b, "preview range {a}..{b} (frames at {FPS} fps) is empty; the project has {total} frames");
-    Ok(a..b)
+    let range = plastic_render::delivery::video_frames(
+        p.duration(),
+        from.map(crate::checked_seconds).transpose()?,
+        to.map(crate::checked_seconds).transpose()?,
+        FPS,
+    );
+    anyhow::ensure!(
+        range.start < range.end,
+        "preview range {}..{} (frames at {FPS} fps) is empty; the project has {total} frames",
+        range.start,
+        range.end,
+    );
+    Ok(range)
 }
 
 pub(crate) fn preflight(p: &Project, dir: &Path, out: &Path, from: Option<f64>, to: Option<f64>) -> Result<()> {
@@ -859,6 +867,16 @@ mod tests {
             prune(&dir, &used("keep")).unwrap();
         }
         assert!(keep.exists() && !drop.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn preview_range_matches_video_frames_for_millisecond_rounded_end() {
+        let dir = test_dir("range-ms-end");
+        let mut p = project(&dir);
+        p.tracks[1].items[0].end = Time::from_millis(20_000);
+        assert_eq!(preview_range(&p, None, Some(14.567)).unwrap(), 0..437);
+        assert_eq!(preview_range(&p, None, Some(14.568)).unwrap(), 0..438);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

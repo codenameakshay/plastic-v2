@@ -443,7 +443,7 @@ pub fn frame_count(p: &Project) -> u64 {
 /// Number of frames that start before `end`. Timeline seconds are kept to the millisecond, so a
 /// frame-exact end such as 437/30 s is saved as 14.567 s; allow that rounding instead of adding a frame.
 pub fn frames_before(end: Time, fps: u32) -> u64 {
-    (end - Time(crate::time::FLICKS_PER_SEC / 2000)).frame_ceil(fps)
+    Time(end.0.saturating_sub(crate::time::FLICKS_PER_SEC / 2000)).frame_ceil(fps)
 }
 
 /// Output sample count, exactly the length of `frame_count` frames.
@@ -780,6 +780,8 @@ mod tests {
         let mut p = audio(14_568);
         p.canvas.fps = 30;
         assert_eq!(frame_count(&p), 438);
+        assert_eq!(frames_before(Time::ZERO, 30), 0);
+        assert_eq!(frames_before(Time(i64::MIN), 30), 0);
     }
 
     #[test]
