@@ -306,7 +306,8 @@ impl TextPainter {
             .trim_matches(['"', '\''])
             .trim();
         let mapped = match first.to_ascii_lowercase().as_str() {
-            "" | "helvetica" | "helvetica neue" | "system-ui" | "sans-serif" => "Inter",
+            // Bundle import maps the reference editor's Helvetica alias to Inter; a native project gets the installed face.
+            "" | "system-ui" | "sans-serif" => "Inter",
             "serif" => "Georgia",
             _ => first,
         };
@@ -560,6 +561,16 @@ fn max_filter(cov: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_installed_helvetica_neue_is_used_not_aliased_to_inter() {
+        let painter = super::TextPainter::new();
+        let installed = painter.font_system.db().faces()
+            .any(|face| face.families.iter().any(|(name, _)| name == "Helvetica Neue"));
+        let expected = if installed { "Helvetica Neue" } else { "Inter" };
+        assert_eq!(painter.resolve_family("\"Helvetica Neue\", Arial, sans-serif"), expected);
+        assert_eq!(painter.resolve_family("system-ui"), "Inter");
+    }
+
     use super::*;
 
     #[test]
