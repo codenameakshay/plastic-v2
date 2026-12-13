@@ -684,8 +684,9 @@ fn check_image(path: &Path, Aspect(w, h): Aspect) -> Result<(u32, u32)> {
     ensure!(
         width > 0
             && height > 0
-            && u64::from(width) * u64::from(h) == u64::from(height) * u64::from(w),
-        "generated image is {width}x{height}; expected exact aspect {w}:{h}"
+            // Image models round each side to a whole pixel, so 9:16 can come back as 941x1672.
+            && (i64::from(width) * i64::from(h) - i64::from(height) * i64::from(w)).unsigned_abs() <= u64::from(w.max(h)),
+        "generated image is {width}x{height}; expected aspect {w}:{h}"
     );
     ensure!(
         info.animation_control.is_none(),
@@ -776,6 +777,16 @@ printf '%s\n' '{"type":"thread.started","thread_id":"fixture"}' '{"type":"turn.s
 "#;
 
     #[test]
+    fn accepts_an_aspect_off_by_one_pixel_of_rounding() {
+        let tmp = TempDir::new().unwrap();
+        let png = tmp.0.join("generated.png");
+        crate::write_png(&png, 941, 1672, &vec![128; 941 * 1672 * 4]).unwrap();
+        assert_eq!(check_image(&png, Aspect(9, 16)).unwrap(), (941, 1672));
+        crate::write_png(&png, 900, 1672, &vec![128; 900 * 1672 * 4]).unwrap();
+        assert!(check_image(&png, Aspect(9, 16)).unwrap_err().to_string().contains("expected aspect 9:16"));
+    }
+
+    #[test]
     fn reserves_then_fills_same_clip_and_owns_png() {
         let tmp = TempDir::new().unwrap();
         let mut args = fixture(&tmp.0);
@@ -816,7 +827,7 @@ printf '%s\n' '{"type":"thread.started","thread_id":"fixture"}' '{"type":"turn.s
     fn failure_and_invalid_output_remove_pending_media_and_clip() {
         let tmp = TempDir::new().unwrap();
         for (i, (width, body, error)) in [
-            (4, SUCCESS, "expected exact aspect"),
+            (4, SUCCESS, "expected aspect"),
             (2, "printf '%s\\n' '{\"type\":\"turn.failed\",\"error\":{\"message\":\"fixture private text\"}}'; exit 5", "check the ChatGPT login"),
             (2, "printf '%s\\n' '{\"type\":\"turn.completed\"}'", "did not write generated.png"),
         ].into_iter().enumerate() {
