@@ -11,6 +11,7 @@ import { build, transform } from "esbuild";
 import { chromium } from "playwright-core";
 import { captureSession, captureWithRetry, captureWithin, resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
+import { warmImageMips } from "./image-mips.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
@@ -169,6 +170,7 @@ async function loadPage({ width, height, assets, html, previewKey }) {
       await document.fonts.load("500 16px Inter");
       await document.fonts.ready;
     });
+    await warmImageMips(next, assets);
     if (pageErrors.length) throw new Error(pageErrors.join("\n"));
     cdp = await captureSession(next, width, height);
     await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });

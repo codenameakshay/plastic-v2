@@ -8,6 +8,7 @@ import path from "node:path";
 import { build, transform } from "esbuild";
 import { chromium, errors } from "playwright-core";
 import { captureSession, captureWithin, captureWithRetry, resolveBrowser, retryTimeouts } from "./capture.mjs";
+import { warmImageMips } from "./image-mips.mjs";
 import { analyze } from "./lint.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -190,6 +191,7 @@ async function loadPage(spec, signal) {
       await document.fonts.load("500 16px Inter");
       await document.fonts.ready;
     });
+    await warmImageMips(next, spec.assets);
     if (pageErrors.length) throw new Error(pageErrors.join("\n"));
   } catch (err) {
     discardPage(next);
