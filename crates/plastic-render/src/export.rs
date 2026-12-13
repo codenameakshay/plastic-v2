@@ -11,7 +11,7 @@ use plastic_core::motion;
 use plastic_core::plan::{AudioSeg, Source, audio_segments, frame_count, plan_at, plan_code_frame};
 use plastic_core::time::Time;
 use plastic_media::cancel::Cancel;
-use plastic_media::code::{AssetImage, CodeClip, VideoAsset, CodeRenderer, cache_dir, clip_key, preview_renderer_key, renderer_key};
+use plastic_media::code::{AssetImage, CodeClip, VideoAsset, CodeRenderer, cache_dir, clip_key, renderer_key_with_fonts, user_fonts_fingerprint};
 use plastic_media::encode::{Codec, Encoder, EncoderConfig};
 use plastic_media::video::{Nv12, VideoSource};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -70,6 +70,10 @@ pub struct Frames {
     code_ahead: HashMap<PathBuf, DecodeAhead>,
     code_cache: PathBuf,
     renderer_key: Option<String>,
+    renderer_root: Option<PathBuf>,
+    user_fonts: String,
+    #[cfg(test)]
+    user_fonts_dir: Option<PathBuf>,
     preview_code: bool,
     preview_repairs: HashSet<PathBuf>,
     captions: CaptionPainter,
@@ -113,6 +117,10 @@ impl Frames {
             code_ahead: HashMap::new(),
             code_cache: cache_dir(),
             renderer_key: None,
+            renderer_root: None,
+            user_fonts: String::new(),
+            #[cfg(test)]
+            user_fonts_dir: None,
             preview_code: false,
             preview_repairs: HashSet::new(),
             captions: CaptionPainter::new(),
@@ -195,12 +203,37 @@ impl Frames {
         Ok((w, h, px))
     }
 
+    fn current_user_fonts(&self) -> String {
+        #[cfg(test)]
+        if let Some(dir) = &self.user_fonts_dir {
+            return plastic_media::code::user_fonts_fingerprint_in(dir);
+        }
+        user_fonts_fingerprint()
+    }
+
+    fn refresh_user_fonts(&mut self) -> Result<()> {
+        let Some(root) = self.renderer_root.clone() else { return Ok(()) };
+        let current = self.current_user_fonts();
+        if current == self.user_fonts {
+            return Ok(());
+        }
+        self.renderer_key = Some(renderer_key_with_fonts(&root, self.preview_code, &current)?);
+        self.user_fonts = current;
+        self.code_keys.clear();
+        self.code_static_proofs.clear();
+        self.code_stills.clear();
+        self.preview_repairs.clear();
+        Ok(())
+    }
+
     /// Points code-clip lookups at the renderer in `repo_root`, so cached frames can be found
     /// without pre-rendering (preview).
     pub fn use_code_renderer(&mut self, repo_root: &Path) -> Result<()> {
         self.matte_root = repo_root.into();
-        self.renderer_key = Some(renderer_key(repo_root)?);
+        self.renderer_root = Some(repo_root.into());
         self.preview_code = false;
+        self.user_fonts = self.current_user_fonts();
+        self.renderer_key = Some(renderer_key_with_fonts(repo_root, false, &self.user_fonts)?);
         self.code_keys.clear();
         self.code_stills.clear();
         Ok(())
@@ -208,10 +241,12 @@ impl Frames {
 
     pub fn use_preview_code_renderer(&mut self, repo_root: &Path, cache: PathBuf) -> Result<()> {
         self.matte_root = repo_root.into();
-        self.renderer_key = Some(preview_renderer_key(repo_root)?);
+        self.renderer_root = Some(repo_root.into());
+        self.preview_code = true;
+        self.user_fonts = self.current_user_fonts();
+        self.renderer_key = Some(renderer_key_with_fonts(repo_root, true, &self.user_fonts)?);
         self.code_keys.clear();
         self.code_stills.clear();
-        self.preview_code = true;
         self.code_cache = cache;
         Ok(())
     }
@@ -253,6 +288,7 @@ impl Frames {
     }
 
     pub fn code_key(&mut self, media: &str) -> Result<String> {
+        self.refresh_user_fonts()?;
         if let Some(k) = self.code_keys.get(media) {
             return Ok(k.clone());
         }
@@ -338,6 +374,7 @@ impl Frames {
         self.code_static_proofs.clear();
         self.code_stills.clear();
         self.preview_repairs.clear();
+        let _ = self.refresh_user_fonts();
         self.text_cache.clear();
         // An image file can be overwritten under the same id; images are cheap to reload.
         self.images.clear();
@@ -1421,7 +1458,9 @@ fn plan_code_jobs<'a>(
     if media_ids.is_empty() {
         return Ok(CodePlan { clips: HashMap::new(), jobs: Vec::new() });
     }
-    frames.renderer_key = Some(renderer_key(repo_root)?);
+    frames.renderer_root = Some(repo_root.into());
+    frames.user_fonts = frames.current_user_fonts();
+    frames.renderer_key = Some(renderer_key_with_fonts(repo_root, false, &frames.user_fonts)?);
     frames.code_keys.clear();
     let clips: HashMap<_, _> = media_ids.into_iter().map(|media| {
         let key = frames.code_key(media)?;
@@ -3845,10 +3884,29 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
     }
 
     #[test]
+    fn preview_code_key_refreshes_when_a_user_font_is_installed() -> Result<()> {
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-preview-fonts"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        fake_sidecar(&dir, [0, 255, 0, 255], false);
+        std::fs::copy(dir.join("tools/code-render/render.mjs"), dir.join("tools/code-render/preview.mjs"))?;
+        let fonts = dir.join("Fonts");
+        std::fs::create_dir_all(&fonts)?;
+        let mut frames = Frames::new(Arc::new(code_project()), &dir, 16, 16)?;
+        frames.user_fonts_dir = Some(fonts.clone());
+        frames.use_preview_code_renderer(&dir, dir.join("cache"))?;
+        let before = frames.code_key("code")?;
+        std::fs::write(fonts.join("plastic-MarckScript-400.ttf"), b"font-bytes")?;
+        let after = frames.code_key("code")?;
+        assert_ne!(before, after, "installing a user font must invalidate an open editor's preview key");
+        Ok(())
+    }
+
+    #[test]
     fn code_graphic_shows_video_asset_frame_at_in_plus_time() {
         use plastic_core::model::{AssetRef, Media};
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        if renderer_key(&repo).is_err() {
+        if plastic_media::code::renderer_key(&repo).is_err() {
             eprintln!("skipping: code renderer prerequisites (Chromium) are missing");
             return;
         }
