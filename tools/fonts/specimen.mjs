@@ -14,8 +14,14 @@ const require = createRequire(path.join(spec.renderer, "package.json"));
 const { chromium } = require("playwright-core");
 const { resolveBrowser } = await import(pathToFileURL(path.join(spec.renderer, "browser.mjs")).href);
 
-setTimeout(() => {
+let browser;
+let timedOut = false;
+setTimeout(async () => {
+  timedOut = true;
   console.error("specimen timed out after 120s");
+  try {
+    await Promise.race([browser?.close(), new Promise((r) => setTimeout(r, 2000).unref())]);
+  } catch {}
   process.exit(3);
 }, 120_000).unref();
 
@@ -28,8 +34,11 @@ const rows = spec.rows.map((row, i) => {
   let style = "";
   if (row.file) {
     // The font bytes ride in the page as a data: URL, so setContent needs no file access.
-    const b64 = readFileSync(row.file).toString("base64");
-    faces.push(`@font-face{font-family:"s${i}";src:url(data:font/ttf;base64,${b64}) format("truetype");}`);
+    const bytes = readFileSync(row.file);
+    const opentype = bytes.subarray(0, 4).toString("latin1") === "OTTO";
+    const mime = opentype ? "font/otf" : "font/ttf";
+    const format = opentype ? "opentype" : "truetype";
+    faces.push(`@font-face{font-family:"s${i}";src:url(data:${mime};base64,${bytes.toString("base64")}) format("${format}");}`);
     style = ` style="font-family:'s${i}'"`;
   }
   const note = row.file ? "" : " (not downloaded)";
@@ -44,7 +53,7 @@ html,body{margin:0;background:#fff;color:#000}
 .sample{flex:1;min-width:0;white-space:nowrap;overflow:hidden;font-size:${size}px;line-height:1.3;padding:0 16px}
 </style><body>${rows.join("")}</body>`;
 
-const browser = await chromium.launch({
+browser = await chromium.launch({
   executablePath: resolveBrowser().path,
   headless: true,
   args: ["--mute-audio", "--hide-scrollbars"],
@@ -61,6 +70,9 @@ try {
   await page.screenshot({ path: spec.out, fullPage: true, type: "png" });
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   console.log(JSON.stringify({ out: spec.out, width, height }));
+} catch (err) {
+  if (!timedOut) throw err;
 } finally {
-  await browser.close();
+  await browser.close().catch(() => {});
+  if (timedOut) process.exit(3);
 }

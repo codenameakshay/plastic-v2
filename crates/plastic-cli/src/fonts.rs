@@ -19,6 +19,7 @@ const PREFIX: &str = "plastic-";
 const CATEGORIES: [&str; 5] = ["sans-serif", "serif", "display", "handwriting", "monospace"];
 const METADATA_MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 const MAX_LIMIT: usize = 60;
+const MAX_CONCURRENT_DOWNLOADS: usize = 8;
 const SPECIMEN: &str = include_str!("../../../tools/fonts/specimen.mjs");
 
 #[derive(clap::Subcommand)]
@@ -178,7 +179,7 @@ fn parse_css(css: &str) -> BTreeMap<Style, String> {
         let weight = value("font-weight").and_then(|w| w.split_whitespace().next()?.parse::<u16>().ok()).unwrap_or(400);
         let url = block.split_once("url(").and_then(|(_, rest)| rest.split_once(')'))
             .map(|(url, _)| url.trim().trim_matches(['"', '\'']));
-        if let Some(url) = url.filter(|u| u.starts_with(FILE_HOST)) {
+        if let Some(url) = url.filter(|u| u.starts_with(FILE_HOST) && !u.chars().any(|c| c.is_whitespace() || c.is_control())) {
             found.entry(Style { italic, weight }).or_insert_with(|| url.to_owned());
         }
     }
@@ -222,10 +223,7 @@ fn families() -> Result<Vec<Family>> {
         Ok((text, list))
     }) {
         Ok((text, list)) => {
-            if let Some(dir) = file.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            std::fs::write(&file, text).with_context(|| format!("write {}", file.display()))?;
+            write_atomic(&file, text.as_bytes(), "json")?;
             Ok(list)
         }
         Err(error) => match std::fs::read_to_string(&file).map_err(anyhow::Error::from).and_then(|t| parse_metadata(&t)) {
@@ -251,20 +249,63 @@ fn looks_like_font(bytes: &[u8]) -> bool {
     bytes.len() > 1000 && matches!(&bytes[..4], [0, 1, 0, 0] | b"true" | b"OTTO" | b"ttcf")
 }
 
-/// Downloads the files in parallel. Each lands as `<dest>.part` first and is renamed when it is a real font.
-fn download_all(jobs: &[(String, PathBuf)]) -> Vec<Result<()>> {
+fn is_valid_cached_font(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|bytes| looks_like_font(&bytes))
+}
+
+fn unique_part(dest: &Path, ext: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let stem = dest.file_stem().map_or_else(|| "file".into(), |s| s.to_string_lossy().into_owned());
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    dest.with_file_name(format!("{stem}.part-{}-{n}.{ext}", std::process::id()))
+}
+
+fn write_atomic(dest: &Path, bytes: &[u8], ext: &str) -> Result<()> {
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = unique_part(dest, ext);
+    let written = std::fs::write(&part, bytes)
+        .with_context(|| format!("write {}", part.display()))
+        .and_then(|()| std::fs::rename(&part, dest).with_context(|| format!("write {}", dest.display())));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}
+
+fn run_bounded<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> Result<R> + Sync) -> Vec<Result<R>> {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let workers = items.len().min(MAX_CONCURRENT_DOWNLOADS);
+    let next = AtomicUsize::new(0);
+    let slots: Vec<Mutex<Option<Result<R>>>> = (0..items.len()).map(|_| Mutex::new(None)).collect();
     std::thread::scope(|scope| {
-        let handles: Vec<_> = jobs.iter().map(|(url, dest)| scope.spawn(move || -> Result<()> {
-            let bytes = curl(url)?;
-            ensure!(looks_like_font(&bytes), "{url} did not return a font file");
-            if let Some(dir) = dest.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            let part = dest.with_extension("ttf.part");
-            std::fs::write(&part, bytes).with_context(|| format!("write {}", part.display()))?;
-            std::fs::rename(&part, dest).with_context(|| format!("write {}", dest.display()))
+        let handles: Vec<_> = (0..workers).map(|_| scope.spawn(|| loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= items.len() { break; }
+            let value = work(&items[i]);
+            *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
         })).collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("download thread panicked")))).collect()
+        for handle in handles {
+            let _ = handle.join();
+        }
+    });
+    slots.into_iter().map(|slot| {
+        slot.into_inner().unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|| Err(anyhow::anyhow!("download thread panicked")))
+    }).collect()
+}
+
+/// Downloads the files with bounded concurrency. Each lands as a unique `.part` file and is renamed when valid.
+fn download_all(jobs: &[(String, PathBuf)]) -> Vec<Result<()>> {
+    run_bounded(jobs, |(url, dest)| {
+        let bytes = curl(url)?;
+        ensure!(looks_like_font(&bytes), "{url} did not return a font file");
+        write_atomic(dest, &bytes, "ttf")
     })
 }
 
@@ -280,6 +321,9 @@ fn style_urls(family: &str, wanted: &[Style]) -> Result<BTreeMap<Style, String>>
 
 fn search(args: &SearchArgs) -> Result<Value> {
     ensure!((1..=MAX_LIMIT).contains(&args.limit), "--limit must be 1 to {MAX_LIMIT}");
+    if let Some(category) = args.category.as_deref() {
+        ensure!(CATEGORIES.contains(&category), "unknown category {category:?}; choose {}", CATEGORIES.join(", "));
+    }
     let all = families()?;
     let matches = filter(&all, args.query.as_deref(), args.category.as_deref(), args.limit);
     let total = filter(&all, args.query.as_deref(), args.category.as_deref(), usize::MAX).len();
@@ -310,20 +354,21 @@ fn search(args: &SearchArgs) -> Result<Value> {
     Ok(report)
 }
 
+fn specimen_cache_path(cache: &Path, family: &str, style: Style) -> PathBuf {
+    cache.join(installed_name(family, style))
+}
+
 /// Draws the specimen PNG; returns the families whose font file could not be downloaded.
 fn specimen(matches: &[&Family], text: Option<&str>, out: &Path) -> Result<Vec<String>> {
     let cache = cache_dir()?;
     let rows: Vec<(&Family, Style, PathBuf)> = matches.iter().map(|family| {
         let style = specimen_style(&family.styles);
-        (*family, style, cache.join(&family.name).join(format!("{}.ttf", style.key())))
+        (*family, style, specimen_cache_path(&cache, &family.name, style))
     }).collect();
-    // One CSS request per missing family, then all the downloads, each in parallel.
-    let todo: Vec<_> = rows.iter().filter(|(_, _, file)| !file.is_file()).collect();
-    let urls: Vec<Result<String>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = todo.iter().map(|(family, style, _)| {
-            scope.spawn(move || style_urls(&family.name, &[*style]).map(|found| found[style].clone()))
-        }).collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("download thread panicked")))).collect()
+    // One CSS request per missing family, then all the downloads, with bounded concurrency.
+    let todo: Vec<_> = rows.iter().filter(|(_, _, file)| !is_valid_cached_font(file)).collect();
+    let urls: Vec<Result<String>> = run_bounded(&todo, |(family, style, _)| {
+        style_urls(&family.name, &[*style]).map(|found| found[style].clone())
     });
     let mut failed = Vec::new();
     let (mut jobs, mut names) = (Vec::new(), Vec::new());
@@ -390,15 +435,14 @@ fn install(name: &str, styles: &[String]) -> Result<Value> {
     let dir = user_fonts_dir()?;
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let dest = |s: Style| dir.join(installed_name(&family.name, s));
-    let (have, todo): (Vec<Style>, Vec<Style>) = wanted.iter().partition(|s| std::fs::metadata(dest(**s)).is_ok_and(|m| m.len() > 0));
+    let (have, todo): (Vec<Style>, Vec<Style>) = wanted.iter().partition(|s| is_valid_cached_font(&dest(**s)));
     if !todo.is_empty() {
         let urls = style_urls(&family.name, &todo)?;
         let jobs: Vec<_> = todo.iter().map(|s| (urls[s].clone(), dest(*s))).collect();
         let errors: Vec<_> = jobs.iter().zip(download_all(&jobs)).filter_map(|((_, d), r)| r.err().map(|e| format!("{}: {e:#}", d.display()))).collect();
         ensure!(errors.is_empty(), "could not install {}: {}", family.name, errors.join("; "));
     }
-    let weights: Vec<u16> = { let mut w: Vec<_> = wanted.iter().map(|s| s.weight).collect(); w.dedup(); w };
-    let top = weights.last().copied().unwrap_or(400);
+    let top = top_weight(&wanted);
     Ok(json!({
         "family": family.name,
         "css_font_family": family.name,
@@ -409,6 +453,10 @@ fn install(name: &str, styles: &[String]) -> Result<Value> {
         "license": "Open-source font from Google Fonts (most are SIL Open Font License 1.1).",
         "note": RESTART_NOTE,
     }))
+}
+
+fn top_weight(wanted: &[Style]) -> u16 {
+    wanted.iter().map(|s| s.weight).max().unwrap_or(400)
 }
 
 const RESTART_NOTE: &str = "Code graphics that name the font draw with it at once, also in an editor window that is already open, and graphics drawn before the install redraw. Native <text> items in an editor window that was already open keep the fonts it saw at launch: quit and reopen it for those.";
@@ -425,14 +473,25 @@ pub(crate) fn search_spec() -> Value {
 }
 
 pub(crate) fn search_call(args: &Value) -> Result<Vec<Value>> {
+    let opt_str = |key: &str| -> Result<Option<String>> {
+        match &args[key] {
+            Value::Null => Ok(None),
+            Value::String(s) => Ok(Some(s.clone())),
+            _ => bail!("{key} must be a string"),
+        }
+    };
+    let limit = match &args["limit"] {
+        Value::Null => 20,
+        value => usize::try_from(value.as_u64().with_context(|| format!("limit must be an integer from 1 to {MAX_LIMIT}"))?)?,
+    };
     let scratch = crate::TempDir::new()?;
     let sheet = scratch.0.join("fonts.png");
     let report = search(&SearchArgs {
-        query: args["query"].as_str().map(str::to_owned),
-        category: args["category"].as_str().map(str::to_owned),
-        limit: args["limit"].as_u64().map_or(20, |n| n as usize),
+        query: opt_str("query")?,
+        category: opt_str("category")?,
+        limit,
         sheet: Some(sheet.clone()),
-        text: args["text"].as_str().map(str::to_owned),
+        text: opt_str("text")?,
     })?;
     let mut out = crate::mcp::text(&report);
     if sheet.is_file() {
@@ -554,5 +613,37 @@ mod tests {
         let error = find_family(&list, "playf").unwrap_err().to_string();
         assert!(error.contains("Playfair Display"), "{error}");
         assert!(find_family(&list, "zzz").unwrap_err().to_string().contains("plastic fonts search"));
+    }
+
+    #[test]
+    fn fonts_search_validates_category_and_mcp_limit() {
+        let err = search(&SearchArgs {
+            query: None, category: Some("script".into()), limit: 5, sheet: None, text: None,
+        }).unwrap_err();
+        assert!(err.to_string().contains("handwriting"), "{err:#}");
+        assert!(search_call(&json!({ "limit": "ten" })).is_err());
+        assert!(search_call(&json!({ "limit": -1 })).is_err());
+    }
+
+    #[test]
+    fn fonts_css_parser_rejects_urls_with_whitespace() {
+        let css = "@font-face {\n  font-weight: 400;\n  src: url(https://fonts.gstatic.com/a b.ttf) format('truetype');\n}";
+        assert!(parse_css(css).is_empty());
+    }
+
+    #[test]
+    fn fonts_specimen_cache_path_stays_inside_cache_dir_and_top_weight_ignores_italic_order() {
+        let s = |t| Style::parse(t).unwrap();
+        let cache = Path::new("/tmp/font-cache");
+        for bad in ["../escape", "/etc/passwd", "a/b/c"] {
+            let path = specimen_cache_path(cache, bad, s("400"));
+            assert_eq!(path.parent(), Some(cache), "path escaped cache: {}", path.display());
+        }
+        assert_eq!(top_weight(&[s("400"), s("700"), s("400italic")]), 700);
+        let scratch = crate::TempDir::new().unwrap();
+        let dest = scratch.0.join("nested/metadata.json");
+        write_atomic(&dest, b"{}", "json").unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"{}");
+        assert_eq!(std::fs::read_dir(dest.parent().unwrap()).unwrap().count(), 1);
     }
 }
