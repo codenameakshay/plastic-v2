@@ -1133,6 +1133,9 @@ pub fn with_output(
     write: impl FnOnce(PathBuf) -> Result<Value>,
 ) -> Result<Value> {
     if let Some(out) = out {
+        if let Some(dir) = out.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        }
         return write(out);
     }
     let tmp = TempDir::new()?;
@@ -1369,6 +1372,14 @@ mod matte_writer_tests {
 #[cfg(test)]
 mod media_writer_tests {
     use super::*;
+
+    #[test]
+    fn output_paths_get_their_missing_folders() {
+        let temp = crate::TempDir::new().unwrap();
+        let out = temp.0.join("new/deeper/sheet.png");
+        let wrote = with_output(Some(out.clone()), "x.png", |path| { fs::write(&path, b"x")?; Ok(json!({})) });
+        assert!(wrote.is_ok() && out.is_file());
+    }
 
     #[test]
     fn generic_links_get_readable_names() {

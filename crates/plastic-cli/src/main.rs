@@ -1668,6 +1668,24 @@ fn prepare_caption_mattes(p: &mut Project, project: &Path, preset: &str) -> Resu
     Ok((made, staged.publish(project)?))
 }
 
+/// `voice --track` takes a track id or an audio track's name; a name that matches nothing makes a new audio track.
+fn narration_track(p: &mut plastic_core::model::Project, wanted: String) -> Result<String> {
+    use plastic_core::model::TrackKind;
+    use plastic_core::ops::{Op, apply};
+    let existing = p.tracks.iter().find(|t| t.id == wanted)
+        .or_else(|| p.tracks.iter().find(|t| t.kind == TrackKind::Audio && t.name.eq_ignore_ascii_case(&wanted)))
+        .map(|t| t.id.clone());
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+    let base: String = wanted.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let base = if base.trim_matches('-').is_empty() { "narration".to_owned() } else { base };
+    let id = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
+        .find(|id| p.tracks.iter().all(|t| &t.id != id)).unwrap_or(base);
+    apply(p, &Op::AddTrack { id: id.clone(), name: wanted, kind: TrackKind::Audio, index: usize::MAX })?;
+    Ok(id)
+}
+
 /// The integrated level each ElevenLabs narration take is set to on the timeline.
 const NARRATION_LUFS: f64 = -20.0;
 
@@ -1725,19 +1743,7 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     })?;
     let rel = file.strip_prefix(project)?.to_path_buf();
     add_media(&mut p, &id, Media { name: file.file_name().unwrap_or_default().to_string_lossy().into_owned(), path: rel, kind: MediaKind::Audio { duration } })?;
-    let track = match track {
-        Some(t) => t,
-        None => {
-            let existing = p.tracks.iter().find(|t| t.kind == TrackKind::Audio && t.name == "Narration").map(|t| t.id.clone());
-            match existing {
-                Some(t) => t,
-                None => {
-                    apply(&mut p, &Op::AddTrack { id: "narration".into(), name: "Narration".into(), kind: TrackKind::Audio, index: usize::MAX })?;
-                    "narration".into()
-                }
-            }
-        }
-    };
+    let track = narration_track(&mut p, track.unwrap_or_else(|| "Narration".into()))?;
     let start = secs_to_time(at);
     let item = Item {
         id: id.clone(),
@@ -4143,6 +4149,17 @@ mod tests {
         assert_eq!(current_words(&p, &heard)[0].start, 0.5);
         p.tracks[0].items.clear();
         assert!(current_words(&p, &heard).is_empty(), "words whose audio was cut away are dropped");
+    }
+
+    #[test]
+    fn voice_track_accepts_a_name_and_creates_a_missing_one() {
+        let mut p = Project { id: "p".into(), name: "p".into(),
+            canvas: Canvas { width: 16, height: 16, fps: 30, sample_rate: 48_000 },
+            media: BTreeMap::new(), tracks: vec![], provenance: None, markers: Default::default(), };
+        assert_eq!(narration_track(&mut p, "Narration".into()).unwrap(), "narration");
+        assert_eq!(narration_track(&mut p, "narration".into()).unwrap(), "narration");
+        assert_eq!(narration_track(&mut p, "Hook VO".into()).unwrap(), "hook-vo");
+        assert_eq!(p.tracks.len(), 2);
     }
 
     #[test]

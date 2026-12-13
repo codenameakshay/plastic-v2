@@ -39,7 +39,22 @@ pub fn key() -> Result<String> {
     Ok(key)
 }
 
+/// One retry for transient failures (HTTP 429 or 5xx, or a dropped HTTP/2 stream).
 fn request(path: &str, body: Option<&Value>) -> Result<Vec<u8>> {
+    match request_once(path, body) {
+        Err(error) if transient(&format!("{error:#}")) => {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            request_once(path, body)
+        }
+        result => result,
+    }
+}
+
+fn transient(message: &str) -> bool {
+    message.contains("HTTP 429") || message.contains("HTTP 5") || message.contains("HTTP/2") || message.contains("ElevenLabs request failed")
+}
+
+fn request_once(path: &str, body: Option<&Value>) -> Result<Vec<u8>> {
     let key = key()?;
     ensure!(!key.contains(['\r', '\n']), "ElevenLabs key must be one line");
     let mut cmd = Command::new("curl");
@@ -249,6 +264,13 @@ mod tests {
         assert_eq!(got, [("Hi,".to_owned(), 0.0, 0.25), ("you".to_owned(), 0.3, 0.62)]);
         assert_eq!(decode_base64("AAEC/w==").unwrap(), [0, 1, 2, 255]);
         assert_eq!(crate::mcp::base64(&decode_base64("aGVsbG8gd29ybGQ=").unwrap()), "aGVsbG8gd29ybGQ=");
+    }
+
+    #[test]
+    fn retries_only_transient_failures() {
+        assert!(transient("ElevenLabs returned HTTP 503: busy"));
+        assert!(transient("ElevenLabs request failed: curl: (92) HTTP/2 stream 1 was not closed cleanly"));
+        assert!(!transient("ElevenLabs returned HTTP 401: missing permission"));
     }
 
     #[test]
