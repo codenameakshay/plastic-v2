@@ -37,6 +37,8 @@ export default (
 );
 ```
 
+Sizes and positions are design pixels: 1/1080 of the frame height at any export size. On a 1080x1920 frame, `fontSize={55}` draws text about 98 px tall, and `transform` `x` and `y` move an item that many design pixels from the frame centre. An image or clip without a transform covers the frame. An explicit `scale: 1` fits the whole picture inside the frame, so a picture with a different shape needs a larger scale to cover it. A line of text never draws wider than 90% of the frame: a larger `fontSize` shrinks to fit, so 570 can look the same as 380. For a bigger word, keep `fontSize` within the fit and enlarge the item with `transform` `scale`. `crop={{left:10, top:0, right:10, bottom:0}}` trims each edge by a percentage (0–100) of the picture, not pixels. Text shadows use `shadowColor`, `shadowBlur`, `shadowOffsetX` and `shadowOffsetY`. An audio clip's speed is `playbackSpeed`. Check and apply list any attribute Plastic keeps but cannot render under `unrendered`; export refuses those items, so fix the spelling.
+
 The first track draws above the next. Existing IDs carry identity through edits. An item without an ID gets a new one. Removing an item from a complete source file removes it from the timeline. Keep any `plastic` attributes in the printed source that you do not intend to change.
 
 Use literals for attributes. A string in braces supports escapes, such as `textContent={"First line\nSecond line"}`. Use `--eval` for trusted generator scripts with loops or variables. This runs the script locally. Do not evaluate untrusted source.

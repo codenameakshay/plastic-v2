@@ -768,7 +768,7 @@ fn text_content(raw: &Value, unsupported: &mut BTreeMap<String, Value>, bundle: 
     };
     let defaults = TextStyle::default();
     let style = TextStyle {
-        font_family: text_of("fontFamily").unwrap_or(defaults.font_family),
+        font_family: text_of("fontFamily").map(reference_family).unwrap_or(defaults.font_family),
         font_size: num("fontSize", defaults.font_size),
         font_weight: weight,
         italic: text_of("fontStyle").as_deref() == Some("italic"),
@@ -972,7 +972,7 @@ fn caption_content(raw: &Value, start: Time) -> Result<Content> {
         blend: raw.get("blendMode").and_then(|value| serde_json::from_value(value.clone()).ok()),
         crop: raw.get("crop").map(crop_edges),
         font_size: num("captionFontSize"),
-        font_family: text_of("captionFontFamily"),
+        font_family: text_of("captionFontFamily").map(reference_family),
         font_weight: raw.get("captionFontWeight").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).map(|w| w as u16),
         italic: text_of("captionFontStyle").map(|s| s == "italic"),
         text_color: text_of("captionTextColor"),
@@ -1230,8 +1230,21 @@ fn parse_grade(cg: &Value) -> Option<Grade> {
     })
 }
 
+/// The reference editor renders Helvetica and Helvetica Neue as Inter, so an import keeps that look.
+fn reference_family(family: String) -> String {
+    let first = family.split(',').next().unwrap_or("").trim().trim_matches(['"', '\'']).trim().to_ascii_lowercase();
+    if matches!(first.as_str(), "helvetica" | "helvetica neue") { "Inter".into() } else { family }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn imported_helvetica_keeps_the_reference_inter_look() {
+        assert_eq!(super::reference_family("Helvetica Neue".into()), "Inter");
+        assert_eq!(super::reference_family("'helvetica', Arial".into()), "Inter");
+        assert_eq!(super::reference_family("Arial".into()), "Arial");
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -1247,6 +1260,25 @@ mod tests {
         let Content::Caption { style, .. } = item.content else { panic!("expected caption") };
         assert_eq!(style.overrides.blend, Some(BlendMode::Multiply));
         assert_eq!(style.overrides.crop, Some(Crop { top: 25., left: 40., ..Default::default() }));
+    }
+
+    #[test]
+    fn imported_caption_helvetica_maps_to_inter() {
+        for (input, expected) in [
+            ("Helvetica Neue", "Inter"),
+            ("helvetica", "Inter"),
+            ("Arial", "Arial"),
+        ] {
+            let raw = json!({
+                "id": "caption", "trackId": "captions", "type": "caption",
+                "startTime": 0, "endTime": 2, "captionText": "Hello",
+                "captionFontFamily": input
+            });
+            let (_, item) = item_of(&raw, Path::new(".")).unwrap();
+            assert!(item.unsupported.is_empty(), "{:?}", item.unsupported);
+            let Content::Caption { style, .. } = item.content else { panic!("expected caption") };
+            assert_eq!(style.overrides.font_family, Some(expected.to_string()), "{input}");
+        }
     }
 
     fn temp_bundle(project: &Value) -> PathBuf {

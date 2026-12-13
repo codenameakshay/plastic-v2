@@ -137,6 +137,6 @@ printf '%s\n' '{"type":"thread.started","thread_id":"fixture"}' '{"type":"turn.s
     let before = f.source()["project"].clone();
     let rejected = generate(&f, "4:3", (12, 16), "wrong size", true);
     assert!(!rejected.status.success());
-    assert!(String::from_utf8_lossy(&rejected.stderr).contains("expected exact aspect 4:3"));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("expected aspect 4:3"));
     assert_eq!(f.source()["project"], before);
 }

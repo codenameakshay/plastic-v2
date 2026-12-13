@@ -500,6 +500,24 @@ fn timeline_tool(project: &Path, args: &Value, apply: bool) -> Result<Vec<Value>
 }
 
 /// Shared TSX check/apply path for CLI and MCP, bound to a single loaded revision snapshot.
+/// Items with attributes Plastic keeps but cannot render, such as a misspelt `textShadow`. Export refuses them.
+fn unrendered(project: &Project) -> Vec<Value> {
+    project.tracks.iter().flat_map(|track| &track.items).filter_map(|item| {
+        let behind = item.behind_subject();
+        let pending = item.unsupported.get("pending").and_then(Value::as_bool) == Some(true);
+        let keys: Vec<_> = item.unsupported.keys()
+            .filter(|key| {
+                key.as_str() != crate::joins::provenance::KEY
+                    && !item.inert_source_attribute(key)
+                    && !(behind && key.as_str() == "captionComposition")
+                    && !(pending && key.as_str() == "pending")
+            })
+            .collect();
+        (!keys.is_empty()).then(|| json!({ "item": item.id, "attributes": keys,
+            "note": "kept but not rendered, and export refuses the item; check the spelling against `plastic docs source`" }))
+    }).collect()
+}
+
 pub(crate) fn timeline_candidate(
     project: &Path,
     snapshot: (&Project, &str),
@@ -559,6 +577,7 @@ pub(crate) fn timeline_candidate(
             "matched": a.matched,
             "would_ingest": a.ingest,
             "would_import_luts": lut_imports,
+            "unrendered": unrendered(&a.project),
             "items": a.project.item_count(),
             "revision": read_rev,
         }));
@@ -591,6 +610,7 @@ pub(crate) fn timeline_candidate(
         "matched": a.matched,
         "ingested": ingested,
         "imported_luts": lut_imports,
+        "unrendered": unrendered(&a.project),
         "revision": revision,
     }))
 }
@@ -795,6 +815,70 @@ mod tests {
     }
 
     #[test]
+    fn source_check_names_attributes_plastic_cannot_render() {
+        let project = project();
+        let file = project.parent().unwrap().join("shadowed.tsx");
+        std::fs::write(&file, r#"<timeline aspect="9:16"><track kind="video" name="Titles"><text id="cap" start={0} end={1} textContent="hi" textShadow="0 2px 8px #0008" shadowBlur={8} /></track></timeline>"#).unwrap();
+        let report = super::super::run(Cmd::Source { cmd: super::super::SourceCmd::Check { project: project.clone(), file, eval: false, prefer: "file".into() } }).unwrap();
+        assert_eq!(report["unrendered"][0]["item"], "cap", "{report}");
+        assert_eq!(report["unrendered"][0]["attributes"], json!(["textShadow"]), "{report}");
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn unrendered_matches_verify_for_pending_provenance_and_caption_composition() {
+        use plastic_core::model::{Canvas, Content, Item, Look, TextStyle, Track, TrackKind};
+        use plastic_core::time::Time;
+        use std::collections::BTreeMap;
+
+        let text_item = |id: &str, unsupported: [(&str, Value); 1]| Item {
+            id: id.into(),
+            name: id.into(),
+            start: Time::ZERO,
+            end: Time::from_millis(2000),
+            content: Content::Text {
+                text: "hi".into(),
+                style: TextStyle::default(),
+                look: Look::default(),
+            },
+            hidden: false,
+            z_index: 0.0,
+            unsupported: unsupported
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect::<BTreeMap<_, _>>(),
+        };
+        let project = Project {
+            id: "p".into(),
+            name: "p".into(),
+            canvas: Canvas { width: 1920, height: 1080, fps: 30, sample_rate: 48_000 },
+            media: BTreeMap::new(),
+            tracks: vec![Track {
+                id: "v1".into(),
+                name: "Titles".into(),
+                kind: TrackKind::Video,
+                visible: true,
+                muted: false,
+                locked: false,
+                solo: false,
+                unsupported: BTreeMap::new(),
+                items: vec![
+                    text_item("opening", [("pending", json!(true))]),
+                    text_item("trimmed", [(crate::joins::provenance::KEY, json!([]))]),
+                    text_item("valid-behind", [("captionComposition", json!({ "mode": "behind-subject" }))]),
+                    text_item("bad-behind", [("captionComposition", json!({ "mode": "behind" }))]),
+                ],
+            }],
+            markers: Vec::new(),
+            provenance: None,
+        };
+        let reported = unrendered(&project);
+        assert_eq!(reported.len(), 1, "{reported:?}");
+        assert_eq!(reported[0]["item"], "bad-behind");
+        assert_eq!(reported[0]["attributes"], json!(["captionComposition"]));
+    }
+
+    #[test]
     fn every_edit_path_rejects_a_graphic_the_lint_rejects() {
         use plastic_core::model::MediaKind;
         let project = project();
@@ -849,7 +933,7 @@ mod tests {
             "waveform_image", "waveform_levels", "process_audio", "export_video", "job_status", "cancel_job", "open_in_app", "seek", "play", "pause",
             "screenshot", "generate_voice", "list_voices", "search_voices", "generate_music", "generate_sfx", "docs",
             "generate_image", "list_recipes", "read_recipe", "write_recipe", "proxy_status", "make_proxy", "import_premiere",
-            "set_effects", "track_media", "retime_media", "scopes", "auto_color", "audio_effects"]);
+            "search_stock_images", "set_effects", "track_media", "retime_media", "scopes", "auto_color", "audio_effects"]);
         let tools = r[1]["result"]["tools"].as_array().unwrap();
         for name in ["play", "app_command"] {
             let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();

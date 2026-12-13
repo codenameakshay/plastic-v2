@@ -389,26 +389,32 @@ pub fn list() -> Vec<Value> {
         ),
         project(
             "generate_voice",
-            "Narrate text with a macOS system voice, register the generated audio and place it on the timeline. Use list_voices to choose a voice installed on this Mac.",
+            "Narrate text, register the generated audio and place it on the timeline. engine say uses a macOS system voice; engine elevenlabs uses a natural ElevenLabs voice (pick one with search_voices engine elevenlabs). Prefer elevenlabs for voiceovers people will hear.",
             json!({
-                "text": string("What to say."), "voice": string("Exact system voice name."), "start": number("Timeline second, default 0."),
-                "track": string("Audio track id; if omitted, use a Narration track."), "captions": boolean("Add word-timed captions.")
+                "text": string("What to say."), "voice": string("say: exact system voice name. elevenlabs: voice_id or part of a voice name."), "start": number("Timeline second, default 0."),
+                "track": string("Audio track id or name; if omitted, use a Narration track."), "captions": boolean("Add word-timed captions."),
+                "engine": { "type": "string", "enum": ["say", "elevenlabs"], "description": "Default say." },
+                "model": string("ElevenLabs model: eleven_multilingual_v2 (default), eleven_v3 (expressive, reads tags like [excited] or [laughs]), eleven_flash_v2_5."),
+                "speed": number("ElevenLabs speed, 0.7 to 1.2."), "stability": number("ElevenLabs stability 0 to 1; lower is more expressive."),
+                "style": number("ElevenLabs style exaggeration 0 to 1.")
             }),
             &["text"],
         ),
         standalone(
             "list_voices",
-            "List installed macOS system voices for generate_voice. Filter by part of the name or a locale such as en or en_GB.",
+            "List voices for generate_voice: installed macOS system voices, or with engine elevenlabs your ElevenLabs voices and its shared library. Filter by part of the name or a locale such as en or en_GB.",
             json!({
-                "search": string("Part of the voice name."), "language": string("Language or locale.")
+                "search": string("Part of the voice name; ElevenLabs also matches descriptions and labels such as indian male energetic."), "language": string("Language or locale."),
+                "engine": { "type": "string", "enum": ["say", "elevenlabs"], "description": "Default say." }
             }),
             &[],
         ),
         standalone(
             "search_voices",
-            "Search installed macOS system voices by name or locale. Returns only local voices that generate_voice can use.",
+            "Search voices that generate_voice can use: installed macOS voices, or with engine elevenlabs your ElevenLabs voices and its shared library (match accent, age, tone or use case, e.g. young indian male energetic ad).",
             json!({
-                "query": string("Part of a voice name, case-insensitive."),
+                "query": string("Part of a voice name, case-insensitive; ElevenLabs also matches descriptions and labels."),
+                "engine": { "type": "string", "enum": ["say", "elevenlabs"], "description": "Default say." },
                 "language": string("Language or locale, such as en or en_GB."),
                 "limit": integer("Maximum number of results, default 25.")
             }),
@@ -613,6 +619,13 @@ impl Input<'_> {
     }
 }
 
+fn voice_engine(a: &Input<'_>) -> Result<crate::VoiceEngine> {
+    Ok(match a.choice("engine", &["say", "elevenlabs"])?.as_deref() {
+        Some("elevenlabs") => crate::VoiceEngine::Elevenlabs,
+        _ => crate::VoiceEngine::Say,
+    })
+}
+
 fn merged(mut props: Value, extra: Value) -> Value {
     if let (Some(props), Value::Object(extra)) = (props.as_object_mut(), extra) {
         props.extend(extra);
@@ -623,7 +636,8 @@ fn merged(mut props: Value, extra: Value) -> Value {
 type ProTool = (&'static str, fn() -> Value, fn(&Value) -> Result<Vec<Value>>);
 
 /// Pro-effect tools; each lives beside its CLI command.
-const PRO_TOOLS: [ProTool; 6] = [
+const PRO_TOOLS: [ProTool; 7] = [
+    ("search_stock_images", crate::stock::mcp_spec, crate::stock::mcp_call),
     ("set_effects", crate::fx_cmd::mcp_spec, crate::fx_cmd::mcp_call),
     ("track_media", crate::track_cmd::mcp_spec, crate::track_cmd::mcp_call),
     ("retime_media", crate::retime_cmd::mcp_spec, crate::retime_cmd::mcp_call),
@@ -635,7 +649,7 @@ const PRO_TOOLS: [ProTool; 6] = [
 fn markdown(text: &str) -> Vec<Value> {
     vec![json!({ "type": "text", "text": text })]
 }
-fn image(file: &Path) -> Result<Value> {
+pub(crate) fn image(file: &Path) -> Result<Value> {
     use std::io::Read;
     let mut input = std::fs::File::open(file)
         .with_context(|| format!("open image {}", file.display()))?;
@@ -1272,10 +1286,19 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
             voice: a.text("voice")?,
             track: a.text("track")?,
             captions: a.flag("captions")?,
+            engine: crate::VoiceEngineArgs {
+                engine: voice_engine(&a)?,
+                model: a.text("model")?,
+                speed: a.num("speed")?,
+                stability: a.num("stability")?,
+                style: a.num("style")?,
+            },
         },
         "list_voices" => Cmd::Voices {
             search: a.text("search")?,
             language: a.text("language")?,
+            engine: voice_engine(&a)?,
+            limit: 25,
         },
         "search_voices" => {
             let search = a.text("query")?;
@@ -1284,9 +1307,10 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 [&search, &language].into_iter().flatten().any(|s| !s.trim().is_empty()),
                 "provide a voice query or language"
             );
-            let mut report = run(Cmd::Voices { search, language })?;
+            let limit = a.positive("limit")?.unwrap_or(25);
+            let mut report = run(Cmd::Voices { search, language, engine: voice_engine(&a)?, limit })?;
             report["voices"].as_array_mut().context("voice listing")?
-                .truncate(a.positive("limit")?.unwrap_or(25));
+                .truncate(limit);
             return Ok(mcp::text(&report));
         }
         "generate_music" => Cmd::Music {

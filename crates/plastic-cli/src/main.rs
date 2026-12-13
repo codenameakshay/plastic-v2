@@ -34,6 +34,8 @@ mod transcription;
 mod visual;
 mod update;
 mod ytdlp;
+mod elevenlabs;
+mod stock;
 mod generate;
 mod premiere_cmd;
 mod proxy_cmd;
@@ -245,21 +247,23 @@ enum Cmd {
     },
     /// Find a spoken phrase in the transcript (run `transcribe` first); returns timeline times.
     Search { #[arg(value_parser = library::resolve_project)] project: PathBuf, phrase: String },
-    /// Generate narration on this Mac (system voices) and place it on the timeline; --captions adds word-timed captions.
+    /// Generate narration (macOS system voices or ElevenLabs) and place it on the timeline; --captions adds word-timed captions.
     Voice {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
         text: String,
         /// Timeline second to start at.
         #[arg(long, default_value_t = 0.0)]
         at: f64,
-        /// A voice from `plastic voices` (default: the system voice).
+        /// A voice from `plastic voices` (default: the system voice, or George on ElevenLabs). ElevenLabs takes a voice_id or part of a name.
         #[arg(long)]
         voice: Option<String>,
-        /// Audio track id to place it on (created as "Narration" if missing).
+        /// Audio track id or name to place it on (created if missing; default: "Narration").
         #[arg(long)]
         track: Option<String>,
         #[arg(long)]
         captions: bool,
+        #[command(flatten)]
+        engine: VoiceEngineArgs,
     },
     /// Change any properties of one item with a JSON patch, e.g. '{"look":{"opacity":0.5}}' or '{"text":"Hi"}'.
     Set {
@@ -349,15 +353,22 @@ enum Cmd {
         #[arg(long, default_value_t = 25)]
         volume: u32,
     },
-    /// System voices available to `plastic voice` (download natural "Premium" voices in System Settings > Accessibility > Spoken Content).
+    /// Voices available to `plastic voice`: macOS system voices, or with --engine elevenlabs your ElevenLabs voices and its shared library.
     Voices {
-        /// Only names containing this text.
+        /// Only names containing this text (ElevenLabs also matches descriptions and labels, e.g. "indian male energetic").
         #[arg(long)]
         search: Option<String>,
         /// Only this language, e.g. en or en_GB.
         #[arg(long)]
         language: Option<String>,
+        #[arg(long, value_enum, default_value = "say")]
+        engine: VoiceEngine,
+        /// Most ElevenLabs voices to return.
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
     },
+    /// Search stock photos, videos or CC audio (Pexels with a key, else Openverse) and return direct URLs with license and credit; add one with `plastic media add <project> <url>`.
+    Stock(stock::Args),
     /// Change the frame shape (e.g. 9:16 for a vertical version); background clips are refilled to cover the frame.
     Reframe {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
@@ -1657,29 +1668,93 @@ fn prepare_caption_mattes(p: &mut Project, project: &Path, preset: &str) -> Resu
     Ok((made, staged.publish(project)?))
 }
 
-fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Option<String>, captions: bool) -> Result<serde_json::Value> {
+/// `voice --track` takes an audio track id or name; a name that matches nothing makes a new audio track.
+fn narration_track(p: &mut plastic_core::model::Project, wanted: String, explicit: bool) -> Result<String> {
+    use plastic_core::model::TrackKind;
+    use plastic_core::ops::{Op, apply};
+    let wanted = wanted.trim().to_owned();
+    ensure!(!wanted.is_empty(), "--track must not be empty");
+    let existing = p.tracks.iter().find(|t| t.kind == TrackKind::Audio && t.id == wanted)
+        .or_else(|| p.tracks.iter().find(|t| t.kind == TrackKind::Audio && t.name.eq_ignore_ascii_case(&wanted)))
+        .map(|t| t.id.clone());
+    if let Some(id) = existing {
+        return Ok(id);
+    }
+    if explicit && p.tracks.iter().any(|t| t.id == wanted && t.kind != TrackKind::Audio) {
+        bail!("track {wanted} is not an audio track");
+    }
+    let raw: String = wanted.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let trimmed = raw.trim_matches('-');
+    let base = if trimmed.is_empty() { "narration".to_owned() } else { trimmed.to_owned() };
+    let id = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") })
+        .find(|id| p.tracks.iter().all(|t| &t.id != id)).unwrap_or(base);
+    apply(p, &Op::AddTrack { id: id.clone(), name: wanted, kind: TrackKind::Audio, index: usize::MAX })?;
+    Ok(id)
+}
+
+/// The integrated level each ElevenLabs narration take is set to on the timeline.
+const NARRATION_LUFS: f64 = -20.0;
+
+fn narration_volume(level: &plastic_media::loudness::Loudness, mono: bool) -> u16 {
+    if !level.integrated_lufs.is_finite()
+        || !level.true_peak_dbtp.is_finite()
+        || !level.max_volume_db.is_finite()
+        || level.integrated_lufs <= -69.9
+    {
+        return 100;
+    }
+    let timeline_lufs = if mono { level.integrated_lufs + 10.0 * 2.0_f64.log10() } else { level.integrated_lufs };
+    let target_vol = (100.0 * 10f64.powf((NARRATION_LUFS - timeline_lufs) / 20.0)).round();
+    let ceiling_vol = (100.0 * 10f64.powf((-1.0 - level.true_peak_dbtp) / 20.0)).floor();
+    target_vol.min(ceiling_vol).clamp(25.0, 200.0) as u16
+}
+
+fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Option<String>, captions: bool, engine: &VoiceEngineArgs) -> Result<serde_json::Value> {
     use plastic_core::model::*;
     use plastic_core::ops::{Op, add_media, apply};
     if text.trim().is_empty() {
         bail!("nothing to say");
     }
+    ensure!(at.is_finite() && at >= 0.0, "--at must be finite and nonnegative");
     let (mut p, rev) = Project::load_revision(project)?;
+    let (wanted_track, explicit_track) = match track {
+        Some(track) => (track, true),
+        None => ("Narration".into(), false),
+    };
+    let track = narration_track(&mut p, wanted_track, explicit_track)?;
     let transcript_snapshot = plastic_core::history::read_sidecar(project, "transcript.json")?;
     let dir = project.join("media");
     let n = (1..).find(|n| !p.media.contains_key(&format!("voice-{n}"))).unwrap_or(1);
     let id = format!("voice-{n}");
     let work = TempDir::new()?;
     let generated = work.0.join(format!("{id}.wav"));
-    let mut cmd = std::process::Command::new("say");
-    cmd.arg("-o").arg(&generated).arg(format!("--data-format=LEF32@{}", p.canvas.sample_rate));
-    if let Some(v) = voice {
-        cmd.args(["-v", v]);
-    }
-    let status = cmd.arg(text).status().context("run say")?;
-    if !status.success() {
-        bail!("say failed (check the voice name with `plastic voices`)");
+    // ElevenLabs aligns its own words exactly; Whisper stretches phrase ends, so use it only for `say`.
+    let mut aligned = None;
+    if engine.engine == VoiceEngine::Elevenlabs {
+        let options = elevenlabs::Options { model: engine.model.clone(), speed: engine.speed, stability: engine.stability, style: engine.style };
+        aligned = Some(elevenlabs::speak(text, voice, &options, p.canvas.sample_rate, &generated)?).filter(|w| !w.is_empty());
+    } else {
+        ensure!(engine.model.is_none() && engine.speed.is_none() && engine.stability.is_none() && engine.style.is_none(),
+            "--model, --speed, --stability and --style need --engine elevenlabs");
+        let mut cmd = std::process::Command::new("say");
+        cmd.arg("-o").arg(&generated).arg(format!("--data-format=LEF32@{}", p.canvas.sample_rate));
+        if let Some(v) = voice {
+            cmd.args(["-v", v]);
+        }
+        let status = cmd.arg(text).status().context("run say")?;
+        if !status.success() {
+            bail!("say failed (check the voice name with `plastic voices`)");
+        }
     }
     let duration = secs_to_time(plastic_media::probe::probe(&generated)?.duration);
+    // ElevenLabs models deliver at levels several dB apart; bring each take to one narration level.
+    let aligned_used = aligned.is_some();
+    let gain = if engine.engine == VoiceEngine::Elevenlabs {
+        let level = plastic_media::loudness::loudness(&generated, None)?;
+        Gain { volume: narration_volume(&level, true), ..Gain::UNITY }
+    } else {
+        Gain::UNITY
+    };
     let file = plastic_core::history::with_asset_write(project, || {
         std::fs::create_dir_all(&dir)?;
         let file = reserve_output(&dir, &format!("{id}.wav"))?;
@@ -1689,28 +1764,16 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
         }
         Ok(file)
     })?;
+    let files = PendingFiles(vec![file.clone()]);
     let rel = file.strip_prefix(project)?.to_path_buf();
     add_media(&mut p, &id, Media { name: file.file_name().unwrap_or_default().to_string_lossy().into_owned(), path: rel, kind: MediaKind::Audio { duration } })?;
-    let track = match track {
-        Some(t) => t,
-        None => {
-            let existing = p.tracks.iter().find(|t| t.kind == TrackKind::Audio && t.name == "Narration").map(|t| t.id.clone());
-            match existing {
-                Some(t) => t,
-                None => {
-                    apply(&mut p, &Op::AddTrack { id: "narration".into(), name: "Narration".into(), kind: TrackKind::Audio, index: usize::MAX })?;
-                    "narration".into()
-                }
-            }
-        }
-    };
     let start = secs_to_time(at);
     let item = Item {
         id: id.clone(),
         name: text.chars().take(40).collect(),
         start,
         end: start + duration,
-        content: Content::Audio { media: id.clone(), src_in: Time::ZERO, gain: Gain::UNITY, speed: Default::default() },
+        content: Content::Audio { media: id.clone(), src_in: Time::ZERO, gain, speed: Default::default() },
         hidden: false,
         z_index: 0.0,
         unsupported: Default::default(),
@@ -1718,7 +1781,10 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     apply(&mut p, &Op::Insert { track, item: Box::new(item) })?;
     let mut lines = 0;
     // The narration's words join the project transcript, anchored to this clip, so `search` and captions find them.
-    let words = plastic_media::whisper::transcribe(&generated, &plastic_media::whisper::model_path(), "en")?;
+    let words = match aligned {
+        Some(words) => words,
+        None => plastic_media::whisper::transcribe(&generated, &plastic_media::whisper::model_path(), "en")?,
+    };
     let mut heard = match transcript_snapshot.as_deref() {
         Some(bytes) => parse_transcript(bytes).context("parse existing transcript before voice append")?,
         None => Vec::new(),
@@ -1755,10 +1821,14 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
             lines += 1;
         }
     }
-    plastic_core::history::save_with_history_and_sidecar_if_revision(
-        &p, project, &format!("voice {id}"), &rev, "transcript.json", &transcript, transcript_snapshot.as_deref(),
+    keep_pending_after_commit(
+        files,
+        plastic_core::history::save_with_history_and_sidecar_if_revision(
+            &p, project, &format!("voice {id}"), &rev, "transcript.json", &transcript, transcript_snapshot.as_deref(),
+        ),
     ).context("save voice project and transcript")?;
-    Ok(json!({ "media": id, "seconds": duration.secs(), "caption_lines": lines }))
+    Ok(json!({ "media": id, "seconds": duration.secs(), "caption_lines": lines, "volume": gain.volume,
+        "word_timing": if aligned_used { "elevenlabs" } else { "whisper" } }))
 }
 
 struct AudioOccurrence {
@@ -3268,7 +3338,8 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
         }
         Cmd::Motion { cmd } => motion_cmd::run(cmd),
         Cmd::Graphic { project, file, at, duration, track, check: _, assets } => graphic_cmd(&project, &file, at, duration, track, &assets),
-        Cmd::Voice { project, text, at, voice, track, captions } => voice_cmd(&project, &text, at, voice.as_deref(), track, captions),
+        Cmd::Voice { project, text, at, voice, track, captions, engine } => voice_cmd(&project, &text, at, voice.as_deref(), track, captions, &engine),
+        Cmd::Stock(args) => stock::run(args),
         Cmd::Cutout { project, item, invert } => cutout_cmd(&project, &item, invert),
         Cmd::Mattes { project } => mattes_cmd(&project),
         Cmd::Projects { root } => library::list(root.as_deref()),
@@ -3385,7 +3456,11 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             }
             place_sound(&project, &format!("music-{mood}"), &plastic_media::sfx::music_samples(m, to - from, bpm), from, volume, "Music", &format!("{mood} music"))
         }
-        Cmd::Voices { search, language } => {
+        Cmd::Voices { search, language, engine: VoiceEngine::Elevenlabs, limit } => {
+            Ok(json!({ "engine": "elevenlabs", "voices": elevenlabs::voices(search.as_deref(), language.as_deref(), limit)?,
+                "hint": "Pass a voice_id to `plastic voice --engine elevenlabs --voice <id>`. preview_url plays a sample." }))
+        }
+        Cmd::Voices { search, language, .. } => {
             // Apple's novelty voices: fine for jokes, not for narration.
             const NOVELTY: &[&str] = &["Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Good News", "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox"];
             let out = std::process::Command::new("say").args(["-v", "?"]).output().context("run say")?;
@@ -3858,6 +3933,28 @@ fn publish_stem(p: &Project, project: &Path, path: &Path, base: &str) -> Result<
     bail!("no free media id for {base}")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum VoiceEngine { Say, Elevenlabs }
+
+#[derive(clap::Args, Clone)]
+struct VoiceEngineArgs {
+    /// `say` uses macOS voices; `elevenlabs` uses ELEVENLABS_API_KEY or the Keychain item elevenlabs-api-key.
+    #[arg(long, value_enum, default_value = "say")]
+    engine: VoiceEngine,
+    /// ElevenLabs model, e.g. eleven_multilingual_v2 (default), eleven_v3 (reads [excited]-style tags) or eleven_flash_v2_5.
+    #[arg(long)]
+    model: Option<String>,
+    /// ElevenLabs delivery speed, 0.7 to 1.2.
+    #[arg(long)]
+    speed: Option<f64>,
+    /// ElevenLabs stability, 0 to 1; lower is more expressive.
+    #[arg(long)]
+    stability: Option<f64>,
+    /// ElevenLabs style exaggeration, 0 to 1.
+    #[arg(long)]
+    style: Option<f64>,
+}
+
 struct TempDir(PathBuf);
 
 struct StagedMattes {
@@ -4078,6 +4175,69 @@ mod tests {
         assert_eq!(current_words(&p, &heard)[0].start, 0.5);
         p.tracks[0].items.clear();
         assert!(current_words(&p, &heard).is_empty(), "words whose audio was cut away are dropped");
+    }
+
+    #[test]
+    fn voice_track_accepts_a_name_and_creates_a_missing_one() {
+        use plastic_core::model::TrackKind;
+        use plastic_core::ops::{Op, apply};
+        let mut p = Project { id: "p".into(), name: "p".into(),
+            canvas: Canvas { width: 16, height: 16, fps: 30, sample_rate: 48_000 },
+            media: BTreeMap::new(), tracks: vec![], provenance: None, markers: Default::default(), };
+        assert_eq!(narration_track(&mut p, "Narration".into(), false).unwrap(), "narration");
+        assert_eq!(narration_track(&mut p, "narration".into(), true).unwrap(), "narration");
+        assert_eq!(narration_track(&mut p, " Hook VO ".into(), true).unwrap(), "hook-vo");
+        assert_eq!(p.tracks.iter().find(|t| t.id == "hook-vo").unwrap().name, "Hook VO");
+        assert_eq!(narration_track(&mut p, "(Lead VO!)".into(), true).unwrap(), "lead-vo");
+        assert_eq!(p.tracks.len(), 3);
+
+        apply(&mut p, &Op::AddTrack { id: "video-1".into(), name: "Video".into(), kind: TrackKind::Video, index: 0 }).unwrap();
+        apply(&mut p, &Op::AddTrack { id: "hook".into(), name: "Hook Video".into(), kind: TrackKind::Video, index: 0 }).unwrap();
+        apply(&mut p, &Op::AddTrack { id: "hook-audio".into(), name: "Hook".into(), kind: TrackKind::Audio, index: usize::MAX }).unwrap();
+
+        assert_eq!(narration_track(&mut p, "hook".into(), true).unwrap(), "hook-audio");
+        assert!(narration_track(&mut p, "video-1".into(), true).is_err());
+        assert!(narration_track(&mut p, "   ".into(), true).is_err());
+
+        let dir = test_dir("voice-precheck");
+        p.save(&dir).unwrap();
+        let el = VoiceEngineArgs { engine: VoiceEngine::Elevenlabs, model: None, speed: None, stability: None, style: None };
+        for (at, track, expected) in [
+            (-1.0, None, "--at must be finite and nonnegative"),
+            (f64::NAN, None, "--at must be finite and nonnegative"),
+            (0.0, Some("video-1"), "is not an audio track"),
+            (0.0, Some("   "), "--track must not be empty"),
+        ] {
+            let err = voice_cmd(&dir, "hi", at, None, track.map(str::to_owned), false, &el).unwrap_err().to_string();
+            assert!(err.contains(expected), "expected {expected:?}, got {err:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn narration_volume_accounts_for_mono_headroom_and_invalid_readings() {
+        use plastic_media::loudness::Loudness;
+        let reading = |integrated_lufs, true_peak_dbtp, max_volume_db| Loudness {
+            integrated_lufs,
+            true_peak_dbtp,
+            range_lu: 0.0,
+            mean_volume_db: integrated_lufs,
+            max_volume_db,
+        };
+        assert_eq!(narration_volume(&reading(-23.0103, -6.0, -6.0), true), 100);
+        assert_eq!(narration_volume(&reading(-20.0, -6.0, -6.0), true), 71);
+        assert_eq!(narration_volume(&reading(-70.0, f64::NEG_INFINITY, f64::NEG_INFINITY), true), 100);
+        assert_eq!(narration_volume(&reading(-70.0, -6.0, -6.0), true), 100);
+        assert_eq!(narration_volume(&reading(f64::NAN, -6.0, -6.0), true), 100);
+        assert_eq!(narration_volume(&reading(-23.0, f64::NAN, -6.0), true), 100);
+
+        let peak_limited = narration_volume(&reading(-30.0, -4.0, -4.0), true);
+        assert_eq!(peak_limited, 141);
+        assert!(-4.0 + 20.0 * (f64::from(peak_limited) / 100.0).log10() <= -1.0);
+
+        let tight_peak = narration_volume(&reading(-30.0, -4.02, -4.02), true);
+        assert_eq!(tight_peak, 141);
+        assert!(-4.02 + 20.0 * (f64::from(tight_peak) / 100.0).log10() <= -1.0);
     }
 
     #[test]

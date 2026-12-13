@@ -349,3 +349,144 @@ fn f2_codex_reads_account_starts_resumes_and_answers_the_live_turn() -> Result<(
     );
     Ok(())
 }
+
+fn assistant_replies(chat: &Conversation) -> Vec<&str> {
+    chat.model
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Assistant { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn error_rows(chat: &Conversation) -> Vec<&str> {
+    chat.model
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Error(error) => Some(error.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn claude_output_after_a_background_agent_wakes_it_still_reaches_the_chat() -> Result<()> {
+    let fake = r#"#!/bin/sh
+set -eu
+IFS= read -r prompt
+printf '%s\n' \
+  '{"type":"system","subtype":"init","session_id":"background"}' \
+  '{"type":"stream_event","event":{"type":"message_start"}}' \
+  '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Waiting on "}}}' \
+  '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"the stock agent."}}}' \
+  '{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting on the stock agent."}]}}' \
+  '{"type":"result","subtype":"success","session_id":"background","result":"Waiting on the stock agent."}'
+/bin/sleep 0.3
+printf '%s\n' \
+  '{"type":"stream_event","event":{"type":"message_start"}}' \
+  '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Exported after "}}}' \
+  '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"the stock agent reported."}}}' \
+  '{"type":"assistant","message":{"content":[{"type":"text","text":"Exported after the stock agent reported."}]}}' \
+  '{"type":"result","subtype":"success","session_id":"background","result":"Exported after the stock agent reported."}'
+"#;
+    let fixture = Fixture::new(Provider::Claude, fake)?;
+    let mut chat = Conversation::new(Some(Provider::Claude));
+    let mut request = fixture.request("Build the reel");
+    request.choice = Default::default();
+    assert!(chat.launch(request, Fixture::start));
+    fixture.pump(&mut chat, |chat| chat.active.is_none());
+    assert!(error_rows(&chat).is_empty(), "{:?}", error_rows(&chat));
+    assert_eq!(
+        assistant_replies(&chat),
+        [
+            "Waiting on the stock agent.",
+            "Exported after the stock agent reported.",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn claude_turn_receives_stdin_eof_after_result_and_completes() -> Result<()> {
+    let fake = r#"#!/bin/sh
+set -eu
+IFS= read -r prompt
+printf '%s\n' \
+  '{"type":"system","subtype":"init","session_id":"eof-turn"}' \
+  '{"type":"assistant","message":{"content":[{"type":"text","text":"Done after EOF."}]}}' \
+  '{"type":"result","subtype":"success","session_id":"eof-turn","result":"Done after EOF."}'
+if IFS= read -r unexpected; then exit 4; fi
+"#;
+    let fixture = Fixture::new(Provider::Claude, fake)?;
+    let mut chat = Conversation::new(Some(Provider::Claude));
+    let mut request = fixture.request("Finish on EOF");
+    request.choice = Default::default();
+    assert!(chat.launch(request, Fixture::start));
+    fixture.pump(&mut chat, |chat| chat.active.is_none());
+    assert!(error_rows(&chat).is_empty(), "{:?}", error_rows(&chat));
+    assert_eq!(assistant_replies(&chat), ["Done after EOF."]);
+    Ok(())
+}
+
+#[test]
+fn claude_turn_sleeping_after_result_stops_cleanly() -> Result<()> {
+    let fake = r#"#!/bin/sh
+set -eu
+IFS= read -r prompt
+printf '%s\n' \
+  '{"type":"system","subtype":"init","session_id":"hang-turn"}' \
+  '{"type":"assistant","message":{"content":[{"type":"text","text":"Still waiting."}]}}' \
+  '{"type":"result","subtype":"success","session_id":"hang-turn","result":"Still waiting."}'
+if IFS= read -r unexpected; then exit 4; fi
+: > .plastic/post-result-eof
+/bin/sleep 60
+"#;
+    let fixture = Fixture::new(Provider::Claude, fake)?;
+    let mut chat = Conversation::new(Some(Provider::Claude));
+    let mut request = fixture.request("Wait forever");
+    request.choice = Default::default();
+    assert!(chat.launch(request, Fixture::start));
+    let marker = fixture.project.join(".plastic/post-result-eof");
+    fixture.pump(&mut chat, |chat| {
+        marker.is_file() && assistant_replies(chat) == ["Still waiting."]
+    });
+    chat.stop_turn();
+    fixture.pump(&mut chat, |chat| chat.active.is_none());
+    assert!(error_rows(&chat).is_empty(), "{:?}", error_rows(&chat));
+    assert!(matches!(chat.model.rows.last(), Some(Row::Note(note)) if note == "Stopped"));
+    Ok(())
+}
+
+#[test]
+fn codex_turn_ignores_trailing_lines_after_turn_completed() -> Result<()> {
+    let fake = r#"#!/bin/sh
+set -eu
+read_wire() { IFS= read -r wire; }
+reply() {
+    id=$(printf '%s\n' "$wire" | /usr/bin/sed -nE 's/.*"id":([0-9]+).*/\1/p')
+    test -n "$id"
+    printf '{"id":%s,"result":%s}\n' "$id" "$1"
+}
+read_wire; reply '{}'
+read_wire
+read_wire; reply '{"account":null,"requiresOpenaiAuth":false}'
+read_wire; reply '{"thread":{"id":"codex-thread"}}'
+read_wire; reply '{"turn":{"id":"codex-turn"}}'
+printf '%s\n' \
+    '{"method":"item/agentMessage/delta","params":{"threadId":"codex-thread","turnId":"codex-turn","itemId":"reply","delta":"Codex done."}}' \
+    '{"method":"turn/completed","params":{"threadId":"codex-thread","turn":{"id":"codex-turn","status":"completed"}}}' \
+    '{"method":"item/agentMessage/delta","params":{"threadId":"codex-thread","turnId":"codex-turn","itemId":"late","delta":"Ignore this trailing reply."}}' \
+    '{"method":"turn/completed","params":{"threadId":"codex-thread","turn":{"id":"codex-turn","status":"failed","error":{"message":"Ignore this trailing error."}}}}'
+if IFS= read -r unexpected; then exit 4; fi
+"#;
+    let fixture = Fixture::new(Provider::Codex, fake)?;
+    let mut chat = Conversation::new(Some(Provider::Codex));
+    assert!(chat.launch(fixture.request("Finish once"), Fixture::start));
+    fixture.pump(&mut chat, |chat| chat.active.is_none());
+    assert!(error_rows(&chat).is_empty(), "{:?}", error_rows(&chat));
+    assert_eq!(assistant_replies(&chat), ["Codex done."]);
+    Ok(())
+}

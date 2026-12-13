@@ -323,6 +323,11 @@ impl Model {
                         self.rows.push(Row::Assistant { provider, codex_id: None, text });
                     }
                 }
+                stream::Event::NewText(delta) => {
+                    let mut text = String::new();
+                    append_reply(&mut text, &delta);
+                    self.rows.push(Row::Assistant { provider, codex_id: None, text });
+                }
                 event @ (stream::Event::CodexText { .. } | stream::Event::CodexDelta { .. }) => {
                     let (id, text, replace) = match event {
                         stream::Event::CodexText { id, text } => (id, text, true),

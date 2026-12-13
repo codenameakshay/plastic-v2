@@ -1042,7 +1042,53 @@ fn black_gaps_in(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Coverage { None, Overlay, Inset, Background, Fullscreen }
+
+fn shader_reads_input(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let mut stripped = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            stripped.push(b' ');
+        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = if i + 1 < bytes.len() { i + 2 } else { bytes.len() };
+            stripped.push(b' ');
+        } else {
+            stripped.push(bytes[i]);
+            i += 1;
+        }
+    }
+    if stripped.windows(2).any(|w| w == b"##") {
+        return true;
+    }
+    let mut j = 0;
+    while j < stripped.len() {
+        if stripped[j].is_ascii_alphabetic() || stripped[j] == b'_' {
+            let start = j;
+            j += 1;
+            while j < stripped.len() && (stripped[j].is_ascii_alphanumeric() || stripped[j] == b'_') {
+                j += 1;
+            }
+            let ident = &stripped[start..j];
+            if ident == b"u_input" || ident == b"pl_input_tex" {
+                return true;
+            }
+        } else {
+            j += 1;
+        }
+    }
+    false
+}
 
 pub(crate) fn inset_to_fullscreen_cut(p: &Project, track: &Track, at: Time) -> bool {
     if !track.visible || at <= Time::ZERO {
@@ -1079,7 +1125,25 @@ fn coverage<'a>(p: &'a Project, window: &DrawWindow<'_>, track: &str, t: Time, c
                 Coverage::Overlay
             } else { Coverage::None };
         }
-        Content::Shader(shader) => return if shader.amount > 0. { Coverage::Overlay } else { Coverage::None },
+        Content::Shader(shader) => {
+            // A full-strength shader that never reads the layers below generates the whole frame,
+            // like a solid colour card; one that reads `u_input` only filters what is beneath.
+            let dur = (window.item.end - window.item.start).secs().max(1e-6) as f32;
+            let time = local.secs() as f32;
+            let ramp = |f: f32, x: f32| if f > 0.0 { (x / f).clamp(0.0, 1.0) } else { 1.0 };
+            let weight = shader.amount.clamp(0.0, 1.0)
+                * ramp(shader.fade_in, time).min(ramp(shader.fade_out, dur - time));
+            return if weight <= 0.0 || shader.source.trim().is_empty() {
+                Coverage::None
+            } else if weight >= 1.0
+                && shader.region == plastic_core::model::ShaderRegion::All
+                && !shader_reads_input(&shader.source)
+            {
+                Coverage::Background
+            } else {
+                Coverage::Overlay
+            };
+        }
         Content::Text { text, .. } if text.trim().is_empty() => return Coverage::None,
         _ => {}
     }
@@ -1403,6 +1467,89 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
         let black: Vec<_> = findings.iter().filter(|f| f.message.starts_with("black from")).collect();
         assert_eq!(black.len(), 1, "an invisible track cannot fill a visible gap: {findings:?}");
+    }
+
+    #[test]
+    fn a_solid_shader_card_under_an_inset_is_not_black() {
+        let card = |source: &str| Content::Shader(Box::new(plastic_core::model::ShaderItem {
+            source: source.into(), params: Default::default(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: Default::default(),
+        }));
+        let inset = Look { transform: plastic_core::model::Transform { scale: 0.4, ..Default::default() }, ..Default::default() };
+        let gaps = |source: &str| {
+            let dir = test_dir("shader-card");
+            let p = project(&dir, vec![
+                track("insets", TrackKind::Video, vec![item("inset", 1000, 2000, Content::Image { media: "still".into(), look: inset.clone() })]),
+                track("cards", TrackKind::Video, vec![item("card", 1000, 2000, card(source))]),
+                track("shots", TrackKind::Video, vec![item("a", 0, 1000, image("still")), item("b", 2000, 3000, image("still"))]),
+            ]);
+            let black: Vec<_> = lint(&p, &dir).into_iter().filter(|f| f.message.starts_with("black from")).collect();
+            std::fs::remove_dir_all(dir).unwrap();
+            black.len()
+        };
+        assert_eq!(gaps("void main() { fragColor = vec4(1.0, 1.0, 0.6, 1.0); }"), 0, "a solid card fills the frame");
+        assert_eq!(gaps("void main() { fragColor = texture(u_input, v_uv); }"), 1, "a filter shader covers nothing by itself");
+    }
+
+    #[test]
+    fn shader_coverage_matches_renderer_weight_and_input_reads() {
+        use plastic_core::model::{ShaderItem, ShaderRegion};
+        let dir = test_dir("shader-coverage");
+        let p = project(&dir, vec![]);
+        std::fs::remove_dir_all(dir).unwrap();
+        let eval = |shader: ShaderItem, at_ms: i64| {
+            let sh = item("sh", 0, 1000, Content::Shader(Box::new(shader)));
+            let window = DrawWindow {
+                index: 0,
+                item: &sh,
+                span: sh.start..sh.end,
+                transition_in_enabled: true,
+            };
+            coverage(&p, &window, "cards", Time::from_millis(at_ms), (1920, 1080), &mut None)
+        };
+        let solid = |source: &str| ShaderItem {
+            source: source.into(),
+            params: Default::default(),
+            amount: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            region: ShaderRegion::All,
+        };
+
+        assert_eq!(
+            eval(solid("void main() { fragColor = texture(sampler2D(pl_input_tex, pl_samp), v_uv); }"), 500),
+            Coverage::Overlay,
+        );
+        assert_eq!(
+            eval(solid("#define P(a, b) a##b\nvoid main() { fragColor = texture(P(u_, input), v_uv); }"), 500),
+            Coverage::Overlay,
+        );
+        assert_eq!(eval(solid(""), 500), Coverage::None);
+        assert_eq!(eval(solid("   \n\t "), 500), Coverage::None);
+
+        let fading = ShaderItem {
+            fade_in: 0.3,
+            ..solid("void main() { fragColor = vec4(1.0); }")
+        };
+        assert_eq!(eval(fading.clone(), 0), Coverage::None);
+        assert_eq!(eval(fading.clone(), 100), Coverage::Overlay);
+        assert_eq!(eval(fading, 300), Coverage::Background);
+
+        for region in [ShaderRegion::Subject, ShaderRegion::Background] {
+            let masked = ShaderItem {
+                region,
+                ..solid("void main() { fragColor = vec4(1.0); }")
+            };
+            assert_eq!(eval(masked, 500), Coverage::Overlay);
+        }
+
+        assert_eq!(
+            eval(solid("// ignores u_input\nvoid main() { fragColor = vec4(1.0); }"), 500),
+            Coverage::Background,
+        );
+        assert_eq!(
+            eval(solid("/* ignores u_input and pl_input_tex and ## */\nvoid main() { fragColor = vec4(1.0); }"), 500),
+            Coverage::Background,
+        );
     }
 
     #[test]

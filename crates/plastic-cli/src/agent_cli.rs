@@ -1087,7 +1087,9 @@ fn download_with_audio_format(
         !opts.audio_only || path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(audio_format)),
         "yt-dlp did not create a staged .{audio_format} audio file. {YTDLP_HELP}"
     );
-    let out = crate::reserve_output(dir, name)?;
+    let generic = metadata.as_ref().is_some_and(|row| row["extractor_key"] == "Generic");
+    let tidy = generic.then(|| path.extension().and_then(|ext| ext.to_str()).map(|ext| generic_name(url, ext))).flatten();
+    let out = crate::reserve_output(dir, tidy.as_deref().unwrap_or(name))?;
     if let Err(error) = fs::rename(&path, &out) {
         let _ = fs::remove_file(&out);
         return Err(error).with_context(|| format!("publish {}", out.display()));
@@ -1102,6 +1104,36 @@ fn download_with_audio_format(
     Ok(downloaded)
 }
 
+/// A readable file name for a link yt-dlp only knows generically, such as
+/// `https://prod-1.storage.jamendo.com/?trackid=1670486&format=mp32` -> `jamendo-1670486.mp3`.
+fn generic_name(url: &str, ext: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
+    let (host_path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (authority, path) = host_path.split_once('/').unwrap_or((host_path, ""));
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if let Some(inner) = host_port.strip_prefix('[') {
+        inner.split_once(']').map_or(inner, |(h, _)| h)
+    } else {
+        host_port.split_once(':').map_or(host_port, |(h, _)| h)
+    };
+    let labels: Vec<_> = host.split('.').filter(|l| !l.is_empty()).collect();
+    let site = labels.len().checked_sub(2).and_then(|i| labels.get(i)).or(labels.first()).copied().unwrap_or("download");
+    let leaf = path.rsplit('/').find(|segment| !segment.is_empty());
+    let ids = query.split('&').filter_map(|pair| pair.split_once('=').map(|(_, v)| v))
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+    let parts: Vec<String> = std::iter::once(site).chain(leaf).chain(ids).map(|part| {
+        part.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
+    }).collect();
+    let mut stem = parts.join("-");
+    if stem.len() > 100 {
+        stem.truncate(100);
+    }
+    let stem = stem.trim_end_matches('-');
+    let stem = if stem.is_empty() { "download" } else { stem };
+    format!("{stem}.{ext}")
+}
+
 pub fn project_media(first: PathBuf, media: Option<&str>) -> Result<PathBuf> {
     let Some(media) = media else { return Ok(first) };
     let project = library::resolve_arg(&crate::shellexpand_home(&first.to_string_lossy()))?;
@@ -1114,6 +1146,9 @@ pub fn with_output(
     write: impl FnOnce(PathBuf) -> Result<Value>,
 ) -> Result<Value> {
     if let Some(out) = out {
+        if let Some(dir) = out.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        }
         return write(out);
     }
     let tmp = TempDir::new()?;
@@ -1350,6 +1385,38 @@ mod matte_writer_tests {
 #[cfg(test)]
 mod media_writer_tests {
     use super::*;
+
+    #[test]
+    fn output_paths_get_their_missing_folders() {
+        let temp = crate::TempDir::new().unwrap();
+        let out = temp.0.join("new/deeper/sheet.png");
+        let wrote = with_output(Some(out.clone()), "x.png", |path| { fs::write(&path, b"x")?; Ok(json!({})) });
+        assert!(wrote.is_ok() && out.is_file());
+    }
+
+    #[test]
+    fn generic_links_get_readable_names() {
+        assert_eq!(generic_name("https://prod-1.storage.jamendo.com/?trackid=1670486&format=mp32", "mp3"), "jamendo-1670486.mp3");
+        assert_eq!(generic_name("https://cdn.example.org/media/clip%20one?x=a", "mp4"), "example-clip-20one.mp4");
+    }
+
+    #[test]
+    fn generic_name_strips_ports_userinfo_fragments_and_caps_length() {
+        assert_eq!(generic_name("https://media.example.com:8443/track", "mp3"), "example-track.mp3");
+        for (url, expected) in [
+            ("https://user:topsecret@example.com/clip", "example-clip.mp4"),
+            ("https://user:topsecret@localhost/clip", "localhost-clip.mp4"),
+        ] {
+            let auth = generic_name(url, "mp4");
+            assert_eq!(auth, expected);
+            assert!(!auth.contains("user") && !auth.contains("topsecret"));
+        }
+        assert_eq!(generic_name("https://prod-1.storage.jamendo.com/?trackid=1670486#play", "mp3"), "jamendo-1670486.mp3");
+        let long_url = format!("https://media.example.com/{}", "a".repeat(300));
+        let long_name = generic_name(&long_url, "mp3");
+        assert!(long_name.ends_with(".mp3"));
+        assert!(long_name.len() <= 110, "expected <= 110 bytes, got {}: {long_name}", long_name.len());
+    }
 
     #[test]
     fn file_url_import_refuses_writer_before_publishing_into_project() {
