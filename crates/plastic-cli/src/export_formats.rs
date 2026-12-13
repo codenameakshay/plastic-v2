@@ -608,7 +608,7 @@ fn gif_range(
     let frame = from.frame_ceil(fps);
     let k = frame - u64::from(Time::of_frame(frame, fps) > from);
     Ok((
-        k..k + duration.frame_ceil(fps),
+        k..k + plastic_core::plan::frames_before(duration, fps),
         from - Time::of_frame(k, fps),
     ))
 }

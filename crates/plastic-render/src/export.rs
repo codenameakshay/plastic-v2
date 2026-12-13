@@ -1893,7 +1893,7 @@ fn render_file(
         bail!("{unsupported} items use attributes plastic cannot render yet");
     }
     let started = Instant::now();
-    let total = if phase == Time::ZERO { frame_count(p) } else { (p.duration() - phase).frame_ceil(p.canvas.fps) };
+    let total = if phase == Time::ZERO { frame_count(p) } else { plastic_core::plan::frames_before(p.duration() - phase, p.canvas.fps) };
     let range = opts.frames.clone().unwrap_or(0..total);
     if total == 0 {
         bail!("cannot export an empty project");

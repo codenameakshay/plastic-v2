@@ -234,7 +234,7 @@ impl Preview {
 
     fn range_frames(&self, fps: u32) -> Option<(Range<u64>, u64)> {
         let duration = self.project.duration();
-        let total = duration.frame_ceil(fps);
+        let total = plastic_core::plan::frames_before(duration, fps);
         if total == 0 { return None; }
         let draft = self.export_settings.video_range.drag.as_ref().and_then(|drag| drag.preview);
         let frames = match draft.or(self.export_video_span().ok()?) {
