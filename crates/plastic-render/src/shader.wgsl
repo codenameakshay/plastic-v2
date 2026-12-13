@@ -143,7 +143,7 @@ fn hlg_to_working(e: vec3<f32>) -> vec3<f32> {
         let mx = max(w.r, max(w.g, w.b));
         if (mx > SDR_KNEE) {
             let x = mx - SDR_KNEE;
-            let f = SDR_KNEE + x / (1.0 + x * (1.0 / (1.0 - SDR_KNEE) - 1.0 / (HLG_PEAK * SDR_GAIN - SDR_KNEE)));
+            let f = min(1.0, SDR_KNEE + x / (1.0 + x * (1.0 / (1.0 - SDR_KNEE) - 1.0 / (HLG_PEAK * SDR_GAIN - SDR_KNEE))));
             w = w * (f / mx);
         }
     }
@@ -208,6 +208,21 @@ fn sliders(c0: vec3<f32>) -> vec3<f32> {
 }
 
 fn blend_channel(mode: i32, b: f32, l: f32) -> f32 {
+    if (HDR) {
+        let s = max(1.0, max(b, l));
+        let b0 = max(b, 0.0) / s;
+        let l0 = max(l, 0.0) / s;
+        switch mode {
+            case 1: { return select(b * l, 0.0, b < 0.0 && l < 0.0); }
+            case 2: { return s * (1.0 - (1.0 - b0) * (1.0 - l0)); }
+            case 3: { return s * select(1.0 - 2.0 * (1.0 - b0) * (1.0 - l0), 2.0 * b0 * l0, b0 < 0.5); }
+            case 4: { return min(b, l); }
+            case 5: { return max(b, l); }
+            case 6: { return s * min(b0 / max(1e-5, 1.0 - l0), 1.0); }
+            case 7: { return s * (1.0 - min((1.0 - b0) / max(l0, 1e-5), 1.0)); }
+            default: { return l; }
+        }
+    }
     switch mode {
         case 1: { return b * l; }
         case 2: { return 1.0 - (1.0 - b) * (1.0 - l); }

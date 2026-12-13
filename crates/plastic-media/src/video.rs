@@ -131,11 +131,19 @@ impl Pair {
         if w == 0 || Arc::ptr_eq(&self.first, &self.second) {
             return self.first.clone();
         }
+        if w == 256 {
+            return self.second.clone();
+        }
         let mix = |a: u32, b: u32| (a * (256 - w) + b * w + 128) >> 8;
         let mixed = if self.p010 {
-            self.first.chunks_exact(2).zip(self.second.chunks_exact(2))
-                .flat_map(|(a, b)| ((((mix(u32::from(u16::from_le_bytes([a[0], a[1]])), u32::from(u16::from_le_bytes([b[0], b[1]]))) + 32) >> 6).min(1023) << 6) as u16).to_le_bytes())
-                .collect()
+            let mut mixed = Vec::with_capacity(self.first.len());
+            for (a, b) in self.first.as_chunks::<2>().0.iter().zip(self.second.as_chunks::<2>().0) {
+                let a10 = u32::from(u16::from_le_bytes(*a) >> 6);
+                let b10 = u32::from(u16::from_le_bytes(*b) >> 6);
+                let c = (mix(a10, b10).min(1023) << 6) as u16;
+                mixed.extend_from_slice(&c.to_le_bytes());
+            }
+            mixed
         } else {
             self.first.iter().zip(self.second.iter()).map(|(&a, &b)| mix(u32::from(a), u32::from(b)) as u8).collect()
         };
@@ -460,8 +468,19 @@ mod tests {
     fn p010_pairs_blend_16_bit_samples_and_stay_10_bit() {
         let frame = |codes: &[u16]| Arc::new(codes.iter().flat_map(|c| (c << 6).to_le_bytes()).collect::<Vec<u8>>());
         let pair = Pair { index: 0, p010: true, first: frame(&[64, 940, 512, 0]), second: frame(&[940, 64, 512, 1023]), weight: 0.5 };
-        let mixed: Vec<u16> = pair.blend().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        let mixed: Vec<u16> = pair.blend().as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
         assert_eq!(mixed, [502 << 6, 502 << 6, 512 << 6, 512 << 6]);
+    }
+
+    #[test]
+    fn p010_pairs_blend_single_rounds_and_short_circuits_weight_one() {
+        let frame = |codes: &[u16]| Arc::new(codes.iter().flat_map(|c| (c << 6).to_le_bytes()).collect::<Vec<u8>>());
+        let pair = Pair { index: 0, p010: true, first: frame(&[0]), second: frame(&[1]), weight: 127.0 / 256.0 };
+        let mixed: Vec<u16> = pair.blend().as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
+        assert_eq!(mixed, [0 << 6]);
+        let pair = Pair { index: 0, p010: true, first: frame(&[0]), second: frame(&[1]), weight: 1.0 };
+        let mixed = pair.blend();
+        assert!(Arc::ptr_eq(&mixed, &pair.second));
     }
 
     struct SignalingReader {

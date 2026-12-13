@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, App, Application, Bounds, Context, FocusHandle, KeyDownEvent, Render, Window, WindowBounds,
     WindowOptions, div, prelude::*, px, rgb, size,
 };
-use std::{collections::BTreeMap, io::Read, path::PathBuf, process::Command, sync::Arc, time::SystemTime};
+use std::{collections::BTreeMap, path::PathBuf, process::Command, sync::Arc, time::SystemTime};
 
 #[path = "u5_settings.rs"]
 mod u5_settings;
@@ -223,15 +223,10 @@ impl Dashboard {
             let images = cx.background_executor().spawn(async move {
                 let decoder = crate::media_details::Decoder::default();
                 jobs.into_iter().map(|source| {
-                    let (bytes, _) = decoder.run(Command::new("ffmpeg")
-                        .args(["-nostdin", "-loglevel", "error", "-threads", "1", "-i"]).arg(&source)
-                        .args(["-an", "-frames:v", "1", "-filter_threads", "1", "-vf",
-                            "scale=224:126:force_original_aspect_ratio=increase,crop=224:126,setsar=1",
-                            "-c:v", "png", "-threads", "1", "-f", "image2pipe", "pipe:1"]), |stdout| {
-                                let mut bytes = Vec::new();
-                                stdout.take(256 * 1024).read_to_end(&mut bytes)?;
-                                Ok(bytes)
-                            });
+                    let hlg_size = crate::media_details::probe_hlg_size(&source);
+                    let (bytes, _) = crate::media_details::extract_thumbnail_png(
+                        &decoder, &source, None, 224, 126, true, hlg_size,
+                    );
                     (source, bytes.and_then(|bytes| crate::media_details::render_png_with_limit(&bytes, 224, 126)))
                 }).collect::<Vec<_>>()
             }).await;

@@ -45,7 +45,7 @@ impl Request {
         key.update(crate::proxy::fingerprint(&self.source)?.as_bytes());
         key.update(helper_version().as_bytes());
         key.update(&serde_json::to_vec(self)?);
-        Ok(crate::proxy::cache_root(dir)?.join("retime").join(format!("flow-v1-{}.mov", key.finalize().to_hex())))
+        Ok(crate::proxy::cache_root(dir)?.join("retime").join(format!("flow-v2-{}.mov", key.finalize().to_hex())))
     }
 
     /// The intermediate when it is built for the source as it is now.
@@ -76,7 +76,7 @@ impl Request {
         }
         let stage = Scratch::new(cache)?;
         let mut source = VideoSource::open_for_export(&self.source)?;
-        let (width, height) = (source.width, source.height);
+        let (width, height, hlg) = (source.width, source.height, source.hlg);
         let raw = stage.0.join("frames.nv12");
         // ponytail: raw NV12 staging costs 3 MB per 1080p frame on disk; stream into the encoder if long clips need it.
         let mut out = BufWriter::new(File::create(&raw).context("create flow staging file")?);
@@ -114,10 +114,17 @@ impl Request {
         let (size, rate, frames) = (format!("{width}x{height}"), self.fps.to_string(), self.frames.len());
         crate::encode::prores_proxy_file(&staged, |_| {
             let mut command = Command::new("ffmpeg");
-            command.args(["-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "nv12", "-s", &size, "-framerate", &rate, "-i"])
+            command.args(["-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "nv12", "-s", &size, "-framerate", &rate]);
+            if hlg {
+                command.args(["-colorspace", "bt2020nc", "-color_range", "tv", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67"]);
+            }
+            command.arg("-i")
                 .arg(&raw)
-                .args(["-an", "-map_metadata", "-1", "-video_track_timescale", &rate])
-                .stdin(Stdio::null());
+                .args(["-an", "-map_metadata", "-1", "-video_track_timescale", &rate]);
+            if hlg {
+                command.args(["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_range", "tv"]);
+            }
+            command.stdin(Stdio::null());
             Ok(command)
         }, |path| {
             let index = crate::probe::pts_index(path)?;
@@ -292,5 +299,41 @@ mod tests {
         let path = request.build(&project, &Cancel::new()).unwrap();
         let sample = VideoSource::open(&path).unwrap().frame(0).unwrap()[0];
         assert!((210..=222).contains(&sample), "expected the bright later frame, got luma {sample}");
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn flow_intermediate_preserves_hlg_tags() -> Result<()> {
+        let stage = Scratch::new(&std::env::temp_dir())?;
+        let project = stage.0.join("project.plastic");
+        fs::create_dir(&project)?;
+        let source = stage.0.join("hlg.mp4");
+        let cfg = crate::encode::EncoderConfig {
+            width: 16,
+            height: 16,
+            fps: 10,
+            audio: None,
+            bitrate_mbps: 4,
+            codec: crate::encode::Codec::Hevc,
+            out: source.clone(),
+            nv12: true,
+            hlg: true,
+        };
+        let mut enc = crate::encode::Encoder::spawn(&cfg)?;
+        let frame: Vec<u8> = std::iter::repeat_n(721u16, 16 * 16)
+            .chain(std::iter::repeat_n(512u16, 16 * 8))
+            .flat_map(|c| (c << 6).to_le_bytes())
+            .collect();
+        enc.write_frame(&frame)?;
+        enc.write_frame(&frame)?;
+        enc.finish()?;
+        let mov = Request {
+            source,
+            fps: 10,
+            frames: vec![Pick { a: 0, b: 0, phase: 0.0 }, Pick { a: 1, b: 1, phase: 0.0 }],
+        }.build(&project, &Cancel::new())?;
+        assert!(crate::probe::probe(&mov)?.video.unwrap().is_hlg());
+        assert!(VideoSource::open(&mov)?.hlg);
+        Ok(())
     }
 }

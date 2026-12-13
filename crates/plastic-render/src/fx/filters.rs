@@ -56,7 +56,7 @@ fn fx_filters(c0: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
                 blur += source(uv + vec2<f32>(f32(i), f32(j)) * step) * (2.0 - abs(f32(i))) * (2.0 - abs(f32(j))) / 16.0;
             }
         }
-        c = vec4<f32>(clamp(c.rgb + f.y * (c0.rgb - blur.rgb), vec3<f32>(0.0), vec3<f32>(c.a)), c.a);
+        c = vec4<f32>(clamp(c.rgb + f.y * (c0.rgb - blur.rgb), vec3<f32>(select(0.0, -c.a * HEADROOM, HDR)), vec3<f32>(c.a * HEADROOM)), c.a);
     }
     if (dir.x > 0.0) {
         let m = clamp(ceil(dir.x), 1.0, 32.0);

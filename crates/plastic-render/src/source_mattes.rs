@@ -456,15 +456,21 @@ fn scaled_levels(luma: &[u8], (mw, mh): (u32, u32), (w, h): (u32, u32)) -> impl 
     })
 }
 
-pub(crate) fn mask_nv12(nv12: &[u8], w: u32, h: u32, mask: &MaskPixels) -> Vec<u8> {
-    use plastic_media::matte::nv12_with_matte;
+pub(crate) fn mask_nv12(nv12: &[u8], w: u32, h: u32, mask: &MaskPixels, hlg: bool) -> Vec<u8> {
+    let combine = |matte: &[u8], mw, mh| {
+        if hlg {
+            plastic_media::matte::hlg_nv12_with_matte(nv12, w, h, matte, mw, mh, false)
+        } else {
+            plastic_media::matte::nv12_with_matte(nv12, w, h, matte, mw, mh, false)
+        }
+    };
     let (mw, mh) = (mask.width, mask.height);
     if (w, h) == (mw, mh) {
-        return nv12_with_matte(nv12, w, h, &mask.data, mw, mh, false);
+        return combine(&mask.data, mw, mh);
     }
     let luma: Vec<_> = scaled_levels(&mask.data, (mw, mh), (w, h))
         .map(|level| level.round() as u8 + 16).collect();
-    nv12_with_matte(nv12, w, h, &luma, w, h, false)
+    combine(&luma, w, h)
 }
 
 pub(crate) fn mask_rgba(rgba: &[u8], w: u32, h: u32, luma: &[u8], mw: u32, mh: u32) -> Vec<u8> {
@@ -486,5 +492,30 @@ mod tests {
         let white = [255; 3 * 4];
         let cutout = super::mask_rgba(&white, 3, 1, &[16, 235], 2, 1);
         assert_eq!(cutout, [0, 0, 0, 0, 128, 128, 128, 128, 255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn mask_nv12_tone_maps_hlg_reference_white() {
+        let nv12 = [180, 180, 180, 180, 128, 128];
+        let mask = super::MaskPixels {
+            width: 2,
+            height: 2,
+            data: std::sync::Arc::new(vec![235, 16, 235, 16]),
+            version: 0,
+        };
+        let hlg = super::mask_nv12(&nv12, 2, 2, &mask, true);
+        let sdr = super::mask_nv12(&nv12, 2, 2, &mask, false);
+        assert!(hlg[0].abs_diff(164) <= 3 && hlg[0] == hlg[1] && hlg[1] == hlg[2] && hlg[3] == 255, "{:?}", &hlg[..4]);
+        assert_eq!(&hlg[4..8], &[0, 0, 0, 0]);
+        assert!(sdr[0].abs_diff(191) <= 2 && sdr[3] == 255, "{:?}", &sdr[..4]);
+
+        let scaled_mask = super::MaskPixels {
+            width: 1,
+            height: 1,
+            data: std::sync::Arc::new(vec![235]),
+            version: 1,
+        };
+        let scaled = super::mask_nv12(&nv12, 2, 2, &scaled_mask, true);
+        assert!(scaled[0].abs_diff(164) <= 3 && scaled[3] == 255, "{:?}", &scaled[..4]);
     }
 }

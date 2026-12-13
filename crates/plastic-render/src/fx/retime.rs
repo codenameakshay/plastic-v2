@@ -119,7 +119,7 @@ impl Retime {
         let (index, data) = source.frame_at_with_index((clip.item.start + clip.local - first).max(Time::ZERO))?;
         let mut version = std::collections::hash_map::DefaultHasher::new();
         (&plan.target, index).hash(&mut version);
-        // ponytail: flow and morph intermediates are 8-bit and untagged, so HLG clips retimed this way stay SDR.
+        // ponytail: flow and morph intermediates stay 8-bit, so retimed HLG clips carry 8-bit BT.2020 HLG (`source.hlg` is true, `source.p010` is false).
         Ok(Some(Frame { width: source.width, height: source.height, version: version.finish() as i64, data, hlg: source.hlg, p010: source.p010 }))
     }
 }
