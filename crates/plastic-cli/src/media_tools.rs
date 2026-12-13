@@ -1030,7 +1030,12 @@ pub fn grab(file: &Path, at: f64, out: &Path, width: u32) -> Result<()> {
     }
     let tmp = partial_sibling(out, &ext);
     let result = (|| {
-        let mut args: Vec<std::ffi::OsString> = vec!["-v".into(), "error".into(), "-ss".into(), format!("{at:.3}").into(), "-i".into(), file.into(), "-an".into(), "-frames:v".into(), "1".into()];
+        let mut args: Vec<std::ffi::OsString> = vec!["-v".into(), "error".into()];
+        // Input seeking skips a still image's only frame, even at 0 s.
+        if at > 0.0 {
+            args.extend(["-ss".into(), format!("{at:.3}").into()]);
+        }
+        args.extend(["-i".into(), file.into(), "-an".into(), "-frames:v".into(), "1".into()]);
         if width > 0 {
             args.extend(["-vf".into(), format!("scale={width}:-2").into()]);
         }
@@ -1107,6 +1112,18 @@ fn partial_sibling(out: &Path, ext: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grabs_the_first_frame_of_a_still_image() {
+        let temp = crate::TempDir::new().unwrap();
+        let photo = temp.0.join("photo.jpeg");
+        let made = std::process::Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x96", "-frames:v", "1", "-y"])
+            .arg(&photo).status().unwrap();
+        assert!(made.success());
+        let poster = temp.0.join("poster.png");
+        grab(&photo, 0.0, &poster, 32).unwrap();
+        assert!(fs::metadata(&poster).unwrap().len() > 0);
+    }
+
     use super::*;
 
     #[test]
