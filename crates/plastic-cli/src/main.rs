@@ -36,6 +36,7 @@ mod update;
 mod ytdlp;
 mod elevenlabs;
 mod stock;
+mod fonts;
 mod generate;
 mod premiere_cmd;
 mod proxy_cmd;
@@ -120,6 +121,12 @@ enum Cmd {
         /// An image, video or media id to measure as the target look; reports each frame's distance to it (implies --stats).
         #[arg(long)]
         reference: Option<String>,
+        /// A reference video or image to compare with: also extracts its frame at each time (+ --against-offset), reports SSIM and mean difference, and with --sheet tiles reference over project.
+        #[arg(long, conflicts_with_all = ["compare", "reference"])]
+        against: Option<String>,
+        /// Seconds added to each timeline time to get the reference time.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true, requires = "against")]
+        against_offset: f64,
     },
     /// Export the project (or a time range of it) to MP4.
     Render {
@@ -369,6 +376,11 @@ enum Cmd {
     },
     /// Search stock photos, videos or CC audio (Pexels with a key, else Openverse) and return direct URLs with license and credit; add one with `plastic media add <project> <url>`.
     Stock(stock::Args),
+    /// Search Google Fonts (open-source) with a specimen sheet, and install a family for code graphics and text.
+    Fonts {
+        #[command(subcommand)]
+        cmd: fonts::Cmd,
+    },
     /// Change the frame shape (e.g. 9:16 for a vertical version); background clips are refilled to cover the frame.
     Reframe {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
@@ -2672,7 +2684,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 "unsupported": p.unsupported_count(),
             }))
         }
-        Cmd::Look { project, mut at, fresh, out, width, format, range, every, sheet, stats, compare, reference } => {
+        Cmd::Look { project, mut at, fresh, out, width, format, range, every, sheet, stats, compare, reference, against, against_offset } => {
             match range[..] {
                 [] => {}
                 [a, b] => at.extend(inspect::range_times(a, b, every)?),
@@ -2694,6 +2706,8 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             let matte_fallbacks = look_without_missing_mattes(&mut p, &project, &indices);
             let requested: Vec<_> = indices.iter().map(|&k| k..k + 1).collect();
             plastic_render::pass::require_valid_shaders(&p, p.canvas.fps, &requested)?;
+            let against = against.as_deref().map(|file| visual::Against::open(file, against_offset)).transpose()?;
+            let mut against_tiles = Vec::new();
             let reference = reference.as_deref().map(|r| still_of(&p, &project, r)).transpose()?;
             let stats = stats || reference.is_some();
             let target = reference.as_ref().map(|(w, h, px)| plastic_core::grade::measure(px, *w, *h));
@@ -2769,14 +2783,32 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 }
                 row["warnings"] = json!(warnings);
                 agent_cli::look_frame(&path, p.canvas, width, &rgba)?;
+                if let Some(against) = &against {
+                    let pair = against.pair(t, p.canvas, width, &rgba, out, &name);
+                    if let Some(error) = pair.report["error"].as_str() {
+                        eprintln!("look {t:.3}s: no reference frame: {error}");
+                    }
+                    row["against"] = pair.report;
+                    against_tiles.push(pair.frame);
+                }
                 tiles.push(path);
                 labels.push(if compare { format!("{t:.2}s after") } else { format!("{t:.2}s") });
                 report.push(row);
             }
             if let Some(sheet) = &sheet {
-                inspect::contact_sheet(&tiles, &labels, if compare { 2 } else { 4 }, 480, sheet)?;
+                match &against {
+                    Some(against) => visual::against_sheet(&tiles, &against_tiles, &at, against.offset(), p.canvas, out, sheet)?,
+                    None => inspect::contact_sheet(&tiles, &labels, if compare { 2 } else { 4 }, 480, sheet)?,
+                }
             }
-            let result = json!({ "out": out, "frames": report, "sheet": sheet, "reference": target, "rendered_state": rendered_state, "matte_fallbacks": matte_fallbacks });
+            // Worst first: the times where the project is furthest from the reference.
+            let mut furthest: Vec<_> = report.iter().filter_map(|row| Some((row["at"].as_f64()?, row["against"]["ssim"].as_f64()?))).collect();
+            furthest.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let against_report = against.as_ref().map(|a| json!({
+                "offset": a.offset(),
+                "furthest_off": furthest.iter().take(3).map(|(at, ssim)| json!({ "at": at, "ssim": ssim })).collect::<Vec<_>>(),
+            }));
+            let result = json!({ "out": out, "frames": report, "sheet": sheet, "reference": target, "against": against_report, "rendered_state": rendered_state, "matte_fallbacks": matte_fallbacks });
             if let Some(dir) = scratch { dir.keep(); }
             Ok(result)
         }
@@ -3340,6 +3372,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
         Cmd::Graphic { project, file, at, duration, track, check: _, assets } => graphic_cmd(&project, &file, at, duration, track, &assets),
         Cmd::Voice { project, text, at, voice, track, captions, engine } => voice_cmd(&project, &text, at, voice.as_deref(), track, captions, &engine),
         Cmd::Stock(args) => stock::run(args),
+        Cmd::Fonts { cmd } => fonts::run(cmd),
         Cmd::Cutout { project, item, invert } => cutout_cmd(&project, &item, invert),
         Cmd::Mattes { project } => mattes_cmd(&project),
         Cmd::Projects { root } => library::list(root.as_deref()),
@@ -4417,7 +4450,7 @@ mod tests {
         p.save(&dir).unwrap();
         for at in [f64::NAN, f64::INFINITY, -1.0, 1e20] {
             let out = dir.join("frames");
-            let result = run(Cmd::Look { project: dir.clone(), at: vec![at], fresh: false, out: Some(out.clone()), width: None, format: "png".into(), range: vec![], every: 0.5, sheet: None, stats: false, compare: false, reference: None });
+            let result = run(Cmd::Look { project: dir.clone(), at: vec![at], fresh: false, out: Some(out.clone()), width: None, format: "png".into(), range: vec![], every: 0.5, sheet: None, stats: false, compare: false, reference: None, against: None, against_offset: 0.0 });
             assert!(result.is_err(), "invalid time {at} was accepted");
             assert!(!out.exists(), "invalid time created an output directory");
         }

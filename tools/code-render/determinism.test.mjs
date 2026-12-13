@@ -111,7 +111,7 @@ async function withSettleHook(t, hook) {
   await mkdir(sidecar, { recursive: true });
   await Promise.all([
     cp(path.resolve(real, "../format-ids.mjs"), path.join(work, "tools/format-ids.mjs")),
-    ...["render.mjs", "capture.mjs", "image-mips.mjs", "lint.mjs", "runtime"].map((name) =>
+    ...["render.mjs", "capture.mjs", "image-mips.mjs", "user-fonts.mjs", "lint.mjs", "runtime"].map((name) =>
       cp(path.join(real, name), path.join(sidecar, name), { recursive: true })),
     symlink(path.join(real, "node_modules"), path.join(sidecar, "node_modules"), "dir"),
     symlink(path.resolve(real, "../../assets"), path.join(work, "assets"), "dir"),

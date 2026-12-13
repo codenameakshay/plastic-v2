@@ -12,6 +12,7 @@ import { chromium } from "playwright-core";
 import { captureSession, captureWithRetry, captureWithin, resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
 import { warmImageMips } from "./image-mips.mjs";
+import { userFontFaces } from "./user-fonts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
@@ -149,6 +150,7 @@ async function open({ source, width, height, assets, previewKey }) {
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
+${userFontFaces(source)}
 html,body{margin:0;background:transparent;width:${width}px;height:${height}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #stage{width:${width}px;height:${height}px;position:relative}
@@ -168,6 +170,7 @@ async function loadPage({ width, height, assets, html, previewKey }) {
     await next.setContent(html);
     await next.evaluate(async () => {
       await document.fonts.load("500 16px Inter");
+      await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
       await document.fonts.ready;
     });
     await warmImageMips(next, assets);
