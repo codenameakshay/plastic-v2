@@ -437,10 +437,13 @@ fn audio_plan_on<'a>(
 
 /// Output frame count: every frame whose time is before the project end.
 pub fn frame_count(p: &Project) -> u64 {
-    // Timeline seconds are kept to the millisecond, so a frame-exact end such as 437/30 s is
-    // saved as 14.567 s. Allow that rounding instead of adding a frame.
-    let half_ms = Time(crate::time::FLICKS_PER_SEC / 2000);
-    (p.duration() - half_ms).frame_ceil(p.canvas.fps)
+    frames_before(p.duration(), p.canvas.fps)
+}
+
+/// Number of frames that start before `end`. Timeline seconds are kept to the millisecond, so a
+/// frame-exact end such as 437/30 s is saved as 14.567 s; allow that rounding instead of adding a frame.
+pub fn frames_before(end: Time, fps: u32) -> u64 {
+    (end - Time(crate::time::FLICKS_PER_SEC / 2000)).frame_ceil(fps)
 }
 
 /// Output sample count, exactly the length of `frame_count` frames.

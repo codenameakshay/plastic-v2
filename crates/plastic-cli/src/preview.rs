@@ -73,7 +73,7 @@ pub fn preview(project_dir: &Path, from: Option<f64>, to: Option<f64>, out: &Pat
 }
 
 fn preview_range(p: &Project, from: Option<f64>, to: Option<f64>) -> Result<Range<u64>> {
-    let total = p.duration().frame_ceil(FPS);
+    let total = plastic_core::plan::frames_before(p.duration(), FPS);
     let at = |s| crate::frame_at_seconds(s, FPS);
     let a = from.map(at).transpose()?.unwrap_or(0);
     let b = to.map(at).transpose()?.unwrap_or(total).min(total);
