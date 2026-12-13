@@ -49,6 +49,15 @@ Over MCP, `set_effects` takes the same object as `effects`.
 | `motionBlur` | `shutter` (0.5 is a 180 degree shutter) | Blurs keyframed movement over the shutter time. |
 | `deflicker` | `amount` | Evens out frame-to-frame brightness flicker in a video. |
 
+## Defocus and rack focus
+
+`gaussianBlur` softens a video, image, text or graphic item by a radius in design pixels, and it can be keyframed. Pulling it from a large radius to 0 reads as a rack focus into the shot; a steady radius gives an out-of-focus background behind sharp text.
+
+```tsx
+<image id="rack" src="./a.png" start={0} end={1} gaussianBlur={0}
+	keyframeTracks={[{property:"gaussianBlur",keyframes:[{time:0,value:40},{time:0.6,value:0}]}]} />
+```
+
 ## Whip-pan between two shots
 
 A whip-pan is a hard cut hidden inside a streak. Keyframe `directionalBlur` and `x` on both sides of the cut: the outgoing shot streaks and slides out over its last 0.15 s, and the incoming shot arrives streaked and settles over its first 0.15 s. Scale both to 1.4 times the scale that makes each picture cover the frame (1.4 itself for a 9:16 picture; an explicit scale of 1 only fits the picture inside the frame), so a 150 design-pixel slide never shows the frame edge. Keyframe times are item seconds. Put a short whoosh centred on the cut (`plastic stock "whoosh" --audio`).

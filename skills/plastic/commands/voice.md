@@ -20,7 +20,7 @@ An ElevenLabs take gets its word timings from ElevenLabs' own alignment, so capt
 
 ElevenLabs options: `--model` (`eleven_multilingual_v2` by default; `eleven_v3` is the most expressive and reads tags such as `[excited]`, `[laughs]` or `[whispers]`; `eleven_flash_v2_5` is fastest), `--speed` from 0.7 to 1.2, `--stability` from 0 to 1 (lower is more expressive) and `--style` from 0 to 1. For a fast social reel, try speed 1.1 to 1.2 and stability 0.3 to 0.45. Generate one line or a whole script per call: one call keeps the delivery consistent, while separate calls let you place lines on cuts. Write numbers and names the way they should be said ("ten lakh rupees", not "₹10,00,000"), and put the written form in captions.
 
-To tighten narration without changing its pitch, give the clip one constant playback speed such as 1.1 (a [speed ramp](retime.md) changes the pitch). Close the gaps between sentences with `jumpcut` or split the text into separate `voice` calls placed back to back.
+Put a music bed under narration with [audio duck](audio.md) (`plastic audio duck ./demo.plastic --music Music --amount -12`): the bed dips while the voice speaks and comes back up in the pauses, so pauses never go dead. To tighten narration without changing its pitch, give the clip one constant playback speed such as 1.1 (a [speed ramp](retime.md) changes the pitch). Close the gaps between sentences with `jumpcut` or split the text into separate `voice` calls placed back to back.
 
 Over MCP, `generate_voice` takes `engine`, `model`, `speed`, `stability` and `style`. `search_voices` and `list_voices` take `engine`.
 

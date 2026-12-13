@@ -10,7 +10,7 @@ plastic media add ./demo.plastic "https://images.pexels.com/photos/1/pexels-phot
 
 `stock` searches Pexels when a key is set (`PEXELS_API_KEY` or the Keychain item `pexels-api-key`). Pexels gives modern photos and, with `--video`, vertical stock clips. Without a key, it searches Openverse for CC-licensed and public-domain photos. Openverse leaves out licenses that forbid commercial use or edits unless you pass `--any-license`.
 
-`--audio` searches Openverse for CC-licensed music (mostly Jamendo) and sound effects (mostly Freesound) with no key. `--category music` keeps only music; search effects such as "whoosh" or "hit" without a category. Audio results give `seconds`, `format`, `license` and `credit`. Use a music bed under narration at a low level, and short whooshes or hits on cuts.
+`--audio` searches Openverse for CC-licensed music (mostly Jamendo) and sound effects (mostly Freesound) with no key. `--category music` keeps only music; search effects such as "whoosh" or "hit" without a category. Audio results give `seconds`, `format`, `license` and `credit`. Use a music bed under narration and duck it under the voice with [audio duck](audio.md) instead of lowering the whole bed; put short whooshes or hits on cuts.
 
 Each result has a direct `url`, its size, `license`, `page` and a ready `credit` line. `--sheet` writes a contact sheet with 4 thumbnails per row in result order, so result 6 is row 2, column 2. Over MCP, `search_stock_images` returns the sheet as an image. Look at it before you choose.
 
