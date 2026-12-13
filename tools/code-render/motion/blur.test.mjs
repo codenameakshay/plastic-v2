@@ -132,6 +132,13 @@ test("blur sub-times centre on the frame, stay bounded and ignore history", () =
   assert.equal(blurTimes(1, 30, 180, 0).length, 2);
   assert.deepEqual(blurTimes(0.001, 30, 180, 4).filter((t) => t < 0), []);
   assert.deepEqual(blurTimes(2.5, 30, 180, 8), blurTimes(2.5, 30, 180, 8));
+  assert.equal(blurTimes(1, 30, 180, Number.NaN).length, 8);
+});
+
+test("MotionBlur handles NaN samples without overflowing the stack", async () => {
+  const { MotionBlur } = await import("./blur.mjs");
+  const tree = MotionBlur({ time: 1, fps: 30, shutter: 180, samples: Number.NaN, render: (t) => String(t) });
+  assert.ok(tree);
 });
 
 test("MotionBlur passes the graphic lint", () => {

@@ -16,7 +16,8 @@ export const MAX_SAMPLES = 64;
 // Times to draw for the frame at `time`. The interval is centred on `time`, so the
 // blurred scene keeps the sharp scene's centre. Times before 0 clamp to 0.
 export function blurTimes(time, fps = 30, shutter = 180, samples = 8) {
-  const n = Math.min(MAX_SAMPLES, Math.max(MIN_SAMPLES, Math.round(samples)));
+  const raw = Math.round(Number(samples));
+  const n = Number.isNaN(raw) ? 8 : Math.min(MAX_SAMPLES, Math.max(MIN_SAMPLES, raw));
   const interval = Math.max(0, Math.min(360, shutter)) / 360 / fps;
   if (!(interval > 0) || !Number.isFinite(interval)) return [time];
   return Array.from({ length: n }, (_, k) => Math.max(0, time + interval * ((k + 0.5) / n - 0.5)));
