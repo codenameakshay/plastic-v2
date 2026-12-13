@@ -1060,6 +1060,9 @@ pub fn grab(file: &Path, at: f64, out: &Path, width: u32) -> Result<()> {
 pub fn filmstrip(file: &Path, count: Option<usize>, every: Option<f64>, at: Vec<f64>, columns: Option<usize>, out: &Path, width: u32) -> Result<Vec<f64>> {
     const MAX_TILES: usize = 200;
     let width = if width == 0 { 320 } else { width };
+    if let Some(dir) = out.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    }
     let duration = plastic_media::probe::probe(file)?.duration;
     if !duration.is_finite() || duration <= 0.0 {
         bail!("{} has no duration", file.display());
@@ -1220,6 +1223,9 @@ mod tests {
         let wide = dir.join("wide.png");
         assert_eq!(filmstrip(&clip, Some(8), None, vec![], None, &wide, 160).unwrap().len(), 8);
         assert_eq!(dims(&wide), (960, 180));
+        let nested = dir.join("new/folder/strip.png");
+        filmstrip(&clip, Some(2), None, vec![], None, &nested, 160).unwrap();
+        assert!(nested.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
