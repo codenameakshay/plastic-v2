@@ -437,7 +437,10 @@ fn audio_plan_on<'a>(
 
 /// Output frame count: every frame whose time is before the project end.
 pub fn frame_count(p: &Project) -> u64 {
-    p.duration().frame_ceil(p.canvas.fps)
+    // Timeline seconds are kept to the millisecond, so a frame-exact end such as 437/30 s is
+    // saved as 14.567 s. Allow that rounding instead of adding a frame.
+    let half_ms = Time(crate::time::FLICKS_PER_SEC / 2000);
+    (p.duration() - half_ms).frame_ceil(p.canvas.fps)
 }
 
 /// Output sample count, exactly the length of `frame_count` frames.
@@ -762,6 +765,18 @@ mod tests {
             gain: Gain::UNITY, speed: Default::default(), })])]);
         assert_eq!(frame_count(&p), 153_050);
         assert_eq!(sample_count(&p), 122_440_000);
+    }
+
+    #[test]
+    fn a_millisecond_rounded_frame_end_adds_no_frame() {
+        let audio = |end_ms| project(vec![track(TrackKind::Audio, false, vec![item("a", 0, end_ms, Content::Audio {
+            media: "w".into(), src_in: Time::ZERO, gain: Gain::UNITY, speed: Default::default(), })])]);
+        let mut p = audio(14_567);
+        p.canvas.fps = 30;
+        assert_eq!(frame_count(&p), 437);
+        let mut p = audio(14_568);
+        p.canvas.fps = 30;
+        assert_eq!(frame_count(&p), 438);
     }
 
     #[test]
