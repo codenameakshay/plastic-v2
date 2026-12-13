@@ -1,6 +1,7 @@
-//! Stock photos and videos for edits. Pexels (free key: PEXELS_API_KEY or the Keychain item
+//! Stock photos, videos and audio for edits. Pexels (free key: PEXELS_API_KEY or the Keychain item
 //! `pexels-api-key`) gives modern photos and vertical video; without a key, Openverse gives
-//! CC-licensed and public-domain photos. Results carry a direct URL for `plastic media add`.
+//! CC-licensed and public-domain photos. Openverse also gives CC music and sound effects.
+//! Results carry a direct URL for `plastic media add`.
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -9,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const OPENVERSE: &str = "https://api.openverse.org/v1/images/";
+const OPENVERSE_AUDIO: &str = "https://api.openverse.org/v1/audio/";
 const PEXELS: &str = "https://api.pexels.com";
 const PEXELS_KEYCHAIN: &str = "pexels-api-key";
 
@@ -23,8 +25,14 @@ pub(crate) struct Args {
     #[arg(long, default_value_t = 12)]
     limit: usize,
     /// Search stock video clips instead of photos (Pexels key required).
-    #[arg(long)]
+    #[arg(long, conflicts_with = "audio")]
     video: bool,
+    /// Search CC-licensed music and sound effects (Openverse: Jamendo, Freesound, ccMixter) instead of photos.
+    #[arg(long)]
+    audio: bool,
+    /// With --audio: only music. Sound effects (mostly Freesound) carry no category, so search them without one.
+    #[arg(long, value_parser = ["music"], requires = "audio")]
+    category: Option<String>,
     /// Openverse only: also allow licenses that forbid commercial use or edits (NC and ND).
     #[arg(long)]
     any_license: bool,
@@ -80,6 +88,25 @@ fn openverse_url(a: &Args) -> String {
     url
 }
 
+fn audio_url(a: &Args) -> String {
+    let mut url = format!("{OPENVERSE_AUDIO}?q={}&page_size={}&mature=false", encode(a.query.trim()), a.limit.clamp(1, 20));
+    if let Some(category) = &a.category {
+        url.push_str(&format!("&category={category}"));
+    }
+    if !a.any_license {
+        url.push_str("&license_type=commercial,modification");
+    }
+    url
+}
+
+fn audio_result(n: usize, r: &Value) -> Value {
+    let mut out = openverse_result(n, r);
+    out["seconds"] = r["duration"].as_f64().map_or(Value::Null, |ms| json!(ms / 1000.0));
+    out["format"] = r["filetype"].clone();
+    out.as_object_mut().map(|o| { o.remove("thumbnail"); o.remove("width"); o.remove("height"); });
+    out
+}
+
 fn pexels_url(a: &Args) -> String {
     let path = if a.video { "/videos/search" } else { "/v1/search" };
     let mut url = format!("{PEXELS}{path}?query={}&per_page={}", encode(a.query.trim()), a.limit.clamp(1, 20));
@@ -126,8 +153,12 @@ fn pexels_video(n: usize, r: &Value) -> Value {
 
 pub(crate) fn run(a: Args) -> Result<Value> {
     ensure!(!a.query.trim().is_empty(), "stock search needs a query");
-    let key = pexels_key();
+    let key = if a.audio { None } else { pexels_key() };
     let (provider, results): (&str, Vec<Value>) = match &key {
+        None if a.audio => {
+            let reply: Value = serde_json::from_slice(&curl(&audio_url(&a), None)?).context("Openverse reply")?;
+            ("openverse", reply["results"].as_array().into_iter().flatten().enumerate().map(|(i, r)| audio_result(i + 1, r)).collect())
+        }
         Some(key) => {
             let reply: Value = serde_json::from_slice(&curl(&pexels_url(&a), Some(&format!("Authorization: {key}")))?).context("Pexels reply")?;
             let list = if a.video { &reply["videos"] } else { &reply["photos"] };
@@ -145,10 +176,10 @@ pub(crate) fn run(a: Args) -> Result<Value> {
         "query": a.query, "provider": provider, "results": results,
         "hint": "Add one with `plastic media add <project> <url>` (MCP download_media). Keep the credit for the description or end card.",
     });
-    if key.is_none() {
+    if key.is_none() && !a.audio {
         report["note"] = json!("Openverse results are CC-licensed archive photos. A free Pexels key adds modern stock photos and vertical video.");
     }
-    if let Some(sheet) = &a.sheet {
+    if let Some(sheet) = a.sheet.as_ref().filter(|_| !a.audio) {
         if !results.is_empty() {
             match contact_sheet(&results, sheet) {
                 Ok(()) => {
@@ -202,12 +233,14 @@ fn contact_sheet(results: &[Value], out: &Path) -> Result<()> {
 
 pub(crate) fn mcp_spec() -> Value {
     crate::mcp::tool_spec("search_stock_images",
-        "Search stock photos, or with video true stock video clips. Uses Pexels when a key is set (modern photos and vertical video), else Openverse (CC-licensed photos). Returns direct URLs, license and credit, plus a contact sheet to pick from (4 per row, in result order). Add a pick with download_media.",
+        "Search stock photos, with video true stock video clips, or with audio CC-licensed music and sound effects (Openverse: Jamendo, Freesound). Photos and video use Pexels when a key is set (modern photos and vertical video), else Openverse (CC-licensed photos). Returns direct URLs, license and credit, plus a contact sheet to pick from (4 per row, in result order). Add a pick with download_media.",
         json!({
             "query": { "type": "string", "description": "What to look for, e.g. man styling hair in mirror" },
             "aspect": { "type": "string", "enum": ["tall", "wide", "square"], "description": "tall suits 9:16 reels" },
             "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Default 12" },
             "video": { "type": "boolean", "description": "Search stock video clips (needs a Pexels key)" },
+            "audio": { "type": "boolean", "description": "Search music and sound effects instead; results give seconds and a credit" },
+            "category": { "type": "string", "enum": ["music"], "description": "With audio: only music. Search sound effects such as whoosh without a category." },
             "anyLicense": { "type": "boolean", "description": "Openverse only: also allow non-commercial and no-derivatives licenses" }
         }), &["query"], None)
 }
@@ -220,6 +253,8 @@ pub(crate) fn mcp_call(args: &Value) -> Result<Vec<Value>> {
         aspect: args["aspect"].as_str().map(str::to_owned),
         limit: args["limit"].as_u64().map_or(12, |n| n as usize),
         video: args["video"].as_bool().unwrap_or(false),
+        audio: args["audio"].as_bool().unwrap_or(false),
+        category: args["category"].as_str().map(str::to_owned),
         any_license: args["anyLicense"].as_bool().unwrap_or(false),
         sheet: Some(sheet.clone()),
     })?;
@@ -235,12 +270,15 @@ mod tests {
     use super::*;
 
     fn args(video: bool) -> Args {
-        Args { query: "hair clay jar".into(), aspect: Some("tall".into()), limit: 50, video, any_license: false, sheet: None }
+        Args { query: "hair clay jar".into(), aspect: Some("tall".into()), limit: 50, video, audio: false, category: None, any_license: false, sheet: None }
     }
 
     #[test]
     fn builds_searches_for_both_providers() {
         assert_eq!(openverse_url(&args(false)), format!("{OPENVERSE}?q=hair%20clay%20jar&page_size=20&mature=false&aspect_ratio=tall&license_type=commercial,modification"));
+        let audio = Args { query: "lofi".into(), audio: true, category: Some("music".into()), limit: 5, ..args(false) };
+        assert_eq!(audio_url(&audio), format!("{OPENVERSE_AUDIO}?q=lofi&page_size=5&mature=false&category=music&license_type=commercial,modification"));
+        assert_eq!(audio_result(1, &json!({"duration": 2344, "filetype": "mp3", "title": "Whoosh", "creator": "Ann", "license": "by", "license_version": "4.0"}))["seconds"], 2.344);
         assert_eq!(pexels_url(&args(true)), format!("{PEXELS}/videos/search?query=hair%20clay%20jar&per_page=20&orientation=portrait"));
     }
 
