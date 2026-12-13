@@ -128,7 +128,7 @@ test("blur sub-times centre on the frame, stay bounded and ignore history", () =
   assert.ok(Math.abs(times.reduce((a, b) => a + b) / 8 - 1) < 1e-12);
   assert.ok(Math.abs(times[7] - times[0] - (7 / 8) * (0.5 / 30)) < 1e-12);
   assert.equal(blurTimes(1, 30, 0, 8).length, 1);
-  assert.equal(blurTimes(1, 30, 180, 1000).length, 32);
+  assert.equal(blurTimes(1, 30, 180, 1000).length, 64);
   assert.equal(blurTimes(1, 30, 180, 0).length, 2);
   assert.deepEqual(blurTimes(0.001, 30, 180, 4).filter((t) => t < 0), []);
   assert.deepEqual(blurTimes(2.5, 30, 180, 8), blurTimes(2.5, 30, 180, 8));

@@ -11,7 +11,7 @@ import { createElement as h } from "react";
 import { allowed } from "../runtime/core.js";
 
 export const MIN_SAMPLES = 2;
-export const MAX_SAMPLES = 32;
+export const MAX_SAMPLES = 64;
 
 // Times to draw for the frame at `time`. The interval is centred on `time`, so the
 // blurred scene keeps the sharp scene's centre. Times before 0 clamp to 0.

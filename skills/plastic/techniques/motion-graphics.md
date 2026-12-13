@@ -77,7 +77,7 @@ export default function Graphic({ time, width, height }) {
 ```
 
 - `render` is a function of time. Compute the position from the `t` it gets, not from the outer `time`.
-- Use `shutter={180}` (the default) and `samples` of 6 to 12. The limit is 32.
+- Use `shutter={180}` (the default). Pick `samples` from how far the layer moves in one frame: the copies must overlap, or the smear shows as separate ghost copies. With a 180° shutter the smear is half the distance moved in a frame, so use about one sample for every 8 px the layer moves in a frame (copies 4 px apart). A slow drift needs 6 to 8, a fast text exit 16 to 24, and a whip pan 32 to 64. The limit is 64. Look at a frame in the middle of the move: if you can count copies, raise `samples`.
 - Set `fps` to the export frame rate if it is not 30. The blur spans `shutter / 360 / fps` seconds, centered on the frame time, so the sharp pose does not shift.
 - Blur only what moves. Wrap the moving layer, not the whole frame, when the background is still. `MotionBlur` fills its positioned parent.
 - Each sample draws the layer again. Eight samples cost about eight times the layer's drawing work. Keep the wrapped layer small.
