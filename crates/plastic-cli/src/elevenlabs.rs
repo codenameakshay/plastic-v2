@@ -93,8 +93,9 @@ fn resolve(voice: &str) -> Result<String> {
         .with_context(|| format!("No ElevenLabs voice matches {voice:?}; list them with `plastic voices --engine elevenlabs`"))
 }
 
-/// Write `text` spoken by `voice` to a mono 16-bit WAV at the closest supported rate.
-pub fn speak(text: &str, voice: Option<&str>, options: &Options, sample_rate: u32, out: &Path) -> Result<()> {
+/// Write `text` spoken by `voice` to a mono 16-bit WAV at the closest supported rate, and
+/// return each word with the start and end seconds ElevenLabs aligned it to.
+pub fn speak(text: &str, voice: Option<&str>, options: &Options, sample_rate: u32, out: &Path) -> Result<Vec<plastic_media::whisper::SpokenWord>> {
     // George, an ElevenLabs default voice every account has.
     let voice = resolve(voice.unwrap_or("JBFqnCBsd6RMkjVDRZzb"))?;
     let rate = RATES.iter().copied().min_by_key(|r| r.abs_diff(sample_rate)).unwrap_or(48000);
@@ -109,7 +110,9 @@ pub fn speak(text: &str, voice: Option<&str>, options: &Options, sample_rate: u3
     if settings.as_object().is_some_and(|s| !s.is_empty()) {
         body["voice_settings"] = settings;
     }
-    let pcm = request(&format!("/v1/text-to-speech/{voice}?output_format=pcm_{rate}"), Some(&body))?;
+    let reply: Value = serde_json::from_slice(&request(&format!("/v1/text-to-speech/{voice}/with-timestamps?output_format=pcm_{rate}"), Some(&body))?)
+        .context("ElevenLabs reply")?;
+    let pcm = decode_base64(reply["audio_base64"].as_str().context("ElevenLabs returned no audio")?)?;
     ensure!(pcm.len() >= 2, "ElevenLabs returned no audio");
     let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut wav = hound::WavWriter::create(out, spec)?;
@@ -117,7 +120,52 @@ pub fn speak(text: &str, voice: Option<&str>, options: &Options, sample_rate: u3
         wav.write_sample(i16::from_le_bytes([pair[0], pair[1]]))?;
     }
     wav.finalize()?;
-    Ok(())
+    Ok(words(&reply["alignment"]))
+}
+
+/// Group ElevenLabs' character alignment into whitespace-separated words.
+fn words(alignment: &Value) -> Vec<plastic_media::whisper::SpokenWord> {
+    let numbers = |key: &str| alignment[key].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).unwrap_or_default();
+    let (starts, ends) = (numbers("character_start_times_seconds"), numbers("character_end_times_seconds"));
+    let chars: Vec<String> = alignment["characters"].as_array().into_iter().flatten()
+        .filter_map(|c| c.as_str().map(str::to_owned)).collect();
+    let mut out: Vec<plastic_media::whisper::SpokenWord> = Vec::new();
+    let mut open = false;
+    for (i, c) in chars.iter().enumerate() {
+        let (Some(&start), Some(&end)) = (starts.get(i), ends.get(i)) else { break };
+        if c.trim().is_empty() {
+            open = false;
+        } else if open && let Some(word) = out.last_mut() {
+            word.text.push_str(c);
+            word.end = end;
+        } else {
+            out.push(plastic_media::whisper::SpokenWord { text: c.clone(), start, end });
+            open = true;
+        }
+    }
+    out
+}
+
+fn decode_base64(text: &str) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in text.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => bail!("ElevenLabs audio is not base64"),
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Ok(out)
 }
 
 fn query(pairs: &[(&str, Option<&str>)]) -> String {
@@ -165,6 +213,19 @@ mod tests {
         assert!(is_voice_id("JBFqnCBsd6RMkjVDRZzb"));
         assert!(!is_voice_id("Ayush - Clear"));
         assert_eq!(query(&[("search", Some("indian male")), ("language", None), ("page_size", Some("5"))]), "search=indian%20male&page_size=5");
+    }
+
+    #[test]
+    fn groups_character_alignment_into_words_and_decodes_audio() {
+        let alignment = json!({
+            "characters": ["H", "i", ",", " ", "y", "o", "u"],
+            "character_start_times_seconds": [0.0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5],
+            "character_end_times_seconds": [0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.62],
+        });
+        let got: Vec<_> = words(&alignment).into_iter().map(|w| (w.text, w.start, w.end)).collect();
+        assert_eq!(got, [("Hi,".to_owned(), 0.0, 0.25), ("you".to_owned(), 0.3, 0.62)]);
+        assert_eq!(decode_base64("AAEC/w==").unwrap(), [0, 1, 2, 255]);
+        assert_eq!(crate::mcp::base64(&decode_base64("aGVsbG8gd29ybGQ=").unwrap()), "aGVsbG8gd29ybGQ=");
     }
 
     #[test]

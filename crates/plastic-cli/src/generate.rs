@@ -237,6 +237,7 @@ fn generate(args: ImageArgs, command: Command, timeout: Duration) -> Result<Valu
                 .context("Codex did not write generated.png or a PNG for this generation")?,
             Err(error) => return Err(error).context("inspect generated.png"),
         };
+        let output = fit_aspect(&output, aspect, &scratch.0)?;
         let (width, height) = check_image(&output, aspect)?;
         let relative = PathBuf::from("media").join(format!("{operation}.png"));
         let dest = args.project.join(&relative);
@@ -670,6 +671,41 @@ fn stop_group(group: i32) {
     unsafe { killpg(group, 9) };
 }
 
+/// Image models sometimes return another shape (887x1774 for 9:16). Center-crop such a PNG to the
+/// requested aspect in `scratch`; a PNG within a pixel of it is returned unchanged.
+fn fit_aspect(path: &Path, Aspect(w, h): Aspect, scratch: &Path) -> Result<PathBuf> {
+    let mut decoder = png::Decoder::new(BufReader::new(File::open(path).context("open generated PNG")?));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().context("decode generated PNG")?;
+    let (width, height) = (reader.info().width, reader.info().height);
+    let off = (i64::from(width) * i64::from(h) - i64::from(height) * i64::from(w)).unsigned_abs();
+    if width == 0 || height == 0 || off <= u64::from(w.max(h)) {
+        return Ok(path.to_path_buf());
+    }
+    let size = reader.output_buffer_size().filter(|&n| n <= 256 * 1024 * 1024).context("generated PNG exceeds the decode limit")?;
+    let mut pixels = vec![0; size];
+    let frame = reader.next_frame(&mut pixels).context("decode generated PNG pixels")?;
+    let rgba: Vec<u8> = match frame.color_type {
+        png::ColorType::Rgba => pixels[..frame.buffer_size()].to_vec(),
+        png::ColorType::GrayscaleAlpha => pixels[..frame.buffer_size()].chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        other => anyhow::bail!("generated PNG has unexpected colour type {other:?}"),
+    };
+    let (cw, ch) = if u64::from(width) * u64::from(h) > u64::from(height) * u64::from(w) {
+        ((u64::from(height) * u64::from(w) / u64::from(h)) as u32, height)
+    } else {
+        (width, (u64::from(width) * u64::from(h) / u64::from(w)) as u32)
+    };
+    let (x0, y0) = ((width - cw) / 2, (height - ch) / 2);
+    let mut cropped = Vec::with_capacity(cw as usize * ch as usize * 4);
+    for y in y0..y0 + ch {
+        let row = (y as usize * width as usize + x0 as usize) * 4;
+        cropped.extend_from_slice(&rgba[row..row + cw as usize * 4]);
+    }
+    let out = scratch.join("fitted.png");
+    crate::write_png(&out, cw, ch, &cropped)?;
+    Ok(out)
+}
+
 fn check_image(path: &Path, Aspect(w, h): Aspect) -> Result<(u32, u32)> {
     let meta = fs::symlink_metadata(path).context("Codex did not write generated.png")?;
     ensure!(
@@ -777,6 +813,18 @@ printf '%s\n' '{"type":"thread.started","thread_id":"fixture"}' '{"type":"turn.s
 "#;
 
     #[test]
+    fn center_crops_a_generated_image_of_another_shape() {
+        let tmp = TempDir::new().unwrap();
+        let png = tmp.0.join("generated.png");
+        // 30x40 with a red left third: a 9:16 crop keeps the middle 22 columns.
+        let rgba: Vec<u8> = (0..40).flat_map(|_| (0..30).flat_map(|x| if x < 10 { [255, 0, 0, 255] } else { [0, 0, 255, 255] })).collect();
+        crate::write_png(&png, 30, 40, &rgba).unwrap();
+        let fitted = fit_aspect(&png, Aspect(9, 16), &tmp.0).unwrap();
+        assert_eq!(check_image(&fitted, Aspect(9, 16)).unwrap(), (22, 40));
+        assert_eq!(fit_aspect(&fitted, Aspect(9, 16), &tmp.0).unwrap(), fitted);
+    }
+
+    #[test]
     fn accepts_an_aspect_off_by_one_pixel_of_rounding() {
         let tmp = TempDir::new().unwrap();
         let png = tmp.0.join("generated.png");
@@ -827,7 +875,7 @@ printf '%s\n' '{"type":"thread.started","thread_id":"fixture"}' '{"type":"turn.s
     fn failure_and_invalid_output_remove_pending_media_and_clip() {
         let tmp = TempDir::new().unwrap();
         for (i, (width, body, error)) in [
-            (4, SUCCESS, "expected aspect"),
+            (2, "printf 'not a png' > generated.png; printf '%s\\n' '{\"type\":\"turn.completed\"}'", "decode generated PNG"),
             (2, "printf '%s\\n' '{\"type\":\"turn.failed\",\"error\":{\"message\":\"fixture private text\"}}'; exit 5", "check the ChatGPT login"),
             (2, "printf '%s\\n' '{\"type\":\"turn.completed\"}'", "did not write generated.png"),
         ].into_iter().enumerate() {

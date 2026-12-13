@@ -1087,7 +1087,9 @@ fn download_with_audio_format(
         !opts.audio_only || path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(audio_format)),
         "yt-dlp did not create a staged .{audio_format} audio file. {YTDLP_HELP}"
     );
-    let out = crate::reserve_output(dir, name)?;
+    let generic = metadata.as_ref().is_some_and(|row| row["extractor_key"] == "Generic");
+    let tidy = generic.then(|| path.extension().and_then(|ext| ext.to_str()).map(|ext| generic_name(url, ext))).flatten();
+    let out = crate::reserve_output(dir, tidy.as_deref().unwrap_or(name))?;
     if let Err(error) = fs::rename(&path, &out) {
         let _ = fs::remove_file(&out);
         return Err(error).with_context(|| format!("publish {}", out.display()));
@@ -1100,6 +1102,23 @@ fn download_with_audio_format(
         downloaded.duration = row["duration"].as_f64();
     }
     Ok(downloaded)
+}
+
+/// A readable file name for a link yt-dlp only knows generically, such as
+/// `https://prod-1.storage.jamendo.com/?trackid=1670486&format=mp32` -> `jamendo-1670486.mp3`.
+fn generic_name(url: &str, ext: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let (host_path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (host, path) = host_path.split_once('/').unwrap_or((host_path, ""));
+    let labels: Vec<_> = host.split(['.', ':']).filter(|l| !l.is_empty()).collect();
+    let site = labels.len().checked_sub(2).and_then(|i| labels.get(i)).or(labels.first()).copied().unwrap_or("download");
+    let leaf = path.rsplit('/').find(|segment| !segment.is_empty());
+    let ids = query.split('&').filter_map(|pair| pair.split_once('=').map(|(_, v)| v))
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+    let parts: Vec<String> = std::iter::once(site).chain(leaf).chain(ids).map(|part| {
+        part.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
+    }).collect();
+    format!("{}.{ext}", parts.join("-"))
 }
 
 pub fn project_media(first: PathBuf, media: Option<&str>) -> Result<PathBuf> {
@@ -1350,6 +1369,12 @@ mod matte_writer_tests {
 #[cfg(test)]
 mod media_writer_tests {
     use super::*;
+
+    #[test]
+    fn generic_links_get_readable_names() {
+        assert_eq!(generic_name("https://prod-1.storage.jamendo.com/?trackid=1670486&format=mp32", "mp3"), "jamendo-1670486.mp3");
+        assert_eq!(generic_name("https://cdn.example.org/media/clip%20one?x=a", "mp4"), "example-clip-20one.mp4");
+    }
 
     #[test]
     fn file_url_import_refuses_writer_before_publishing_into_project() {

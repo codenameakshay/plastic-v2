@@ -1668,6 +1668,9 @@ fn prepare_caption_mattes(p: &mut Project, project: &Path, preset: &str) -> Resu
     Ok((made, staged.publish(project)?))
 }
 
+/// The integrated level each ElevenLabs narration take is set to on the timeline.
+const NARRATION_LUFS: f64 = -20.0;
+
 fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Option<String>, captions: bool, engine: &VoiceEngineArgs) -> Result<serde_json::Value> {
     use plastic_core::model::*;
     use plastic_core::ops::{Op, add_media, apply};
@@ -1681,9 +1684,11 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     let id = format!("voice-{n}");
     let work = TempDir::new()?;
     let generated = work.0.join(format!("{id}.wav"));
+    // ElevenLabs aligns its own words exactly; Whisper stretches phrase ends, so use it only for `say`.
+    let mut aligned = None;
     if engine.engine == VoiceEngine::Elevenlabs {
         let options = elevenlabs::Options { model: engine.model.clone(), speed: engine.speed, stability: engine.stability, style: engine.style };
-        elevenlabs::speak(text, voice, &options, p.canvas.sample_rate, &generated)?;
+        aligned = Some(elevenlabs::speak(text, voice, &options, p.canvas.sample_rate, &generated)?).filter(|w| !w.is_empty());
     } else {
         ensure!(engine.model.is_none() && engine.speed.is_none() && engine.stability.is_none() && engine.style.is_none(),
             "--model, --speed, --stability and --style need --engine elevenlabs");
@@ -1698,6 +1703,17 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
         }
     }
     let duration = secs_to_time(plastic_media::probe::probe(&generated)?.duration);
+    // ElevenLabs models deliver at levels several dB apart; bring each take to one narration level.
+    let aligned_used = aligned.is_some();
+    let gain = if aligned_used {
+        let level = plastic_media::loudness::loudness(&generated, None)?;
+        // Raise toward the narration level, but never push a peak above -1 dBTP.
+        let boost = (NARRATION_LUFS - level.integrated_lufs).min(-1.0 - level.true_peak_dbtp);
+        let volume = if boost.is_finite() { 100.0 * 10f64.powf(boost / 20.0) } else { 100.0 };
+        Gain { volume: volume.round().clamp(25.0, 200.0) as u16, ..Gain::UNITY }
+    } else {
+        Gain::UNITY
+    };
     let file = plastic_core::history::with_asset_write(project, || {
         std::fs::create_dir_all(&dir)?;
         let file = reserve_output(&dir, &format!("{id}.wav"))?;
@@ -1728,7 +1744,7 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
         name: text.chars().take(40).collect(),
         start,
         end: start + duration,
-        content: Content::Audio { media: id.clone(), src_in: Time::ZERO, gain: Gain::UNITY, speed: Default::default() },
+        content: Content::Audio { media: id.clone(), src_in: Time::ZERO, gain, speed: Default::default() },
         hidden: false,
         z_index: 0.0,
         unsupported: Default::default(),
@@ -1736,7 +1752,10 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     apply(&mut p, &Op::Insert { track, item: Box::new(item) })?;
     let mut lines = 0;
     // The narration's words join the project transcript, anchored to this clip, so `search` and captions find them.
-    let words = plastic_media::whisper::transcribe(&generated, &plastic_media::whisper::model_path(), "en")?;
+    let words = match aligned {
+        Some(words) => words,
+        None => plastic_media::whisper::transcribe(&generated, &plastic_media::whisper::model_path(), "en")?,
+    };
     let mut heard = match transcript_snapshot.as_deref() {
         Some(bytes) => parse_transcript(bytes).context("parse existing transcript before voice append")?,
         None => Vec::new(),
@@ -1776,7 +1795,8 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     plastic_core::history::save_with_history_and_sidecar_if_revision(
         &p, project, &format!("voice {id}"), &rev, "transcript.json", &transcript, transcript_snapshot.as_deref(),
     ).context("save voice project and transcript")?;
-    Ok(json!({ "media": id, "seconds": duration.secs(), "caption_lines": lines }))
+    Ok(json!({ "media": id, "seconds": duration.secs(), "caption_lines": lines, "volume": gain.volume,
+        "word_timing": if aligned_used { "elevenlabs" } else { "whisper" } }))
 }
 
 struct AudioOccurrence {
