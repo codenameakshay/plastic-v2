@@ -99,6 +99,8 @@ impl Stream {
                         Question::decode(id, &request["input"])
                     } else if request["subtype"] == "can_use_tool" && request["tool_name"] == "Bash" {
                         Incoming::Reject(id, "Plastic does not approve additional Bash permissions in chat. Use Plastic MCP or run one direct `plastic` command with the absolute project path. Do not use `cd`, redirects, pipes, or shell chains.")
+                    } else if request["subtype"] == "can_use_tool" && request["tool_name"] == "Read" {
+                        Incoming::Reject(id, "Chat cannot read files directly. To look at an image file, such as a frame from `look --against`, call the plastic MCP `grab_frame` tool with `media` set to its path. Use plastic commands for other files.")
                     } else {
                         Incoming::Reject(id, "Plastic does not approve additional tool permissions in chat.")
                     })
@@ -440,6 +442,16 @@ mod tests {
             assert!(message.contains("one direct `plastic` command with the absolute project path"), "{message}");
             assert!(message.contains("Do not use `cd`, redirects, pipes, or shell chains."), "{message}");
         }
+    }
+
+    #[test]
+    fn a_refused_read_points_to_grab_frame() {
+        let request = serde_json::json!({
+            "type": "control_request", "request_id": "read-1",
+            "request": { "subtype": "can_use_tool", "tool_name": "Read", "input": { "file_path": "/tmp/frame.png" } }
+        });
+        let Some(Incoming::Reject(_, message)) = Stream::input(Provider::Claude, &request) else { panic!("Read was not refused") };
+        assert!(message.contains("`grab_frame`"), "{message}");
     }
 
     fn record(provider: Provider, lines: &str) -> (Stream, Vec<Event>) {
