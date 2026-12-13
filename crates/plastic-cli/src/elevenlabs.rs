@@ -115,12 +115,35 @@ pub fn speak(text: &str, voice: Option<&str>, options: &Options, sample_rate: u3
     let pcm = decode_base64(reply["audio_base64"].as_str().context("ElevenLabs returned no audio")?)?;
     ensure!(pcm.len() >= 2, "ElevenLabs returned no audio");
     let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let samples: Vec<i16> = pcm.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect();
     let mut wav = hound::WavWriter::create(out, spec)?;
-    for pair in pcm.chunks_exact(2) {
-        wav.write_sample(i16::from_le_bytes([pair[0], pair[1]]))?;
+    for &sample in &samples {
+        wav.write_sample(sample)?;
     }
     wav.finalize()?;
-    Ok(words(&reply["alignment"]))
+    let mut words = words(&reply["alignment"]);
+    align_to_onset(&mut words, &samples, rate);
+    Ok(words)
+}
+
+/// ElevenLabs puts the first word at 0 s even when the take opens with silence; shift every word
+/// so the first one starts where the audio first rises above -40 dBFS.
+fn align_to_onset(words: &mut [plastic_media::whisper::SpokenWord], samples: &[i16], rate: u32) {
+    let window = (rate / 100).max(1) as usize;
+    let Some(onset) = samples.chunks(window).position(|chunk| {
+        let power = chunk.iter().map(|&s| (f64::from(s) / 32768.0).powi(2)).sum::<f64>() / chunk.len() as f64;
+        power.sqrt() > 0.01
+    }) else { return };
+    let onset = onset as f64 * window as f64 / f64::from(rate);
+    let Some(first) = words.first().map(|w| w.start) else { return };
+    let shift = onset - first;
+    if shift > 0.02 {
+        let length = samples.len() as f64 / f64::from(rate);
+        for word in words {
+            word.start = (word.start + shift).min(length);
+            word.end = (word.end + shift).min(length);
+        }
+    }
 }
 
 /// Group ElevenLabs' character alignment into whitespace-separated words.
@@ -226,6 +249,22 @@ mod tests {
         assert_eq!(got, [("Hi,".to_owned(), 0.0, 0.25), ("you".to_owned(), 0.3, 0.62)]);
         assert_eq!(decode_base64("AAEC/w==").unwrap(), [0, 1, 2, 255]);
         assert_eq!(crate::mcp::base64(&decode_base64("aGVsbG8gd29ybGQ=").unwrap()), "aGVsbG8gd29ybGQ=");
+    }
+
+    #[test]
+    fn shifts_words_to_the_first_audible_sound() {
+        let rate = 1000;
+        let mut samples = vec![0i16; 80];
+        samples.extend(std::iter::repeat_n(8000i16, 200));
+        let mut words = vec![
+            plastic_media::whisper::SpokenWord { text: "Hi".into(), start: 0.0, end: 0.1 },
+            plastic_media::whisper::SpokenWord { text: "there".into(), start: 0.12, end: 0.25 },
+        ];
+        align_to_onset(&mut words, &samples, rate);
+        assert!((words[0].start - 0.08).abs() < 1e-9 && (words[1].end - 0.28).abs() < 1e-9, "{words:?}");
+        let before = words.clone();
+        align_to_onset(&mut words, &samples, rate);
+        assert_eq!(words, before);
     }
 
     #[test]
