@@ -2797,7 +2797,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             }
             if let Some(sheet) = &sheet {
                 match &against {
-                    Some(against) => visual::against_sheet(&tiles, &against_tiles, &at, against.offset(), p.canvas, out, sheet)?,
+                    Some(against) => visual::against_sheet(&tiles, &against_tiles, &at, against.offset(), p.canvas, sheet)?,
                     None => inspect::contact_sheet(&tiles, &labels, if compare { 2 } else { 4 }, 480, sheet)?,
                 }
             }

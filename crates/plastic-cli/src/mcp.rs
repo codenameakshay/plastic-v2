@@ -631,18 +631,21 @@ fn look(project: &Path, args: &Value) -> Result<Value> {
     anyhow::ensure!(at.len() + samples <= 24, "look returns at most 24 frames; narrow the range or increase every");
     let tmp = crate::TempDir::new()?;
     let against = input.text("against")?;
+    let against_offset = input.num("againstOffset")?;
+    anyhow::ensure!(against.is_some() || against_offset.is_none(), "againstOffset requires against");
     let sheet = against.as_ref().map(|_| tmp.0.join("against.jpg"));
     let result = super::run(Cmd::Look { project: project.to_path_buf(), at, fresh: input.flag("fresh")?, out: Some(tmp.0.clone()), range, every,
         width: None, format: "png".into(), sheet: sheet.clone(), stats: false, compare: false, reference: None,
-        against, against_offset: input.num("againstOffset")?.unwrap_or(0.0) });
+        against, against_offset: against_offset.unwrap_or(0.0) });
     let r = result?;
     if let Some(sheet) = sheet {
         // One sheet instead of every frame: reference row over project row, a column per time, 10 columns a band.
         let frames: Vec<_> = r["frames"].as_array().into_iter().flatten().map(|f| {
             let a = &f["against"];
-            json!({ "at": f["at"], "source": f["source"], "reference_time": a["time"], "ssim": a["ssim"], "mad": a["mad"], "error": a["error"] })
+            json!({ "at": f["at"], "source": f["source"], "reference_time": a["time"], "ssim": a["ssim"], "mad": a["mad"], "error": a["error"], "warnings": f["warnings"] })
         }).collect();
         let report = json!({ "rendered_state": r["rendered_state"], "frames": frames, "against": r["against"],
+            "matte_fallbacks": r["matte_fallbacks"],
             "reading": "ssim near 1 = same picture; mad is the mean 0-255 difference. Lowest ssim = furthest off." });
         return Ok(json!({
             "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report)? }, crate::mcp_tools::image(&sheet)?],
@@ -1173,5 +1176,13 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn look_rejects_against_offset_without_against() {
+        let project = project();
+        let reply = one(call(41, "look", json!({ "project": project, "at": [0.5], "againstOffset": 0.25 })));
+        assert_eq!(reply["isError"], true, "againstOffset without against must fail: {reply}");
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 }

@@ -145,9 +145,12 @@ impl Against {
         anyhow::ensure!(offset.is_finite(), "--against-offset must be a finite number of seconds");
         let path = std::path::PathBuf::from(crate::shellexpand_home(file));
         let info = plastic_media::probe::probe(&path).map_err(|e| anyhow::anyhow!("read reference {}: {e:#}", path.display()))?;
-        anyhow::ensure!(info.video.is_some(), "{} has no picture", path.display());
-        // Stills report a frame-long duration, and ffmpeg returns nothing if you seek into one.
-        Ok(Self { path, offset, length: (info.duration > 1.0).then_some(info.duration) })
+        let length = match info.kind {
+            plastic_media::probe::ProbeKind::Video => Some(info.duration),
+            plastic_media::probe::ProbeKind::Image => None,
+            _ => anyhow::bail!("{} has no picture", path.display()),
+        };
+        Ok(Self { path, offset, length })
     }
 
     pub(crate) fn offset(&self) -> f64 {
@@ -160,13 +163,13 @@ impl Against {
         anyhow::ensure!(time >= 0.0, "reference time {time:.3}s is before the start of the reference");
         let mut cmd = std::process::Command::new("ffmpeg");
         cmd.args(["-nostdin", "-v", "error"]);
-        if self.length.is_some() {
-            cmd.args(["-ss", &format!("{time:.3}")]);
+        if self.length.is_some() && time > 0.0 {
+            cmd.args(["-ss", &format!("{time:.6}")]);
         }
         // Fit inside the project frame without stretching; a different aspect gets black bars.
         let fit = format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1");
         let out = cmd.arg("-i").arg(&self.path)
-            .args(["-frames:v", "1", "-vf", &fit, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"])
+            .args(["-map", "0:v:0", "-an", "-frames:v", "1", "-vf", &fit, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"])
             .stdin(std::process::Stdio::null()).output().context("run ffmpeg for the reference")?;
         anyhow::ensure!(out.status.success() && out.stdout.len() == (w as usize) * (h as usize) * 4,
             "no reference frame at {time:.3}s{}{}", self.length.map_or(String::new(), |l| format!(" (the reference is {l:.3}s long)")),
@@ -208,29 +211,40 @@ fn ssim(a: &std::path::Path, b: &std::path::Path) -> anyhow::Result<f64> {
 
 /// The all-channel score from ffmpeg's summary line: `SSIM R:0.9 G:0.9 B:0.9 All:0.9 (10.0)`.
 fn parse_ssim(text: &str) -> Option<f64> {
-    text.lines().rev().find(|l| l.contains("SSIM") && l.contains("All:"))?.split("All:").nth(1)?.split_whitespace().next()?.parse().ok()
+    text.lines().rev().find(|l| l.contains("SSIM") && l.contains("All:"))?
+        .split("All:").nth(1)?.split_whitespace().next()?
+        .parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// Tiles reference over project frames, one column per time, in bands of at most AGAINST_COLUMNS.
 pub(crate) fn against_sheet(project: &[std::path::PathBuf], reference: &[Option<std::path::PathBuf>], times: &[f64], offset: f64,
-    canvas: plastic_core::model::Canvas, dir: &std::path::Path, sheet: &std::path::Path) -> anyhow::Result<()> {
+    canvas: plastic_core::model::Canvas, sheet: &std::path::Path) -> anyhow::Result<()> {
     let (columns, cells) = against_layout(project.len(), AGAINST_COLUMNS);
-    // A reference frame that could not be read shows as a black tile.
-    let blank = dir.join("against").join("blank.png");
-    std::fs::create_dir_all(dir.join("against"))?;
-    let (w, h) = (64, (64 * u64::from(canvas.height) / u64::from(canvas.width.max(1))).max(1) as u32);
-    crate::write_png(&blank, w, h, &vec![0u8; (w * h * 4) as usize])?;
+    let tile_width = (2400 / columns as u32).clamp(160, 480);
+    let tile_height = ((u64::from(tile_width) * u64::from(canvas.height)).div_ceil(u64::from(canvas.width.max(1))).max(1)) as u32;
+    // A reference frame that could not be read shows as an opaque black tile matching the canvas aspect.
+    let scratch = crate::TempDir::new()?;
+    let blank = scratch.0.join("blank.png");
+    let mut black = vec![0u8; (tile_width as usize) * (tile_height as usize) * 4];
+    for px in black.chunks_exact_mut(4) { px[3] = 255; }
+    crate::write_png(&blank, tile_width, tile_height, &black)?;
     let (mut tiles, mut labels) = (Vec::new(), Vec::new());
     for cell in cells {
         let (tile, label) = match cell {
-            Cell::Reference(i) => (reference[i].clone().unwrap_or_else(|| blank.clone()), format!("ref {:.2}s", times[i] + offset)),
+            Cell::Reference(i) => match &reference[i] {
+                Some(path) => (path.clone(), format!("ref {:.2}s", times[i] + offset)),
+                None => (blank.clone(), format!("ref {:.2}s ?", times[i] + offset)),
+            },
             Cell::Project(i) => (project[i].clone(), format!("{:.2}s", times[i])),
             Cell::Blank => (blank.clone(), String::new()),
         };
         tiles.push(tile);
         labels.push(label);
     }
-    crate::inspect::contact_sheet(&tiles, &labels, columns, (2400 / columns as u32).clamp(160, 480), sheet)
+    if let Some(parent) = sheet.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::inspect::contact_sheet(&tiles, &labels, columns, tile_width, sheet)
 }
 
 #[cfg(test)]
@@ -271,5 +285,47 @@ mod tests {
         assert_eq!(parse_ssim(text), Some(0.923456));
         assert_eq!(parse_ssim("SSIM R:1.000000 (inf) G:1.000000 (inf) B:1.000000 (inf) All:1.000000 (inf)"), Some(1.0));
         assert_eq!(parse_ssim("nothing here"), None);
+        assert_eq!(parse_ssim("SSIM All:nan (0.0)"), None);
+        assert_eq!(parse_ssim("SSIM All:inf (inf)"), None);
+    }
+
+    #[test]
+    fn look_against_seeks_short_videos_and_leaves_no_stray_blank_tile() {
+        let scratch = crate::TempDir::new().unwrap();
+        let short = scratch.0.join("short.mp4");
+        crate::media_tools::ffmpeg([
+            "-f", "lavfi", "-i", "color=c=red:s=64x64:r=25:d=0.4",
+            "-f", "lavfi", "-i", "color=c=blue:s=64x64:r=25:d=0.4",
+            "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", short.to_str().unwrap(),
+        ]).unwrap();
+        let against = Against::open(short.to_str().unwrap(), 0.0).unwrap();
+        let early = against.reference_rgba(0.1, 64, 64).unwrap();
+        let late = against.reference_rgba(0.6, 64, 64).unwrap();
+        assert!(early[0] > 200 && early[2] < 60, "0.1s should be red, got {:?}", &early[..4]);
+        assert!(late[2] > 200 && late[0] < 60, "0.6s should be blue, got {:?}", &late[..4]);
+
+        // Missing reference frame 0 on a portrait canvas must not leave blank.png in out/against
+        // and must create nested sheet parent folders.
+        let out_dir = scratch.0.join("out");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        let proj = out_dir.join("f0.png");
+        let canvas = plastic_core::model::Canvas { width: 108, height: 192, fps: 30, sample_rate: 48_000 };
+        crate::write_png(&proj, 108, 192, &vec![255u8; 108 * 192 * 4]).unwrap();
+        let sheet = scratch.0.join("nested/dir/compare.jpg");
+        against_sheet(&[proj], &[None], &[0.0], -1.0, canvas, &sheet).unwrap();
+        assert!(sheet.is_file());
+        assert!(!out_dir.join("against/blank.png").exists(), "blank.png leaked into output directory");
+
+        // Stills work at any timestamp; audio-only files are rejected.
+        let still = scratch.0.join("still.png");
+        crate::write_png(&still, 16, 16, &vec![0, 255, 0, 255].repeat(16 * 16)).unwrap();
+        let still_ref = Against::open(still.to_str().unwrap(), 0.0).unwrap();
+        let green = still_ref.reference_rgba(5.0, 16, 16).unwrap();
+        assert!(green[1] > 200 && green[0] < 60, "still should stay green, got {:?}", &green[..4]);
+
+        let audio = scratch.0.join("tone.wav");
+        crate::media_tools::ffmpeg(["-f", "lavfi", "-i", "anullsrc=d=0.5", "-y", audio.to_str().unwrap()]).unwrap();
+        assert!(Against::open(audio.to_str().unwrap(), 0.0).is_err());
     }
 }
