@@ -94,8 +94,7 @@ pub fn project_count(root: &Path) -> usize {
 pub fn resolve_in(arg: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
     let path = PathBuf::from(arg);
     if path.exists() || arg.contains('/') {
-        // Commands such as `open` hand the path to a process with another working directory.
-        return Ok(std::path::absolute(&path).unwrap_or(path));
+        return Ok(path);
     }
     let lower = arg.to_lowercase();
     let want = lower.strip_suffix(".plastic").unwrap_or(&lower);
@@ -499,14 +498,6 @@ pub(crate) fn prepare_open(project: &Path) -> Result<PreparedOpen> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn an_existing_relative_path_resolves_to_an_absolute_one() {
-        // cargo runs tests from the crate root, where src/ exists.
-        let path = super::resolve_in("src", &[]).unwrap();
-        assert!(path.is_absolute(), "{}", path.display());
-        assert!(path.ends_with("src"));
-    }
-
     use super::*;
 
     #[test]
