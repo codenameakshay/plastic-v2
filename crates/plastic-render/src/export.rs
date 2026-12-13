@@ -169,7 +169,7 @@ impl Frames {
             let use_original = self.stabilized_media.contains(job.media);
             let proxies = self.editing_proxies && !self.exporting && !use_original;
             let proxy = self.review_proxies.get(job.media).filter(|_| !use_original);
-            job.fetch(&self.project, &self.dir, self.exporting, proxies, proxy)
+            job.fetch(&self.project, &self.dir, self.exporting, self.gpu.is_hdr(), proxies, proxy)
         };
         let results = std::thread::scope(|scope| {
             let Some((last, others)) = jobs.split_last_mut() else { return Vec::new() };
@@ -451,6 +451,9 @@ struct VideoFrame {
     height: u32,
     pts_time: i64,
     data: Nv12,
+    /// BT.2020 HLG YCbCr, in P010 when `p010` (HDR export).
+    hlg: bool,
+    p010: bool,
 }
 
 type VideoRequest<'a> = (&'a str, Time);
@@ -464,17 +467,21 @@ struct VideoJob<'a> {
 }
 
 impl<'a> VideoJob<'a> {
-    fn fetch(&mut self, project: &Project, dir: &Path, exporting: bool, proxies: bool, proxy: Option<&PathBuf>) -> Result<Vec<(VideoRequest<'a>, VideoFrame)>> {
+    fn fetch(&mut self, project: &Project, dir: &Path, exporting: bool, hdr: bool, proxies: bool, proxy: Option<&PathBuf>) -> Result<Vec<(VideoRequest<'a>, VideoFrame)>> {
         let src = match &mut self.source {
             Some(src) => src,
             None => {
                 let path = proxy.cloned().or_else(|| video_path(project, dir, self.media, proxies))
                     .with_context(|| format!("unknown media {}", self.media))?;
-                self.source.insert(open_video_source(
+                let src = self.source.insert(open_video_source(
                     &path,
                     exporting,
                     proxies.then(|| self.times.first().copied()).flatten(),
-                )?)
+                )?);
+                if hdr {
+                    src.use_p010();
+                }
+                src
             }
         };
         self.times.iter().map(|&at| {
@@ -484,6 +491,8 @@ impl<'a> VideoJob<'a> {
                 height: src.height,
                 pts_time: src.index.time(index).0,
                 data,
+                hlg: src.hlg,
+                p010: src.p010,
             }))
         }).collect()
     }
@@ -501,6 +510,18 @@ pub(crate) fn video_path(project: &Project, dir: &Path, id: &str, proxies: bool)
         return Some(path);
     }
     plastic_media::proxy::conform_path(project, dir, id).or_else(|| project.media_path(dir, id))
+}
+
+/// Whether a visible video clip on the timeline uses HLG media (the iPhone's HDR video).
+pub(crate) fn uses_hlg_video(project: &Project, dir: &Path) -> bool {
+    let media: HashSet<&str> = project.tracks.iter().filter(|t| t.visible).flat_map(|t| &t.items)
+        .filter_map(|item| match &item.content {
+            plastic_core::model::Content::Video { media, .. } if !item.hidden => Some(media.as_str()),
+            _ => None,
+        })
+        .collect();
+    media.into_iter().filter_map(|id| project.media_path(dir, id))
+        .any(|path| plastic_media::probe::probe(&path).ok().and_then(|info| info.video).is_some_and(|v| v.is_hlg()))
 }
 
 fn open_video_source(path: &Path, exporting: bool, preview_at: Option<Time>) -> Result<VideoSource> {
@@ -756,7 +777,7 @@ impl Frames {
             let media_fx = |px: Owned, key: String, version: u64, mut look: Look, stabilize: Option<plastic_media::stabilize::Sample>| {
                 let clip_rect = layout.as_ref().and_then(|frame| {
                     let rect = frame.slot(layer.track_id).map(|slot| {
-                        let (Owned::Rgba(w, h, _) | Owned::Nv12(w, h, _)) = &px;
+                        let (Owned::Rgba(w, h, _) | Owned::Nv12(w, h, _) | Owned::Hlg(w, h, _, _)) = &px;
                         let source = match layer.source {
                             Source::Code { media, .. } if preview_code => match &project.media[media].kind {
                                 MediaKind::Code { width, height, .. } => (*width, *height),
@@ -801,11 +822,14 @@ impl Frames {
                     let source_uv = base.stabilize.map(|settings| stabilized(&mut self.stabilize, &self.dir, &project, media, settings, *at)).transpose()?;
                     let clip = crate::fx::retime::Clip { project: &project, dir: &self.dir, item, local: layer.local, at: *at, exporting: self.exporting };
                     let retimed = self.retime.fetch(&clip, self.videos.get_mut(*media))?;
-                    let VideoFrame { width: w, height: h, pts_time: i, data } = &video_frames[&(*media, *at)];
-                    let (w, h, i, data) = match &retimed {
-                        Some(f) => (f.width, f.height, &f.version, &f.data),
-                        None => (*w, *h, i, data),
+                    let VideoFrame { width: w, height: h, pts_time: i, data, hlg, p010 } = &video_frames[&(*media, *at)];
+                    let (w, h, i, data, hlg, p010) = match &retimed {
+                        Some(f) => (f.width, f.height, &f.version, &f.data, f.hlg, f.p010),
+                        None => (*w, *h, i, data, *hlg, *p010),
                     };
+                    // ponytail: masks and cutouts convert 8-bit BT.709 NV12 on the CPU; HLG sources there stay SDR.
+                    ensure!(!p010 || (layer.source_mask.is_none() && layer.matte.is_none()),
+                        "clip {}: masks and cutouts on HDR video are not supported in an HDR export yet; export with --codec h264 for SDR", item.id);
                     if let Some(mask) = layer.source_mask.map(|index| &masks.pixels[index]) {
                         let px = crate::source_mattes::mask_nv12(data, w, h, mask);
                         subjects.push(pending.len());
@@ -817,7 +841,7 @@ impl Frames {
                     match layer.matte {
                         // A cutout: alpha comes from the person matte at the same source time.
                         Some(m) => {
-                            let VideoFrame { width: mw, height: mh, pts_time: mi, data: mdata } =
+                            let VideoFrame { width: mw, height: mh, pts_time: mi, data: mdata, .. } =
                                 &video_frames[&(m.media.as_str(), matte_time(*at, m.first)?)];
                             let (mw, mh) = (*mw, *mh);
                             let px = plastic_media::matte::nv12_with_matte(data, w, h, mdata, mw, mh, m.invert);
@@ -829,6 +853,7 @@ impl Frames {
                             (&m.media, m.invert, i, mi).hash(&mut version);
                             pending.push(media_fx(Owned::Rgba(w, h, Arc::new(px)), format!("vm:{media}:{n}"), version.finish(), look, source_uv));
                         }
+                        None if hlg => pending.push(media_fx(Owned::Hlg(w, h, data.clone(), p010), format!("v:{media}:{n}"), *i as u64, look, source_uv)),
                         None => pending.push(media_fx(Owned::Nv12(w, h, data.clone()), format!("v:{media}:{n}"), *i as u64, look, source_uv)),
                     }
                 }
@@ -1023,6 +1048,7 @@ impl Frames {
                 version: p.version,
                 pixels: match &p.px {
                     Owned::Nv12(w, h, d) => Pixels::Nv12 { width: *w, height: *h, data: d },
+                    Owned::Hlg(w, h, d, p010) => Pixels::Hlg { width: *w, height: *h, data: d, p010: *p010 },
                     Owned::Rgba(w, h, d) => Pixels::Rgba { width: *w, height: *h, data: d },
                 },
                 look: &p.look,
@@ -1130,6 +1156,8 @@ impl Pending {
 
 enum Owned {
     Nv12(u32, u32, Arc<Vec<u8>>),
+    /// BT.2020 HLG YCbCr; P010 when the flag is set.
+    Hlg(u32, u32, Arc<Vec<u8>>, bool),
     Rgba(u32, u32, Arc<Vec<u8>>),
 }
 
@@ -1924,6 +1952,11 @@ fn render_file(
     let _cleanup = TemporaryPath { path: tmp.clone(), directory: true };
     let media_out = tmp.join("rendered-video");
     let mut frames = Frames::new(Arc::new(p.clone()), dir, w, h)?;
+    // HEVC of a project with HLG (iPhone HDR) video stays HDR: 10-bit BT.2020 HLG, like the source.
+    let hlg = prefer_nv12 && opts.codec == Codec::Hevc && frames.gpu.supports_nv12_output() && uses_hlg_video(p, dir);
+    if hlg {
+        frames.gpu = Compositor::new_hdr(w, h)?;
+    }
     #[cfg(test)]
     if let Some(cache) = code_cache {
         frames.code_cache = cache;
@@ -1988,7 +2021,7 @@ fn render_file(
     };
     let encoder_config = || EncoderConfig {
         width: w, height: h, fps, audio: Some(wav.clone()), bitrate_mbps: opts.bitrate_mbps,
-        out: media_out.clone(), codec: opts.codec, nv12,
+        out: media_out.clone(), codec: opts.codec, nv12, hlg,
     };
     let mastering_codec = MasteringCodec::for_video(raster.format, opts.codec);
     let (code_frames_rendered, audio_peak, audio_over_unity, audio_gain_db) = if overlap && !plan.jobs.is_empty()

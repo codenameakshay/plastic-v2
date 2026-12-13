@@ -388,7 +388,7 @@ fn cut_thumbnail(key: &CutThumbKey) -> Result<Arc<RenderImage>> {
     let mut compositor = Compositor::new(SIZE.0, SIZE.1)?;
     let rgba = compositor.render(&[DrawLayer {
         key: "cut-endpoint", version: 0, fit: true, nudge_y: 0., alpha: 1.,
-        pixels: Pixels::Nv12 { width: source.width, height: source.height, data: &frame },
+        pixels: Pixels::video(source.width, source.height, &frame, source.hlg),
         look: &Default::default(), fx: Default::default(),
     }])?;
     let image = image::RgbaImage::from_raw(SIZE.0, SIZE.1, to_bgra(rgba))

@@ -105,6 +105,10 @@ pub struct VideoSource {
     tick: u64,
     pub restarts: u64,
     index_is_windowed: bool,
+    /// HLG (BT.2020, arib-std-b67) source: its NV12/P010 frames carry BT.2020 HLG YCbCr, not BT.709.
+    pub hlg: bool,
+    /// Frames are P010 (16-bit little-endian samples, 10 bits used) instead of 8-bit NV12.
+    pub p010: bool,
     /// The frames of the last `frame_pair`, so a slowed clip that moves between them does not restart a decoder.
     pair: Vec<(usize, Nv12)>,
 }
@@ -112,6 +116,8 @@ pub struct VideoSource {
 /// The two source frames around a time, and how far the time lies from the first to the second.
 pub struct Pair {
     pub index: usize,
+    /// Frames are P010 (u16 samples), so `blend` mixes 16-bit values.
+    pub p010: bool,
     pub first: Nv12,
     pub second: Nv12,
     /// 0 is the first frame, 1 the second.
@@ -125,9 +131,14 @@ impl Pair {
         if w == 0 || Arc::ptr_eq(&self.first, &self.second) {
             return self.first.clone();
         }
-        let mixed = self.first.iter().zip(self.second.iter())
-            .map(|(&a, &b)| ((u32::from(a) * (256 - w) + u32::from(b) * w + 128) >> 8) as u8)
-            .collect();
+        let mix = |a: u32, b: u32| (a * (256 - w) + b * w + 128) >> 8;
+        let mixed = if self.p010 {
+            self.first.chunks_exact(2).zip(self.second.chunks_exact(2))
+                .flat_map(|(a, b)| ((((mix(u32::from(u16::from_le_bytes([a[0], a[1]])), u32::from(u16::from_le_bytes([b[0], b[1]]))) + 32) >> 6).min(1023) << 6) as u16).to_le_bytes())
+                .collect()
+        } else {
+            self.first.iter().zip(self.second.iter()).map(|(&a, &b)| mix(u32::from(a), u32::from(b)) as u8).collect()
+        };
         Arc::new(mixed)
     }
 }
@@ -218,6 +229,8 @@ impl VideoSource {
             tick: 0,
             restarts: 0,
             index_is_windowed,
+            hlg: v.is_hlg(),
+            p010: false,
             pair: Vec::new(),
         })
     }
@@ -229,7 +242,15 @@ impl VideoSource {
     }
 
     pub fn frame_len(&self) -> usize {
-        self.width as usize * self.height as usize * 3 / 2
+        self.width as usize * self.height as usize * 3 / 2 * if self.p010 { 2 } else { 1 }
+    }
+
+    /// Decode an HLG source as 10-bit P010 from now on (HDR export). No effect on SDR sources.
+    pub fn use_p010(&mut self) {
+        if self.hlg && !self.p010 {
+            self.park();
+            self.p010 = true;
+        }
     }
 
     /// The source frame whose timestamp is nearest `t`.
@@ -266,7 +287,7 @@ impl VideoSource {
         if weight > 0.0 {
             self.pair.push((j, second.clone()));
         }
-        Ok(Pair { index: i, first, second, weight })
+        Ok(Pair { index: i, p010: self.p010, first, second, weight })
     }
 
     pub fn frame(&mut self, i: usize) -> Result<Nv12> {
@@ -391,7 +412,7 @@ impl VideoSource {
                 "-f",
                 "rawvideo",
                 "-pix_fmt",
-                "nv12",
+                if self.p010 { "p010le" } else { "nv12" },
                 "pipe:1",
             ])
             .stdin(Stdio::null())
@@ -434,6 +455,14 @@ mod tests {
     use super::*;
     use crate::probe::{pts_index, pts_index_window};
     use std::process::Command;
+
+    #[test]
+    fn p010_pairs_blend_16_bit_samples_and_stay_10_bit() {
+        let frame = |codes: &[u16]| Arc::new(codes.iter().flat_map(|c| (c << 6).to_le_bytes()).collect::<Vec<u8>>());
+        let pair = Pair { index: 0, p010: true, first: frame(&[64, 940, 512, 0]), second: frame(&[940, 64, 512, 1023]), weight: 0.5 };
+        let mixed: Vec<u16> = pair.blend().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        assert_eq!(mixed, [502 << 6, 502 << 6, 512 << 6, 512 << 6]);
+    }
 
     struct SignalingReader {
         observed: std::sync::mpsc::SyncSender<()>,

@@ -342,11 +342,7 @@ impl SourceDecoder {
         let rgba = self.compositor.render(&[DrawLayer {
             key: "source-preview",
             version: index as u64,
-            pixels: Pixels::Nv12 {
-                width: self.video.width,
-                height: self.video.height,
-                data: &data,
-            },
+            pixels: Pixels::video(self.video.width, self.video.height, &data, self.video.hlg),
             look: &Look::default(),
             fit: true,
             nudge_y: 0.,

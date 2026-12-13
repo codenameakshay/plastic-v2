@@ -31,6 +31,14 @@ pub struct VideoInfo {
     pub codec: String,
     pub time_base: (u32, u32),
     pub avg_fps: f64,
+    /// ffprobe `color_transfer`, e.g. `arib-std-b67` for HLG (iPhone HDR video).
+    pub transfer: Option<String>,
+}
+
+impl VideoInfo {
+    pub fn is_hlg(&self) -> bool {
+        self.transfer.as_deref() == Some("arib-std-b67")
+    }
 }
 
 pub struct AudioInfo {
@@ -119,6 +127,7 @@ pub fn probe(path: &Path) -> Result<Probe> {
                         num as f64 / den as f64
                     }
                 },
+                transfer: s["color_transfer"].as_str().map(str::to_string),
             })
         }
         None => None,

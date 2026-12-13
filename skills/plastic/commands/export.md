@@ -202,6 +202,8 @@ Use `--codec auto` or omit `--codec` for the format's default. You can also sele
 | MKV | `h264`, `hevc`, `av1`, `vp9` |
 | WebM | `vp9`, `av1` |
 
+**HDR.** iPhone HDR video is HLG (BT.2020, `arib-std-b67`). An MP4 HEVC export (`render --codec hevc`, or `export` to `.mp4` with `--codec hevc`) of a timeline that shows HLG video stays HDR: 10-bit HEVC Main10, tagged BT.2020 and HLG, like the iPhone's own clips. Text, images and SDR clips sit at HDR reference white (HLG 75%), so they do not glare next to the video's highlights. Every other codec and container gives SDR; there HLG video is tone-mapped the way Apple's HDR-to-SDR conversion is, and so are the editor preview and `look`. Do not convert HLG clips to SDR before importing them. HDR export does not support masks or cutouts on HLG clips, a watermark or a timecode; use `--codec h264` for those.
+
 `--res` accepts `480p`, `720p`, `1080p`, and `4k`. These presets set the short side and preserve aspect. `--fps` sets the output frame rate. `--size` takes exact dimensions, such as `1920x1080`.
 
 `--quality` accepts `very low`, `low`, `medium`, `high` (default), and `very high`. The presets target 2, 5, 10, 20, and 40 Mbps, respectively. Use `--bitrate` instead to set an explicit rate in Mbps.
