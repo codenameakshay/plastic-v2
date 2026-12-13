@@ -51,7 +51,7 @@ Over MCP, `set_effects` takes the same object as `effects`.
 
 ## Whip-pan between two shots
 
-A whip-pan is a hard cut hidden inside a streak. Keyframe `directionalBlur` and `x` on both sides of the cut: the outgoing shot streaks and slides out over its last 0.15 s, and the incoming shot arrives streaked and settles over its first 0.15 s. Scale both to 1.4 so a 150 design-pixel slide never shows the frame edge. Keyframe times are item seconds. Put a short whoosh centred on the cut (`plastic stock "whoosh" --audio`).
+A whip-pan is a hard cut hidden inside a streak. Keyframe `directionalBlur` and `x` on both sides of the cut: the outgoing shot streaks and slides out over its last 0.15 s, and the incoming shot arrives streaked and settles over its first 0.15 s. Scale both to 1.4 times the scale that makes each picture cover the frame (1.4 itself for a 9:16 picture; an explicit scale of 1 only fits the picture inside the frame), so a 150 design-pixel slide never shows the frame edge. Keyframe times are item seconds. Put a short whoosh centred on the cut (`plastic stock "whoosh" --audio`).
 
 ```tsx
 <image id="out" src="./a.png" start={0} end={1} transform={{scale:1.4}} directionalBlur={{amount:0,angle:0}}
@@ -60,7 +60,7 @@ A whip-pan is a hard cut hidden inside a streak. Keyframe `directionalBlur` and 
 	keyframeTracks={[{property:"x",keyframes:[{time:0,value:150},{time:0.15,value:0}]},{property:"directionalBlur",keyframes:[{time:0,value:240},{time:0.15,value:0}]}]} />
 ```
 
-Keep the slide no larger than (scale - 1) x 540 design pixels on a 9:16 frame, or a dark edge shows. Use angle 90 and `y` for a vertical whip.
+Keep the slide smaller than the picture's overhang past the frame edge, or a dark strip shows at the whip's midpoint. Check the midpoint frames with `look`. Use angle 90 and `y` for a vertical whip.
 
 Shadow, stroke and glow follow the keyed and masked shape, not only the box.
 `maskX`, `maskY`, `maskFeather`, `sharpen`, `directionalBlur`,
