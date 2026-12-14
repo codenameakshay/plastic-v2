@@ -107,6 +107,8 @@ fn reel_preview(id: &str) -> Option<&'static [&'static str]> {
     match id {
         "reel.lyric-collage" => Some(&["templates/lyrics.tsx", "templates/background.tsx"]),
         "reel.founder-story" => Some(&["templates/captions.tsx"]),
+        "reel.retro-explainer" => Some(&["templates/halftone-overlay.tsx", "templates/kinetic-title.tsx"]),
+        "reel.recreate-reference" => Some(&["templates/onion-skin.tsx"]),
         _ => None,
     }
 }

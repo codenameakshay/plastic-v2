@@ -133,6 +133,24 @@ fn kit(id: &str) -> &'static [(&'static str, &'static str)] {
             ("templates/captions.tsx", include_str!("../../../recipes/founder-story/templates/captions.tsx")),
             ("templates/card.tsx", include_str!("../../../recipes/founder-story/templates/card.tsx")),
         ],
+        "reel.retro-explainer" => &[
+            ("STYLE.md", include_str!("../../../recipes/retro-explainer/STYLE.md")),
+            ("structure.json", include_str!("../../../recipes/retro-explainer/structure.json")),
+            ("templates/kinetic-title.tsx", include_str!("../../../recipes/retro-explainer/templates/kinetic-title.tsx")),
+            ("templates/iris-wipe.tsx", include_str!("../../../recipes/retro-explainer/templates/iris-wipe.tsx")),
+            ("templates/name-card.tsx", include_str!("../../../recipes/retro-explainer/templates/name-card.tsx")),
+            ("templates/chart-desk.tsx", include_str!("../../../recipes/retro-explainer/templates/chart-desk.tsx")),
+            ("templates/typewriter-chart.tsx", include_str!("../../../recipes/retro-explainer/templates/typewriter-chart.tsx")),
+            ("templates/word-reveal-card.tsx", include_str!("../../../recipes/retro-explainer/templates/word-reveal-card.tsx")),
+            ("templates/newspaper.tsx", include_str!("../../../recipes/retro-explainer/templates/newspaper.tsx")),
+            ("templates/spotlight-words.tsx", include_str!("../../../recipes/retro-explainer/templates/spotlight-words.tsx")),
+            ("templates/halftone-overlay.tsx", include_str!("../../../recipes/retro-explainer/templates/halftone-overlay.tsx")),
+        ],
+        "reel.recreate-reference" => &[
+            ("PROCESS.md", include_str!("../../../recipes/recreate-reference/PROCESS.md")),
+            ("shotlist.md", include_str!("../../../recipes/recreate-reference/shotlist.md")),
+            ("templates/onion-skin.tsx", include_str!("../../../recipes/recreate-reference/templates/onion-skin.tsx")),
+        ],
         _ => &[],
     }
 }
@@ -505,14 +523,14 @@ mod tests {
 
     #[test]
     fn every_local_recipe_composes_a_prompt_and_installs_its_kit() {
-        assert_eq!(catalog().len(), 21);
+        assert_eq!(catalog().len(), 23);
         let listing = run(RecipesCmd::List).unwrap();
-        assert_eq!(listing["recipes"].as_array().unwrap().len(), 21);
+        assert_eq!(listing["recipes"].as_array().unwrap().len(), 23);
         let ids = catalog()
             .iter()
             .map(|r| &r.id)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(ids.len(), 21);
+        assert_eq!(ids.len(), 23);
         for recipe in catalog() {
             let root = crate::TempDir::new().unwrap();
             let path = project(&root.0);
@@ -569,6 +587,19 @@ mod tests {
                 "reel.founder-story",
                 &["script=hi", "product=clay"][..],
                 &["STYLE.md", "structure.json", "templates/captions.tsx", "templates/card.tsx"][..],
+            ),
+            (
+                "reel.retro-explainer",
+                &["topic=Ignaz Semmelweis", "script=write it"][..],
+                &["STYLE.md", "structure.json", "templates/kinetic-title.tsx", "templates/iris-wipe.tsx",
+                    "templates/name-card.tsx", "templates/chart-desk.tsx", "templates/typewriter-chart.tsx",
+                    "templates/word-reveal-card.tsx", "templates/newspaper.tsx", "templates/spotlight-words.tsx",
+                    "templates/halftone-overlay.tsx"][..],
+            ),
+            (
+                "reel.recreate-reference",
+                &["reference=ref.mp4", "rules=stock only, no AI images"][..],
+                &["PROCESS.md", "shotlist.md", "templates/onion-skin.tsx"][..],
             ),
         ] {
             let root = crate::TempDir::new().unwrap();
@@ -671,7 +702,7 @@ mod tests {
             }
         }
 
-        for id in ["reel.lyric-collage", "reel.founder-story"] {
+        for id in ["reel.lyric-collage", "reel.founder-story", "reel.retro-explainer"] {
             let recipe = find(id).unwrap();
             assert!(check_bitrate_flags(&format!("{id} prompt"), &recipe.prompt) > 0);
             assert!(check_bitrate_flags(&format!("{id} STYLE.md"), kit_file(id, "STYLE.md")) > 0);
@@ -696,6 +727,26 @@ mod tests {
                 );
             }
         }
+
+        let retro = find("reel.retro-explainer").unwrap();
+        let retro_style = kit_file("reel.retro-explainer", "STYLE.md");
+        for (label, text) in [("prompt", retro.prompt.as_str()), ("STYLE.md", retro_style)] {
+            assert!(
+                text.contains("plastic code check <file> --width 1080 --height 1920 --sheet <png>"),
+                "reel.retro-explainer {label} must check graphics at 1080x1920"
+            );
+            assert!(text.contains("--engine elevenlabs") && text.contains("never AI-generated"), "{label}");
+            for font in ["Rammetto One", "Playfair Display", "Courier Prime", "Old Standard TT"] {
+                assert!(
+                    text.contains(&format!("plastic fonts install \"{font}\"")),
+                    "reel.retro-explainer {label} must instruct installing {font}"
+                );
+            }
+        }
+        let recreate = find("reel.recreate-reference").unwrap();
+        assert!(recreate.prompt.contains("plastic docs recreate-a-reference"));
+        assert!(recreate.prompt.contains("--against <reference>"));
+        assert!(check_bitrate_flags("reel.recreate-reference prompt", &recreate.prompt) > 0);
 
         let founder_style = kit_file("reel.founder-story", "STYLE.md");
         assert!(founder_style.contains("plastic audio loudness"));

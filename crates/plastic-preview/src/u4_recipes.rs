@@ -125,6 +125,8 @@ fn recipe_thumbnail(id: &str) -> gpui::Div {
         "grade.warmer" => [0x3b2730, 0x885244, 0xc88b67, 0xeac5a3],
         "reel.lyric-collage" => [0x7a1f22, 0xa32e2f, 0xefeae5, 0xd8c7a6],
         "reel.founder-story" => [0x1d1d1d, 0x646800, 0xf9fc8e, 0xfcfc54],
+        "reel.retro-explainer" => [0x2b303b, 0xe3262b, 0xe7dcc2, 0x38e84a],
+        "reel.recreate-reference" => [0x1a1a1f, 0x5a5f6b, 0xd9d9d9, 0xff3cc8],
         "scene.interior" => [0x322324, 0x62504b, 0xbd8656, 0xeac896],
         "scene.night-city" => [0x151737, 0x343557, 0x56648e, 0xd19976],
         "scene.outdoor-golden-hour" => [0x1d342b, 0x5d6840, 0xc5904e, 0xf9cb83],
@@ -204,6 +206,13 @@ fn details(recipe: &Value) -> Details<'_> {
             "templates/collage.tsx", "templates/paper-note.tsx", "templates/envelope-letter.tsx",
         ],
         "reel.founder-story" => &["STYLE.md", "structure.json", "templates/captions.tsx", "templates/card.tsx"],
+        "reel.retro-explainer" => &[
+            "STYLE.md", "structure.json", "templates/kinetic-title.tsx", "templates/iris-wipe.tsx",
+            "templates/name-card.tsx", "templates/chart-desk.tsx", "templates/typewriter-chart.tsx",
+            "templates/word-reveal-card.tsx", "templates/newspaper.tsx", "templates/spotlight-words.tsx",
+            "templates/halftone-overlay.tsx",
+        ],
+        "reel.recreate-reference" => &["PROCESS.md", "shotlist.md", "templates/onion-skin.tsx"],
         id if id.starts_with("scene.") => &["scene.tsx"],
         _ => &[],
     };
@@ -846,8 +855,10 @@ fn u4_recipe_browser_filters_the_bundled_catalog() {
     assert_eq!(ids("  GOLDen hour  ", Kind::All), ["grade.golden-hour", "scene.outdoor-golden-hour"]);
     assert_eq!(ids("golden hour", Kind::Scene), ["scene.outdoor-golden-hour"]);
     assert_eq!(ids("day-for-night", Kind::Grade), ["grade.day-for-night"]);
-    assert_eq!(ids("", Kind::Edit), ["match-cut-sfx-edit", "reel.lyric-collage", "reel.founder-story"]);
-    assert_eq!(ids("reel", Kind::All), ["reel.lyric-collage", "reel.founder-story"]);
+    assert_eq!(ids("", Kind::Edit), ["match-cut-sfx-edit", "reel.lyric-collage", "reel.founder-story",
+        "reel.retro-explainer", "reel.recreate-reference"]);
+    assert_eq!(ids("reel", Kind::All), ["reel.lyric-collage", "reel.founder-story", "reel.retro-explainer",
+        "reel.recreate-reference"]);
     assert_eq!(ids("founder", Kind::Scene), Vec::<&str>::new());
     assert!(ids("unavailable recipe", Kind::All).is_empty());
 }
@@ -858,7 +869,7 @@ fn recipe_format_filters_distinguish_fixed_output_from_source_dependent_recipes(
     let fixed = matching("", Kind::All).filter(|recipe| FormatFilter::Fixed.accepts(recipe))
         .map(|recipe| field(recipe, "id")).collect::<Vec<_>>();
     assert_eq!(fixed, ["match-cut-sfx-edit"]);
-    assert_eq!(matching("", Kind::All).filter(|recipe| FormatFilter::Flexible.accepts(recipe)).count(), 20);
+    assert_eq!(matching("", Kind::All).filter(|recipe| FormatFilter::Flexible.accepts(recipe)).count(), 22);
     assert_eq!(FormatFilter::Fixed.label(FormatAxis::Length), "18.4 seconds");
     assert_eq!(FormatFilter::Fixed.label(FormatAxis::Aspect), "4:3");
 }
@@ -884,6 +895,12 @@ fn u4_reel_recipes_list_their_kit_and_inputs() {
     let entry = matching("reel.founder-story", Kind::Edit).next().unwrap();
     assert_eq!(details(entry).inputs, ["script", "product"]);
     assert_eq!(details(entry).files, ["STYLE.md", "structure.json", "templates/captions.tsx", "templates/card.tsx"]);
+    let entry = matching("reel.retro-explainer", Kind::Edit).next().unwrap();
+    assert_eq!(details(entry).inputs, ["topic", "script"]);
+    assert_eq!(details(entry).files.len(), 11);
+    let entry = matching("reel.recreate-reference", Kind::Edit).next().unwrap();
+    assert_eq!(details(entry).inputs, ["reference", "rules"]);
+    assert_eq!(details(entry).files, ["PROCESS.md", "shotlist.md", "templates/onion-skin.tsx"]);
 }
 
 #[cfg(test)]

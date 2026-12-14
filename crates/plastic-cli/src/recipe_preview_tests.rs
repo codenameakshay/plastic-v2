@@ -113,6 +113,19 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
                 "reel.founder-story must keep captions visible through the 5 s preview"
             );
         }
+        if recipe.id == "reel.retro-explainer" {
+            let titled = frame(&rendered.path, "3.0")?;
+            assert!(
+                mean_difference(&pixels, &titled) > 0.5,
+                "reel.retro-explainer must slide the title words in by 3.0 s"
+            );
+        }
+        if recipe.id == "reel.recreate-reference" {
+            assert!(
+                mean_difference(&sample_pixels, &pixels) > 0.3,
+                "reel.recreate-reference must draw its guide over the sample"
+            );
+        }
         results.insert(recipe.id.as_str(), pixels);
     }
     Ok(results)
@@ -122,11 +135,11 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
 fn all_non_scene_starters_export_h264_with_distinct_recipe_frames() -> Result<()> {
     in_scratch("all_non_scene_starters_export_h264_with_distinct_recipe_frames", |root| {
         let frames = render_group(root, |id| !id.starts_with("scene."))?;
-        assert_eq!(frames.len(), 16);
+        assert_eq!(frames.len(), 18);
         let scene_ids: Vec<_> = catalog().iter().map(|r| r.id.as_str())
             .filter(|id| id.starts_with("scene.")).collect();
         assert_eq!(scene_ids, SCENE_IDS, "every scene must have a preview verifier");
-        for id in ["reel.lyric-collage", "reel.founder-story"] {
+        for id in ["reel.lyric-collage", "reel.founder-story", "reel.retro-explainer"] {
             let (lo, hi) = (frames[id].iter().min().unwrap(), frames[id].iter().max().unwrap());
             assert!(hi - lo > 30, "{id} preview is blank");
         }
