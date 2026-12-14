@@ -116,7 +116,7 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
 /// Straight-alpha RGBA composited over a 32 px light/mid grey checkerboard, opaque.
 fn over_checkerboard(rgba: &[u8], width: u32) -> Vec<u8> {
     let width = width.max(1) as usize;
-    rgba.chunks_exact(4).enumerate().flat_map(|(i, p)| {
+    rgba.as_chunks::<4>().0.iter().enumerate().flat_map(|(i, p)| {
         let (x, y) = (i % width, i / width);
         let back = if (x / 32 + y / 32) % 2 == 0 { 204u32 } else { 153 };
         let a = u32::from(p[3]);
