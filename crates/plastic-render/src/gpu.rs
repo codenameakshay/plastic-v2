@@ -867,7 +867,8 @@ impl Compositor {
             s1: [sl.highlights, sl.shadows, sl.temperature, sl.tint],
             s2: [sl.saturation, sl.vibrance, if layer.fx.sliders.is_some() { 1.0 } else { 0.0 }, if layer.fx.lut.is_some() { 1.0 } else { 0.0 }],
             s3: [layer.fx.blur.clamp(0.0, 50.0), layer.fx.transition.map_or(0.0, |v| v.0 as f32), layer.fx.transition.map_or(0.0, |v| v.1), if layer.fx.transition.is_some_and(|v| v.2) { 1.0 } else { 0.0 }],
-            s4: [layer.fx.lut_intensity.unwrap_or(1.0).clamp(0.0, 1.0), 0.0, 0.0, 0.0],
+            // `nits`: the working-space gain that puts reference white (1.0 = 203 nits) at N nits; HDR only.
+            s4: [layer.fx.lut_intensity.unwrap_or(1.0).clamp(0.0, 1.0), layer.look.nits.filter(|_| self.hdr).map_or(0.0, |n| (n / 203.0).powf(1.0 / 2.4)), 0.0, 0.0],
             uv_transform_x: layer.fx.source_uv.map_or([1.0, 0.0, 0.0, 0.0], |m| [m[0][0], m[0][1], m[0][2], 0.0]),
             uv_transform_y: layer.fx.source_uv.map_or([0.0, 1.0, 0.0, 0.0], |m| [m[1][0], m[1][1], m[1][2], 0.0]),
             uv_transform_enabled: {
@@ -2167,6 +2168,26 @@ void main() {
         // BT.2408: SDR white is HDR reference white (203 nits), HLG 75% = code 721; sRGB 128 lands on 456.
         let got = codes(gpu.render(&[layer]).unwrap());
         assert!(close(&got, &[721, 721, 456, 456, 721, 721, 456, 456, 512, 512, 512, 512], 1), "{got:?}");
+    }
+
+    #[test]
+    fn item_nits_lift_graphics_white_in_hdr_only() {
+        let white = solid(4, 2, [255, 255, 255, 255]);
+        let bright = Look { nits: Some(1000.0), ..Look::default() };
+        let layer = |look| DrawLayer { key: "n", version: 0, pixels: Pixels::Rgba { width: 4, height: 2, data: &white }, look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default() };
+        let mut gpu = Compositor::new_hdr(4, 2).unwrap();
+        gpu.output_nv12(false).unwrap();
+        // 1000 nits is the HLG peak (100%, code 940); the default stays on reference white (75%, code 721).
+        let got = codes(gpu.render(&[layer(&bright)]).unwrap());
+        assert!(close(&got[..8], &[940; 8], 2), "{got:?}");
+        let got = codes(gpu.render(&[layer(&Look::default())]).unwrap());
+        assert!(close(&got[..8], &[721; 8], 1), "{got:?}");
+        let mut grey = solid(4, 2, [128, 128, 128, 255]);
+        grey[..4].copy_from_slice(&[255, 255, 255, 255]);
+        let mut sdr = Compositor::new(4, 2).unwrap();
+        let plain = sdr.render(&[DrawLayer { key: "s", version: 0, pixels: Pixels::Rgba { width: 4, height: 2, data: &grey }, look: &Look::default(), fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default() }]).unwrap().to_vec();
+        let lifted = sdr.render(&[DrawLayer { key: "s", version: 0, pixels: Pixels::Rgba { width: 4, height: 2, data: &grey }, look: &bright, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default() }]).unwrap().to_vec();
+        assert_eq!(plain, lifted, "nits must not change an SDR composite");
     }
 
     #[test]

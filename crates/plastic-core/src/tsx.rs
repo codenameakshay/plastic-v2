@@ -691,6 +691,7 @@ const LOOK: &[(&str, &str)] = &[
     ("borderRadius", "look.radius_px"),
     ("gaussianBlur", "look.blur"),
     ("blendMode", "look.blend"),
+    ("nits", "look.nits"),
     ("transitionIn", "look.transition_in"),
     ("transitionOut", "look.transition_out"),
     ("logInput", "look.fx.logInput"),
@@ -3806,6 +3807,23 @@ mod tests {
         assert_eq!(look.grade.as_ref().unwrap().saturation, 1.2);
         assert_eq!(look.color.sliders.as_ref().unwrap().exposure, 1.0);
         assert_eq!((speed.rate, speed.reverse), (2.0, true));
+    }
+
+    #[test]
+    fn tsx_item_nits_roundtrips_and_must_be_positive() {
+        let source = r#"<timeline><track name="Titles"><text id="cap" start={0} end={1} textContent="hi" nits={1000} /></track></timeline>"#;
+        let p = apply(None, &empty(), source, Path::new("."), true).unwrap().project;
+        let Content::Text { look, .. } = &p.tracks[0].items[0].content else { panic!("text expected") };
+        assert_eq!(look.nits, Some(1000.0));
+        let printed = print(&p, "r");
+        assert!(printed.contains("nits={1000"), "{printed}");
+        assert!(!printed.contains("\"nits\""), "nits leaked into a residual patch:\n{printed}");
+        assert_eq!(apply(Some(&p), &p, &printed, Path::new("."), true).unwrap().project, p);
+        assert_eq!(print(&p, "r"), printed);
+        for bad in ["nits={0}", "nits={-5}"] {
+            let error = apply(None, &empty(), source.replace("nits={1000}", bad), Path::new("."), true).unwrap_err();
+            assert!(format!("{error:#}").contains("nits must be a finite number above 0"), "{error:#}");
+        }
     }
 
     #[test]
