@@ -2119,6 +2119,23 @@ fn doc_capture_keeps_the_http_error_image_and_starts_without_cookies() {
 }
 
 #[test]
+fn doc_capture_into_a_project_fails_on_an_http_error_and_adds_nothing() {
+    let f = Fixture::new();
+    let web = Web::new();
+    let before = f.source()["project"]["media"].clone();
+    let media_dir = f.project.join("media");
+    let files = || fs::read_dir(&media_dir).map(|d| d.count()).unwrap_or(0);
+    let count = files();
+    let url = format!("{}/unavailable", web.url);
+    let out = run(f.command().args(["--json", "capture", &url, "--project"]).arg(&f.project), None);
+    assert!(!out.status.success(), "a 404 page was added to the project");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("returned HTTP 404") && stderr.contains("nothing was captured"), "{stderr}");
+    assert_eq!(f.source()["project"]["media"], before);
+    assert_eq!(files(), count, "the error page reached the media folder");
+}
+
+#[test]
 fn doc_project_listing_and_rename_keep_the_path_and_resolve_the_new_name() {
     let f = Fixture::new();
     let body = doc(&f, "project");
@@ -2691,14 +2708,15 @@ fn doc_media_sheet_marks_tenths_and_halfway_points() {
     assert_eq!(w, 640);
     let stride = pixels.len() / (w * h) as usize;
     let luma = |x, y| pixels[(y * w + x) as usize * stride];
-    assert!(luma(15, 7) < 8, "the space between lines must stay black");
+    // Row 27 sits between the first two horizontal rules and below a tile's corner time label.
+    assert!(luma(15, 27) < 8, "the space between lines must stay black");
     for i in 1..10 {
         let x = 32 * i;
         let y = 18 * i;
-        assert!(luma(x, 7) > 75, "missing vertical rule at {x}");
+        assert!(luma(x, 27) > 75, "missing vertical rule at {x}");
         assert!(luma(15, y) > 75, "missing horizontal rule at {y}");
     }
-    assert!(luma(160, 7) > luma(32, 7) + 50, "vertical halfway rule");
+    assert!(luma(160, 27) > luma(32, 27) + 50, "vertical halfway rule");
     assert!(luma(15, 90) > luma(15, 18) + 50, "horizontal halfway rule");
     assert_eq!(f.source(), before);
 }
