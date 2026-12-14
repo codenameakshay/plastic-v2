@@ -953,12 +953,30 @@ pub fn download_cli(a: DownloadArgs) -> Result<Value> {
         Some(dir) => dir,
         None => std::env::current_dir().context("resolve download directory")?,
     };
-    let files = a
-        .urls
-        .iter()
-        .map(|url| download_with_audio_format(url, &dir, &a.options, "m4a"))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(download_report(files))
+    if let [url] = a.urls.as_slice() {
+        return Ok(download_report(vec![download_with_audio_format(url, &dir, &a.options, "m4a")?]));
+    }
+    // Try every link. One bad link does not stop the rest.
+    let (mut files, mut results) = (Vec::new(), Vec::new());
+    for url in &a.urls {
+        match download_with_audio_format(url, &dir, &a.options, "m4a") {
+            Ok(file) => {
+                results.push(json!({ "url": url, "ok": true, "path": file.path }));
+                files.push(file);
+            }
+            Err(error) => {
+                eprintln!("download failed for {url}: {error:#}");
+                results.push(json!({ "url": url, "ok": false, "error": format!("{error:#}") }));
+            }
+        }
+    }
+    let any = !files.is_empty();
+    let mut report = download_report(files);
+    report["failed"] = json!(results.iter().filter(|r| r["ok"] == false).collect::<Vec<_>>());
+    report["results"] = json!(results);
+    // `ok: false` exits nonzero. That happens only when every link failed.
+    report["ok"] = json!(any);
+    Ok(report)
 }
 
 pub fn download(url: &str, dir: &Path, opts: &DownloadOptions) -> Result<PathBuf> {
