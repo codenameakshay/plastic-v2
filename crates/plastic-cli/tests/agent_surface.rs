@@ -1702,6 +1702,20 @@ fn grab_outputs_raw_ranges_exact_crops_and_encoded_quality() {
 }
 
 #[test]
+fn media_sheet_tiles_a_single_frame_image_that_reports_a_duration() {
+    let s = Scratch::new();
+    // A one-frame GIF with a 5 s delay probes as an image of 5 s; seeking to 2.5 s skips its only frame.
+    passed(Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64:r=0.2",
+        "-frames:v", "1"]).arg(s.path("still.gif")).output().unwrap());
+    passed(Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=96x64:r=24:d=1",
+        "-pix_fmt", "yuv420p"]).arg(s.path("clip.mp4")).output().unwrap());
+    json_cli(s.cli().args(["new", "clip.mp4", "--out", "edit.plastic"]));
+    json_cli(s.cli().args(["media", "add", "./edit.plastic", "still.gif"]));
+    let sheet = json_cli(s.cli().args(["media", "sheet", "./edit.plastic", "still", "source", "--columns", "2", "--out", "sheet.png"]));
+    assert_eq!(sheet["media"], json!(["still.gif", "clip.mp4"]));
+}
+
+#[test]
 fn media_sheet_levels_and_filmstrip_use_source_pixels_and_tile_width() {
     let s = Scratch::new();
     for name in ["black", "white"] {

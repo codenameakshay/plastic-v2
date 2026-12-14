@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use plastic_core::{model::{MediaKind, Project}, time::Time};
-use plastic_media::probe::{self, Probe};
+use plastic_media::probe::{self, Probe, ProbeKind};
 use serde_json::{Value, json};
 
 use crate::{TempDir, audio_tools, inspect, media_tools};
@@ -458,24 +458,31 @@ pub fn sheet(
         if grid {
             filter.push_str(",drawgrid=w=iw/10:h=ih/10:t=1:c=white@0.45,drawgrid=w=iw/2:h=ih/2:t=2:c=white@0.85");
         }
-        media_tools::ffmpeg([
-            OsString::from("-v"),
-            "error".into(),
-            "-ss".into(),
-            format!("{at:.9}").into(),
-            "-i".into(),
-            file.clone().into(),
-            "-an".into(),
-            "-vf".into(),
-            filter.into(),
-            "-frames:v".into(),
-            "1".into(),
-            "-threads".into(),
-            "1".into(),
-            "-update".into(),
-            "1".into(),
-            frame.clone().into(),
-        ])?;
+        // A still has one frame: seeking past it makes ffmpeg exit 0 without writing the tile.
+        let seek: Vec<OsString> = if matches!(picture.probe.kind, ProbeKind::Image) {
+            vec![]
+        } else {
+            vec!["-ss".into(), format!("{at:.9}").into()]
+        };
+        media_tools::ffmpeg(
+            [OsString::from("-v"), "error".into()]
+                .into_iter()
+                .chain(seek)
+                .chain([
+                    "-i".into(),
+                    file.clone().into(),
+                    "-an".into(),
+                    "-vf".into(),
+                    filter.into(),
+                    "-frames:v".into(),
+                    "1".into(),
+                    "-threads".into(),
+                    "1".into(),
+                    "-update".into(),
+                    "1".into(),
+                    frame.clone().into(),
+                ]),
+        )?;
         labels.push(
             file.file_name()
                 .unwrap_or_default()
