@@ -465,6 +465,19 @@ impl Conversation {
         }
     }
 
+    /// A blank conversation picks up the project's most recently saved one, keeping its provider
+    /// session and model choice, so a reopened editor continues instead of starting a second chat file.
+    fn continue_latest(&mut self, dir: &Path) -> bool {
+        let blank = self.model.conversation.is_none() && self.model.rows.is_empty()
+            && self.active.is_none() && self.queued.is_empty() && self.repair.is_none();
+        let store = history::History::new(dir);
+        let Some(latest) = blank.then(|| store.list().ok()).flatten().and_then(|list| list.into_iter().next()) else { return false };
+        let Ok(mut model) = store.open(latest.id) else { return false };
+        model.selected = model.selected.or(self.model.selected);
+        self.model = model;
+        true
+    }
+
     fn checkpoint(&mut self, dir: &Path) -> bool {
         if !self.history_dirty {
             return true;
@@ -730,6 +743,8 @@ pub struct Chat {
     close_window: bool,
     undo_polled: Option<Instant>,
     undo_probe: Option<std::sync::mpsc::Receiver<UndoBlocks>>,
+    /// The user pressed "New chat" in this window, so `app chat` must not pick the latest saved one back up.
+    started_new: bool,
 }
 
 struct PendingQuestion {
@@ -868,6 +883,7 @@ impl Chat {
             close_window: false,
             undo_polled: None,
             undo_probe: None,
+            started_new: false,
         }
     }
 
@@ -944,9 +960,17 @@ impl Chat {
         }
     }
 
+    /// `app chat` continues the latest saved conversation unless the user chose "New chat" in this panel.
+    pub(crate) fn continue_latest_for_app_chat(&mut self, dir: &Path) {
+        if !self.started_new && self.background.is_none() && self.composer_draft().is_empty() {
+            self.conversation.continue_latest(dir);
+        }
+    }
+
     fn close_conversation(&mut self, dir: &Path, exit: ConversationExit) -> std::result::Result<(), &'static str> {
         let draft = self.composer_draft();
         if let Ok(background) = self.conversation.close(dir, &draft, exit) {
+            self.started_new |= exit == ConversationExit::New;
             if background.is_some() {
                 debug_assert!(self.background.is_none());
                 self.background = background;

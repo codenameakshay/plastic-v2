@@ -129,6 +129,7 @@ impl Preview {
         let chat = self.chat.get_or_insert_with(|| Chat::new(cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true)));
         anyhow::ensure!(chat.background.is_none() && !chat.close_window,
             "Chat is busy. Reopen the background conversation or wait for it to finish.");
+        chat.continue_latest_for_app_chat(&self.dir);
         chat.refresh_providers();
         let catalogs = PROVIDERS.map(|provider| {
             let index = provider as usize;

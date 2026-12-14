@@ -139,3 +139,33 @@ fn rename_changes_search_without_changing_messages_and_delete_keeps_the_other_ch
     assert_eq!(store.list().unwrap().iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Opening"]);
     assert!(store.open(first_id).is_ok());
 }
+
+#[test]
+fn a_blank_conversation_continues_the_latest_saved_one() {
+    let scratch = tests::Scratch::new();
+    let project = scratch.0.join("project");
+    fs::create_dir_all(&project).unwrap();
+    let store = history::History::new(&project);
+    let mut saved = exchange("Earlier question", "Earlier answer");
+    store.save(&mut saved).unwrap();
+    let id = saved.conversation.unwrap();
+
+    // A reopened editor starts with a blank conversation.
+    let mut reopened = Conversation::new(None);
+    assert!(reopened.continue_latest(&project));
+    assert_eq!(reopened.model.conversation, Some(id));
+    assert_eq!(reopened.model.sessions[Provider::Claude as usize].as_deref(), Some("local-session"));
+    assert!(reopened.model.session_choices[Provider::Claude as usize].is_some(), "the saved choice comes back with the session");
+    // The next turn saves into the same file instead of a second one.
+    reopened.model.begin("Follow-up".into());
+    store.save(&mut reopened.model).unwrap();
+    assert_eq!(store.list().unwrap().len(), 1);
+
+    // A conversation that already has messages is left alone.
+    let mut busy = Conversation::new(None);
+    busy.model.begin("Fresh topic".into());
+    assert!(!busy.continue_latest(&project));
+    assert_eq!(busy.model.conversation, None);
+    // Nothing saved yet: nothing to continue.
+    assert!(!Conversation::new(None).continue_latest(&scratch.0.join("empty")));
+}
