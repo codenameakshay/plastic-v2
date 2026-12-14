@@ -41,6 +41,62 @@ const source = `export default function Graphic({ time, assets }) {
   return <img src={A.url} style={{ position: "absolute", left: 0, top: 0, width: A.width * time, height: A.height * time }} />;
 }`;
 
+// The draw check renders sample frames forward, then in reverse on a fresh page, and compares them.
+// Two images and a video asset (a different PNG each frame) must not make the pixels depend on order.
+test("several image assets and a video asset draw the same in either order", { timeout: 240_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-multi-assets-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const files = { a: path.join(dir, "a.png"), b: path.join(dir, "b.png") };
+  await writeFile(files.a, noisePng(1001, 777));
+  await writeFile(files.b, noisePng(641, 487));
+  const videoFrames = [];
+  for (const [i, [w, h]] of [[1280, 721], [1280, 721], [1280, 721]].entries()) {
+    const file = path.join(dir, `video-${i}.png`);
+    await writeFile(file, noisePng(w + i, h));
+    videoFrames.push(file);
+  }
+  const multi = `export default function Graphic({ time, assets }) {
+    const { a, b, v } = assets;
+    return <div style={{ position: "relative", width: 96, height: 96 }}>
+      <img src={a.url} style={{ position: "absolute", left: 0, top: 0, width: a.width * (0.03 + time / 10), height: a.height * (0.03 + time / 10) }} />
+      <img src={b.url} style={{ position: "absolute", left: 40, top: 0, width: b.width * 0.05, height: b.height * 0.05 }} />
+      <img src={v.url} style={{ position: "absolute", left: 0, top: 48, width: 96, height: 48 }} />
+    </div>;
+  }`;
+  const root = process.env.PLASTIC_TEST_SIDECAR ?? fileURLToPath(new URL(".", import.meta.url));
+  const times = [0.1, 0.5, 0.9];
+  const pass = async (order) => {
+    const child = spawn(process.execPath, [path.join(root, "render.mjs"), "--draw-check"], {
+      stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, TMPDIR: dir },
+    });
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const ask = async (request) => {
+      if (request) child.stdin.write(JSON.stringify(request) + "\n");
+      const reply = JSON.parse((await lines.next()).value);
+      assert.equal(reply.ok, true, reply.error);
+    };
+    const frames = [];
+    try {
+      await ask();
+      await ask({ op: "open", check: true, source: multi, width: 96, height: 96, assets: {
+        a: { path: files.a, width: 1001, height: 777 }, b: { path: files.b, width: 641, height: 487 },
+        v: { kind: "video", duration: 3, width: 1280, height: 721 } } });
+      for (const i of order) {
+        const out = path.join(dir, `${order.join("")}-${i}.png`);
+        await ask({ op: "frame", check: true, time: times[i], out, assets: { v: videoFrames[i] } });
+        frames[i] = await readFile(out);
+      }
+      return frames;
+    } finally {
+      child.stdin.end();
+      await once(child, "exit");
+    }
+  };
+  const forward = await pass([0, 1, 2]);
+  const reverse = await pass([2, 1, 0]);
+  for (const i of [0, 1, 2]) assert(forward[i].equals(reverse[i]), `frame ${i} changed with draw order`);
+});
+
 test("a downscaled image frame does not depend on the scales drawn before it", { timeout: 120_000 }, async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "plastic-image-mips-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

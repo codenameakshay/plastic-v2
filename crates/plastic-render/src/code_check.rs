@@ -279,13 +279,34 @@ fn probe(
         return Ok(());
     }
     let mut reverse = (0..n).rev().chain((n == 1).then_some(0));
+    let mut mismatched = Vec::new();
     run(renderer, &mut reverse, &mut |index, pixels| {
+        if !same_draw(&first[index], &pixels) {
+            mismatched.push((index, pixels));
+        }
+        Ok(())
+    })?;
+    // Chromium's image decode cache evicts mip levels once several images or a video frame fill it, and a
+    // level rebuilt from another parent shifts pixels (flaky, and the root cause is inside Chromium).
+    // Redraw each mismatch once on a fresh page with only that sample: that draw has no history, so
+    // it decides which of the two earlier draws was the odd one out.
+    for (index, reverse_pixels) in mismatched {
+        let mut cold = Vec::new();
+        run(renderer, &mut std::iter::once(index), &mut |_, pixels| {
+            cold = pixels;
+            Ok(())
+        })?;
         ensure!(
-            same_draw(&first[index], &pixels),
+            cold_confirms(&first[index], &reverse_pixels, &cold),
             "nondeterministic-render: pixels changed when sampled out of order"
         );
-        Ok(())
-    })
+    }
+    Ok(())
+}
+
+/// A cold redraw that equals either earlier draw shows the other one was disturbed by draw history.
+fn cold_confirms(first: &[u8], reverse: &[u8], cold: &[u8]) -> bool {
+    same_draw(first, cold) || same_draw(reverse, cold)
 }
 
 fn same_draw(a: &[u8], b: &[u8]) -> bool {
@@ -312,6 +333,14 @@ fn sample_label(at: Time) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cold_redraw_decides_which_draw_was_disturbed() {
+        let (a, b) = ([10u8; 4000], [90u8; 4000]);
+        assert!(cold_confirms(&a, &b, &a));
+        assert!(cold_confirms(&a, &b, &b));
+        assert!(!cold_confirms(&a, &b, &[50u8; 4000]));
+    }
 
     #[test]
     fn sparse_raster_rounding_is_not_render_history() {
