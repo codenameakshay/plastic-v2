@@ -179,3 +179,26 @@ test("full-page capture lowers scale before truncating past the one-times cap", 
     assert.match(stderr, /truncated at 16384 CSS pixels/);
   });
 });
+
+test("capture fails on an HTTP error page and writes nothing", { timeout: 110_000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "plastic-capture-"));
+  const server = createServer((req, res) => {
+    res.writeHead(403, { "Content-Type": "text/html" });
+    res.end("<!doctype html><title>Forbidden</title><h1>403 Forbidden</h1>");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const out = path.join(dir, "denied.png");
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1"], { timeout: 100_000 })
+      .then(() => null, (e) => e);
+    assert.ok(error, "capture of a 403 page must fail");
+    assert.equal(error.code, 4);
+    assert.equal(error.stdout, "");
+    assert.match(error.stderr, /returned HTTP 403 Forbidden; nothing was captured/);
+    await assert.rejects(readFile(out), { code: "ENOENT" });
+  } finally {
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

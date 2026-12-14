@@ -201,6 +201,8 @@ async function stitched(page, session, type) {
   }
 }
 
+class PageStatusError extends Error {}
+
 try {
   const page = await browser.newPage({
     viewport: { width, height },
@@ -217,6 +219,10 @@ try {
     if (String(e).includes("Timeout")) return null;
     throw e;
   });
+  // An error page is not the page that was asked for; never publish it as media.
+  if (response && response.status() >= 400) {
+    throw new PageStatusError(`${url} returned HTTP ${response.status()} ${response.statusText()}`.trim() + "; nothing was captured");
+  }
   await settle(page, 500 + wait * 1000);
   const type = out.toLowerCase().endsWith(".jpg") || out.toLowerCase().endsWith(".jpeg") ? "jpeg" : "png";
   let bytes;
@@ -252,7 +258,10 @@ try {
   const title = await within(3000, page.title(), "");
   console.log(JSON.stringify({ path: out, width: size[0], height: size[1], scale: imageScale, warning, title, status: response ? response.status() : null }));
 } catch (err) {
-  if (!timedOut) throw err;
+  if (err instanceof PageStatusError) {
+    console.error(err.message);
+    process.exitCode = 4;
+  } else if (!timedOut) throw err;
 } finally {
   await browser.close().catch(() => {});
   if (timedOut) process.exit(3);
