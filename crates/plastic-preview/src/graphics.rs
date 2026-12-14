@@ -11,13 +11,16 @@ const AHEAD_SECONDS: u64 = 10;
 /// An idle worker closes its Chrome (about 1.3 GB) and starts a new one on the next job.
 const IDLE_RELEASE: Duration = Duration::from_secs(60);
 
+type Completion = (usize, anyhow::Result<()>);
+
 /// One job per worker, so a seek waits for at most a single old job before taking priority.
-/// The worker owns its Chrome page and reuses it until the editor closes.
+/// Each worker owns its Chrome page while active and releases it after sitting idle.
 pub struct Warmer {
     workers: Vec<Worker>,
+    spawn: Option<(PathBuf, Sender<Completion>)>,
     cursor: u64,
     queue: VecDeque<CodeFrameJob>,
-    ready: Receiver<(usize, anyhow::Result<()>)>,
+    ready: Receiver<Completion>,
     failure: Option<(u64, String)>,
     epoch: u64,
     cancel: Cancel,
@@ -32,10 +35,26 @@ struct Worker {
 impl Warmer {
     pub fn new(root: PathBuf, cancel: Cancel) -> Self {
         let (done, ready) = channel();
-        let workers = (0..interactive_code_workers())
+        Self {
+            workers: Vec::new(),
+            spawn: Some((root, done)),
+            cursor: 0,
+            queue: VecDeque::new(),
+            ready,
+            failure: None,
+            epoch: 0,
+            cancel,
+        }
+    }
+
+    fn ensure_workers(&mut self) {
+        let Some((root, done)) = self.spawn.take() else {
+            return;
+        };
+        self.workers = (0..interactive_code_workers())
             .map(|index| {
                 let (send, jobs) = channel();
-                let (done, root, cancel) = (done.clone(), root.clone(), cancel.clone());
+                let (done, root, cancel) = (done.clone(), root.clone(), self.cancel.clone());
                 let thread = thread::spawn(move || {
                     serve(&jobs, IDLE_RELEASE, |worker: &mut CodeFrameWorker, job| {
                         let result = worker.render_preview(&job, &root, &cancel);
@@ -49,15 +68,6 @@ impl Warmer {
                 }
             })
             .collect();
-        Self {
-            workers,
-            cursor: 0,
-            queue: VecDeque::new(),
-            ready,
-            failure: None,
-            epoch: 0,
-            cancel,
-        }
     }
 
     pub fn focus(&mut self, frame: u64) {
@@ -106,10 +116,12 @@ impl Warmer {
                     }
                 }
             }
-            let Some(job) = self.queue.front() else {
+            if self.queue.is_empty() {
                 self.cursor += 1;
                 continue;
-            };
+            }
+            self.ensure_workers();
+            let job = self.queue.front().expect("queued code frame");
             // The same source time can be requested by adjacent frames and overlapping items.
             if self.workers.iter().any(|w| {
                 w.busy
@@ -176,11 +188,20 @@ impl Warmer {
 /// Runs jobs until the sender closes or `run` returns false. A worker that waits
 /// `idle` for a job is dropped, so its Chrome does not hold memory while nothing changes.
 fn serve<W: Default, J>(jobs: &Receiver<J>, idle: Duration, mut run: impl FnMut(&mut W, J) -> bool) {
-    let mut worker = W::default();
+    let mut worker: Option<W> = None;
     loop {
-        match jobs.recv_timeout(idle) {
-            Ok(job) => if !run(&mut worker, job) { return },
-            Err(RecvTimeoutError::Timeout) => worker = W::default(),
+        let next = match worker {
+            Some(_) => jobs.recv_timeout(idle),
+            None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match next {
+            Ok(job) => {
+                let active = worker.get_or_insert_with(W::default);
+                if !run(active, job) {
+                    return;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => worker = None,
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
@@ -235,7 +256,153 @@ mod tests {
         thread.join().unwrap();
     }
 
-    type Harness = (Frames, Warmer, Vec<Receiver<CodeFrameJob>>, Sender<(usize, anyhow::Result<()>)>);
+    #[test]
+    fn idle_serve_does_not_wake_or_drop_repeatedly_and_exits_promptly() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Instant;
+        static CREATES: AtomicUsize = AtomicUsize::new(0);
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+        struct Counted;
+        impl Default for Counted {
+            fn default() -> Self {
+                CREATES.fetch_add(1, Ordering::SeqCst);
+                Self
+            }
+        }
+        impl Drop for Counted {
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let (send, jobs) = channel::<()>();
+        let (done_tx, done_rx) = channel();
+        let thread = thread::spawn(move || {
+            serve(&jobs, Duration::from_millis(20), |_: &mut Counted, ()| {
+                done_tx.send(()).is_ok()
+            });
+        });
+        thread::sleep(Duration::from_millis(80));
+        assert_eq!(CREATES.load(Ordering::SeqCst), 0, "idle thread created workers before any job");
+        assert_eq!(DROPS.load(Ordering::SeqCst), 0, "idle thread dropped workers before any job");
+
+        send.send(()).unwrap();
+        done_rx.recv().unwrap();
+        thread::sleep(Duration::from_millis(120));
+        assert_eq!(CREATES.load(Ordering::SeqCst), 1);
+        assert_eq!(DROPS.load(Ordering::SeqCst), 1, "idle worker should be dropped once, not every timeout");
+        drop(send);
+        thread.join().unwrap();
+
+        let (send, jobs) = channel::<()>();
+        let (seen_tx, seen_rx) = channel();
+        let thread = thread::spawn(move || {
+            serve(&jobs, Duration::from_secs(60), |_: &mut Probe, ()| {
+                seen_tx.send(()).is_ok()
+            });
+        });
+        #[derive(Default)]
+        struct Probe;
+        send.send(()).unwrap();
+        seen_rx.recv().unwrap();
+        let started = Instant::now();
+        drop(send);
+        thread.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2), "disconnect waited for idle timeout");
+    }
+
+    #[test]
+    fn warmer_does_not_spawn_workers_without_code_jobs() {
+        let cache = crate::PreviewCache::new(true).unwrap();
+        let project = crate::tests::project();
+        let mut frames = Frames::new(Arc::new(project), &cache.path, 16, 16).unwrap();
+        frames.use_preview_code_renderer(&crate::repo_root(), cache.path.clone()).unwrap();
+        let mut warmer = Warmer::new(crate::repo_root(), Cancel::new());
+        assert_eq!(warmer.fill(&mut frames, 0, 5, None), 5);
+        assert!(warmer.workers.is_empty(), "video-only frames should not spawn code workers");
+    }
+
+    #[test]
+    fn single_worker_warmer_handles_shared_paths_multi_graphics_and_seeks() {
+        let cache = crate::PreviewCache::new(true).unwrap();
+        let mut project = crate::tests::project();
+        let code_media = |name: &str, src: &str| Media {
+            name: name.into(),
+            path: PathBuf::new(),
+            kind: MediaKind::Code {
+                source: src.into(),
+                width: 16,
+                height: 16,
+                assets: Default::default(),
+            },
+        };
+        project.media.insert("a".into(), code_media("a", "export default () => 1"));
+        project.media.insert("b".into(), code_media("b", "export default () => 2"));
+        project.tracks[0].items[0].content = Content::Code {
+            media: "a".into(),
+            src_in: Time::ZERO,
+            look: Default::default(),
+        };
+        let mut second_item = project.tracks[0].items[0].clone();
+        second_item.id = "second".into();
+        second_item.content = Content::Code {
+            media: "b".into(),
+            src_in: Time::ZERO,
+            look: Default::default(),
+        };
+        project.tracks.push(plastic_core::model::Track {
+            id: "overlay".into(),
+            name: "Overlay".into(),
+            kind: plastic_core::model::TrackKind::Video,
+            visible: true,
+            muted: false,
+            locked: false,
+            solo: false,
+            items: vec![second_item],
+            unsupported: Default::default(),
+        });
+        let mut frames = Frames::new(Arc::new(project), &cache.path, 16, 16).unwrap();
+        frames.use_preview_code_renderer(&crate::repo_root(), cache.path.clone()).unwrap();
+        let (done, ready) = channel();
+        let (send, jobs) = channel();
+        let mut warmer = Warmer {
+            workers: vec![Worker { send: Some(send), thread: None, busy: None }],
+            spawn: None,
+            cursor: 0,
+            queue: VecDeque::new(),
+            ready,
+            failure: None,
+            epoch: 0,
+            cancel: Cancel::new(),
+        };
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 0);
+        let first = jobs.try_recv().unwrap();
+        assert!(jobs.try_recv().is_err());
+        warmer.focus(0);
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 0);
+        assert!(jobs.try_recv().is_err());
+        done.send((0, Ok(()))).unwrap();
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 0);
+        let retried_a = jobs.try_recv().unwrap();
+        assert_eq!(retried_a.path, first.path);
+        done.send((0, Ok(()))).unwrap();
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 0);
+        let second = jobs.try_recv().unwrap();
+        assert_ne!(first.path, second.path);
+        warmer.focus(0);
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 0);
+        assert!(jobs.try_recv().is_err());
+        done.send((0, Ok(()))).unwrap();
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 0);
+        assert_eq!(jobs.try_recv().unwrap().path, first.path);
+        done.send((0, Ok(()))).unwrap();
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 0);
+        assert_eq!(jobs.try_recv().unwrap().path, second.path);
+        done.send((0, Ok(()))).unwrap();
+        assert_eq!(warmer.fill(&mut frames, 0, 2, Some(0)), 1);
+    }
+
+    type Harness = (Frames, Warmer, Vec<Receiver<CodeFrameJob>>, Sender<Completion>);
 
     fn prepare(cache: &crate::PreviewCache, count: usize) -> Harness {
         let mut project = crate::tests::project();
@@ -257,7 +424,7 @@ mod tests {
             (Worker { send: Some(send), thread: None, busy: None }, jobs)
         }).unzip();
         let warmer = Warmer {
-            workers, cursor: 0, queue: VecDeque::new(), ready, failure: None, epoch: 0, cancel: Cancel::new(),
+            workers, spawn: None, cursor: 0, queue: VecDeque::new(), ready, failure: None, epoch: 0, cancel: Cancel::new(),
         };
         (frames, warmer, jobs, done)
     }
