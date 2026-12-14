@@ -41,7 +41,7 @@ Export one synchronous default function with exactly one input parameter. It can
 | --- | --- |
 | `time` | Seconds in the graphic. An untrimmed item starts at zero. A trimmed item starts at its source `in` point. |
 | `frame` | The integer frame in the graphic, `round(time * fps)`. Plastic computes it, so it carries no float error. |
-| `fps` | The project's frame rate. `plastic code check` takes it from `--fps` (default 30). |
+| `fps` | The project's frame rate. `code check` takes it from `--fps` (default 30). |
 | `width`, `height` | The composition dimensions, before Plastic fits it to the frame. |
 | `assets` | Media bindings declared for the graphic. The default is an empty object. |
 

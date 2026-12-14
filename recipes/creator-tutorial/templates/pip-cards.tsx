@@ -20,9 +20,9 @@ const CONFIG = {
     { key: 'loc', from: 1.0, to: 2.4, box: [0.58, 0.2, 0.94, 0.54], radius: 24, rot: 0, delay: 0, pop: 'back', content: 'linear-gradient(160deg,#7fb6e8,#3f8a4a)' },
     { key: 'good', from: 2.6, to: 4.0, box: [0.19, 0.14, 0.49, 0.66], radius: 0, rot: 0, delay: 0, pop: 'back', content: 'linear-gradient(160deg,#d9e3ee,#8fa5bd)' },
     { key: 'sloppy', from: 2.6, to: 4.0, box: [0.51, 0.14, 0.81, 0.66], radius: 0, rot: 0, delay: 0, pop: 'back', content: 'linear-gradient(160deg,#e8c9c2,#b5594a)' },
-    { key: 'fan-c', from: 4.05, to: 5.0, box: [0.38, 0.06, 0.62, 0.94], radius: 6, rot: 0, delay: 0, pop: 'fan', content: 'linear-gradient(160deg,#9ab9d8,#3b5a7d)' },
     { key: 'fan-l', from: 4.05, to: 5.0, box: [0.1, 0.1, 0.36, 0.9], radius: 6, rot: -8, delay: 0.06, pop: 'fan', content: 'linear-gradient(160deg,#c8b48a,#6e5a3a)' },
     { key: 'fan-r', from: 4.05, to: 5.0, box: [0.64, 0.1, 0.9, 0.9], radius: 6, rot: 8, delay: 0.12, pop: 'fan', content: 'linear-gradient(160deg,#a8c9a0,#456b44)' },
+    { key: 'fan-c', from: 4.05, to: 5.0, box: [0.38, 0.06, 0.62, 0.94], radius: 6, rot: 0, delay: 0, pop: 'fan', content: 'linear-gradient(160deg,#9ab9d8,#3b5a7d)' },
   ],
   sheetKeys: ['s1', 's2', 's3', 's4'], // four poses, one person, one outfit
   shadow: '0 12px 30px rgba(0,0,0,0.45)',

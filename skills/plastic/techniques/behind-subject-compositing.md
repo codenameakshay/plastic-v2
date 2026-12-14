@@ -72,7 +72,7 @@ Set the same composition mode on a `<code>` item. Keep the graphic's root transp
 
 Replace the caption in the example above with the graphic. Run the same apply, matte, and review commands. Preview and export prepare missing mattes by default.
 
-`plastic mattes` makes a cutout only where a clip overlaps the graphic's own time range, and trims each cutout to that overlap. Cutouts of clips on one source track share one Cutout track while they do not overlap. A graphic that spans a whole reel but draws only in parts needs `--range FROM,TO`, in timeline seconds. Repeat it for each part: `plastic mattes ./demo.plastic --range 2,5 --range 12,14`. Ranges only narrow the work. Render and export still prepare the other spans of a behind-subject item unless you pass `--no-mattes`.
+`mattes` makes a cutout only where a clip overlaps the graphic's own time range, and trims each cutout to that overlap. Cutouts of clips on one source track share one Cutout track while they do not overlap. A graphic that spans a whole reel but draws only in parts needs `--range FROM,TO`, in timeline seconds. Repeat it for each part: `plastic mattes ./demo.plastic --range 2,5 --range 12,14`. Ranges only narrow the work. Render and export still prepare the other spans of a behind-subject item unless you pass `--no-mattes`.
 
 ## Review a new occlusion edit
 

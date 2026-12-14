@@ -65,16 +65,20 @@ const BTN = { x: 1186 + 100, y: L.genTop + L.genH / 2 }; // button centre in pan
 
 // Camera: normal keys, then the capped push that centres the button.
 const last = C.cam[C.cam.length - 1];
-const zoomEnd = Math.min(C.push.zoom, C.zoomCap);
-const kEnd = C.baseZoom * zoomEnd;
-const keys = [...C.cam.filter((c) => c[0] < C.push.from), [C.push.from, last[1], last[2], last[3], 1],
-  [C.push.to, zoomEnd, 540 - (BTN.x - PW / 2) * kEnd, 960 - (BTN.y - PH / 2) * kEnd, 1]];
+let keys = C.cam;
+if (C.push && last) {
+  const zoomEnd = Math.min(C.push.zoom, C.zoomCap);
+  const kEnd = C.baseZoom * zoomEnd;
+  keys = [...C.cam.filter((c) => c[0] < C.push.from), [C.push.from, last[1], last[2], last[3], 1],
+    [C.push.to, zoomEnd, 540 - (BTN.x - PW / 2) * kEnd, 960 - (BTN.y - PH / 2) * kEnd, 1]];
+}
 const [zoom, cx, cy, vis] = track(keys);
 const k = C.baseZoom * zoom;
 const fadeIn = clamp(t / 0.3);
 
 // Typed prompt.
-const typed = C.prompt.slice(0, Math.round(C.prompt.length * clamp((t - C.type[0]) / (C.type[1] - C.type[0]))));
+const typedProgress = C.type[1] > C.type[0] ? clamp((t - C.type[0]) / (C.type[1] - C.type[0])) : (t >= C.type[0] ? 1 : 0);
+const typed = C.prompt.slice(0, Math.round(C.prompt.length * typedProgress));
 const showPrompt = t >= C.type[0];
 const chip = (label, key, extra) => (
   <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 54, padding: '0 18px', borderRadius: 14, background: C.colors.chip, color: '#e8e8e8', fontFamily: SANS, fontWeight: 600, fontSize: 22, ...extra }}>{label}</div>

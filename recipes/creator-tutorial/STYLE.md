@@ -146,12 +146,12 @@ an app screen each, payoff, optional promo, CTA.
 ## QA loop (run it every round)
 
 1. After each batch of changes: `plastic look <project> --against <reference> --at <times> --sheet x.jpg`. Keep a change only if the frames get closer.
-2. **Sweep the whole reel before export:** `plastic look <project> --against <ref> --range 0,<D> --every 0.25 --sheet a.jpg` (up to 200 frames per call: use two calls for a 73 s reel).
+2. **Sweep the whole reel before export:** `plastic look <project> --against <ref> --range 0,<D> --every 0.25 --sheet a.jpg` (CLI `plastic look` has no 200-frame cap; MCP `look` caps at 200 frames per call when writing `sheet` or `out`, so use two calls there for a 73 s reel).
    Look at every tile for ghosts, double exposures, black inside the window and static spans. `look` times snap down to the exact frame export shows.
 3. `plastic media measure` / MCP `measure_frame`: the window box and corner rows, the title boxes, a caption's position.
 4. **Motion check on every span** (see Shot selection).
 5. **Audit for stale layers after swapping footage** (see traps), then `plastic verify`.
-6. `plastic code check <file> --width 1080 --height 1920 --duration <d> --at <t1,t2> --sheet x.png` on every template edit. It paints the exact frames. Use `--at` to see a specific frame.
+6. `plastic code check <file> --width 1080 --height 1920 --fps 24 --duration <d> --at <t1,t2> --sheet x.png` on every template edit. It paints the exact frames. Use `--at` to see a specific frame.
 7. Export with the settings above and listen for sync at 5 points (2, 15, 30, 50, 68 s on the reference).
 
 Plastic features that help:
@@ -180,5 +180,5 @@ Plastic features that help:
 - **Chat said "still open" without retesting.** After a tool update, retest the old workaround.
 - `plastic look` at a non-frame-exact time could draw video and code graphics from different frames in older builds; use frame-exact times (n / 24).
 - An item whose end lands on a frame boundary can still draw on that frame: end a caption one frame earlier if the next shot must be clean.
-- Written outside the project folder or inside the library, delivery files are refused: write `--out` into the project's `build/` or `media/`.
-- Export bitrate is an integer in Mbps: `--bitrate 12`, not `12M`.
+- Inside the Plastic library outside the given project, or inside `.plastic/`, delivery files are refused: write `--out` into the project's `build/` or `media/`, or outside the library.
+- Export bitrate accepts whole Mbps (`--bitrate 12`, `12M`) or kbps (`12000k`, rounded to whole Mbps), 1 to 1000 Mbps.

@@ -27,7 +27,7 @@
 //               ("lv. 0 -> 99": a separate "lv." title on the left, the count on the right, backgrounds flash every 3 frames)
 //     'italic'  the serif style for the "character sheet," lines
 //     'flat'    no pop and no blur, for a one-frame strobe cut to the host
-export default function Graphic({ time, width, height }) {
+export default function Graphic({ time, frame: frameProp, fps: fpsProp, width, height }) {
 const CONFIG = {
   layer: 'front',
   fps: 24,
@@ -40,7 +40,7 @@ const CONFIG = {
   colors: { white: '#ffffff', lime: '#dcf55e', cream: '#f5f1c6', pink: '#e8a0e8', pastelPink: '#eda6ef', yellow: '#f7f13a', blue: '#a9c7f3', cyan: '#7ed4ec', red: '#d42a1c', yg: '#e2f06a' },
   strobe: ['#f5f1c6', '#e8a0e8'], // warm cream and soft pastel pink, NOT neon magenta
   titles: [
-    { start: 0.2, end: 1.3, x: 0.3, y: 0.48, width: 0.44, size: 176, font: 'anton', mode: '', parts: [[0.2, 'ALL OF THIS?', '#dcf55e']], echo: [1.4583] }, // 35 / 24: echo times must land on a frame
+    { start: 0.2, end: 1.3, x: 0.3, y: 0.48, width: 0.44, size: 176, font: 'anton', mode: '', parts: [[0.2, 'ALL OF THIS?', '#dcf55e']], echo: [35 / 24] }, // 35 / 24: echo times must land on a frame
     { start: 0.2, end: 1.3, x: 0.76, y: 0.5, width: 0.17, size: 330, font: 'anton', mode: '', layer: 'behind', parts: [[0.2, 'now', '#dcf55e']] },
     { start: 1.5, end: 2.4, x: 0.49, y: 0.5, width: 0.97, size: 308, font: 'anton', mode: 'strobe', parts: [[1.5, 'THE NEW 4K', '#f5f1c6']] },
     { start: 2.4, end: 3.4, x: 0.26, y: 0.5, width: 0.32, size: 127, font: 'anton', mode: 'hblur', parts: [[2.4, 'MODEL 1.0', '#dcf55e']] },
@@ -60,18 +60,19 @@ const RX = (width - RW) / 2;
 const RY = (height - RH) / 2;
 const k = RW / 1032; // sizes are px of a 1080-wide frame
 const clamp = (v) => Math.max(0, Math.min(1, v));
-const frame = Math.floor(time * C.fps + 1e-6);
-const F = 1 / C.fps;
+const fps = fpsProp || C.fps;
+const frame = typeof frameProp === 'number' ? frameProp : Math.round(time * fps);
+const F = 1 / fps;
 
 const kids = [];
 const filters = [];
 C.titles.forEach((T, i) => {
   if ((T.layer || 'front') !== C.layer) return;
-  const ghost = (T.echo || []).some((e) => frame === Math.round(e * C.fps));
+  const ghost = (T.echo || []).some((e) => frame === Math.round(e * fps));
   const live = time >= T.start && time < T.end;
   if (!live && !ghost) return;
-  if (live && T.mode === 'blink' && frame === Math.round(T.blinkAt * C.fps)) return;
-  if (live && T.mode === 'stutter' && (frame - Math.round(T.start * C.fps)) % 2 === 1) return;
+  if (live && T.mode === 'blink' && frame === Math.round(T.blinkAt * fps)) return;
+  if (live && T.mode === 'stutter' && (frame - Math.round(T.start * fps)) % 2 === 1) return;
   const cx = RX + T.x * RW, cy = RY + T.y * RH;
   const still = ['blur', 'blurin', 'hblur', 'flat'].includes(T.mode);
   let pop = still ? 1 : 1 + 0.05 * (1 - clamp((time - T.start) / 0.1));
@@ -83,13 +84,13 @@ C.titles.forEach((T, i) => {
   const bl = !live ? 0 : T.mode === 'blur' ? Math.max(inB, outB) : T.mode === 'blurin' ? inB : 0;
   const hb = live && T.mode === 'hblur' ? Math.max(1 - clamp((time - T.start) / (4 * F)), 1 - clamp((T.end - time) / (4 * F))) : 0;
   const strobe = T.mode === 'strobe' ? C.strobe[frame % 2] : null;
-  const num = T.count ? String(Math.round(T.count.to * Math.pow(clamp((time - T.start) / T.count.secs), 3))) : null;
+  const num = T.count ? String(Math.round(T.count.to * Math.pow(T.count.secs > 0 ? clamp((time - T.start) / T.count.secs) : 1, 3))) : null;
   let css = 'drop-shadow(0 4px 12px rgba(0,0,0,0.45))', svgFilter;
   if (bl > 0.01) css = `blur(${bl * 22 * k}px)`;
   if (hb > 0.01) {
     filters.push(<filter key={'f' + i} id={'hb' + i} x="-50%" y="-10%" width="200%" height="120%"><feGaussianBlur stdDeviation={`${hb * 60 * k} 0`} /></filter>);
     svgFilter = `url(#hb${i})`;
-    css = 'none';
+    css = undefined;
   }
   const fill = (p, j) => strobe || (T.mode === 'k' ? (j === last ? C.colors.lime : C.colors.white) : T.mode === 'sweep' ? (time >= p[0] ? p[2] : C.colors.white) : p[2]);
   kids.push(
@@ -109,7 +110,7 @@ const marks = C.layer !== 'front' ? [] : C.wordmarks.map((m, i) => {
   if (time < m.start || time >= m.end) return null;
   const size = m.size * k;
   const bin = 1 - clamp((time - m.start) / (3 * F));
-  const op = clamp((m.end - time) / m.fadeOut);
+  const op = m.fadeOut > 0 ? clamp((m.end - time) / m.fadeOut) : 1;
   return (
     <div key={'w' + i} style={{
       position: 'absolute', left: RX + m.x * RW, top: RY + m.y * RH, transform: 'translate(-50%, -50%)', display: 'flex', alignItems: 'center',
