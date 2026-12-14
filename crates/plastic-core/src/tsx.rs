@@ -3824,6 +3824,10 @@ mod tests {
             let error = apply(None, &empty(), source.replace("nits={1000}", bad), Path::new("."), true).unwrap_err();
             assert!(format!("{error:#}").contains("nits must be a finite number above 0"), "{error:#}");
         }
+        // Captions have no look: `nits` stays an unrendered attribute, as the docs say.
+        let caption = r#"<timeline><track name="Captions" kind="caption"><caption id="c" start={0} end={1} captionText="hi" nits={1000} /></track></timeline>"#;
+        let p = apply(None, &empty(), caption, Path::new("."), true).unwrap().project;
+        assert_eq!(p.tracks[0].items[0].unsupported.get("nits"), Some(&json!(1000)));
     }
 
     #[test]
