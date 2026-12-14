@@ -29,7 +29,7 @@ Run `plastic verify ./edit.bundle --json` on the saved bundle. The report lists 
 plastic verify ./demo.plastic --json
 ```
 
-Each finding gives a severity, a message, and a suggested fix. Item findings also give the item ID. Overlapping clips on one track and a black gap are warnings. Reading past the end of a source is an error.
+Each finding gives a severity, a message, and a suggested fix. Item findings also give the item ID. Overlapping clips on one track and a black gap are warnings. A track gap of one frame or less is a warning too. To mark one as deliberate, such as a strobe frame, add a timeline marker named `gap-ok` (or `gap-ok: reason`) at the gap, within a millisecond of its start or end. Verify then reports that gap as `info`, leaves it out of the warning count, and `--fix-joins` does not close it. Markers are in the TSX `markers` attribute, for example `markers={[{"id":"m1","at":18.22,"name":"gap-ok: strobe"}]}`. The marker applies to every track with a gap at that time, so it is not tied to the base picture track. Reading past the end of a source is an error.
 
 If the saved project contains a zero-length item, it fails to load. In that case, read the item ID and bad-span error on stderr. Neither check changes the project.
 
