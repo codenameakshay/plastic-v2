@@ -7,7 +7,7 @@ plastic look ./demo.plastic --at 4,18 --compare --reference ref.jpg --sheet grad
 plastic look ./demo.plastic --at 7 --format jpeg
 ```
 
-Times are timeline seconds. When the project is open, `look` renders its live state, including unsaved edits, without moving the playhead, raising the window, or taking focus. If the window is closed or does not answer, it falls back to disk. Without `--at` or `--range`, it uses the live playhead or zero when closed or falling back. The output names the state under `rendered_state` (`live` or `saved`). With `--range`, the CLI samples at one-second intervals unless you set `--every`. Without `--out`, files go in a new temporary directory. The default format is PNG at canvas width. `--sheet` tiles the frames.
+Times are timeline seconds. When the project is open, `look` renders its live state, including unsaved edits, without moving the playhead, raising the window, or taking focus. If the window is closed or does not answer, it falls back to disk. Without `--at` or `--range`, it uses the live playhead or zero when closed or falling back. The output names the state under `rendered_state` (`live` or `saved`). With `--range`, the CLI samples at one-second intervals unless you set `--every`. Without `--out`, files go in a new temporary directory. The default format is PNG at canvas width. `--sheet` tiles the frames. A time between frames snaps down to the frame an export shows there (so 60.76 s at 24 fps is frame 1458, 60.75 s), and every layer is drawn from that one frame. Each frame in the JSON has `at` (the time you asked for) and `frame_time` (the snapped time).
 
 ## Inspect without the editor
 

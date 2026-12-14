@@ -2814,7 +2814,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             let indices = at.iter().map(|&t| {
                 let time = Time::try_from_secs(t).filter(|_| t >= 0.)
                     .context("time must be finite, nonnegative, and representable in flicks")?;
-                Ok(time.frame_ceil(p.canvas.fps))
+                Ok(time.frame_floor(p.canvas.fps))
             }).collect::<Result<Vec<_>>>()?;
             let matte_fallbacks = look_without_missing_mattes(&mut p, &project, &indices);
             let requested: Vec<_> = indices.iter().map(|&k| k..k + 1).collect();
@@ -2862,7 +2862,9 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                     name = format!("frame-{t:.3}-{ordinal}.{format}");
                 }
                 let path = out.join(&name);
-                let mut row = json!({ "at": t, "frame": path, "source": if rendered_state == "live" { "live-fresh" } else { "saved" } });
+                // Every layer is drawn from frame k, the frame an export shows at t.
+                let snapped = Time::of_frame(k, p.canvas.fps).secs();
+                let mut row = json!({ "at": t, "frame_time": snapped, "frame": path, "source": if rendered_state == "live" { "live-fresh" } else { "saved" } });
                 let (rgba, mut warnings) = visual::render_look_frame(&mut frames, k, &root)?;
                 if let Some(f) = plain.as_mut() {
                     let (before, before_warnings) = visual::render_look_frame(f, k, &root)?;
@@ -2897,7 +2899,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 row["warnings"] = json!(warnings);
                 agent_cli::look_frame(&path, p.canvas, width, &rgba)?;
                 if let Some(against) = &against {
-                    let pair = against.pair(t, p.canvas, width, &rgba, out, &name);
+                    let pair = against.pair(snapped, p.canvas, width, &rgba, out, &name);
                     if let Some(error) = pair.report["error"].as_str() {
                         eprintln!("look {t:.3}s: no reference frame: {error}");
                     }
@@ -2905,7 +2907,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                     against_tiles.push(pair.frame);
                 }
                 tiles.push(path);
-                labels.push(if compare { format!("{t:.2}s after") } else { format!("{t:.2}s") });
+                labels.push(if compare { format!("{snapped:.2}s after") } else { format!("{snapped:.2}s") });
                 report.push(row);
             }
             if let Some(sheet) = &sheet {

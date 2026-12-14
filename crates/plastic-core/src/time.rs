@@ -66,6 +66,12 @@ impl Time {
         (self.0.max(0) as u64).div_ceil(per as u64)
     }
 
+    /// Frame on screen at this time: the largest frame index whose time is <= self (what an export shows).
+    pub fn frame_floor(self, fps: u32) -> u64 {
+        let per = FLICKS_PER_SEC / fps as i64;
+        (self.0.max(0) as u64) / per as u64
+    }
+
     /// Smallest sample index whose time is >= self.
     pub fn sample_ceil(self, rate: u32) -> u64 {
         let per = FLICKS_PER_SEC / rate as i64;
