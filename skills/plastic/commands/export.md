@@ -206,7 +206,7 @@ Use `--codec auto` or omit `--codec` for the format's default. You can also sele
 
 `--res` accepts `480p`, `720p`, `1080p`, and `4k`. These presets set the short side and preserve aspect. `--fps` sets the output frame rate. `--size` takes exact dimensions, such as `1920x1080`.
 
-`--quality` accepts `very low`, `low`, `medium`, `high` (default), and `very high`. The presets target 2, 5, 10, 20, and 40 Mbps, respectively. Use `--bitrate` instead to set an explicit rate in Mbps.
+`--quality` accepts `very low`, `low`, `medium`, `high` (default), and `very high`. The presets target 2, 5, 10, 20, and 40 Mbps, respectively. Use `--bitrate` instead to set an explicit rate: whole Mbps (`12`), `12M`, or kbps such as `12000k` (rounded to whole Mbps). It accepts 1 to 1000 Mbps.
 
 The renderer prepares mattes for behind-subject items unless you pass `--no-mattes`. Pending items block delivery. Verify and preview the edit before encoding a long export.
 

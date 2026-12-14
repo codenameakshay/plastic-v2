@@ -31,7 +31,7 @@ pub(super) struct Args {
     pub(super) to: Option<f64>,
     #[arg(long, value_parser = ["very low", "low", "medium", "high", "very high"], conflicts_with = "bitrate")]
     pub(super) quality: Option<String>,
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    #[arg(long, value_parser = agent_cli::parse_mbps)]
     pub(super) bitrate: Option<u32>,
     /// Normalize export loudness to an integrated LUFS target.
     #[arg(long, allow_hyphen_values = true)]

@@ -492,7 +492,7 @@ pub struct ExportArgs {
     pub to: Option<f64>,
     #[arg(long, value_parser = ["very low", "low", "medium", "high", "very high"], conflicts_with = "bitrate")]
     pub quality: Option<String>,
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    #[arg(long, value_parser = parse_mbps)]
     pub bitrate: Option<u32>,
     #[arg(long, allow_hyphen_values = true)]
     pub target_lufs: Option<f64>,
@@ -1529,5 +1529,34 @@ mod canvas_tests {
         assert!(!plastic_core::history::list(&dir).unwrap().is_empty());
         assert!(canvas(None, None, Some(0)).is_err());
         assert_eq!(Project::load(&dir).unwrap().canvas.fps, 30);
+    }
+}
+
+/// `--bitrate`: whole Mbps (`12`), `12M`/`12m`, or `12000k`/`12000K` (kbps, rounded to whole Mbps), 1 to 1000 Mbps.
+pub fn parse_mbps(s: &str) -> Result<u32, String> {
+    let s = s.trim();
+    let (digits, per_mbps) = match s.chars().last() {
+        Some('M' | 'm') => (&s[..s.len() - 1], 1.0),
+        Some('k' | 'K') => (&s[..s.len() - 1], 1000.0),
+        _ => (s, 1.0),
+    };
+    let n: f64 = digits.trim().parse().map_err(|_| format!("bitrate `{s}` is not a number of Mbps; use 12, 12M or 12000k"))?;
+    let mbps = (n / per_mbps).round();
+    if n.is_finite() && (1.0..=1000.0).contains(&mbps) { Ok(mbps as u32) } else { Err(format!("bitrate `{s}` must be 1 to 1000 Mbps")) }
+}
+
+#[cfg(test)]
+mod bitrate_tests {
+    use super::parse_mbps;
+
+    #[test]
+    fn bitrate_takes_m_and_k_suffixes() {
+        assert_eq!(parse_mbps("12"), Ok(12));
+        assert_eq!(parse_mbps("12M"), Ok(12));
+        assert_eq!(parse_mbps("12m"), Ok(12));
+        assert_eq!(parse_mbps("12000k"), Ok(12));
+        assert_eq!(parse_mbps("8500K"), Ok(9));
+        assert_eq!(parse_mbps("100k"), Err("bitrate `100k` must be 1 to 1000 Mbps".into()));
+        assert!(parse_mbps("0").is_err() && parse_mbps("1001M").is_err() && parse_mbps("fast").is_err() && parse_mbps("").is_err());
     }
 }
