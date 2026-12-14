@@ -63,7 +63,7 @@ If the song has a drum hit on the drop, put the person drop on it.
 
 Install the Google Fonts first (`plastic fonts install "Poppins"`, `plastic fonts install "Playfair Display"`, `plastic fonts install "Cedarville Cursive"`) before rendering so Chromium loads them instead of falling back to system fonts.
 
-Each template is a self-contained `.tsx` graphic. Copy it into the project, edit the `CONFIG` object at the top of the function (never the layout code), add it as a code item with `plastic graphic` or `apply_timeline`, and run `plastic code check <file> --width 1080 --height 1080 --sheet <png>` on every edit.
+Each template is a self-contained `.tsx` graphic. Copy it into the project, edit the `CONFIG` object at the top of the function (never the layout code, except to swap a prop for a cut-out; see Known traps), add it as a code item with `plastic graphic` or `apply_timeline`, and run `plastic code check <file> --width 1080 --height 1080 --sheet <png>` on every edit.
 `assets` for `collage.tsx` is a `{ name: mediaId }` map on the code item.
 
 | File | Use |
@@ -81,7 +81,8 @@ Handwritten lines must be Latin script (transliterate Hindi, as the original doe
 - Glow or bloom on text or stars. The style is flat.
 - An all-direction blur toggled on and off for camera moves. Use `MotionBlur` along the move instead.
 - A cut-out in the wrong pose or scale for its role, such as a standing person where the scene needs one lounging. Keep one person-to-prop scale.
-- Flat vector props (envelopes, pen, flowers) where the style uses photographic cut-outs, and a pink fade into the final cut.
+- The envelopes and pen in `paper-note.tsx` and `envelope-letter.tsx` are inline SVG, a starting point only: the style uses photographic cut-outs. For a closer match, make a stock photo cut-out with `plastic media cutout`, add it as an asset, and draw it with an `img` whose `src` is `assets.<name>.url`.
+- A pink fade into the final cut.
 - Upright, heavy script with the letters spaced apart, or a clip wipe in place of `WriteOn`.
 - A 4000 px wrapped scene in 64 `MotionBlur` samples, which costs up to 2 minutes a frame. Wrap frame-sized layers and use 16–24 samples.
 - Reveals and pans 3–9 frames late after a big cut. Check the frames around every cut.
