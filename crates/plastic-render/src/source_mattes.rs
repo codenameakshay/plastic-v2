@@ -247,6 +247,24 @@ impl Cache {
         Ok(frame)
     }
 
+    pub(crate) fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub(crate) fn park_idle(&mut self, keep_from: u64) {
+        for mask in self.masks.values_mut() {
+            if mask.last_used < keep_from {
+                mask.video.park();
+            }
+        }
+    }
+
+    pub(crate) fn park_all(&mut self) {
+        for mask in self.masks.values_mut() {
+            mask.video.park();
+        }
+    }
+
     fn evict_masks(&mut self) {
         while self.masks.len() > CACHE_WINDOWS {
             let oldest = self.masks.iter().filter(|(_, mask)| mask.last_used != self.tick)
@@ -259,7 +277,7 @@ impl Cache {
     /// The person matte of a code graphic's asset file at source time `at`: a still when
     /// `still_size` is set, else the window around `at`, cached like clip mattes.
     pub(crate) fn asset_pixels(
-        &mut self, path: &Path, still_size: Option<(u32, u32)>, duration: Time, at: Time,
+        &mut self, path: &Path, still_size: Option<(u32, u32)>, end: Time, at: Time,
         repo_root: &Path, cancel: &Cancel,
     ) -> Result<MaskPixels> {
         self.tick += 1;
@@ -267,9 +285,7 @@ impl Cache {
         let (span, at) = if still_size.is_some() {
             ((Time::ZERO, Time::ZERO), Time::ZERO)
         } else {
-            let at = Time(at.0.clamp(0, duration.0.saturating_sub(1).max(0)));
-            let start = at.0.div_euclid(WINDOW) * WINDOW;
-            ((Time(start), Time(start.saturating_add(WINDOW).min(duration.0))), at)
+            asset_window(at, end)
         };
         let key = MaskKey { source, in_point: Time::ZERO, span, still_size, settings: String::new(), occlusion: false };
         let pixels = self.pixels(key, at, repo_root, cancel, "");
@@ -421,6 +437,12 @@ impl Cache {
     }
 }
 
+fn asset_window(at: Time, end: Time) -> ((Time, Time), Time) {
+    let start = at.0.max(0).div_euclid(WINDOW) * WINDOW;
+    let to = start.saturating_add(WINDOW).min(end.0.max(start.saturating_add(1)));
+    ((Time(start), Time(to)), at)
+}
+
 fn valid_cache_key(key: &str) -> bool {
     let mut bytes = key.bytes();
     bytes.next().is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
@@ -542,5 +564,81 @@ mod tests {
         };
         let scaled = super::mask_nv12(&nv12, 2, 2, &scaled_mask, true);
         assert!(scaled[0].abs_diff(164) <= 3 && scaled[3] == 255, "{:?}", &scaled[..4]);
+    }
+
+    #[test]
+    fn asset_window_preserves_shifted_pts_and_window_boundaries() {
+        let secs = |s: i64| super::Time(s * plastic_core::time::FLICKS_PER_SEC);
+        let ms = super::Time::from_millis;
+
+        let end_10 = super::Time(secs(10).0 + 1);
+        assert_eq!(super::asset_window(ms(5_000), end_10), ((secs(0), secs(10)), ms(5_000)));
+        assert_eq!(super::asset_window(ms(7_500), end_10), ((secs(0), secs(10)), ms(7_500)));
+        assert_eq!(super::asset_window(secs(10), end_10), ((secs(10), end_10), secs(10)));
+
+        let end_17 = super::Time(secs(17).0 + 1);
+        assert_eq!(super::asset_window(secs(12), end_17), ((secs(10), end_17), secs(12)));
+        assert_eq!(super::asset_window(ms(15_500), end_17), ((secs(10), end_17), ms(15_500)));
+
+        let end_2 = super::Time(secs(2).0 + 1);
+        assert_eq!(super::asset_window(ms(-250), end_2), ((secs(0), end_2), ms(-250)));
+    }
+
+    #[test]
+    fn park_idle_and_park_all_stop_inactive_mask_decoders() -> super::Result<()> {
+        let dir = super::unique_sibling(&std::env::temp_dir().join("plastic-matte-park"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = super::TemporaryPath { path: dir.clone(), directory: true };
+        let make_video = |name: &str| -> super::Result<super::PathBuf> {
+            let path = dir.join(name);
+            let status = super::Command::new("ffmpeg")
+                .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=16x16:r=10:d=0.2", "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+                .arg(&path)
+                .status()?;
+            anyhow::ensure!(status.success(), "ffmpeg failed for {name}");
+            Ok(path)
+        };
+        let a = make_video("a.mp4")?;
+        let b = make_video("b.mp4")?;
+        let key_for = |path: &super::Path, end_ms: i64| -> super::Result<super::MaskKey> {
+            Ok(super::MaskKey {
+                source: super::SourceVersion::read(path.to_owned())?,
+                in_point: super::Time::ZERO,
+                span: (super::Time::ZERO, super::Time::from_millis(end_ms)),
+                still_size: None,
+                settings: String::new(),
+                occlusion: false,
+            })
+        };
+        let key_a = key_for(&a, 100)?;
+        let key_b = key_for(&b, 200)?;
+        let mut cache = super::Cache { tick: 2, ..Default::default() };
+        assert_eq!(cache.tick(), 2);
+        let mut video_a = super::VideoSource::open(&a)?;
+        let mut video_b = super::VideoSource::open(&b)?;
+        video_a.frame(0)?;
+        video_b.frame(0)?;
+        assert_eq!((video_a.restarts, video_b.restarts), (1, 1));
+        cache.masks.insert(key_a.clone(), super::Mask {
+            video: video_a, _storage: super::TemporaryPath { path: a, directory: false },
+            first: 0, serial: 1, last_used: 1, subject_frames: None,
+        });
+        cache.masks.insert(key_b.clone(), super::Mask {
+            video: video_b, _storage: super::TemporaryPath { path: b, directory: false },
+            first: 0, serial: 2, last_used: 2, subject_frames: None,
+        });
+
+        cache.park_idle(2);
+        cache.masks.get_mut(&key_a).unwrap().video.frame(0)?;
+        cache.masks.get_mut(&key_b).unwrap().video.frame(0)?;
+        assert_eq!(cache.masks[&key_a].video.restarts, 2, "mask older than keep_from must be parked");
+        assert_eq!(cache.masks[&key_b].video.restarts, 1, "active mask at keep_from must stay warm");
+
+        cache.park_all();
+        cache.masks.get_mut(&key_a).unwrap().video.frame(0)?;
+        cache.masks.get_mut(&key_b).unwrap().video.frame(0)?;
+        assert_eq!(cache.masks[&key_a].video.restarts, 3);
+        assert_eq!(cache.masks[&key_b].video.restarts, 2);
+        Ok(())
     }
 }

@@ -157,13 +157,15 @@ async function prepareClip({ source, width, height, assets }) {
   fontB64 ??= (await readFile(fontPath)).toString("base64");
 
   const assetMap = {};
+  const matteAssets = new Set();
   for (const [name, a] of Object.entries(assets ?? {})) {
     if (a.kind === "video") {
       assetMap[name] = { url: BLANK, width: a.width, height: a.height, kind: "video", duration: a.duration };
       continue;
     }
     if (a.matte) {
-      assetMap[name] = { url: BLANK, width: a.width, height: a.height, kind: "image", matte: true };
+      matteAssets.add(name);
+      assetMap[name] = { url: BLANK, width: a.width, height: a.height, kind: "image" };
       continue;
     }
     const bytes = await readFile(a.path);
@@ -185,7 +187,7 @@ body{font-family:Inter,sans-serif;color:white}
 #stage>*{box-sizing:border-box}
 </style></head><body><div id="stage"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 
-  return { width, height, assets: assetMap, html, drawInputsComparable };
+  return { width, height, assets: assetMap, matteAssets, html, drawInputsComparable };
 }
 
 async function loadPage(spec, signal) {
@@ -204,7 +206,7 @@ async function loadPage(spec, signal) {
       await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
       await document.fonts.ready;
     });
-    await warmImageMips(next, spec.assets);
+    await warmImageMips(next, Object.fromEntries(Object.entries(spec.assets).filter(([, a]) => a.url !== BLANK)));
     if (pageErrors.length) throw new Error(pageErrors.join("\n"));
   } catch (err) {
     discardPage(next);
@@ -240,7 +242,7 @@ async function frameProps({ time, assets: videoFrames }) {
   if (!clip) throw new Error("no clip is open");
   const assets = { ...clip.assets };
   for (const [name, file] of Object.entries(videoFrames ?? {})) {
-    if (assets[name]?.kind !== "video" && !assets[name]?.matte) throw new Error(`frame override for ${name}, which is not a video or matted asset`);
+    if (assets[name]?.kind !== "video" && !clip.matteAssets?.has(name)) throw new Error(`frame override for ${name}, which is not a video or matted asset`);
     const bytes = await readFile(file);
     assets[name] = { ...assets[name], url: `data:image/png;base64,${bytes.toString("base64")}` };
   }

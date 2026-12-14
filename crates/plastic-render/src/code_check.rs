@@ -9,7 +9,7 @@ use plastic_media::code::{CodeClip, CodeRenderer};
 
 use crate::export::{
     AssetSources, TemporaryPath, interactive_code_workers, clip_for, decode_png_premultiplied,
-    unique_sibling, video_asset_frames,
+    open_clip, unique_sibling, video_asset_frames,
 };
 
 pub struct DrawCheck {
@@ -241,12 +241,14 @@ fn probe(
 ) -> Result<()> {
     // Shared by both passes so a matted asset is cut out once per source window.
     let mut sources = AssetSources::default();
+    let clip = open_clip(clip, &mut sources, out, root, cancel)
+        .with_context(|| sample_label(check.samples[0]))?;
     let mut run = |renderer: &mut CodeRenderer,
                order: &mut dyn Iterator<Item = usize>,
                compare: &mut dyn FnMut(usize, Vec<u8>) -> Result<()>|
      -> Result<()> {
         renderer
-            .open_for_check(clip)
+            .open_for_check(&clip)
             .with_context(|| sample_label(check.samples[0]))?;
         for index in order {
             let at = check.samples[index];
@@ -256,7 +258,7 @@ fn probe(
                     path: out.into(),
                     directory: false,
                 };
-                let (assets, _guards) = video_asset_frames(clip, at, &mut sources, out, true, root, cancel)?;
+                let (assets, _guards) = video_asset_frames(&clip, at, &mut sources, out, true, root, cancel)?;
                 renderer.frame_for_check(at.secs(), out, &assets)?;
                 let (w, h, pixels) = decode_png_premultiplied(out)?;
                 ensure!(
@@ -327,5 +329,70 @@ mod tests {
         b[0] -= 1;
         b[4] += 1;
         assert!(!same_draw(&a, &b));
+    }
+
+    #[test]
+    fn scaled_matted_still_passes_forward_and_reverse_draw_check() -> Result<()> {
+        use std::collections::BTreeMap;
+        use std::path::PathBuf;
+        use plastic_core::model::{AssetRef, Canvas, Look, Media, TrackKind};
+
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let person = repo.join("crates/plastic-render/tests/fixtures/source-matte-person.png");
+        let source = r#"export default function Graphic({ time, assets }) {
+  if ("matte" in assets.person) throw new Error("matte metadata leaked onto asset");
+  const w = Math.round(48 + 200 * Math.min(1, Math.max(0, time)));
+  const h = Math.round(w * 9 / 16);
+  return <img src={assets.person.url} style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} />;
+}"#;
+        let project = Project {
+            id: "matted-still-check".into(),
+            name: "matted-still-check".into(),
+            canvas: Canvas { width: 320, height: 180, fps: 30, sample_rate: 48_000 },
+            media: BTreeMap::from([
+                ("person".into(), Media {
+                    name: "person".into(),
+                    path: person,
+                    kind: MediaKind::Image { width: 320, height: 180 },
+                }),
+                ("graphic".into(), Media {
+                    name: "graphic".into(),
+                    path: PathBuf::new(),
+                    kind: MediaKind::Code {
+                        source: source.into(),
+                        width: 320,
+                        height: 180,
+                        assets: BTreeMap::from([("person".into(), AssetRef::from("person").with_matte(true))]),
+                    },
+                }),
+            ]),
+            tracks: vec![Track {
+                unsupported: BTreeMap::new(),
+                id: "gfx".into(),
+                name: "gfx".into(),
+                kind: TrackKind::Video,
+                visible: true,
+                muted: false,
+                items: vec![Item {
+                    id: "g1".into(),
+                    name: "g1".into(),
+                    start: Time::ZERO,
+                    end: Time::from_millis(1000),
+                    content: Content::Code { media: "graphic".into(), src_in: Time::ZERO, look: Look::default() },
+                    unsupported: BTreeMap::new(),
+                    hidden: false,
+                    z_index: 0.0,
+                }],
+                locked: false,
+                solo: false,
+            }],
+            markers: Vec::new(),
+            provenance: None,
+        };
+        let checks = changed_draws(None, &project);
+        assert_eq!(checks.len(), 1);
+        let errors = check_draws(&project, &repo, &repo, &checks, DrawOrder::ForwardAndReverse, &Cancel::new())?;
+        assert!(errors.is_empty(), "{errors:?}");
+        Ok(())
     }
 }
