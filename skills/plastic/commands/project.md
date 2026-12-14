@@ -31,7 +31,7 @@ plastic import "./Demo.bundle" --out ./from-bundle.plastic
 plastic new recording.mov --out ./new-cut.plastic
 ```
 
-`create` makes an empty project, 1920×1080 at 30 fps unless you pass `--width`, `--height` or `--fps` (for a vertical reel: `--width 1080 --height 1920 --fps 24`). Without `--out`, it uses a folder in the library. `--open` launches the window in the background. `--focus` opens the project and brings it forward. `new` starts with one recording on the video track. `import` reads the bundle without modifying it. Imported media can still refer to files outside the Plastic folder.
+`create` makes an empty 1920×1080 project at 30 fps unless you pass `--width`, `--height` or `--fps` (for a vertical reel: `--width 1080 --height 1920 --fps 24`). Without `--out`, it uses a folder in the library. `--open` launches the window in the background. `--focus` opens the project and brings it forward. `new` starts with one recording on the video track. `import` reads the bundle without modifying it. Imported media can still refer to files outside the Plastic folder.
 
 ## Change the canvas
 

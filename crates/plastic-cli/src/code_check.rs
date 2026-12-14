@@ -38,7 +38,10 @@ fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, a
     })
 }
 
-pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usize, &[f64], Option<&Path>, Option<&Path>)>, asset_args: &[String]) -> Result<serde_json::Value> {
+/// Sample count, exact times (overriding the count when set), contact sheet and frame folder.
+pub type Samples<'a> = (usize, &'a [f64], Option<&'a Path>, Option<&'a Path>);
+
+pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<Samples<'_>>, asset_args: &[String]) -> Result<serde_json::Value> {
     if !duration.is_finite() || duration <= 0.0 {
         bail!("--duration must be a positive number of seconds");
     }
