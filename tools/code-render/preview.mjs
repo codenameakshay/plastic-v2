@@ -136,9 +136,15 @@ async function open({ source, width, height, assets, previewKey }) {
   fontB64 ??= (await readFile(fontPath)).toString("base64");
 
   const assetMap = {};
+  const matteAssets = new Set();
   for (const [name, a] of Object.entries(assets ?? {})) {
     if (a.kind === "video") {
       assetMap[name] = { url: BLANK, width: a.width, height: a.height, kind: "video", duration: a.duration };
+      continue;
+    }
+    if (a.matte) {
+      matteAssets.add(name);
+      assetMap[name] = { url: BLANK, width: a.width, height: a.height, kind: "image" };
       continue;
     }
     const bytes = await readFile(a.path);
@@ -160,10 +166,10 @@ body{font-family:Inter,sans-serif;color:white}
 #stage>*{box-sizing:border-box}
 </style></head><body><div id="stage"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 
-  await loadPage({ width, height, assets: assetMap, html, previewKey });
+  await loadPage({ width, height, assets: assetMap, matteAssets, html, previewKey });
 }
 
-async function loadPage({ width, height, assets, html, previewKey }) {
+async function loadPage({ width, height, assets, matteAssets, html, previewKey }) {
   const next = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   const pageErrors = [];
   let cdp;
@@ -176,7 +182,7 @@ async function loadPage({ width, height, assets, html, previewKey }) {
       await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
       await document.fonts.ready;
     });
-    await warmImageMips(next, assets);
+    await warmImageMips(next, Object.fromEntries(Object.entries(assets).filter(([, a]) => a.url !== BLANK)));
     if (pageErrors.length) throw new Error(pageErrors.join("\n"));
     cdp = await captureSession(next, width, height);
     await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
@@ -188,7 +194,7 @@ async function loadPage({ width, height, assets, html, previewKey }) {
   const previous = previewPages.get(previewKey);
   if (previous) void previous.page.close().catch(() => {});
   page = next;
-  clip = { page, width, height, assets, pageErrors, cdp, html, previewKey };
+  clip = { page, width, height, assets, matteAssets, pageErrors, cdp, html, previewKey };
   previewPages.set(previewKey, clip);
   if (previewPages.size > 2) {
     const oldest = previewPages.keys().next().value;
@@ -211,7 +217,7 @@ async function frame({ time, frame, fps, out, assets: videoFrames }) {
   if (!page) throw new Error("no clip is open");
   const assets = { ...clip.assets };
   for (const [name, file] of Object.entries(videoFrames ?? {})) {
-    if (assets[name]?.kind !== "video") throw new Error(`frame override for ${name}, which is not a video asset`);
+    if (assets[name]?.kind !== "video" && !clip.matteAssets?.has(name)) throw new Error(`frame override for ${name}, which is not a video or matted asset`);
     const bytes = await readFile(file);
     assets[name] = { ...assets[name], url: `data:image/png;base64,${bytes.toString("base64")}` };
   }

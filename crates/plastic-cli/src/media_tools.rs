@@ -1021,6 +1021,10 @@ pub(crate) fn project_scenes(project: &Path, file: &Path, threshold: f64) -> Res
 
 /// Writes one frame of `file` at `at` seconds to `out` (png or jpg by extension), `width` px wide (0 keeps the source size).
 pub fn grab(file: &Path, at: f64, out: &Path, width: u32) -> Result<()> {
+    grab_frame(file, at, out, width, None)
+}
+
+fn grab_frame(file: &Path, at: f64, out: &Path, width: u32, still: Option<bool>) -> Result<()> {
     if !at.is_finite() || at < 0.0 {
         bail!("time {at} must be finite and nonnegative");
     }
@@ -1031,10 +1035,17 @@ pub fn grab(file: &Path, at: f64, out: &Path, width: u32) -> Result<()> {
     let tmp = partial_sibling(out, &ext);
     let result = (|| {
         let mut args: Vec<std::ffi::OsString> = vec!["-v".into(), "error".into()];
-        // Input seeking skips a still image's only frame, even at 0 s.
+        // Input seeking skips a still image's only frame, even at 0 s, so a still never seeks:
+        // filmstrips and sheets ask a photo for a frame at its midpoint (0.02 s for a 0.04 s JPEG).
         let seek = format!("{:.3}", at.abs());
         if seek != "0.000" {
-            args.extend(["-ss".into(), seek.into()]);
+            let is_still = match still {
+                Some(still) => still,
+                None => plastic_media::probe::probe(file)?.kind == plastic_media::probe::ProbeKind::Image,
+            };
+            if !is_still {
+                args.extend(["-ss".into(), seek.into()]);
+            }
         }
         args.extend(["-i".into(), file.into(), "-an".into(), "-frames:v".into(), "1".into()]);
         if width > 0 {
@@ -1060,27 +1071,48 @@ pub fn grab(file: &Path, at: f64, out: &Path, width: u32) -> Result<()> {
 pub fn filmstrip(file: &Path, count: Option<usize>, every: Option<f64>, at: Vec<f64>, columns: Option<usize>, out: &Path, width: u32) -> Result<Vec<f64>> {
     const MAX_TILES: usize = 200;
     let width = if width == 0 { 320 } else { width };
-    let duration = plastic_media::probe::probe(file)?.duration;
-    if !duration.is_finite() || duration <= 0.0 {
+    let probe = plastic_media::probe::probe(file)?;
+    let duration = probe.duration;
+    let still = probe.kind == plastic_media::probe::ProbeKind::Image;
+    if !still && (!duration.is_finite() || duration <= 0.0) {
         bail!("{} has no duration", file.display());
     }
+    // A photo has one frame: validate the request first, then show it once.
     let times: Vec<f64> = if !at.is_empty() {
-        at
+        ensure!((1..=MAX_TILES).contains(&at.len()), "filmstrip needs 1 to {MAX_TILES} frames");
+        if still {
+            ensure!(at.iter().all(|&t| t.is_finite() && t >= 0.0), "filmstrip times must be finite and nonnegative");
+            vec![0.0]
+        } else {
+            ensure!(
+                at.iter().all(|&t| t.is_finite() && t >= 0.0 && t < duration),
+                "filmstrip times must be inside the source duration ({duration}s)"
+            );
+            at
+        }
     } else if let Some(every) = every {
-        anyhow::ensure!(every.is_finite() && every > 0.0, "--every must be positive and finite");
-        let n = (duration / every).ceil() as usize;
-        anyhow::ensure!(n <= MAX_TILES, "--every would create more than {MAX_TILES} tiles");
-        (0..n).map(|i| i as f64 * every).collect()
+        ensure!(every.is_finite() && every > 0.0, "--every must be positive and finite");
+        if still {
+            vec![0.0]
+        } else {
+            let n = (duration / every).ceil() as usize;
+            ensure!(n <= MAX_TILES, "--every would create more than {MAX_TILES} tiles");
+            (0..n).map(|i| i as f64 * every).collect()
+        }
     } else {
         let count = count.unwrap_or(12);
-        anyhow::ensure!((1..=MAX_TILES).contains(&count), "count {count} must be between 1 and {MAX_TILES}");
-        (0..count).map(|i| (i as f64 + 0.5) / count as f64 * duration).collect()
+        ensure!((1..=MAX_TILES).contains(&count), "count {count} must be between 1 and {MAX_TILES}");
+        if still {
+            vec![0.0]
+        } else {
+            (0..count).map(|i| (i as f64 + 0.5) / count as f64 * duration).collect()
+        }
     };
-    anyhow::ensure!((1..=MAX_TILES).contains(&times.len()), "filmstrip needs 1 to {MAX_TILES} frames");
-    anyhow::ensure!(times.iter().all(|&t| t.is_finite() && t >= 0.0 && t < duration), "filmstrip times must be inside the source duration ({duration}s)");
+    ensure!((1..=MAX_TILES).contains(&times.len()), "filmstrip needs 1 to {MAX_TILES} frames");
+    ensure!(still || times.iter().all(|&t| t.is_finite() && t >= 0.0 && t < duration), "filmstrip times must be inside the source duration ({duration}s)");
     let count = times.len();
     let cols = columns.unwrap_or(count.min(6));
-    anyhow::ensure!((1..=MAX_TILES).contains(&cols), "--columns must be 1 to {MAX_TILES}");
+    ensure!((1..=MAX_TILES).contains(&cols), "--columns must be 1 to {MAX_TILES}");
     if let Some(dir) = out.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     }
@@ -1088,17 +1120,13 @@ pub fn filmstrip(file: &Path, count: Option<usize>, every: Option<f64>, at: Vec<
     let tmp = &scratch.0;
     let result = (|| {
         for (i, t) in times.iter().enumerate() {
-            grab(file, *t, &tmp.join(format!("f{i:03}.png")), width)?;
+            grab_frame(file, *t, &tmp.join(format!("f{i:03}.png")), width, Some(still))?;
         }
-        let rows = count.div_ceil(cols);
         let ext = out.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
         let part = partial_sibling(out, &ext);
-        let mut args: Vec<std::ffi::OsString> = vec!["-v".into(), "error".into(), "-i".into(), tmp.join("f%03d.png").into(), "-vf".into(), format!("tile={cols}x{rows}").into(), "-frames:v".into(), "1".into()];
-        if ext != "png" {
-            args.extend(["-q:v".into(), "2".into()]);
-        }
-        args.extend(["-update".into(), "1".into(), "-y".into(), part.clone().into()]);
-        let made = ffmpeg(args).context("tile filmstrip").and_then(|_| std::fs::rename(&part, out).with_context(|| format!("write {}", out.display())));
+        let frames: Vec<PathBuf> = (0..count).map(|i| tmp.join(format!("f{i:03}.png"))).collect();
+        let labels: Vec<String> = times.iter().map(|t| format!("{t:.2}s")).collect();
+        let made = crate::inspect::burned_contact_sheet(&frames, &labels, cols, width, &part).context("tile filmstrip").and_then(|()| std::fs::rename(&part, out).with_context(|| format!("write {}", out.display())));
         if made.is_err() {
             let _ = std::fs::remove_file(&part);
         }
@@ -1126,6 +1154,16 @@ mod tests {
         let poster = temp.0.join("poster.png");
         grab(&photo, 0.0, &poster, 32).unwrap();
         assert!(fs::metadata(&poster).unwrap().len() > 0);
+        let photo = temp.0.join("busy.jpeg");
+        let made = std::process::Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x96", "-frames:v", "1", "-y"])
+            .arg(&photo).status().unwrap();
+        assert!(made.success());
+        assert!(plastic_media::probe::probe(&photo).unwrap().duration > 0.0);
+        // A Pexels JPEG probes as 0.04 s long, and a filmstrip asks for its midpoint.
+        grab(&photo, 0.02, &poster, 32).unwrap();
+        let tiles = filmstrip(&photo, Some(3), None, vec![], None, &temp.0.join("strip.png"), 32).unwrap();
+        assert_eq!(tiles, [0.0]);
+        assert!(fs::metadata(temp.0.join("strip.png")).unwrap().len() > 0);
     }
 
     use super::*;
@@ -1220,6 +1258,8 @@ mod tests {
         assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
         assert!(times[0] > 0.0 && times[5] < 3.0, "{times:?}");
         assert_eq!(dims(&out), (960, 90));
+        let (_, _, plain) = crate::inspect::read_rgba(&out).unwrap();
+        assert!(plain.chunks(4).any(|p| p[..3] != plain[..3]), "sheet is not blank");
         let wide = dir.join("wide.png");
         assert_eq!(filmstrip(&clip, Some(8), None, vec![], None, &wide, 160).unwrap().len(), 8);
         assert_eq!(dims(&wide), (960, 180));
@@ -1270,6 +1310,29 @@ mod tests {
         let bytes = fs::read(&out).unwrap();
         assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert_eq!(dims(&out), (64, 64));
+    }
+
+    #[test]
+    fn filmstrip_on_still_photo_validates_arguments_before_collapsing() {
+        let temp = crate::TempDir::new().unwrap();
+        let photo = temp.0.join("photo.png");
+        crate::write_png(&photo, 64, 48, &[180u8; 64 * 48 * 4]).unwrap();
+        let out = temp.0.join("strip.png");
+        assert!(filmstrip(&photo, Some(0), None, vec![], None, &out, 32).is_err());
+        assert!(filmstrip(&photo, None, Some(-1.0), vec![], None, &out, 32).is_err());
+        assert!(filmstrip(&photo, None, Some(f64::NAN), vec![], None, &out, 32).is_err());
+        assert!(filmstrip(&photo, None, None, vec![-1.0], None, &out, 32).is_err());
+        assert!(filmstrip(&photo, None, None, vec![f64::NAN], None, &out, 32).is_err());
+        assert!(filmstrip(&photo, None, None, vec![0.0; 201], None, &out, 32).is_err());
+        assert!(!out.exists());
+
+        assert_eq!(filmstrip(&photo, Some(3), None, vec![], None, &out, 32).unwrap(), vec![0.0]);
+        assert!(out.is_file());
+        assert_eq!(filmstrip(&photo, None, Some(1.0), vec![], None, &out, 32).unwrap(), vec![0.0]);
+        assert_eq!(filmstrip(&photo, None, None, vec![0.5, 1.5], None, &out, 32).unwrap(), vec![0.0]);
+        let direct = temp.0.join("direct.png");
+        grab_frame(&photo, 0.02, &direct, 32, Some(true)).unwrap();
+        assert!(fs::metadata(&direct).unwrap().len() > 0);
     }
 }
 

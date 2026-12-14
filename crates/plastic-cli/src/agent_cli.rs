@@ -48,6 +48,7 @@ pub enum ProjectCmd {
         #[arg(long)]
         root: Option<PathBuf>,
     },
+    #[command(visible_alias = "info")]
     Show {
         #[arg(value_parser = library::resolve_project)]
         project: PathBuf,

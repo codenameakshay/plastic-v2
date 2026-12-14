@@ -17,11 +17,35 @@ pub(super) struct Target<'a> {
 impl Conversation {
     pub(super) fn app_status(&self) -> Option<serde_json::Value> {
         let Some(Active::Turn(job, provider)) = &self.active else { return None };
-        let status = if self.stopping { "stopping" } else if job.prompt_accepted() { "running" } else { "starting" };
-        Some(json!({
+        let question = self.questions.first().filter(|_| !self.stopping);
+        let status = if self.stopping { "stopping" } else if question.is_some() { "awaiting_answer" }
+            else if job.prompt_accepted() { "running" } else { "starting" };
+        let mut report = json!({
             "status": status, "turn_id": self.app_turn.as_ref().map(app_chat::Turn::id),
             "agent": provider.key(), "running_tools": self.activity.report(),
-        }))
+        });
+        if let Some(question) = question {
+            report["pending_question"] = question.request.report();
+        }
+        Some(report)
+    }
+
+    fn answer_app_chat(&mut self, input: &app::ChatAnswer) -> Result<()> {
+        if let Some(expected_turn) = input.turn_id.as_deref() {
+            anyhow::ensure!(
+                self.app_turn.as_ref().map(app_chat::Turn::id) == Some(expected_turn),
+                "That question is no longer waiting for an answer."
+            );
+        }
+        let request = self.questions.first().filter(|_| !self.stopping)
+            .context("Chat is not waiting for an answer.")?.request.clone();
+        if let Some(expected_id) = input.question_id.as_deref() {
+            anyhow::ensure!(
+                request.id.token() == expected_id,
+                "That question is no longer waiting for an answer."
+            );
+        }
+        self.answer(&request, &request.text_answers(&input.answers)?)
     }
 
     fn stop_app_chat(&mut self) -> Result<()> {
@@ -139,6 +163,15 @@ impl Preview {
         let running = chat.background.as_mut().unwrap_or(&mut chat.conversation);
         running.stop_app_chat()?;
         self.app.chat_status = running.app_status();
+        Ok(())
+    }
+
+    pub(crate) fn answer_app_chat(&mut self, input: &app::ChatAnswer, cx: &mut Context<Self>) -> Result<()> {
+        let chat = self.chat.as_mut().context("Chat is not waiting for an answer.")?;
+        let running = chat.background.as_mut().unwrap_or(&mut chat.conversation);
+        running.answer_app_chat(input)?;
+        self.app.chat_status = running.app_status();
+        cx.notify();
         Ok(())
     }
 

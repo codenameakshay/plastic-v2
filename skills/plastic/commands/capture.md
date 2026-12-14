@@ -39,6 +39,10 @@ If a page returns an HTTP error, Plastic still writes the image and reports
 the HTTP code in `status`. When you omit `--out`, a second capture with the
 same name adds a numeric suffix. It leaves the first image unchanged.
 
+With `--project` (MCP `capture_web_page` with `project`), an HTTP error fails
+the capture and adds nothing to the project. The error names the URL and the
+code. Both modes check the final page, after any redirects.
+
 ## Choose the browser
 
 Capture uses `PLASTIC_CHROME` if you set it. Otherwise, it tries an installed Chrome, Chromium, Edge, Brave, or Dia. If none is installed, it uses the managed headless shell. On first use, Plastic downloads revision 1255 and reuses it on later runs.

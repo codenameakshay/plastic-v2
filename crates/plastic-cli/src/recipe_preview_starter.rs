@@ -102,6 +102,18 @@ fn asset(id: &str, name: &str) -> Result<&'static str> {
         .with_context(|| format!("Missing {name} in the {id} recipe"))
 }
 
+/// Kit templates a reel recipe's preview draws, top layer first.
+fn reel_preview(id: &str) -> Option<&'static [&'static str]> {
+    match id {
+        "reel.lyric-collage" => Some(&["templates/lyrics.tsx", "templates/background.tsx"]),
+        "reel.founder-story" => Some(&["templates/captions.tsx"]),
+        "reel.retro-explainer" => Some(&["templates/halftone-overlay.tsx", "templates/kinetic-title.tsx"]),
+        "reel.recreate-reference" => Some(&["templates/onion-skin.tsx"]),
+        "reel.creator-tutorial" => Some(&["templates/captions.tsx", "templates/kinetic.tsx"]),
+        _ => None,
+    }
+}
+
 pub(super) fn build(recipe: &Recipe, grade: Option<&Value>, root: &Path) -> Result<Range<u64>> {
     fs::create_dir_all(root.join("media"))?;
     let scene = recipe.id.starts_with("scene.");
@@ -127,12 +139,12 @@ pub(super) fn build(recipe: &Recipe, grade: Option<&Value>, root: &Path) -> Resu
             project.tracks.push(track("Scene", TrackKind::Video, vec![item("scene", 0., SECONDS as f64,
                 Content::Code { media: "scene-graphic".into(), src_in: Time::ZERO, look: Look::default() })]));
             Look::default()
-        } else if recipe.id == "reel.creator-tutorial" {
-            // Top track first: the style's own captions and kinetic titles, drawn with their demo settings over the sample.
-            for (index, file) in ["templates/captions.tsx", "templates/kinetic.tsx"].into_iter().enumerate() {
+        } else if let Some(files) = reel_preview(&recipe.id) {
+            // Top track first: the style's own templates, drawn with their demo settings over the sample.
+            for (index, file) in files.iter().enumerate() {
                 let media = format!("reel-{index}");
                 ops::add_media(&mut project, &media, Media {
-                    name: file.into(), path: Default::default(),
+                    name: (*file).into(), path: Default::default(),
                     kind: MediaKind::Code {
                         source: asset(&recipe.id, file)?.into(), width: WIDTH, height: HEIGHT,
                         assets: Default::default(),

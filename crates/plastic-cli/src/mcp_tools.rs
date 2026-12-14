@@ -752,7 +752,7 @@ pub fn dispatch(name: &str, args: &Value) -> Option<Result<Vec<Value>>> {
     {
         return Some(Err(anyhow::anyhow!("rate is only supported for play")));
     }
-    if name == "app_command" && matches!(args["cmd"].as_str(), Some("chat" | "chat_stop" | "chat_status")) {
+    if name == "app_command" && matches!(args["cmd"].as_str(), Some("chat" | "chat_stop" | "chat_status" | "chat_answer")) {
         return Some(app_chat::mcp(Input(args)).map(|report| mcp::text(&report)));
     }
     if let Some((_, _, call)) = PRO_TOOLS.iter().find(|(tool, ..)| *tool == name) {

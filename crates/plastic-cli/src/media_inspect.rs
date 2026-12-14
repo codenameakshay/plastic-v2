@@ -475,32 +475,27 @@ pub fn sheet(
         if grid {
             filter.push_str(",drawgrid=w=iw/10:h=ih/10:t=1:c=white@0.45,drawgrid=w=iw/2:h=ih/2:t=2:c=white@0.85");
         }
-        // A still has one frame: seeking past it makes ffmpeg exit 0 without writing the tile.
-        let seek: Vec<OsString> = if matches!(picture.probe.kind, ProbeKind::Image) {
-            vec![]
+        // Input seeking, even to 0 s, skips a photo's only frame.
+        let seek: Vec<OsString> = if picture.probe.kind == probe::ProbeKind::Image {
+            Vec::new()
         } else {
             let at = picture.single_time(&file, picture.probe.duration / 2.0)?;
             vec!["-ss".into(), format!("{at:.9}").into()]
         };
-        media_tools::ffmpeg(
-            [OsString::from("-v"), "error".into()]
-                .into_iter()
-                .chain(seek)
-                .chain([
-                    "-i".into(),
-                    file.clone().into(),
-                    "-an".into(),
-                    "-vf".into(),
-                    filter.into(),
-                    "-frames:v".into(),
-                    "1".into(),
-                    "-threads".into(),
-                    "1".into(),
-                    "-update".into(),
-                    "1".into(),
-                    frame.clone().into(),
-                ]),
-        )?;
+        media_tools::ffmpeg([OsString::from("-v"), "error".into()].iter().chain(&seek).cloned().chain([
+            "-i".into(),
+            file.clone().into(),
+            "-an".into(),
+            "-vf".into(),
+            filter.into(),
+            "-frames:v".into(),
+            "1".into(),
+            "-threads".into(),
+            "1".into(),
+            "-update".into(),
+            "1".into(),
+            frame.clone().into(),
+        ]))?;
         labels.push(
             file.file_name()
                 .unwrap_or_default()
@@ -1330,5 +1325,34 @@ mod tests {
         assert_eq!(measured["at"], json!(0.0));
         let luma = levels(&gif, None).unwrap();
         assert_eq!(luma["at"], json!(0.0));
+    }
+
+    #[test]
+    fn sheet_tiles_a_still_jpeg_photo() {
+        let scratch = TempDir::new().unwrap();
+        let root = scratch.0.join("sheet.plastic");
+        crate::agent_cli::project(crate::agent_cli::ProjectCmd::Create {
+            name: "Sheet still test".into(),
+            out: Some(root.clone()),
+            open: false,
+            focus: false,
+            width: None, height: None, fps: None,
+        }).unwrap();
+        let photo = scratch.0.join("photo.jpg");
+        media_tools::ffmpeg([
+            "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x120",
+            "-frames:v", "1", "-y", photo.to_str().unwrap(),
+        ]).unwrap();
+        let probed = probe::probe(&photo).unwrap();
+        assert_eq!(probed.kind, probe::ProbeKind::Image);
+        assert!(probed.duration > 0.0);
+        crate::add_media_cmd(&root, &photo, Some("photo".into()), None, 0.0, 1.0).unwrap();
+        let out = scratch.0.join("sheet.png");
+        let report = sheet(&root, &[], false, 4, 160, &out).unwrap();
+        assert_eq!(report["out"], json!(out));
+        assert_eq!(report["media"], json!(["photo.jpg"]));
+        assert_eq!(report["columns"], 1);
+        assert_eq!(report["rows"], 1);
+        assert!(fs::read(&out).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
     }
 }

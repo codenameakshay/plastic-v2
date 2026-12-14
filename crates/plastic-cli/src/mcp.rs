@@ -235,8 +235,8 @@ fn tool_list() -> Vec<Value> {
             "out": { "type": "string", "description": "Output .mp4; defaults to .plastic/preview.mp4 inside the project" }
         }), &[]),
         tool_spec("app_context", "Read the playhead target and displayed frame separately, plus selection, timeline zoom, playback, export progress and the latest export result. Omit project for the front Plastic window and a list of open windows.", json!({}), &[], Some(false)),
-        tool_spec("app_command", "Drive an open editor. Omit project to use the front Plastic window. Switch requires a project and changes focus. Export and chat do not take focus. Chat sends a prompt and can return its reply, tool calls, timeline revisions, and final status. Use chat_status for the running tools and their progress. Use chat_stop to stop the active turn without reverting edits.", json!({
-            "cmd": { "type": "string", "enum": ["seek", "play", "pause", "select", "reload", "sleep", "wake", "switch", "close", "export", "chat", "chat_stop", "chat_status"] },
+        tool_spec("app_command", "Drive an open editor. Omit project to use the front Plastic window. Switch requires a project and changes focus. Export and chat do not take focus. Chat sends a prompt and can return its reply, tool calls, timeline revisions, and final status. Use chat_status for the running tools and their progress. Use chat_stop to stop the active turn without reverting edits. When chat_status is awaiting_answer, reply with chat_answer.", json!({
+            "cmd": { "type": "string", "enum": ["seek", "play", "pause", "select", "reload", "sleep", "wake", "switch", "close", "export", "chat", "chat_stop", "chat_status", "chat_answer"] },
             "at": { "type": "number", "description": "seek: timeline seconds" },
             "rate": crate::mcp_tools::rate_schema(),
             "item": { "type": "string", "description": "select: item id" },
@@ -246,8 +246,9 @@ fn tool_list() -> Vec<Value> {
             "agent": { "type": "string", "enum": ["claude", "codex"], "description": "chat: provider; defaults to the selection in Chat" },
             "model": { "type": "string", "description": "chat: model override for the turn" },
             "effort": { "type": "string", "description": "chat: reasoning effort override for the turn" },
-            "wait": { "type": "boolean", "default": true, "description": "chat: wait for the report; false returns the turn ID and current running tools once the provider accepts the prompt" },
-            "timeout": { "type": "integer", "minimum": 1, "default": 300, "description": "chat: seconds to wait after delivery; a timeout does not cancel the turn" }
+            "answers": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "chat_answer: one answer per question in pending_question; an option label selects that option, other text is a free-text answer" },
+            "wait": { "type": "boolean", "default": true, "description": "chat / chat_answer: wait for the report or a pending question (status awaiting_answer); false returns the turn ID and current running tools once the provider accepts the prompt" },
+            "timeout": { "type": "integer", "minimum": 1, "default": 300, "description": "chat / chat_answer: seconds to wait after delivery; a timeout does not cancel the turn" }
         }), &["cmd"], Some(false)),
     ];
     tools.extend(crate::mcp_tools::list());
@@ -1080,6 +1081,12 @@ mod tests {
             assert_eq!(schema["properties"]["rate"]["enum"], json!([1.0, 1.25, 1.5, 2.0]));
             assert!(!schema["required"].as_array().unwrap().contains(&json!("rate")));
         }
+        let app_command = tools.iter().find(|tool| tool["name"] == "app_command").unwrap();
+        let app_props = &app_command["inputSchema"]["properties"];
+        assert!(app_props["cmd"]["enum"].as_array().unwrap().contains(&json!("chat_answer")));
+        assert_eq!(app_props["answers"]["minItems"], 1);
+        assert!(app_props["wait"]["description"].as_str().unwrap().starts_with("chat / chat_answer:"));
+        assert!(app_props["timeout"]["description"].as_str().unwrap().starts_with("chat / chat_answer:"));
         assert_eq!(r[2]["error"]["code"], -32700);
         assert_eq!(r[2]["id"], Value::Null);
         assert_eq!(r[3]["result"], json!({}), "a bad line must not stop the server");

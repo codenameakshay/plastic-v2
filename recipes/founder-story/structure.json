@@ -1,0 +1,23 @@
+{
+  "name": "Founder story reel",
+  "aspect": "9:16",
+  "frame": [1080, 1920],
+  "fps": 30,
+  "note": "Fractions of the reel length D. The source reels run 21.8 s, 23.9 s and 28.3 s; scale each beat to your voiceover and cut on phrase onsets.",
+  "pacing": { "cutEverySeconds": [0.75, 1.0], "captionEverySeconds": [0.3, 0.5], "captionWords": [1, 3], "wordsPerSecond": [3.4, 3.6] },
+  "style": {
+    "caption": { "color": "#FCFC54", "font": "Helvetica Neue", "weight": 700, "tracking": "-0.03em", "shadow": "0 3px 10px #0000004D", "tiers": { "s": 86, "m": 130, "l": 175, "h": 250 }, "y": 0.5 },
+    "card": { "bg": "#F9FC8E", "ink": "#646800", "wordSize": [130, 230] },
+    "audio": { "musicUnderVoiceDb": [18, 22], "lufs": -14 }
+  },
+  "beats": [
+    { "id": "hook", "from": 0, "to": 0.19, "cards": 0, "note": "number or surprise in frame 1; fast 0.3-0.7 s shots" },
+    { "id": "turn", "from": 0.19, "to": 0.23, "cards": 1, "note": "punch card" },
+    { "id": "confession", "from": 0.23, "to": 0.35, "cards": 0, "note": "what is wrong; macro and founder shots" },
+    { "id": "defence", "from": 0.35, "to": 0.55, "cards": 1, "note": "product, proof number, small inset" },
+    { "id": "stakes", "from": 0.55, "to": 0.66, "cards": 1, "note": "personal cost numbers" },
+    { "id": "ask", "from": 0.66, "to": 0.78, "cards": 1, "note": "the ask, Hinglish" },
+    { "id": "cta", "from": 0.78, "to": 1.0, "cards": 1, "note": "date or link; one long selfie shot; last shot may be a card" }
+  ],
+  "export": { "size": "1080x1920", "fps": 30, "bitrate": 8, "lufs": -14 }
+}

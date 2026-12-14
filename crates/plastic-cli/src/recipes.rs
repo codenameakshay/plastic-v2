@@ -127,6 +127,39 @@ fn kit(id: &str) -> &'static [(&'static str, &'static str)] {
             ("templates/app-screen.tsx", include_str!("../../../recipes/creator-tutorial/templates/app-screen.tsx")),
             ("templates/pip-cards.tsx", include_str!("../../../recipes/creator-tutorial/templates/pip-cards.tsx")),
         ],
+        "reel.lyric-collage" => &[
+            ("STYLE.md", include_str!("../../../recipes/lyric-collage/STYLE.md")),
+            ("structure.json", include_str!("../../../recipes/lyric-collage/structure.json")),
+            ("templates/background.tsx", include_str!("../../../recipes/lyric-collage/templates/background.tsx")),
+            ("templates/lyrics.tsx", include_str!("../../../recipes/lyric-collage/templates/lyrics.tsx")),
+            ("templates/collage.tsx", include_str!("../../../recipes/lyric-collage/templates/collage.tsx")),
+            ("templates/paper-note.tsx", include_str!("../../../recipes/lyric-collage/templates/paper-note.tsx")),
+            ("templates/envelope-letter.tsx", include_str!("../../../recipes/lyric-collage/templates/envelope-letter.tsx")),
+        ],
+        "reel.founder-story" => &[
+            ("STYLE.md", include_str!("../../../recipes/founder-story/STYLE.md")),
+            ("structure.json", include_str!("../../../recipes/founder-story/structure.json")),
+            ("templates/captions.tsx", include_str!("../../../recipes/founder-story/templates/captions.tsx")),
+            ("templates/card.tsx", include_str!("../../../recipes/founder-story/templates/card.tsx")),
+        ],
+        "reel.retro-explainer" => &[
+            ("STYLE.md", include_str!("../../../recipes/retro-explainer/STYLE.md")),
+            ("structure.json", include_str!("../../../recipes/retro-explainer/structure.json")),
+            ("templates/kinetic-title.tsx", include_str!("../../../recipes/retro-explainer/templates/kinetic-title.tsx")),
+            ("templates/iris-wipe.tsx", include_str!("../../../recipes/retro-explainer/templates/iris-wipe.tsx")),
+            ("templates/name-card.tsx", include_str!("../../../recipes/retro-explainer/templates/name-card.tsx")),
+            ("templates/chart-desk.tsx", include_str!("../../../recipes/retro-explainer/templates/chart-desk.tsx")),
+            ("templates/typewriter-chart.tsx", include_str!("../../../recipes/retro-explainer/templates/typewriter-chart.tsx")),
+            ("templates/word-reveal-card.tsx", include_str!("../../../recipes/retro-explainer/templates/word-reveal-card.tsx")),
+            ("templates/newspaper.tsx", include_str!("../../../recipes/retro-explainer/templates/newspaper.tsx")),
+            ("templates/spotlight-words.tsx", include_str!("../../../recipes/retro-explainer/templates/spotlight-words.tsx")),
+            ("templates/halftone-overlay.tsx", include_str!("../../../recipes/retro-explainer/templates/halftone-overlay.tsx")),
+        ],
+        "reel.recreate-reference" => &[
+            ("PROCESS.md", include_str!("../../../recipes/recreate-reference/PROCESS.md")),
+            ("shotlist.md", include_str!("../../../recipes/recreate-reference/shotlist.md")),
+            ("templates/onion-skin.tsx", include_str!("../../../recipes/recreate-reference/templates/onion-skin.tsx")),
+        ],
         _ => &[],
     }
 }
@@ -500,14 +533,14 @@ mod tests {
 
     #[test]
     fn every_local_recipe_composes_a_prompt_and_installs_its_kit() {
-        assert_eq!(catalog().len(), 20);
+        assert_eq!(catalog().len(), 24);
         let listing = run(RecipesCmd::List).unwrap();
-        assert_eq!(listing["recipes"].as_array().unwrap().len(), 20);
+        assert_eq!(listing["recipes"].as_array().unwrap().len(), 24);
         let ids = catalog()
             .iter()
             .map(|r| &r.id)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(ids.len(), 20);
+        assert_eq!(ids.len(), 24);
         for recipe in catalog() {
             let root = crate::TempDir::new().unwrap();
             let path = project(&root.0);
@@ -549,6 +582,275 @@ mod tests {
             }
             assert_eq!(run_recipe(&recipe.id, &path, &args).unwrap(), result);
         }
+    }
+
+    #[test]
+    fn reel_recipes_install_every_kit_file() {
+        for (id, inputs, files) in [
+            (
+                "reel.lyric-collage",
+                &["song=a.mp3", "lyrics=0.3 hello"][..],
+                &["STYLE.md", "structure.json", "templates/background.tsx", "templates/lyrics.tsx",
+                    "templates/collage.tsx", "templates/paper-note.tsx", "templates/envelope-letter.tsx"][..],
+            ),
+            (
+                "reel.founder-story",
+                &["script=hi", "product=clay"][..],
+                &["STYLE.md", "structure.json", "templates/captions.tsx", "templates/card.tsx"][..],
+            ),
+            (
+                "reel.retro-explainer",
+                &["topic=Ignaz Semmelweis", "script=write it"][..],
+                &["STYLE.md", "structure.json", "templates/kinetic-title.tsx", "templates/iris-wipe.tsx",
+                    "templates/name-card.tsx", "templates/chart-desk.tsx", "templates/typewriter-chart.tsx",
+                    "templates/word-reveal-card.tsx", "templates/newspaper.tsx", "templates/spotlight-words.tsx",
+                    "templates/halftone-overlay.tsx"][..],
+            ),
+            (
+                "reel.recreate-reference",
+                &["reference=ref.mp4", "rules=stock only, no AI images"][..],
+                &["PROCESS.md", "shotlist.md", "templates/onion-skin.tsx"][..],
+            ),
+        ] {
+            let root = crate::TempDir::new().unwrap();
+            let path = project(&root.0);
+            let inputs = inputs.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+            run_recipe(id, &path, &inputs).unwrap();
+            assert_eq!(kit(id).iter().map(|(n, _)| *n).collect::<Vec<_>>(), files);
+            for file in files {
+                let text = fs::read_to_string(path.join("recipe").join(file)).unwrap();
+                assert!(!text.trim().is_empty(), "{id} {file}");
+                if file.ends_with(".tsx") {
+                    assert!(text.contains("export default function Graphic"), "{id} {file}");
+                }
+                if file.ends_with(".json") {
+                    serde_json::from_str::<Value>(&text).unwrap();
+                }
+                assert!(read(&path, &format!("recipe/{file}")).is_ok(), "{id} {file}");
+            }
+        }
+    }
+
+    fn kit_file(id: &str, name: &str) -> &'static str {
+        kit(id)
+            .iter()
+            .find_map(|(k, v)| (*k == name).then_some(*v))
+            .unwrap_or_else(|| panic!("missing {name} in {id}"))
+    }
+
+    fn check_bitrate_flags(source: &str, text: &str) -> usize {
+        let mut count = 0;
+        let mut rest = text;
+        while let Some((_, after)) = rest.split_once("--bitrate") {
+            let token = after
+                .trim_start_matches(|c: char| c.is_whitespace() || c == '=')
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches([',', '.', ';', ')', '`', '"', '\'']);
+            let mbps: u32 = token.parse().unwrap_or_else(|_| {
+                panic!("{source}: --bitrate value {token:?} must be integer Mbps")
+            });
+            assert!(
+                (1..=1000).contains(&mbps),
+                "{source}: --bitrate {mbps} must be in 1..=1000"
+            );
+            count += 1;
+            rest = after;
+        }
+        count
+    }
+
+    fn check_structure_bitrates(source: &str, value: &Value) -> usize {
+        match value {
+            Value::Object(map) => map
+                .iter()
+                .map(|(k, v)| {
+                    if k == "bitrate" {
+                        let mbps = v.as_u64().unwrap_or_else(|| {
+                            panic!("{source}: bitrate {v} must be an integer in 1..=1000")
+                        });
+                        assert!(
+                            (1..=1000).contains(&mbps),
+                            "{source}: bitrate {mbps} must be in 1..=1000"
+                        );
+                        1
+                    } else {
+                        check_structure_bitrates(source, v)
+                    }
+                })
+                .sum(),
+            Value::Array(items) => items
+                .iter()
+                .map(|v| check_structure_bitrates(source, v))
+                .sum(),
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn recipe_cli_flags_and_commands_are_valid() {
+        for recipe in catalog() {
+            check_bitrate_flags(&format!("{} prompt", recipe.id), &recipe.prompt);
+            assert!(
+                !recipe.prompt.contains("plastic measure-loudness"),
+                "{} prompt references nonexistent plastic measure-loudness",
+                recipe.id
+            );
+            for &(name, content) in kit(&recipe.id) {
+                if name.ends_with(".md") {
+                    check_bitrate_flags(&format!("{} {name}", recipe.id), content);
+                    assert!(
+                        !content.contains("plastic measure-loudness"),
+                        "{} {name} references nonexistent plastic measure-loudness",
+                        recipe.id
+                    );
+                } else if name == "structure.json" {
+                    let parsed: Value = serde_json::from_str(content).unwrap();
+                    check_structure_bitrates(&format!("{} {name}", recipe.id), &parsed);
+                }
+            }
+        }
+
+        for id in ["reel.lyric-collage", "reel.founder-story", "reel.retro-explainer"] {
+            let recipe = find(id).unwrap();
+            assert!(check_bitrate_flags(&format!("{id} prompt"), &recipe.prompt) > 0);
+            assert!(check_bitrate_flags(&format!("{id} STYLE.md"), kit_file(id, "STYLE.md")) > 0);
+            let structure: Value = serde_json::from_str(kit_file(id, "structure.json")).unwrap();
+            assert!(check_structure_bitrates(&format!("{id} structure.json"), &structure) > 0);
+        }
+
+        let lyric_recipe = find("reel.lyric-collage").unwrap();
+        let lyric_style = kit_file("reel.lyric-collage", "STYLE.md");
+        for (label, text) in [
+            ("prompt", lyric_recipe.prompt.as_str()),
+            ("STYLE.md", lyric_style),
+        ] {
+            assert!(
+                text.contains("plastic code check <file> --width 1080 --height 1080 --sheet <png>"),
+                "reel.lyric-collage {label} must pass --width 1080 --height 1080 to plastic code check"
+            );
+            for font in ["Poppins", "Playfair Display", "Cedarville Cursive"] {
+                assert!(
+                    text.contains(&format!("plastic fonts install \"{font}\"")),
+                    "reel.lyric-collage {label} must instruct installing {font}"
+                );
+            }
+        }
+
+        let retro = find("reel.retro-explainer").unwrap();
+        let retro_style = kit_file("reel.retro-explainer", "STYLE.md");
+        for (label, text) in [("prompt", retro.prompt.as_str()), ("STYLE.md", retro_style)] {
+            assert!(
+                text.contains("plastic code check <file> --width 1080 --height 1920 --sheet <png>"),
+                "reel.retro-explainer {label} must check graphics at 1080x1920"
+            );
+            assert!(text.contains("--engine elevenlabs") && text.contains("never AI-generated"), "{label}");
+            for font in ["Rammetto One", "Playfair Display", "Courier Prime", "Old Standard TT"] {
+                assert!(
+                    text.contains(&format!("plastic fonts install \"{font}\"")),
+                    "reel.retro-explainer {label} must instruct installing {font}"
+                );
+            }
+        }
+        let recreate = find("reel.recreate-reference").unwrap();
+        assert!(recreate.prompt.contains("plastic docs recreate-a-reference"));
+        assert!(recreate.prompt.contains("--against <reference>"));
+        assert!(check_bitrate_flags("reel.recreate-reference prompt", &recreate.prompt) > 0);
+
+        let founder_style = kit_file("reel.founder-story", "STYLE.md");
+        assert!(founder_style.contains("plastic audio loudness"));
+        assert!(founder_style.contains("plastic audio compress"));
+        assert!(!founder_style.contains("audio_effects"));
+        assert!(founder_style.contains("below the words"));
+        assert!(!founder_style.contains("above the words"));
+    }
+
+    #[test]
+    fn reel_templates_use_px_write_on_spacing_and_live_hand_color() {
+        for name in ["templates/paper-note.tsx", "templates/envelope-letter.tsx"] {
+            let src = kit_file("reel.lyric-collage", name);
+            let after = src
+                .split_once("letterSpacing: '")
+                .unwrap_or_else(|| panic!("{name}: missing letterSpacing"))
+                .1;
+            let val = after
+                .split_once('\'')
+                .unwrap_or_else(|| panic!("{name}: unterminated letterSpacing"))
+                .0;
+            let px = val.strip_suffix("px").unwrap_or_else(|| {
+                panic!("{name}: letterSpacing {val:?} must use px for WriteOn")
+            });
+            assert!(
+                px.parse::<f64>().is_ok(),
+                "{name}: letterSpacing {val:?} must be numeric px"
+            );
+        }
+
+        let letter = kit_file("reel.lyric-collage", "templates/envelope-letter.tsx");
+        assert!(letter.contains("color: H.color"));
+        assert!(!letter.contains("C.ink") && !letter.contains("\n  ink:"));
+
+        let card = kit_file("reel.founder-story", "templates/card.tsx");
+        assert!(card.contains("C.words.length === 0"));
+        assert!(!card.contains("above the words"));
+    }
+
+    #[test]
+    fn reel_docs_catalog_and_templates_match_contracts() {
+        let recreate = find("reel.recreate-reference").unwrap();
+        let process = kit_file("reel.recreate-reference", "PROCESS.md");
+        let onion = kit_file("reel.recreate-reference", "templates/onion-skin.tsx");
+        for (label, text) in [("prompt", recreate.prompt.as_str()), ("PROCESS.md", process)] {
+            assert!(
+                text.contains("plastic audio transcribe <project> <reference media> --format words"),
+                "reel.recreate-reference {label} must pass --format words to plastic audio transcribe"
+            );
+        }
+        assert!(onion.contains("mode: 'overlay'"));
+        assert!(onion.contains("plastic look --against <reference>"));
+        assert!(onion.contains(
+            "plastic graphic <project> work/onion-skin.tsx --at 0 --duration <D> --asset ref=<reference media>"
+        ));
+        for (label, text) in [("onion-skin.tsx", onion), ("PROCESS.md", process)] {
+            assert!(
+                !text.contains("--track Guide") && !text.contains("\"Guide\""),
+                "{label} must not assume a pre-existing Guide track"
+            );
+            assert!(
+                !text.contains("difference"),
+                "{label} must not reference unsupported difference blend mode"
+            );
+        }
+
+        let retro = find("reel.retro-explainer").unwrap();
+        let structure: Value =
+            serde_json::from_str(kit_file("reel.retro-explainer", "structure.json")).unwrap();
+        let scene_count = structure["scenes"].as_array().unwrap().len();
+        let beats = retro
+            .prompt
+            .split_once("in 12 sentences: ")
+            .and_then(|(_, rest)| rest.split_once('.'))
+            .map(|(list, _)| list.split(',').map(str::trim).collect::<Vec<_>>())
+            .expect("reel.retro-explainer prompt must list its 12 sentence beats");
+        assert_eq!(beats.len(), scene_count);
+        assert!(beats.contains(&"the title"));
+
+        let lyric_style = kit_file("reel.lyric-collage", "STYLE.md");
+        assert!(
+            lyric_style.contains("Graphic({ time, width, height, assets })"),
+            "reel.lyric-collage STYLE.md must note destructuring assets in Graphic props"
+        );
+
+        let name_card = kit_file("reel.retro-explainer", "templates/name-card.tsx");
+        assert!(
+            name_card.contains("C.portraitFilter !== 'none'"),
+            "name-card.tsx must handle portraitFilter: 'none' cleanly"
+        );
+        assert!(
+            name_card.contains("time < C.exit[1]"),
+            "name-card.tsx must bound exit MotionBlur on the upper end"
+        );
     }
 
     #[test]

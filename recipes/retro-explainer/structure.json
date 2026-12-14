@@ -1,0 +1,99 @@
+{
+  "name": "Retro history explainer",
+  "aspect": "9:16",
+  "frame": [1080, 1920],
+  "fps": 30,
+  "sourceDuration": 40.867,
+  "note": "One scene per voiceover sentence. from/to are fractions of the reel length D; event times are seconds from the scene start in the 40.867 s source. Scale to your voiceover and snap every reveal to its word onset.",
+  "palette": {
+    "danger": "#e3262b",
+    "fix": "#38e84a",
+    "ink": "#2b303b",
+    "chalk": "#e9e6dd",
+    "highlighter": "#f6b71c",
+    "linen": "#9a2020"
+  },
+  "fonts": ["Rammetto One", "Playfair Display", "Courier Prime", "Old Standard TT"],
+  "overlay": { "template": "halftone-overlay.tsx", "track": "top", "from": 0, "to": 1 },
+  "scenes": [
+    { "id": "hook", "from": 0, "to": 0.078, "template": [],
+      "events": [
+        { "at": 0, "to": 0.87, "what": "night building photo tilted +25 deg rolls level" },
+        { "at": 0.7, "to": 1.83, "what": "a vehicle crosses left to right (stock video)" },
+        { "at": 1.7, "to": 2.5, "what": "push-in through a red window with barrel bulge and radial blur" },
+        { "at": 2.0, "what": "bright cool-teal stock video inside" }
+      ] },
+    { "id": "title", "from": 0.078, "to": 0.183, "template": ["iris-wipe.tsx", "kinetic-title.tsx"],
+      "events": [
+        { "at": 0, "to": 0.65, "what": "sky iris from above the top edge, white bloom ring" },
+        { "at": 0.43, "to": 0.93, "what": "portrait card on red twists flat, sheen sweeps" },
+        { "at": 1.3, "to": 3.85, "what": "sliding title, one word per onset, first and last word crimson" }
+      ] },
+    { "id": "name", "from": 0.183, "to": 0.245, "template": ["iris-wipe.tsx", "name-card.tsx"],
+      "events": [
+        { "at": 0, "to": 0.5, "what": "spin iris, both layers counter-clockwise" },
+        { "at": 0.1, "to": 0.98, "what": "camera rolls 18 deg to level" },
+        { "at": 1.08, "to": 1.35, "what": "torn banner unfurls with the name" },
+        { "at": 2.28, "to": 2.52, "what": "counter-clockwise zoom-blur pull-out" }
+      ] },
+    { "id": "problem", "from": 0.245, "to": 0.378, "template": ["chart-desk.tsx"],
+      "events": [
+        { "at": 0, "what": "era heading on tilted graph paper" },
+        { "at": 0.33, "to": 0.57, "what": "old photo drops with vertical blur, taped at 1.43" },
+        { "at": 1.5, "to": 2.1, "what": "chalkboard chart slides in from the right" },
+        { "at": 2.5, "what": "punch-in on the chart origin" },
+        { "at": 2.73, "to": 4.6, "what": "red line draws the rise, camera follows the tip" }
+      ] },
+    { "id": "insight", "from": 0.378, "to": 0.502, "template": [],
+      "events": [
+        { "at": 0, "to": 0.5, "what": "shutter wipe onto a corridor of labelled doors" },
+        { "at": 0.24, "to": 0.8, "what": "the walker steps out of the first door facing front; it closes" },
+        { "at": 0.84, "to": 4.54, "what": "walks left in profile, real stride, floor shadow, doors scroll past" },
+        { "at": 4.4, "to": 5.04, "what": "second door opens; the walker turns away and steps in" },
+        { "at": 4.8, "to": 5.04, "what": "rack focus out" }
+      ] },
+    { "id": "fix", "from": 0.502, "to": 0.563, "template": [],
+      "events": [
+        { "at": 0, "what": "overhead symmetrical basin, full bleed" },
+        { "at": 0.07, "what": "hands come in and rub; camera eases out" }
+      ] },
+    { "id": "result", "from": 0.563, "to": 0.614, "template": ["typewriter-chart.tsx"],
+      "events": [
+        { "at": 0, "to": 0.6, "what": "circle iris in" },
+        { "at": 0.27, "what": "line one types" },
+        { "at": 0.72, "to": 0.92, "what": "rotational whip-snap with motion blur" },
+        { "at": 0.82, "what": "line two types in green, underline grows" }
+      ] },
+    { "id": "pushback", "from": 0.614, "to": 0.664, "template": ["iris-wipe.tsx", "word-reveal-card.tsx"],
+      "events": [
+        { "at": 0, "to": 0.54, "what": "white-glow iris" },
+        { "at": 0.34, "to": 0.89, "what": "clipboard sweeps in with diagonal blur" },
+        { "at": 0.75, "to": 1.32, "what": "title lands word by word" },
+        { "at": 2.05, "to": 2.75, "what": "vertical whip-pan up" }
+      ] },
+    { "id": "proof", "from": 0.664, "to": 0.754, "template": ["newspaper.tsx"],
+      "events": [
+        { "at": 0, "to": 0.75, "what": "whip-pan lands on the newspaper" },
+        { "at": 0.8, "to": 2.25, "what": "highlighter sweeps the headline, one line per phrase" }
+      ] },
+    { "id": "cause", "from": 0.754, "to": 0.795, "template": ["iris-wipe.tsx"],
+      "events": [
+        { "at": 0, "to": 0.5, "what": "feathered eyepiece circle sweeps in from the top right over red cells" },
+        { "at": 1.43, "to": 1.67, "what": "rack focus out" }
+      ] },
+    { "id": "moral", "from": 0.795, "to": 0.869, "template": ["spotlight-words.tsx"],
+      "events": [
+        { "at": 0, "to": 2.5, "what": "one italic word per onset, camera rolls 22 deg to level" },
+        { "at": 0.65, "what": "triangular spotlight darkens the sides" },
+        { "at": 1.33, "what": "open hand rises from the bottom edge" },
+        { "at": 2.8, "to": 2.97, "what": "rack focus out, hard cut" }
+      ] },
+    { "id": "echo", "from": 0.869, "to": 1.0, "template": [],
+      "events": [
+        { "at": 0.33, "to": 1.2, "what": "the hook as three justified lines on linen, word by word" },
+        { "at": 1.8, "to": 2.13, "what": "lower lines slide up and fade (accordion)" },
+        { "at": 2.17, "to": 2.33, "what": "the block whips off the top with blur" }
+      ] }
+  ],
+  "export": { "size": "1080x1920", "fps": 30, "bitrate": 12, "lufs": -14 }
+}

@@ -13,7 +13,7 @@ fn scratch_project(source: String, (width, height): (u32, u32), fps: u32, durati
     let mut media = BTreeMap::new();
     let mut assets = BTreeMap::new();
     for arg in asset_args {
-        let (name, target, offset, looping) = crate::parse_asset_arg(arg)?;
+        let (name, target, asset) = crate::parse_asset_arg(arg)?;
         let file = std::fs::canonicalize(crate::shellexpand_home(target)).with_context(|| format!("--asset {name}: no file {target}"))?;
         let kind = crate::probe_media_kind(&file)?;
         if !matches!(kind, MediaKind::Image { .. } | MediaKind::Video { .. }) {
@@ -21,7 +21,7 @@ fn scratch_project(source: String, (width, height): (u32, u32), fps: u32, durati
         }
         let id = format!("asset-{name}");
         media.insert(id.clone(), Media { name: file.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()), path: file, kind });
-        assets.insert(name, plastic_core::model::AssetRef::new(id, offset, looping));
+        assets.insert(name, asset.with_media(id));
     }
     media.insert("graphic".to_string(), Media { name: "graphic".into(), path: PathBuf::new(), kind: MediaKind::Code { source, width, height, assets } });
     let item = Item { id: "graphic".into(), name: "graphic".into(), start: plastic_core::time::Time::ZERO, end: crate::secs_to_time(duration), content: Content::Code { media: "graphic".into(), src_in: plastic_core::time::Time::ZERO, look: Look::default() }, hidden: false, z_index: 0.0, unsupported: Default::default() };
@@ -77,7 +77,9 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
     let total = crate::secs_to_time(duration).frame_ceil(fps).max(1);
     let mut blank_project = p.clone();
     blank_project.tracks.clear();
-    let blank = Frames::new(std::sync::Arc::new(blank_project), &dir.0, size.0, size.1)?.render(0)?.to_vec();
+    let mut blank = Frames::new(std::sync::Arc::new(blank_project), &dir.0, size.0, size.1)?;
+    blank.straight_alpha(true);
+    let blank = blank.render(0)?.to_vec();
 
     // Pack the sparse source samples into one batch to keep a warm renderer.
     // Each one-frame item still reads the graphic at its original source time.
@@ -99,6 +101,8 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
         item
     }).collect();
     let mut renderer = Frames::new(std::sync::Arc::new(p), &dir.0, size.0, size.1)?;
+    // Keep the graphic's own alpha: flattened onto black, a dark overlay looks like it drew nothing.
+    renderer.straight_alpha(true);
     prerender_code(&mut renderer, 0..count, &crate::repo_root(), 1, &cancel)
         .context("render graphic check samples")?;
     let (mut report, mut tiles, mut labels) = (Vec::new(), Vec::new(), Vec::new());
@@ -118,14 +122,69 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
             }
         }
         let path = frames_dir.join(name);
-        crate::write_png(&path, size.0, size.1, &rgba)?;
+        // Saved frames stay flattened over opaque black, as before; only the sheet shows a checkerboard.
+        crate::write_png(&path, size.0, size.1, &flatten(&rgba, size.0, |_, _| 0))?;
         report.push(json!({ "at": at, "painted": rgba != blank, "frame": path }));
-        tiles.push(path);
-        labels.push(format!("{at:.2}s"));
+        if let Some((tile, label)) = sheet_tile(sheet, &dir.0, i, at, size, &rgba)? {
+            tiles.push(tile);
+            labels.push(label);
+        }
     }
     if let Some(sheet) = sheet {
         crate::inspect::contact_sheet(&tiles, &labels, 3, 480, sheet)?;
     }
     let painted = report.iter().filter(|r| r["painted"] == true).count();
     Ok(json!({ "ok": painted > 0, "file": file, "findings": findings, "frames": report, "painted": painted, "sheet": sheet }))
+}
+
+/// Straight-alpha RGBA composited over a 32 px light/mid grey checkerboard, opaque.
+fn over_checkerboard(rgba: &[u8], width: u32) -> Vec<u8> {
+    flatten(rgba, width, |x, y| if (x / 32 + y / 32) % 2 == 0 { 204 } else { 153 })
+}
+
+/// Straight-alpha RGBA composited over an opaque grey level picked per pixel by `back(x, y)`.
+fn flatten(rgba: &[u8], width: u32, back: impl Fn(usize, usize) -> u32) -> Vec<u8> {
+    let width = width.max(1) as usize;
+    rgba.as_chunks::<4>().0.iter().enumerate().flat_map(|(i, p)| {
+        let back = back(i % width, i / width);
+        let a = u32::from(p[3]);
+        let mix = |c: u8| ((u32::from(c) * a + back * (255 - a) + 127) / 255) as u8;
+        [mix(p[0]), mix(p[1]), mix(p[2]), 255]
+    }).collect()
+}
+
+fn sheet_tile(sheet: Option<&Path>, dir: &Path, index: usize, at: f64, size: (u32, u32), rgba: &[u8]) -> Result<Option<(PathBuf, String)>> {
+    if sheet.is_none() {
+        return Ok(None);
+    }
+    // The sheet shows transparent areas as a grey checkerboard.
+    let tile = dir.join(format!("tile-{index}.png"));
+    crate::write_png(&tile, size.0, size.1, &over_checkerboard(rgba, size.0))?;
+    Ok(Some((tile, format!("{at:.2}s"))))
+}
+
+#[cfg(test)]
+#[test]
+fn transparent_pixels_show_the_checkerboard_and_opaque_ones_stay() {
+    // Two pixels: clear, and half-transparent black; then one opaque red pixel on the next row.
+    let rgba = [0, 0, 0, 0, 0, 0, 0, 128, 255, 0, 0, 255, 0, 0, 0, 0];
+    let out = over_checkerboard(&rgba, 2);
+    assert_eq!(&out[..4], &[204, 204, 204, 255]);
+    assert_eq!(&out[4..8], &[102, 102, 102, 255], "a dark overlay stays visible over the light squares");
+    assert_eq!(&out[8..12], &[255, 0, 0, 255]);
+}
+
+#[cfg(test)]
+#[test]
+fn sheet_tile_skips_compositing_and_writing_when_no_sheet_requested() {
+    let dir = crate::TempDir::new().unwrap();
+    let rgba = [0u8; 4 * 4 * 4];
+    assert!(sheet_tile(None, &dir.0, 0, 0.5, (4, 4), &rgba).unwrap().is_none());
+    assert!(!dir.0.join("tile-0.png").exists());
+
+    let sheet = dir.0.join("sheet.png");
+    let (tile, label) = sheet_tile(Some(sheet.as_path()), &dir.0, 0, 0.5, (4, 4), &rgba).unwrap().unwrap();
+    assert_eq!(tile, dir.0.join("tile-0.png"));
+    assert_eq!(label, "0.50s");
+    assert!(tile.is_file());
 }
