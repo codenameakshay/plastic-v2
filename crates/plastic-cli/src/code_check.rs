@@ -69,7 +69,9 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
     let total = crate::secs_to_time(duration).frame_ceil(FPS).max(1);
     let mut blank_project = p.clone();
     blank_project.tracks.clear();
-    let blank = Frames::new(std::sync::Arc::new(blank_project), &dir.0, size.0, size.1)?.render(0)?.to_vec();
+    let mut blank = Frames::new(std::sync::Arc::new(blank_project), &dir.0, size.0, size.1)?;
+    blank.straight_alpha(true);
+    let blank = blank.render(0)?.to_vec();
 
     // Pack the sparse source samples into one batch to keep a warm renderer.
     // Each one-frame item still reads the graphic at its original source time.
@@ -87,6 +89,8 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
         item
     }).collect();
     let mut renderer = Frames::new(std::sync::Arc::new(p), &dir.0, size.0, size.1)?;
+    // Keep the graphic's own alpha: flattened onto black, a dark overlay looks like it drew nothing.
+    renderer.straight_alpha(true);
     prerender_code(&mut renderer, 0..count, &crate::repo_root(), 1, &cancel)
         .context("render graphic check samples")?;
     let (mut report, mut tiles, mut labels) = (Vec::new(), Vec::new(), Vec::new());
@@ -96,7 +100,10 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
         let path = frames_dir.join(format!("frame-{at:.3}.png"));
         crate::write_png(&path, size.0, size.1, &rgba)?;
         report.push(json!({ "at": at, "painted": rgba != blank, "frame": path }));
-        tiles.push(path);
+        // The sheet shows transparent areas as a grey checkerboard.
+        let tile = dir.0.join(format!("tile-{i}.png"));
+        crate::write_png(&tile, size.0, size.1, &over_checkerboard(&rgba, size.0))?;
+        tiles.push(tile);
         labels.push(format!("{at:.2}s"));
     }
     if let Some(sheet) = sheet {
@@ -104,4 +111,27 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
     }
     let painted = report.iter().filter(|r| r["painted"] == true).count();
     Ok(json!({ "ok": painted > 0, "file": file, "findings": findings, "frames": report, "painted": painted, "sheet": sheet }))
+}
+
+/// Straight-alpha RGBA composited over a 32 px light/mid grey checkerboard, opaque.
+fn over_checkerboard(rgba: &[u8], width: u32) -> Vec<u8> {
+    let width = width.max(1) as usize;
+    rgba.chunks_exact(4).enumerate().flat_map(|(i, p)| {
+        let (x, y) = (i % width, i / width);
+        let back = if (x / 32 + y / 32) % 2 == 0 { 204u32 } else { 153 };
+        let a = u32::from(p[3]);
+        let mix = |c: u8| ((u32::from(c) * a + back * (255 - a) + 127) / 255) as u8;
+        [mix(p[0]), mix(p[1]), mix(p[2]), 255]
+    }).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn transparent_pixels_show_the_checkerboard_and_opaque_ones_stay() {
+    // Two pixels: clear, and half-transparent black; then one opaque red pixel on the next row.
+    let rgba = [0, 0, 0, 0, 0, 0, 0, 128, 255, 0, 0, 255, 0, 0, 0, 0];
+    let out = over_checkerboard(&rgba, 2);
+    assert_eq!(&out[..4], &[204, 204, 204, 255]);
+    assert_eq!(&out[4..8], &[102, 102, 102, 255], "a dark overlay stays visible over the light squares");
+    assert_eq!(&out[8..12], &[255, 0, 0, 255]);
 }
