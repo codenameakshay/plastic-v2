@@ -590,6 +590,151 @@ mod tests {
         }
     }
 
+    fn kit_file(id: &str, name: &str) -> &'static str {
+        kit(id)
+            .iter()
+            .find_map(|(k, v)| (*k == name).then_some(*v))
+            .unwrap_or_else(|| panic!("missing {name} in {id}"))
+    }
+
+    fn check_bitrate_flags(source: &str, text: &str) -> usize {
+        let mut count = 0;
+        let mut rest = text;
+        while let Some((_, after)) = rest.split_once("--bitrate") {
+            let token = after
+                .trim_start_matches(|c: char| c.is_whitespace() || c == '=')
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches([',', '.', ';', ')', '`', '"', '\'']);
+            let mbps: u32 = token.parse().unwrap_or_else(|_| {
+                panic!("{source}: --bitrate value {token:?} must be integer Mbps")
+            });
+            assert!(
+                (1..=1000).contains(&mbps),
+                "{source}: --bitrate {mbps} must be in 1..=1000"
+            );
+            count += 1;
+            rest = after;
+        }
+        count
+    }
+
+    fn check_structure_bitrates(source: &str, value: &Value) -> usize {
+        match value {
+            Value::Object(map) => map
+                .iter()
+                .map(|(k, v)| {
+                    if k == "bitrate" {
+                        let mbps = v.as_u64().unwrap_or_else(|| {
+                            panic!("{source}: bitrate {v} must be an integer in 1..=1000")
+                        });
+                        assert!(
+                            (1..=1000).contains(&mbps),
+                            "{source}: bitrate {mbps} must be in 1..=1000"
+                        );
+                        1
+                    } else {
+                        check_structure_bitrates(source, v)
+                    }
+                })
+                .sum(),
+            Value::Array(items) => items
+                .iter()
+                .map(|v| check_structure_bitrates(source, v))
+                .sum(),
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn recipe_cli_flags_and_commands_are_valid() {
+        for recipe in catalog() {
+            check_bitrate_flags(&format!("{} prompt", recipe.id), &recipe.prompt);
+            assert!(
+                !recipe.prompt.contains("plastic measure-loudness"),
+                "{} prompt references nonexistent plastic measure-loudness",
+                recipe.id
+            );
+            for &(name, content) in kit(&recipe.id) {
+                if name.ends_with(".md") {
+                    check_bitrate_flags(&format!("{} {name}", recipe.id), content);
+                    assert!(
+                        !content.contains("plastic measure-loudness"),
+                        "{} {name} references nonexistent plastic measure-loudness",
+                        recipe.id
+                    );
+                } else if name == "structure.json" {
+                    let parsed: Value = serde_json::from_str(content).unwrap();
+                    check_structure_bitrates(&format!("{} {name}", recipe.id), &parsed);
+                }
+            }
+        }
+
+        for id in ["reel.lyric-collage", "reel.founder-story"] {
+            let recipe = find(id).unwrap();
+            assert!(check_bitrate_flags(&format!("{id} prompt"), &recipe.prompt) > 0);
+            assert!(check_bitrate_flags(&format!("{id} STYLE.md"), kit_file(id, "STYLE.md")) > 0);
+            let structure: Value = serde_json::from_str(kit_file(id, "structure.json")).unwrap();
+            assert!(check_structure_bitrates(&format!("{id} structure.json"), &structure) > 0);
+        }
+
+        let lyric_recipe = find("reel.lyric-collage").unwrap();
+        let lyric_style = kit_file("reel.lyric-collage", "STYLE.md");
+        for (label, text) in [
+            ("prompt", lyric_recipe.prompt.as_str()),
+            ("STYLE.md", lyric_style),
+        ] {
+            assert!(
+                text.contains("plastic code check <file> --width 1080 --height 1080 --sheet <png>"),
+                "reel.lyric-collage {label} must pass --width 1080 --height 1080 to plastic code check"
+            );
+            for font in ["Poppins", "Playfair Display", "Cedarville Cursive"] {
+                assert!(
+                    text.contains(&format!("plastic fonts install \"{font}\"")),
+                    "reel.lyric-collage {label} must instruct installing {font}"
+                );
+            }
+        }
+
+        let founder_style = kit_file("reel.founder-story", "STYLE.md");
+        assert!(founder_style.contains("plastic audio loudness"));
+        assert!(founder_style.contains("plastic audio compress"));
+        assert!(!founder_style.contains("audio_effects"));
+        assert!(founder_style.contains("below the words"));
+        assert!(!founder_style.contains("above the words"));
+    }
+
+    #[test]
+    fn reel_templates_use_px_write_on_spacing_and_live_hand_color() {
+        for name in ["templates/paper-note.tsx", "templates/envelope-letter.tsx"] {
+            let src = kit_file("reel.lyric-collage", name);
+            let after = src
+                .split_once("letterSpacing: '")
+                .unwrap_or_else(|| panic!("{name}: missing letterSpacing"))
+                .1;
+            let val = after
+                .split_once('\'')
+                .unwrap_or_else(|| panic!("{name}: unterminated letterSpacing"))
+                .0;
+            let px = val.strip_suffix("px").unwrap_or_else(|| {
+                panic!("{name}: letterSpacing {val:?} must use px for WriteOn")
+            });
+            assert!(
+                px.parse::<f64>().is_ok(),
+                "{name}: letterSpacing {val:?} must be numeric px"
+            );
+        }
+
+        let letter = kit_file("reel.lyric-collage", "templates/envelope-letter.tsx");
+        assert!(letter.contains("color: H.color"));
+        assert!(!letter.contains("C.ink") && !letter.contains("\n  ink:"));
+
+        let card = kit_file("reel.founder-story", "templates/card.tsx");
+        assert!(card.contains("C.words.length === 0"));
+        assert!(!card.contains("above the words"));
+    }
+
     #[test]
     fn oversized_inputs_do_not_install_an_unusable_recipe() {
         let root = crate::TempDir::new().unwrap();

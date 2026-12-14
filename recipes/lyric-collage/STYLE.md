@@ -57,11 +57,13 @@ If the song has a drum hit on the drop, put the person drop on it.
 
 ## Export
 
-1080x1080, 30 fps, H.264, `--bitrate 8M`. Frame count = round(D x 30).
+1080x1080, 30 fps, H.264, `--bitrate 8`. Frame count = round(D x 30).
 
 ## Templates
 
-Each template is a self-contained `.tsx` graphic. Copy it into the project, edit the `CONFIG` object at the top of the function (never the layout code), add it as a code item with `plastic graphic` or `apply_timeline`, and run `plastic code check <file> --sheet <png>` on every edit.
+Install the Google Fonts first (`plastic fonts install "Poppins"`, `plastic fonts install "Playfair Display"`, `plastic fonts install "Cedarville Cursive"`) before rendering so Chromium loads them instead of falling back to system fonts.
+
+Each template is a self-contained `.tsx` graphic. Copy it into the project, edit the `CONFIG` object at the top of the function (never the layout code), add it as a code item with `plastic graphic` or `apply_timeline`, and run `plastic code check <file> --width 1080 --height 1080 --sheet <png>` on every edit.
 `assets` for `collage.tsx` is a `{ name: mediaId }` map on the code item.
 
 | File | Use |

@@ -19,5 +19,5 @@
     { "id": "ask", "from": 0.66, "to": 0.78, "cards": 1, "note": "the ask, Hinglish" },
     { "id": "cta", "from": 0.78, "to": 1.0, "cards": 1, "note": "date or link; one long selfie shot; last shot may be a card" }
   ],
-  "export": { "size": "1080x1920", "fps": 30, "bitrate": "8M", "lufs": -14 }
+  "export": { "size": "1080x1920", "fps": 30, "bitrate": 8, "lufs": -14 }
 }

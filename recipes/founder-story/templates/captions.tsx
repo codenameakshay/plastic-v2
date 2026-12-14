@@ -22,6 +22,7 @@ const CONFIG = {
     { text: 'viral', start: 1.2, end: 1.8, tier: 'l' },
     { text: '10,000', start: 1.8, end: 2.6, tier: 'h' },
     { text: 'on the waitlist', start: 2.6, end: 3.4, tier: 's' },
+    { text: 'and counting', start: 3.4, end: 5.0, tier: 'm' },
   ],
 };
 

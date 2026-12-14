@@ -92,6 +92,27 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
             let after_drop = frame(&rendered.path, "0.75")?;
             assert!(mean_difference(&pixels, &after_drop) > 20., "match cut must change the shot at the drop");
         }
+        if recipe.id == "reel.lyric-collage" {
+            let active = frame(&rendered.path, "1.50")?;
+            assert!(
+                mean_difference(&pixels, &active) > 0.5,
+                "reel.lyric-collage must paint lyrics over the background by 1.50 s"
+            );
+        }
+        if recipe.id == "reel.founder-story" {
+            let hero_sample = frame(&sample, "2.0")?;
+            let hero = frame(&rendered.path, "2.0")?;
+            assert!(
+                mean_difference(&hero_sample, &hero) > 3.0,
+                "reel.founder-story must paint captions over the sample at 2.0 s"
+            );
+            let late_sample = frame(&sample, "4.0")?;
+            let late = frame(&rendered.path, "4.0")?;
+            assert!(
+                mean_difference(&late_sample, &late) > 1.5,
+                "reel.founder-story must keep captions visible through the 5 s preview"
+            );
+        }
         results.insert(recipe.id.as_str(), pixels);
     }
     Ok(results)

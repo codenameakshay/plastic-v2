@@ -8,7 +8,7 @@ import { MotionBlur } from 'plastic/motion';
 export default function Graphic({ time, width, height, assets }) {
 const CONFIG = {
   // Camera keyframes on the whole collage. s scale, x/y pan px, r rotation degrees.
-  // ease: 'd' in-out (default), 'o' ease-out, 'i' ease-in, 'l' linear. The ease applies to the segment ending here.
+  // ease: 'd' cubic in-out (default), 'q' quad in-out, 'o' ease-out, 'i' ease-in, 'l' linear. The ease applies to the segment ending here.
   camera: [
     { t: 0, s: 1.05, x: 10, y: 0, r: 0 },
     { t: 0.62, s: 1, x: 0, y: 0, r: 0, ease: 'o' },
@@ -43,11 +43,13 @@ const oy = (height - 1080 * k) / 2;
 
 const cam = (T) => {
   const K = C.camera;
+  if (!K.length) return { s: 1, x: 0, y: 0, r: 0 };
   if (T <= K[0].t) return K[0];
   for (let i = 0; i < K.length - 1; i++) {
     const a = K[i], b = K[i + 1];
     if (T <= b.t) {
-      const f = (EZ[b.ease || 'd'])((T - a.t) / (b.t - a.t));
+      if (b.t <= a.t) return b;
+      const f = (EZ[b.ease || 'd'] || EZ.d)(clamp((T - a.t) / (b.t - a.t), 0, 1));
       const m = (key) => a[key] + (b[key] - a[key]) * f;
       return { s: m('s'), x: m('x'), y: m('y'), r: m('r') };
     }
@@ -59,7 +61,7 @@ const star = (R) => Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 
 const scene = (T) => {
   const c = cam(T);
   return (
-    <div style={{ position: 'absolute', left: ox, top: oy, width: 1080, height: 1080, transformOrigin: '0 0', transform: `scale(${k})` }}>
+    <div style={{ position: 'absolute', left: ox, top: oy, width: 1080, height: 1080, overflow: 'hidden', transformOrigin: '0 0', transform: `scale(${k})` }}>
       <div style={{ position: 'absolute', left: 0, top: 0, width: 1080, height: 1080, transformOrigin: '540px 540px',
         transform: `translate(${c.x}px,${c.y}px) rotate(${c.r}deg) scale(${c.s})` }}>
         {C.stars.map((s, i) => {
@@ -89,7 +91,7 @@ const scene = (T) => {
   );
 };
 const win = C.blur.find((b) => time >= b[0] && time <= b[1]);
-const fade = C.fadeOut ? 1 - clamp((time - C.fadeOut[0]) / (C.fadeOut[1] - C.fadeOut[0]), 0, 1) : 1;
+const fade = C.fadeOut ? (C.fadeOut[1] > C.fadeOut[0] ? 1 - clamp((time - C.fadeOut[0]) / (C.fadeOut[1] - C.fadeOut[0]), 0, 1) : (time >= C.fadeOut[0] ? 0 : 1)) : 1;
 return (
   <div style={{ position: 'absolute', left: 0, top: 0, width, height, overflow: 'hidden', opacity: fade }}>
     {win ? <MotionBlur time={time} render={scene} samples={win[2]} /> : scene(time)}

@@ -41,5 +41,5 @@
         { "at": 14.13, "to": 14.45, "what": "words streak outward with blur" }
       ] }
   ],
-  "export": { "size": "1080x1080", "fps": 30, "bitrate": "8M", "codec": "h264" }
+  "export": { "size": "1080x1080", "fps": 30, "bitrate": 8, "codec": "h264" }
 }

@@ -10,7 +10,7 @@ built phrase by phrase, a quiet music bed. Fast, deadpan, personal.
 |---|---|
 | Frame | 1080x1920, 30 fps. Design units = px of a 1080-wide frame. |
 | Length | 20-30 s. Set by the script: about 3.4-3.6 spoken words per second. |
-| Export | `--bitrate 8M`, about -14 LUFS, stereo. |
+| Export | `--bitrate 8`, about -14 LUFS, stereo. |
 
 ## Pictures
 
@@ -37,7 +37,7 @@ built phrase by phrase, a quiet music bed. Fast, deadpan, personal.
 - Full-frame yellow `#F9FC8E` (r3: `#FEFDA7`) with olive text `#646800` (r3: `#747400`), Helvetica Neue Bold, tracking -0.04em.
 - Words 130-230 px (r1/r2); 350-400 px (r3). One word under the other, landing hard.
 - Used for the hook number, the turn ("messed it all up"), the big stake ("₹0"), the date ("2 days"), the ask ("fix my mistakes").
-- Hold every card word at least 0.25 s. A small portrait inset (about 25% of the width, no border, no shadow) may sit above the words for a screenshot or product.
+- Hold every card word at least 0.25 s. A small portrait inset (about 25% of the width, no border, no shadow) may sit below the words for a screenshot or product.
 - Place cards on their own track above the footage. A card is a whole shot: it takes the place of a cut.
 
 ## Voice and music
@@ -45,7 +45,7 @@ built phrase by phrase, a quiet music bed. Fast, deadpan, personal.
 - Voice: `plastic voice --engine elevenlabs`. A young Indian-English male, deadpan and fast. Build it **phrase by phrase** (one call per phrase) so key words land on the beats, and place each take on the narration track. ElevenLabs word timings drive captions and cuts. Write brand names phonetically for TTS ("Ark hair clay"); captions keep the written form. Each take is levelled to about -20 LUFS on placement.
 - Transcribe the result to check every word.
 - Music: a real upbeat instrumental bed: `plastic stock "<mood> instrumental" --audio --category music`. Volume so it sits **18-22 dB under the voice** (about volume 20 against a voice at 100-150%). Drop it for dramatic pauses, run it to the last frame, 0.3 s fade-out. Add a very quiet room tone on a third track so pauses are not dead silent.
-- Check `plastic measure-loudness`: about -14 LUFS, LRA 2-4. Use the compressor and a limiter in `audio_effects` if needed.
+- Check `plastic audio loudness <project>` (MCP `measure_loudness`): about -14 LUFS, LRA 2-4. Use `plastic audio compress` (MCP `compress_audio`) on speech and `--target-lufs -14 --limiter-ceiling-dbtp -1` on export if needed.
 
 ## Beat structure (fractions of the reel length D)
 

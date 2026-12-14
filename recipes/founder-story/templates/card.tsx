@@ -1,6 +1,6 @@
 // size: 1080x1920
 // Founder story reel: a full-frame yellow card with olive words for a number or a punch word. Words land hard (no easing)
-// one under the other. An optional inset picture (screenshot, product, a phone call) sits above the words, no border, no shadow.
+// one under the other. An optional inset picture (screenshot, product, a phone call) sits below the words, no border, no shadow.
 // Edit CONFIG. Times are seconds from the start of THIS clip (the card's own length). One card per punch moment.
 // Hold every word at least 0.25 s. Use one card clip per punch.
 export default function Graphic({ time, width, height, assets }) {
@@ -35,7 +35,7 @@ return (
         <div key={i} style={{ fontSize: w.size * k, lineHeight: 0.95, marginTop: i ? C.gap * k : 0, visibility: time >= w.at ? 'visible' : 'hidden' }}>{w.text}</div>
       ))}
     </div>
-    {C.inset && shown.length > 0 ? (
+    {C.inset && (C.words.length === 0 || shown.length > 0) ? (
       <div style={{ position: 'absolute', left: (width - C.inset.w * k) / 2, top: C.inset.y * height, transform: 'translateY(-50%)', width: C.inset.w * k, aspectRatio: '9 / 16', background: a ? undefined : '#d9d38a' }}>
         {a ? <img src={a.url} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /> : null}
       </div>
