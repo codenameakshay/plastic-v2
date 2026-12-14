@@ -5,7 +5,7 @@ use plastic_core::model::{Content, Item, Look, Media, MediaKind, Project, Track,
 use plastic_core::time::Time;
 use plastic_render::export::{Frames, prerender_code};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// A one-graphic project in memory; each `--asset name=file` becomes project media the graphic reads as `assets.<name>`.
@@ -43,6 +43,7 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
     if !duration.is_finite() || duration <= 0.0 {
         bail!("--duration must be a positive number of seconds");
     }
+    crate::checked_seconds(duration)?;
     if samples.is_some_and(|(frames, at, _, _)| at.is_empty() && frames < 6) {
         bail!("--frames must be at least 6");
     }
@@ -52,8 +53,8 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
     if size.0 == 0 || size.1 == 0 {
         bail!("--width and --height must be positive");
     }
-    if fps == 0 {
-        bail!("--fps must be positive");
+    if fps == 0 || plastic_core::time::FLICKS_PER_SEC % i64::from(fps) != 0 {
+        bail!("--fps must be positive and divide flicks per second (e.g. 24, 25, 30, 50, 60)");
     }
     let source = crate::read_source_arg(file)?;
     let findings = plastic_media::code::lint_source_findings(&crate::repo_root(), &source)
@@ -101,10 +102,22 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
     prerender_code(&mut renderer, 0..count, &crate::repo_root(), 1, &cancel)
         .context("render graphic check samples")?;
     let (mut report, mut tiles, mut labels) = (Vec::new(), Vec::new(), Vec::new());
+    let mut names = HashSet::new();
     for (i, k) in samples.into_iter().enumerate() {
         let at = k as f64 / f64::from(fps);
         let rgba = renderer.render(i as u64).with_context(|| format!("graphic fails at {at:.2}s"))?.to_vec();
-        let path = frames_dir.join(format!("frame-{at:.3}.png"));
+        let mut name = format!("frame-{at:.3}.png");
+        if !names.insert(name.clone()) {
+            let mut ordinal = i;
+            loop {
+                name = format!("frame-{at:.3}-{ordinal}.png");
+                if names.insert(name.clone()) {
+                    break;
+                }
+                ordinal += 1;
+            }
+        }
+        let path = frames_dir.join(name);
         crate::write_png(&path, size.0, size.1, &rgba)?;
         report.push(json!({ "at": at, "painted": rgba != blank, "frame": path }));
         tiles.push(path);

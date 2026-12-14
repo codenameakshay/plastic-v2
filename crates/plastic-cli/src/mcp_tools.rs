@@ -665,6 +665,10 @@ fn markdown(text: &str) -> Vec<Value> {
     vec![json!({ "type": "text", "text": text })]
 }
 pub(crate) fn image(file: &Path) -> Result<Value> {
+    image_within(file, mcp::IMAGE_BUDGET)
+}
+
+pub(crate) fn image_within(file: &Path, budget: usize) -> Result<Value> {
     use std::io::Read;
     let mut input = std::fs::File::open(file)
         .with_context(|| format!("open image {}", file.display()))?;
@@ -677,8 +681,8 @@ pub(crate) fn image(file: &Path) -> Result<Value> {
     } else {
         anyhow::bail!("{} is not a PNG or JPEG", file.display());
     };
-    let bytes = if input.metadata()?.len() > mcp::IMAGE_BUDGET as u64 {
-        resize_mcp_image(file, mime == "image/png")?
+    let bytes = if input.metadata()?.len() > budget as u64 {
+        resize_mcp_image(file, mime == "image/png", budget)?
     } else {
         let mut bytes = header.to_vec();
         input.read_to_end(&mut bytes)?;
@@ -687,8 +691,9 @@ pub(crate) fn image(file: &Path) -> Result<Value> {
     Ok(json!({ "type": "image", "mimeType": mime, "data": mcp::base64(&bytes) }))
 }
 
-fn resize_mcp_image(file: &Path, png: bool) -> Result<Vec<u8>> {
+fn resize_mcp_image(file: &Path, png: bool, budget: usize) -> Result<Vec<u8>> {
     use std::ffi::OsStr;
+    ensure!(budget > 0, "MCP image is too large for the response budget");
     let temp = TempDir::new()?;
     let output = temp.0.join(if png { "image.png" } else { "image.jpg" });
     let codec = if png { "png" } else { "mjpeg" };
@@ -712,7 +717,7 @@ fn resize_mcp_image(file: &Path, png: bool) -> Result<Vec<u8>> {
         crate::media_tools::ffmpeg(args).context("resize image for MCP reply")?;
         let bytes = std::fs::read(&output)?;
         ensure!(!bytes.is_empty(), "MCP image is empty after resize");
-        if bytes.len() <= mcp::IMAGE_BUDGET {
+        if bytes.len() <= budget {
             return Ok(bytes);
         }
         ensure!(percent > 1, "MCP image is too large for the response budget");

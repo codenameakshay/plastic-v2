@@ -45,6 +45,14 @@ fn a_gap_ok_marker_downgrades_the_gap_to_info_and_repair_leaves_it() {
     p.save(&f.project).unwrap();
     assert_eq!(gap_findings(&f.json(&["verify", "$project"]))[0]["severity"], "warning");
 
+    // Prefix lookalikes at the gap do not excuse it either.
+    for name in ["gap-ok?", "gap-ok-not", "gap-okay"] {
+        p.markers = vec![Marker { id: "m1".into(), at: Time::from_millis(995), name: name.into() }];
+        p.save(&f.project).unwrap();
+        let report = f.json(&["verify", "$project"]);
+        assert_eq!(gap_findings(&report)[0]["severity"], "warning", "marker {name:?} must not downgrade gap warning: {report}");
+    }
+
     p.markers = vec![Marker { id: "m1".into(), at: Time::from_millis(995), name: "gap-ok: strobe frame".into() }];
     p.save(&f.project).unwrap();
     let marked = f.json(&["verify", "$project", "--fix-joins"]);

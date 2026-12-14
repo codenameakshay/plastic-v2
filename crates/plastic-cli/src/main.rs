@@ -1517,7 +1517,9 @@ fn place_sound(project: &Path, stem: &str, samples: &[f32], at: f64, volume: u32
 fn parse_range(s: &str) -> Result<(f64, f64), String> {
     let (a, b) = s.split_once(',').ok_or("expected FROM,TO seconds")?;
     let (a, b): (f64, f64) = (a.trim().parse().map_err(|e| format!("{e}"))?, b.trim().parse().map_err(|e| format!("{e}"))?);
-    if a.is_finite() && b.is_finite() && 0.0 <= a && a < b { Ok((a, b)) } else { Err("range needs 0 <= FROM < TO".into()) }
+    checked_seconds(a).map_err(|e| format!("{e:#}"))?;
+    checked_seconds(b).map_err(|e| format!("{e:#}"))?;
+    if a < b { Ok((a, b)) } else { Err("range needs 0 <= FROM < TO".into()) }
 }
 
 fn cutout_cmd(project: &Path, item_id: &str, invert: bool, track: Option<String>, in_place: bool) -> Result<serde_json::Value> {
@@ -1587,12 +1589,15 @@ fn make_cutout(p: &mut Project, project: &Path, item_id: &str, range: Option<(Ti
     };
     match &place {
         CutoutPlace::Track(t) => {
-            let ti = p.tracks.iter().position(|x| &x.id == t).with_context(|| format!("no track {t}"))?;
-            if let Some(other) = p.tracks[ti].items.iter().find(|o| o.start < copy.end && copy.start < o.end) {
+            let dest = p.tracks.iter().position(|x| &x.id == t).with_context(|| format!("no track {t}"))?;
+            ensure!(!p.tracks[dest].locked, "track {} is locked", p.tracks[dest].name);
+            ensure!(p.tracks[dest].kind.accepts(&copy.content), "track {t} cannot hold this item");
+            if let Some(other) = p.tracks[dest].items.iter().find(|o| o.start < copy.end && copy.start < o.end) {
                 bail!("the cutout of {item_id} ({}..{}) would overlap {} on track {t} ({}..{})", copy.start.secs(), copy.end.secs(), other.id, other.start.secs(), other.end.secs());
             }
         }
         CutoutPlace::InPlace => {
+            ensure!(!p.tracks[ti].locked, "track {} is locked", p.tracks[ti].name);
             let Content::Video { look, .. } = &p.tracks[ti].items[ii].content else { unreachable!() };
             ensure!(look.matte.is_none(), "{item_id} already has a matte");
         }
@@ -1713,13 +1718,26 @@ fn restrict_to_ranges(p: &Project, jobs: Vec<(&str, Time, Time)>, ranges: &[(f64
     if ranges.is_empty() {
         return jobs.into_iter().map(|(c, a, b)| (c.to_owned(), a, b)).collect();
     }
+    let mut spans: Vec<(Time, Time)> = ranges.iter()
+        .map(|&(r0, r1)| (secs_to_time(r0), secs_to_time(r1)))
+        .filter(|(r0, r1)| r0 < r1)
+        .collect();
+    spans.sort_unstable();
+    let mut merged: Vec<(Time, Time)> = Vec::with_capacity(spans.len());
+    for (r0, r1) in spans {
+        if let Some(cur) = merged.last_mut().filter(|cur| r0 <= cur.1) {
+            cur.1 = cur.1.max(r1);
+        } else {
+            merged.push((r0, r1));
+        }
+    }
     let mut out = Vec::new();
     for (clip, a, b) in jobs {
         let Some((ti, ii)) = plastic_core::ops::find(p, clip) else { continue };
         let item = &p.tracks[ti].items[ii];
         let plastic_core::model::Content::Video { src_in, speed, .. } = &item.content else { continue };
-        for &(r0, r1) in ranges {
-            let (w0, w1) = (item.start.max(secs_to_time(r0)), item.end.min(secs_to_time(r1)));
+        for &(r0, r1) in &merged {
+            let (w0, w1) = (item.start.max(r0), item.end.min(r1));
             if w0 >= w1 { continue; }
             let (lo, hi) = plastic_core::motion::source_span(*speed, *src_in, item.start, item.end, (w0, w1));
             let (lo, hi) = (lo.max(a), hi.min(b));
@@ -2859,7 +2877,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             };
             let root = repo_root();
             let mut names = std::collections::HashSet::new();
-            for (ordinal, (&t, k)) in at.iter().zip(indices).enumerate() {
+            for (ordinal, (&t, &k)) in at.iter().zip(&indices).enumerate() {
                 let mut name = format!("frame-{t:.3}.{format}");
                 if !names.insert(name.clone()) {
                     name = format!("frame-{t:.3}-{ordinal}.{format}");
@@ -2887,7 +2905,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                         }
                     }
                     tiles.push(bpath);
-                    labels.push(format!("{t:.2}s before"));
+                    labels.push(format!("{snapped:.2}s before"));
                 }
                 if stats {
                     let (m, d) = measure(&rgba);
@@ -2915,7 +2933,10 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             }
             if let Some(sheet) = &sheet {
                 match &against {
-                    Some(against) => visual::against_sheet(&tiles, &against_tiles, &at, against.offset(), p.canvas, sheet)?,
+                    Some(against) => {
+                        let snapped_at: Vec<f64> = indices.iter().map(|&k| Time::of_frame(k, p.canvas.fps).secs()).collect();
+                        visual::against_sheet(&tiles, &against_tiles, &snapped_at, against.offset(), p.canvas, sheet)?;
+                    }
                     None => inspect::contact_sheet(&tiles, &labels, if compare { 2 } else { 4 }, 480, sheet)?,
                 }
             }

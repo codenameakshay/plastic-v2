@@ -145,6 +145,36 @@ fn code_check_gives_the_graphic_an_integer_frame_at_the_given_fps() {
 }
 
 #[test]
+fn code_check_rejects_invalid_fps_and_unrepresentable_duration() {
+    let d = dir("codebad");
+    let file = d.join("ok.tsx");
+    std::fs::write(&file, "export default function Graphic({ width, height }) { return <div style={{ width, height, background: 'red' }} />; }").unwrap();
+    for fps in [0, 29, 1_000_000_000] {
+        let err = code_check::check(&file, 2.0, (32, 18), fps, None, &[]).unwrap_err();
+        assert!(err.to_string().contains("--fps"), "fps {fps}: {err:#}");
+    }
+    let err = code_check::check(&file, 1e20, (32, 18), 30, None, &[]).unwrap_err();
+    assert!(err.to_string().contains("flicks"), "duration 1e20: {err:#}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn code_check_preserves_distinct_frame_files_at_high_fps() {
+    let d = dir("code2400");
+    let file = d.join("frame.tsx");
+    std::fs::write(&file, "export default function Graphic({ frame, width, height }) { return <div style={{ width, height, background: frame === 0 ? 'red' : 'blue' }} />; }").unwrap();
+    let out_dir = d.join("frames");
+    let at = [0.0, 1.0 / 2400.0];
+    let report = code_check::check(&file, 1.0, (32, 18), 2400, Some((6, at.as_slice(), None, Some(out_dir.as_path()))), &[]).unwrap();
+    assert_eq!(report["ok"], true, "{report}");
+    let p0 = report["frames"][0]["frame"].as_str().unwrap();
+    let p1 = report["frames"][1]["frame"].as_str().unwrap();
+    assert_ne!(p0, p1, "high-fps samples must not collide on filename: {report}");
+    assert_ne!(std::fs::read(p0).unwrap(), std::fs::read(p1).unwrap(), "frame 0 (red) and frame 1 (blue) must keep distinct pixels");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
 fn app_screenshot_needs_an_open_editor() {
     let d = dir("shot");
     base().save(&d).unwrap();

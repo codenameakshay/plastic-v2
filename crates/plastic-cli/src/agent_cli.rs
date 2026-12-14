@@ -1541,8 +1541,11 @@ pub fn parse_mbps(s: &str) -> Result<u32, String> {
         _ => (s, 1.0),
     };
     let n: f64 = digits.trim().parse().map_err(|_| format!("bitrate `{s}` is not a number of Mbps; use 12, 12M or 12000k"))?;
+    if !n.is_finite() {
+        return Err(format!("bitrate `{s}` is not a number of Mbps; use 12, 12M or 12000k"));
+    }
     let mbps = (n / per_mbps).round();
-    if n.is_finite() && (1.0..=1000.0).contains(&mbps) { Ok(mbps as u32) } else { Err(format!("bitrate `{s}` must be 1 to 1000 Mbps")) }
+    if (1.0..=1000.0).contains(&mbps) { Ok(mbps as u32) } else { Err(format!("bitrate `{s}` must be 1 to 1000 Mbps")) }
 }
 
 #[cfg(test)]
@@ -1557,6 +1560,8 @@ mod bitrate_tests {
         assert_eq!(parse_mbps("12000k"), Ok(12));
         assert_eq!(parse_mbps("8500K"), Ok(9));
         assert_eq!(parse_mbps("100k"), Err("bitrate `100k` must be 1 to 1000 Mbps".into()));
+        assert_eq!(parse_mbps("NaN"), Err("bitrate `NaN` is not a number of Mbps; use 12, 12M or 12000k".into()));
+        assert_eq!(parse_mbps("inf"), Err("bitrate `inf` is not a number of Mbps; use 12, 12M or 12000k".into()));
         assert!(parse_mbps("0").is_err() && parse_mbps("1001M").is_err() && parse_mbps("fast").is_err() && parse_mbps("").is_err());
     }
 }

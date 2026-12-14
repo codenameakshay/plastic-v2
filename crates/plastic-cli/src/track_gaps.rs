@@ -20,8 +20,13 @@ struct Gap<'a> {
 /// A marker named `gap-ok` (or `gap-ok: why`) at or within a millisecond of the gap says it is deliberate.
 fn marked_intended(p: &Project, from: Time, to: Time) -> bool {
     let slack = Time::from_millis(1);
-    p.markers.iter().any(|m| m.name.trim().to_ascii_lowercase().starts_with("gap-ok")
-        && from - slack <= m.at && m.at <= to + slack)
+    let lo = Time(from.0.saturating_sub(slack.0));
+    let hi = Time(to.0.saturating_add(slack.0));
+    p.markers.iter().any(|m| {
+        let name = m.name.trim().to_ascii_lowercase();
+        name.strip_prefix("gap-ok").is_some_and(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with(char::is_whitespace))
+            && lo <= m.at && m.at <= hi
+    })
 }
 
 pub(crate) fn valid_fps(fps: u32) -> bool {
