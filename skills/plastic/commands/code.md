@@ -51,7 +51,12 @@ Mutate only fresh values created inside the function, such as a local `const sty
 
 ## Bind an image or video
 
-Provide one `--asset` per name. With the `graphic` command, the target can also be the name or ID of existing project media. In a timeline, set `codeComposition.assets` to a map from names to media references.
+Provide one `--asset` per name. With the `graphic` command, the target can also be the name or ID of existing project media. In a timeline, set `codeComposition.assets` to a map from names to media IDs. Write each one as a bare ID, or as an object when the asset is a video that starts later or loops:
+
+```tsx
+codeComposition={{source: "...", width: 1080, height: 1920,
+  assets: {sky: "sky-photo", walker: {src: "walker-clip", in: 2.5, loop: true}}}}
+```
 
 Each entry has `url`, `width`, `height`, and `kind`. Video entries also have `duration`. For a video, pass `--asset footage=./footage.mp4,in=2,loop` and use the URL on an `img` element. Plastic supplies a still at graphic time plus the offset. Without `loop`, the last frame holds. Video assets are silent. Each image can use up to 8 MiB, with a total of 32 MiB per graphic.
 

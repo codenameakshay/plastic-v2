@@ -1563,7 +1563,8 @@ impl Decode<'_> {
                     .as_str()
                     .or_else(|| value.get("src").and_then(Value::as_str))
                     .or_else(|| value.get("mediaItemId").and_then(Value::as_str))
-                    .context("code asset needs a media reference")?;
+                    .or_else(|| value.get("media").and_then(Value::as_str))
+                    .with_context(|| format!("code asset {name} needs a media id: write `{name}: \"<media id>\"` or `{name}: {{src: \"<media id>\", in: 0, loop: false}}`"))?;
                 let offset = value.get("in").map_or(Ok(0.0), |v| v.as_f64().context("code asset `in` must be a number"))?;
                 if !offset.is_finite() || offset < 0.0 {
                     bail!("code asset {name}: `in` must be a non-negative number of seconds");
@@ -4269,6 +4270,12 @@ mod tests {
             a.project.tracks[0].items[0].unsupported["future"],
             json!({"single":"ok","nested":[true,false,null,-1,2.5]})
         );
+    }
+    #[test]
+    fn tsx_code_asset_error_names_the_keys_it_reads() {
+        let source = r#"export default (<timeline><track><code start={0} end={1} codeComposition={{source: "export default () => null", width: 8, height: 8, assets: {walker: {clip: "x"}}}} /></track></timeline>);"#;
+        let error = format!("{:#}", apply(None, &empty(), source, Path::new("."), true).unwrap_err());
+        assert!(error.contains("code asset walker needs a media id") && error.contains("src:"), "{error}");
     }
     #[test]
     fn tsx_template_literals_without_substitutions_are_strings() {

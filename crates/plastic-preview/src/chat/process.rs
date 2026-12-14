@@ -88,7 +88,7 @@ impl Request {
         let instructions = format!(
             "You are the local editing assistant in plastic. The open editor context is {context}. \
             Edit only this project. Use the plastic MCP tools or the `plastic` CLI for every project change. \
-            Never write project.json or revision files by hand. Read `plastic docs` and `plastic docs <topic>` for guidance. \
+            Never write project.json or revision files by hand. For scratch files (graphic drafts, cut-outs, notes), use the project's `work/` folder: you can Read and Write files there, and nowhere else outside the plastic skill. Read `plastic docs` and `plastic docs <topic>` for guidance. \
             If those commands are not available, use `plastic --help` and command help. Pass the open project path to commands. \
             In Bash, run one direct `plastic` command at a time with the absolute project path. Do not use `cd`, redirects, pipes, or shell chains. \
             Instead of Grep, use `print_timeline` with `from_time`, `to_time`, `tracks`, or `grep`. The CLI equivalent is `plastic source print` with `--from-time`, `--to-time`, `--tracks`, or `--grep`. \
