@@ -214,11 +214,13 @@ fn tool_list() -> Vec<Value> {
         tool("check_timeline", "Dry run: what apply_timeline would do (ops, conflicts, diagnostics, pending). Changes nothing", json!({ "source": source, "edits": edits, "rev": rev, "prefer": prefer }), &[]),
         tool("apply_timeline", "Change the timeline with edits (or a whole source); returns ops, conflicts, diagnostics, pending and the new revision", json!({ "source": source, "edits": edits, "rev": rev, "prefer": prefer }), &[]),
         tool("look", "Show frames of the live timeline, including unsaved edits and effects, or the saved timeline. Defaults to the live playhead or 0. Each frame reports its source: live-fresh or saved.", json!({
-            "at": { "oneOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "maxItems": 24 }] },
+            "at": { "oneOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "maxItems": 200 }] },
             "range": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "[from, to] in timeline seconds" },
             "every": { "type": "number", "exclusiveMinimum": 0, "description": "Seconds between samples in range, defaults to 0.5" },
             "width": { "type": "integer", "minimum": 1, "maximum": 8192, "description": "Maximum width in pixels, defaults to 640" },
             "fresh": { "type": "boolean", "description": "Render the saved project now, without asking the live editor. Defaults to false." },
+            "sheet": { "type": "string", "description": "Write the frames as contact sheets (.jpg or .png, 24 frames each; later sheets add -2, -3 to the name) instead of returning every frame. Allows up to 200 frames. Without sheet or out, look returns at most 24 frames." },
+            "out": { "type": "string", "description": "Folder to save every frame as a PNG file. Allows up to 200 frames and returns paths instead of images." },
             "against": { "type": "string", "description": "Path to a reference video or image. Returns one sheet (reference row over project row, a column per time) and each time's SSIM and mean difference instead of single frames." },
             "againstOffset": { "type": "number", "description": "With against: seconds added to each timeline time to get the reference time. Default 0." }
         }), &[]),
@@ -620,6 +622,11 @@ pub(crate) fn timeline_candidate(
 // Three MiB of compressed images expand to at most four MiB of base64.
 pub(crate) const IMAGE_BUDGET: usize = 3 * 1024 * 1024;
 
+const MAX_LOOK_INLINE: usize = 24;
+const MAX_LOOK_FILES: usize = 200;
+const SHEET_FRAMES: usize = 24;
+const MAX_INLINE_SHEETS: usize = 3;
+
 fn look(project: &Path, args: &Value) -> Result<Value> {
     let input = crate::mcp_tools::Input(args);
     let at = if let Some(t) = args.get("at").and_then(Value::as_f64) { vec![t] } else { input.numbers("at")? };
@@ -628,16 +635,42 @@ fn look(project: &Path, args: &Value) -> Result<Value> {
     let width = input.u32("width")?.unwrap_or(640);
     anyhow::ensure!((1..=8192).contains(&width), "width must be 1..8192");
     let samples = match range.as_slice() { [] => 0, [a, b] => crate::inspect::range_times(*a, *b, every)?.len(), _ => bail!("range needs two times") };
-    anyhow::ensure!(at.len() + samples <= 24, "look returns at most 24 frames; narrow the range or increase every");
+    let (sheet_out, frames_out) = (input.path("sheet")?, input.path("out")?);
+    let to_files = sheet_out.is_some() || frames_out.is_some();
+    let limit = if to_files { MAX_LOOK_FILES } else { MAX_LOOK_INLINE };
+    anyhow::ensure!(at.len() + samples <= limit, "look returns at most {limit} frames{}; narrow the range or increase every",
+        if to_files { "" } else { " inline; pass sheet (a .jpg path) or out (a folder) for up to 200" });
     let tmp = crate::TempDir::new()?;
     let against = input.text("against")?;
     let against_offset = input.num("againstOffset")?;
     anyhow::ensure!(against.is_some() || against_offset.is_none(), "againstOffset requires against");
     let sheet = against.as_ref().map(|_| tmp.0.join("against.jpg"));
-    let result = super::run(Cmd::Look { project: project.to_path_buf(), at, fresh: input.flag("fresh")?, out: Some(tmp.0.clone()), range, every,
+    let result = super::run(Cmd::Look { project: project.to_path_buf(), at, fresh: input.flag("fresh")?, out: Some(frames_out.clone().unwrap_or_else(|| tmp.0.clone())), range, every,
         width: None, format: "png".into(), sheet: sheet.clone(), stats: false, compare: false, reference: None,
         against, against_offset: against_offset.unwrap_or(0.0) });
     let r = result?;
+    if to_files && sheet.is_none() {
+        let rows: Vec<_> = r["frames"].as_array().into_iter().flatten().collect();
+        let mut content = Vec::new();
+        let mut sheets = Vec::new();
+        if let Some(first) = &sheet_out {
+            let (stem, ext) = (first.file_stem().unwrap_or_default().to_string_lossy(), first.extension().unwrap_or_default().to_string_lossy());
+            for (n, chunk) in rows.chunks(SHEET_FRAMES).enumerate() {
+                let path = if n == 0 { first.clone() } else { first.with_file_name(format!("{stem}-{}.{ext}", n + 1)) };
+                let tiles: Vec<_> = chunk.iter().filter_map(|f| f["frame"].as_str().map(PathBuf::from)).collect();
+                let labels: Vec<_> = chunk.iter().map(|f| format!("{:.2}s", f["frame_time"].as_f64().unwrap_or_default())).collect();
+                crate::inspect::contact_sheet(&tiles, &labels, 4, 480, &path)?;
+                if n < MAX_INLINE_SHEETS {
+                    content.push(crate::mcp_tools::image(&path)?);
+                }
+                sheets.push(path);
+            }
+        }
+        let frames: Vec<_> = rows.iter().map(|f| json!({ "at": f["at"], "frame_time": f["frame_time"], "source": f["source"], "frame": frames_out.as_ref().map(|_| &f["frame"]) })).collect();
+        let report = json!({ "rendered_state": r["rendered_state"], "frames": frames, "sheets": sheets, "out": frames_out, "matte_fallbacks": r["matte_fallbacks"] });
+        content.insert(0, json!({ "type": "text", "text": serde_json::to_string_pretty(&report)? }));
+        return Ok(json!({ "content": content, "structuredContent": report, "isError": false }));
+    }
     if let Some(sheet) = sheet {
         // One sheet instead of every frame: reference row over project row, a column per time, 10 columns a band.
         let frames: Vec<_> = r["frames"].as_array().into_iter().flatten().map(|f| {

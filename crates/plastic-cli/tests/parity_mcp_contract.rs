@@ -840,3 +840,28 @@ fn mcp_grab_frame_caps_transparent_pngs_without_changing_the_cli_export() {
     f.json(&["media", "grab", "$project", "alpha", "--out", "cli-after.png"]);
     assert_eq!(fs::read(f.path("cli-after.png")).unwrap(), cli);
 }
+
+#[test]
+fn mcp_look_past_24_frames_needs_a_sheet_and_tiles_them() {
+    let f = Fixture::new();
+    let mut session = Session::new(&f);
+    let call = |extra: Value| {
+        let mut arguments = json!({ "project": f.project, "range": [0.0, 2.9], "every": 0.05, "width": 160 });
+        arguments.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({ "name": "look", "arguments": arguments })
+    };
+    let refused = session.request("tools/call", call(json!({})));
+    assert_eq!(refused["isError"], true);
+    let text = refused["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("at most 24") && text.contains("sheet"), "{text}");
+
+    let sheet = f.path("sweep.jpg");
+    let reply = session.request("tools/call", call(json!({ "sheet": sheet })));
+    assert_eq!(reply["isError"], false, "{reply}");
+    assert_eq!(reply["structuredContent"]["frames"].as_array().unwrap().len(), 59);
+    // 59 frames tile into three sheets of at most 24.
+    for name in ["sweep.jpg", "sweep-2.jpg", "sweep-3.jpg"] {
+        assert!(f.path(name).is_file(), "{name}");
+    }
+    assert!(!f.path("sweep-4.jpg").exists());
+}
