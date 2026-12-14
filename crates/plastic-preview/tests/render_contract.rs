@@ -10,6 +10,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const WIDTH: u32 = 2;
 const HEIGHT: u32 = 2;
+const FPS: u32 = 60;
+
+fn code_clip(source: &str) -> CodeClip<'_> {
+    CodeClip {
+        fps: FPS,
+        source,
+        width: WIDTH,
+        height: HEIGHT,
+        assets: BTreeMap::new(),
+    }
+}
 
 fn unique_code_source() -> String {
     loop {
@@ -18,14 +29,7 @@ fn unique_code_source() -> String {
             .expect("clock is after Unix epoch")
             .as_nanos();
         let source = format!("export default () => '{nonce}-{}';", std::process::id());
-        let clip = CodeClip {
-            fps: 30,
-            source: &source,
-            width: WIDTH,
-            height: HEIGHT,
-            assets: BTreeMap::new(),
-        };
-        if !frame_path(&clip_key(&clip).unwrap(), Time::ZERO).exists() {
+        if !frame_path(&clip_key(&code_clip(&source)).unwrap(), Time::ZERO).exists() {
             return source;
         }
     }
@@ -66,7 +70,7 @@ fn project_with_code(source: String) -> Project {
         canvas: Canvas {
             width: WIDTH,
             height: HEIGHT,
-            fps: 60,
+            fps: FPS,
             sample_rate: 48_000,
         },
         media,
@@ -101,7 +105,8 @@ fn project_with_code(source: String) -> Project {
 
 #[test]
 fn missing_code_frame_fails_by_default_and_can_be_skipped_as_opaque_black() {
-    let project = project_with_code(unique_code_source());
+    let source = unique_code_source();
+    let project = project_with_code(source.clone());
     let mut frames = Frames::new(
         std::sync::Arc::new(project.clone()),
         &project_dir(),
@@ -117,6 +122,11 @@ fn missing_code_frame_fails_by_default_and_can_be_skipped_as_opaque_black() {
     frames
         .use_code_renderer(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .expect("code renderer context");
+    assert_eq!(
+        clip_key(&frames.code_clip("code-media").expect("code clip")).unwrap(),
+        clip_key(&code_clip(&source)).unwrap(),
+        "uniqueness probe must hash the same fps as the rendered project"
+    );
     let key = frames
         .code_key("code-media")
         .expect("derive code cache key");
@@ -164,7 +174,7 @@ fn skipping_missing_code_does_not_hide_missing_image_errors() {
         canvas: Canvas {
             width: WIDTH,
             height: HEIGHT,
-            fps: 60,
+            fps: FPS,
             sample_rate: 48_000,
         },
         media,

@@ -169,3 +169,163 @@ fn a_blank_conversation_continues_the_latest_saved_one() {
     // Nothing saved yet: nothing to continue.
     assert!(!Conversation::new(None).continue_latest(&scratch.0.join("empty")));
 }
+
+#[test]
+fn continue_latest_skips_corrupt_newest_conversation_and_opens_earlier_valid_one() {
+    let scratch = tests::Scratch::new();
+    let project = scratch.0.join("project");
+    fs::create_dir_all(&project).unwrap();
+    let store = history::History::new(&project);
+    let mut saved = exchange("Earlier valid question", "Earlier valid answer");
+    store.save(&mut saved).unwrap();
+    let valid_id = saved.conversation.unwrap();
+
+    let chat_dir = project.join(".plastic/chat");
+    let valid_file = fs::read_dir(&chat_dir).unwrap().next().unwrap().unwrap().path();
+    let valid_mtime = fs::metadata(&valid_file).unwrap().modified().unwrap();
+    let corrupt_path = chat_dir.join("ffffffffffffffffffffffffffffffff.json");
+    let mut corrupt = fs::File::create(&corrupt_path).unwrap();
+    std::io::Write::write_all(
+        &mut corrupt,
+        br#"{"version":1,"title":"Corrupt","rows":[["future_row","x"]]}"#,
+    )
+    .unwrap();
+    corrupt.set_modified(valid_mtime + Duration::from_secs(10)).unwrap();
+
+    let summaries = store.list().unwrap();
+    assert_eq!(summaries.len(), 2);
+    assert_eq!(summaries[0].title, "Corrupt");
+    assert!(store.open(summaries[0].id).is_err());
+    assert_eq!(summaries[1].id, valid_id);
+
+    let mut reopened = Conversation::new(None);
+    assert!(reopened.continue_latest(&project));
+    assert_eq!(reopened.model.conversation, Some(valid_id));
+    assert!(matches!(
+        reopened.model.rows.as_slice(),
+        [Row::User(q), Row::Assistant { text: a, .. }]
+            if q == "Earlier valid question" && a == "Earlier valid answer"
+    ));
+}
+
+#[test]
+fn app_chat_model_override_drops_inherited_effort_on_model_change_but_resumes_same_model() {
+    let scratch = tests::Scratch::new();
+    let project = scratch.0.join("project.plastic");
+    let mut p = crate::tests::project();
+    p.tracks.iter_mut().for_each(|t| t.items.clear());
+    p.save(&project).unwrap();
+    let (mut files, _) = app::AppFiles::open(&project).unwrap();
+    files.last_command = Some(1);
+
+    let make_conversation = || {
+        let mut conversation = Conversation::new(Some(Provider::Claude));
+        conversation.model = exchange("Earlier turn", "Earlier reply");
+        conversation.model.session_choices[Provider::Claude as usize] = Some(models::Choice {
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+        });
+        conversation
+    };
+    let providers = [(Provider::Claude, PathBuf::from("/bin/true"))];
+    let catalog = models::Catalog::fallback(Provider::Claude);
+    let target = || app_chat_turn::Target {
+        dir: &project,
+        playhead: 0.,
+        selection: vec![],
+        providers: &providers,
+        catalogs: [Some(&catalog), None],
+        skills: vec![],
+    };
+
+    let mut switched = make_conversation();
+    let mut launched = None;
+    let _ = switched.submit_app_chat(
+        app::ChatRequest {
+            prompt: "Switch to haiku".into(),
+            agent: Some("claude".into()),
+            model: Some("haiku".into()),
+            effort: None,
+            receipt: None,
+        },
+        &files,
+        target(),
+        |request| {
+            launched = Some(request);
+            anyhow::bail!("captured")
+        },
+    );
+    let request = launched.expect("model switch should reach launch");
+    assert_eq!(
+        request.choice,
+        models::Choice { model: Some("haiku".into()), effort: None }
+    );
+    assert_eq!(request.session, None);
+
+    let mut resumed = make_conversation();
+    let mut launched = None;
+    let _ = resumed.submit_app_chat(
+        app::ChatRequest {
+            prompt: "Keep opus".into(),
+            agent: Some("claude".into()),
+            model: Some("opus".into()),
+            effort: None,
+            receipt: None,
+        },
+        &files,
+        target(),
+        |request| {
+            launched = Some(request);
+            anyhow::bail!("captured")
+        },
+    );
+    let request = launched.expect("matching model should reach launch");
+    assert_eq!(
+        request.choice,
+        models::Choice { model: Some("opus".into()), effort: Some("high".into()) }
+    );
+    assert_eq!(request.session.as_deref(), Some("local-session"));
+}
+
+#[test]
+fn invalid_app_chat_request_leaves_blank_conversation_blank() {
+    let scratch = tests::Scratch::new();
+    let project = scratch.0.join("project.plastic");
+    let mut p = crate::tests::project();
+    p.tracks.iter_mut().for_each(|t| t.items.clear());
+    p.save(&project).unwrap();
+    let store = history::History::new(&project);
+    let mut saved = exchange("Saved question", "Saved answer");
+    store.save(&mut saved).unwrap();
+    let (mut files, _) = app::AppFiles::open(&project).unwrap();
+    files.last_command = Some(1);
+
+    let providers = [(Provider::Claude, PathBuf::from("/bin/true"))];
+    let catalog = models::Catalog::fallback(Provider::Claude);
+    let mut blank = Conversation::new(Some(Provider::Claude));
+    let result = blank.submit_app_chat_continuing(
+        true,
+        app::ChatRequest {
+            prompt: "Run with bad model".into(),
+            agent: Some("claude".into()),
+            model: Some("-bad".into()),
+            effort: None,
+            receipt: None,
+        },
+        &files,
+        app_chat_turn::Target {
+            dir: &project,
+            playhead: 0.,
+            selection: vec![],
+            providers: &providers,
+            catalogs: [Some(&catalog), None],
+            skills: vec![],
+        },
+        |_| panic!("invalid model must not launch a turn"),
+    );
+
+    assert!(result.is_err());
+    assert_eq!(blank.model.conversation, None);
+    assert!(blank.model.rows.is_empty());
+    assert_eq!(blank.model.selected, Some(Provider::Claude));
+}

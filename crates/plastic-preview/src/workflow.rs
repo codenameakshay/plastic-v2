@@ -4,7 +4,8 @@ use crate::chrome::flex_row;
 use crate::theme as t;
 use panels::{Panel, button, look_of, row};
 use plastic_core::model::{
-    AssetRef, CaptionSegment, Content, Item, KeyProp, Keyframe, KeyframeTrack, MediaKind, Word,
+    AssetRef, CaptionSegment, Content, Item, KeyProp, Keyframe, KeyframeTrack, Look, MediaKind,
+    Word,
 };
 use plastic_core::time::Time;
 use std::path::Path;
@@ -112,7 +113,7 @@ pub fn retime_word(item: &Item, index: usize, end: bool, delta: Time) -> Result<
     word_patch(item, words)
 }
 
-pub const PROPERTIES: [(KeyProp, &str); 7] = [
+pub const PROPERTIES: [(KeyProp, &str); 22] = [
     (KeyProp::X, "x"),
     (KeyProp::Y, "y"),
     (KeyProp::Scale, "scale"),
@@ -120,7 +121,48 @@ pub const PROPERTIES: [(KeyProp, &str); 7] = [
     (KeyProp::Opacity, "opacity"),
     (KeyProp::GaussianBlur, "blur"),
     (KeyProp::BorderRadius, "radius"),
+    (KeyProp::MaskX, "mask x"),
+    (KeyProp::MaskY, "mask y"),
+    (KeyProp::MaskFeather, "feather"),
+    (KeyProp::DirectionalBlur, "dir blur"),
+    (KeyProp::Sharpen, "sharpen"),
+    (KeyProp::GlowIntensity, "glow"),
+    (KeyProp::ShadowOpacity, "shadow"),
+    (KeyProp::CornerTlX, "TL X"),
+    (KeyProp::CornerTlY, "TL Y"),
+    (KeyProp::CornerTrX, "TR X"),
+    (KeyProp::CornerTrY, "TR Y"),
+    (KeyProp::CornerBrX, "BR X"),
+    (KeyProp::CornerBrY, "BR Y"),
+    (KeyProp::CornerBlX, "BL X"),
+    (KeyProp::CornerBlY, "BL Y"),
 ];
+
+fn property_visible_in_keys(look: &Look, property: KeyProp) -> bool {
+    look.keyframes.iter().any(|track| track.property == property)
+        || match property {
+            KeyProp::X
+            | KeyProp::Y
+            | KeyProp::Scale
+            | KeyProp::Rotation
+            | KeyProp::Opacity
+            | KeyProp::GaussianBlur
+            | KeyProp::BorderRadius => true,
+            KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather => look.fx.mask.is_some(),
+            KeyProp::DirectionalBlur => look.fx.directional_blur.is_some(),
+            KeyProp::Sharpen => look.fx.sharpen.is_some(),
+            KeyProp::GlowIntensity => look.fx.glow.is_some(),
+            KeyProp::ShadowOpacity => look.fx.drop_shadow.is_some(),
+            KeyProp::CornerTlX
+            | KeyProp::CornerTlY
+            | KeyProp::CornerTrX
+            | KeyProp::CornerTrY
+            | KeyProp::CornerBrX
+            | KeyProp::CornerBrY
+            | KeyProp::CornerBlX
+            | KeyProp::CornerBlY => look.fx.corner_pin.is_some(),
+        }
+}
 
 #[derive(Clone)]
 pub struct KeySelection {
@@ -998,6 +1040,9 @@ impl Preview {
                 }
                 body = body.child(actions);
                 for (p, (property, label)) in PROPERTIES.into_iter().enumerate() {
+                    if !property_visible_in_keys(look, property) {
+                        continue;
+                    }
                     let track = look
                         .keyframes
                         .iter()
@@ -1575,5 +1620,112 @@ mod tests {
             (-2., 2., 0.5)
         );
         assert_eq!(parameter_range("", "unannotated", 0.), (-10., 10., 0.1));
+    }
+
+    #[test]
+    fn key_properties_cover_every_key_prop_and_filter_fx_visibility() {
+        let all = [
+            KeyProp::X,
+            KeyProp::Y,
+            KeyProp::Scale,
+            KeyProp::Rotation,
+            KeyProp::Opacity,
+            KeyProp::GaussianBlur,
+            KeyProp::BorderRadius,
+            KeyProp::MaskX,
+            KeyProp::MaskY,
+            KeyProp::MaskFeather,
+            KeyProp::DirectionalBlur,
+            KeyProp::Sharpen,
+            KeyProp::GlowIntensity,
+            KeyProp::ShadowOpacity,
+            KeyProp::CornerTlX,
+            KeyProp::CornerTlY,
+            KeyProp::CornerTrX,
+            KeyProp::CornerTrY,
+            KeyProp::CornerBrX,
+            KeyProp::CornerBrY,
+            KeyProp::CornerBlX,
+            KeyProp::CornerBlY,
+        ];
+        let index = |property: KeyProp| match property {
+            KeyProp::X => 0,
+            KeyProp::Y => 1,
+            KeyProp::Scale => 2,
+            KeyProp::Rotation => 3,
+            KeyProp::Opacity => 4,
+            KeyProp::GaussianBlur => 5,
+            KeyProp::BorderRadius => 6,
+            KeyProp::MaskX => 7,
+            KeyProp::MaskY => 8,
+            KeyProp::MaskFeather => 9,
+            KeyProp::DirectionalBlur => 10,
+            KeyProp::Sharpen => 11,
+            KeyProp::GlowIntensity => 12,
+            KeyProp::ShadowOpacity => 13,
+            KeyProp::CornerTlX => 14,
+            KeyProp::CornerTlY => 15,
+            KeyProp::CornerTrX => 16,
+            KeyProp::CornerTrY => 17,
+            KeyProp::CornerBrX => 18,
+            KeyProp::CornerBrY => 19,
+            KeyProp::CornerBlX => 20,
+            KeyProp::CornerBlY => 21,
+        };
+        assert_eq!(PROPERTIES.len(), all.len());
+        for (expected, property) in all.into_iter().enumerate() {
+            assert_eq!(index(property), expected);
+            let label = PROPERTIES
+                .iter()
+                .find(|(key, _)| *key == property)
+                .map(|(_, label)| *label);
+            assert!(
+                label.is_some_and(|label| !label.is_empty()),
+                "missing label for {property:?}"
+            );
+        }
+
+        let default = Look::default();
+        for property in [
+            KeyProp::X,
+            KeyProp::Y,
+            KeyProp::Scale,
+            KeyProp::Rotation,
+            KeyProp::Opacity,
+            KeyProp::GaussianBlur,
+            KeyProp::BorderRadius,
+        ] {
+            assert!(property_visible_in_keys(&default, property));
+        }
+        for corner in KeyProp::CORNERS {
+            assert!(!property_visible_in_keys(&default, corner));
+        }
+
+        let with_corner_pin = Look {
+            fx: plastic_core::fx::ClipFx {
+                corner_pin: Some(plastic_core::fx::CornerPin {
+                    corners: [[-100., -100.], [100., -100.], [100., 100.], [-100., 100.]],
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        for corner in KeyProp::CORNERS {
+            assert!(property_visible_in_keys(&with_corner_pin, corner));
+        }
+
+        let keyframed = Look {
+            keyframes: vec![KeyframeTrack {
+                property: KeyProp::CornerTlX,
+                keyframes: vec![Keyframe {
+                    time: Time::ZERO,
+                    value: -100.,
+                }],
+                ease_in_out: false,
+            }],
+            ..Default::default()
+        };
+        assert!(property_visible_in_keys(&keyframed, KeyProp::CornerTlX));
+        assert!(!property_visible_in_keys(&keyframed, KeyProp::CornerTlY));
     }
 }

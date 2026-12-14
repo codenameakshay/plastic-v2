@@ -471,8 +471,13 @@ impl Conversation {
         let blank = self.model.conversation.is_none() && self.model.rows.is_empty()
             && self.active.is_none() && self.queued.is_empty() && self.repair.is_none();
         let store = history::History::new(dir);
-        let Some(latest) = blank.then(|| store.list().ok()).flatten().and_then(|list| list.into_iter().next()) else { return false };
-        let Ok(mut model) = store.open(latest.id) else { return false };
+        let Some(mut model) = blank
+            .then(|| store.list().ok())
+            .flatten()
+            .and_then(|list| list.into_iter().find_map(|summary| store.open(summary.id).ok()))
+        else {
+            return false;
+        };
         model.selected = model.selected.or(self.model.selected);
         self.model = model;
         true
@@ -961,10 +966,8 @@ impl Chat {
     }
 
     /// `app chat` continues the latest saved conversation unless the user chose "New chat" in this panel.
-    pub(crate) fn continue_latest_for_app_chat(&mut self, dir: &Path) {
-        if !self.started_new && self.background.is_none() && self.composer_draft().is_empty() {
-            self.conversation.continue_latest(dir);
-        }
+    fn can_continue_latest_for_app_chat(&self) -> bool {
+        !self.started_new && self.background.is_none() && self.composer_draft().is_empty()
     }
 
     fn close_conversation(&mut self, dir: &Path, exit: ConversationExit) -> std::result::Result<(), &'static str> {
@@ -991,6 +994,7 @@ impl Chat {
         if let Some(background) = self.background.take() {
             self.reset();
             self.conversation = background;
+            self.started_new = false;
             true
         } else {
             false
@@ -1598,6 +1602,11 @@ impl Preview {
                         .max_w(px(width - 24.)).truncate(),
                     format!("chat_history_open_{index}"), cx, move |this, window, cx| {
                     let Some(chat) = &mut this.chat else { return };
+                    if chat.conversation.active.is_some() || !chat.conversation.queued.is_empty() {
+                        chat.history = None;
+                        cx.notify();
+                        return;
+                    }
                     if chat.conversation.model.conversation != Some(id) && !chat.composer_draft().is_empty() {
                         this.note = Some("Send or clear the current draft before switching conversations.".into());
                     } else if chat.conversation.model.conversation != Some(id) && !chat.conversation.checkpoint(&this.dir) {
@@ -1618,6 +1627,7 @@ impl Preview {
                                 } else {
                                     chat.history = None;
                                 }
+                                chat.started_new = false;
                                 window.focus(&chat.focus);
                             }
                             Err(error) => if let Some(view) = &mut chat.history {
@@ -1641,11 +1651,15 @@ impl Preview {
                 .child(measured.editor_action(
                     t::keyboard_button(button(("history-delete", index), "Delete")),
                     format!("chat_history_delete_{index}"), cx, move |this, _, cx| {
-                    if let Some(chat) = &mut this.chat && let Some(view) = &mut chat.history {
-                        if chat.background.as_ref().is_some_and(|background| background.model.conversation == Some(id)) {
-                            view.error = Some("Reopen the running conversation before deleting it.".into());
-                        } else {
-                            view.request_delete(id, &delete_name);
+                    if let Some(chat) = &mut this.chat {
+                        if chat.conversation.active.is_some() && chat.conversation.model.conversation == Some(id) {
+                            chat.history = None;
+                        } else if let Some(view) = &mut chat.history {
+                            if chat.background.as_ref().is_some_and(|background| background.model.conversation == Some(id)) {
+                                view.error = Some("Reopen the running conversation before deleting it.".into());
+                            } else {
+                                view.request_delete(id, &delete_name);
+                            }
                         }
                         cx.notify();
                     }
@@ -1691,12 +1705,23 @@ impl Preview {
                         }))
                         .child(measured.editor_single_click_action(action("chat_history_confirm_delete", "Confirm delete"),
                             "chat_history_confirm_delete", cx, |this, _, cx| {
-                            if let Some(chat) = &mut this.chat
-                                && let Some(view) = &mut chat.history
-                            {
-                                let deleted = view.confirm_delete(&history::History::new(&this.dir));
-                                if deleted.is_some() && deleted == chat.conversation.model.conversation {
-                                    chat.reset();
+                            if let Some(chat) = &mut this.chat {
+                                let Some(target) = chat.history.as_ref()
+                                    .and_then(|view| view.confirm_delete.as_ref())
+                                    .map(|(id, _)| *id)
+                                else {
+                                    return;
+                                };
+                                if (chat.conversation.active.is_some() && Some(target) == chat.conversation.model.conversation)
+                                    || chat.background.as_ref().is_some_and(|background| background.model.conversation == Some(target))
+                                {
+                                    chat.history = None;
+                                } else if let Some(view) = &mut chat.history {
+                                    let deleted = view.confirm_delete(&history::History::new(&this.dir));
+                                    if deleted.is_some() && deleted == chat.conversation.model.conversation {
+                                        chat.reset();
+                                        chat.started_new = true;
+                                    }
                                 }
                                 cx.notify();
                             }
