@@ -1,12 +1,15 @@
 use plastic_media::cancel::Cancel;
-use plastic_render::export::{CodeFrameJob, CodeFrameWorker, DEFAULT_CODE_WORKERS, Frames};
+use plastic_render::export::{CodeFrameJob, CodeFrameWorker, Frames, interactive_code_workers};
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 const SCAN_BUDGET: usize = 24;
 const AHEAD_SECONDS: u64 = 10;
+/// An idle worker closes its Chrome (about 1.3 GB) and starts a new one on the next job.
+const IDLE_RELEASE: Duration = Duration::from_secs(60);
 
 /// One job per worker, so a seek waits for at most a single old job before taking priority.
 /// The worker owns its Chrome page and reuses it until the editor closes.
@@ -29,18 +32,15 @@ struct Worker {
 impl Warmer {
     pub fn new(root: PathBuf, cancel: Cancel) -> Self {
         let (done, ready) = channel();
-        let workers = (0..DEFAULT_CODE_WORKERS)
+        let workers = (0..interactive_code_workers())
             .map(|index| {
                 let (send, jobs) = channel();
                 let (done, root, cancel) = (done.clone(), root.clone(), cancel.clone());
                 let thread = thread::spawn(move || {
-                    let mut worker = CodeFrameWorker::default();
-                    for job in jobs {
+                    serve(&jobs, IDLE_RELEASE, |worker: &mut CodeFrameWorker, job| {
                         let result = worker.render_preview(&job, &root, &cancel);
-                        if done.send((index, result)).is_err() {
-                            break;
-                        }
-                    }
+                        done.send((index, result)).is_ok()
+                    });
                 });
                 Worker {
                     send: Some(send),
@@ -173,6 +173,19 @@ impl Warmer {
     }
 }
 
+/// Runs jobs until the sender closes or `run` returns false. A worker that waits
+/// `idle` for a job is dropped, so its Chrome does not hold memory while nothing changes.
+fn serve<W: Default, J>(jobs: &Receiver<J>, idle: Duration, mut run: impl FnMut(&mut W, J) -> bool) {
+    let mut worker = W::default();
+    loop {
+        match jobs.recv_timeout(idle) {
+            Ok(job) => if !run(&mut worker, job) { return },
+            Err(RecvTimeoutError::Timeout) => worker = W::default(),
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
 impl Drop for Warmer {
     fn drop(&mut self) {
         self.cancel.cancel();
@@ -193,6 +206,34 @@ mod tests {
     use plastic_core::model::{Content, Media, MediaKind};
     use plastic_core::time::Time;
     use std::sync::Arc;
+
+    #[test]
+    fn an_idle_worker_is_dropped_and_a_new_job_gets_a_fresh_one() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+        #[derive(Default)]
+        struct Probe(bool);
+        impl Drop for Probe {
+            fn drop(&mut self) { if self.0 { DROPS.fetch_add(1, Ordering::SeqCst); } }
+        }
+        let (send, jobs) = channel();
+        let (seen, results) = channel();
+        let thread = thread::spawn(move || serve(&jobs, Duration::from_millis(20), |w: &mut Probe, (): ()| {
+            let fresh = !w.0;
+            w.0 = true;
+            seen.send(fresh).is_ok()
+        }));
+        send.send(()).unwrap();
+        assert!(results.recv().unwrap(), "first job starts a worker");
+        send.send(()).unwrap();
+        assert!(!results.recv().unwrap(), "a busy worker is reused");
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(DROPS.load(Ordering::SeqCst), 1, "the idle worker was dropped");
+        send.send(()).unwrap();
+        assert!(results.recv().unwrap(), "the next job starts a new worker");
+        drop(send);
+        thread.join().unwrap();
+    }
 
     type Harness = (Frames, Warmer, Vec<Receiver<CodeFrameJob>>, Sender<(usize, anyhow::Result<()>)>);
 

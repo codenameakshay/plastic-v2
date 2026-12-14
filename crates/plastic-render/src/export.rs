@@ -1401,6 +1401,12 @@ impl Drop for Frames {
 }
 
 pub const DEFAULT_CODE_WORKERS: usize = 4;
+
+/// Chrome workers for the editor preview and the draw check: PLASTIC_CODE_WORKERS
+/// when set, else fewer than the default when memory is short. Never more than the default.
+pub fn interactive_code_workers() -> usize {
+    code_workers::select(DEFAULT_CODE_WORKERS, true).min(DEFAULT_CODE_WORKERS)
+}
 /// A 1080p graphics PNG takes about 12 ms to decode; this many frames decode in parallel ahead of export.
 const CODE_DECODE_AHEAD: u64 = 8;
 

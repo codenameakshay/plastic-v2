@@ -8,7 +8,7 @@ use plastic_media::cancel::Cancel;
 use plastic_media::code::{CodeClip, CodeRenderer};
 
 use crate::export::{
-    DEFAULT_CODE_WORKERS, TemporaryPath, clip_for, decode_png_premultiplied, unique_sibling,
+    TemporaryPath, interactive_code_workers, clip_for, decode_png_premultiplied, unique_sibling,
     video_asset_frames,
 };
 
@@ -158,7 +158,7 @@ pub fn check_draws(
     if checks.is_empty() {
         return Ok(Vec::new());
     }
-    let workers = DEFAULT_CODE_WORKERS.min(checks.len());
+    let workers = interactive_code_workers().min(checks.len());
     let scratch = unique_sibling(&std::env::temp_dir().join("plastic-code-check"), "frames");
     std::fs::create_dir(&scratch)?;
     let _cleanup = TemporaryPath {
