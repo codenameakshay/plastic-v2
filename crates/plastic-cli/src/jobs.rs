@@ -435,14 +435,19 @@ impl ProgressLog {
             let rate = fps.zip(eta).map_or_else(String::new, |(fps, eta)| {
                 format!(", {fps:.1} fps, {eta:.0}s left")
             });
+            let share = code_share(total, event["frames"].as_u64());
             record["stage"] = "code".into();
             record["status"] = format!("Preparing code graphics ({done}/{total} frames{rate})").into();
-            record["progress"] = ((done as f64 / total as f64 * 5.0) as u64).into();
+            record["progress"] = ((done as f64 / total as f64 * share) as u64).into();
             record["codePrerender"] = json!({
                 "framesDone": done, "framesTotal": total, "framesPerSecond": fps, "etaSeconds": eta,
+                "progressShare": share,
             });
             return true;
         }
+        // Audio and video split what the graphics leave, 10:85 as when graphics take 5%.
+        let code = record["codePrerender"]["progressShare"].as_f64().unwrap_or(5.0);
+        let audio = (100.0 - code) * 10.0 / 95.0;
         let (Some(stage), Some(done), Some(total)) = (
             event["stage"].as_str(), event["done"].as_u64(), event["of"].as_u64(),
         ) else {
@@ -451,8 +456,8 @@ impl ProgressLog {
         let fraction = if total > 0 { done.min(total) as f64 / total as f64 } else { 0.0 };
         let (label, percent) = match stage {
             "code" if total == 0 => ("Counting code graphics", 0.0),
-            "audio" => ("Mixing audio", 5.0 + 10.0 * fraction),
-            "video" => ("Encoding video", 15.0 + 85.0 * fraction),
+            "audio" => ("Mixing audio", code + audio * fraction),
+            "video" => ("Encoding video", code + audio + (100.0 - code - audio) * fraction),
             _ => return false,
         };
         record["stage"] = stage.into();
@@ -460,6 +465,16 @@ impl ProgressLog {
         record["progress"] = (percent.min(99.0) as u64).into();
         true
     }
+}
+
+/// Percent of the bar for drawing code graphics, weighed against the output frames encoded after.
+/// ponytail: fixed cost ratio (a graphic frame ≈ 10 encoded frames); measure per run if the bar
+/// still stalls in one phase.
+fn code_share(code_frames: u64, output_frames: Option<u64>) -> f64 {
+    const CODE_FRAME_COST: f64 = 10.0;
+    let Some(output) = output_frames else { return 5.0 };
+    let code = code_frames as f64 * CODE_FRAME_COST;
+    (100.0 * code / (code + output as f64)).clamp(5.0, 90.0)
 }
 
 fn render(dir: &Path, args: &mut ExportArgs, record: &mut Value) -> Result<()> {
@@ -564,4 +579,37 @@ pub fn render_worker(request: &Path) -> Result<()> {
         .unwrap_or_else(|e| json!({ "error": format!("{e:#}") }));
     serde_json::to_writer(std::io::stdout().lock(), &report)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn percent(record: &mut Value, event: Value) -> u64 {
+        assert!(ProgressLog::apply(record, &event), "{event}");
+        record["progress"].as_u64().unwrap()
+    }
+
+    #[test]
+    fn code_graphics_move_the_bar_in_proportion_to_their_work() {
+        // A 41 s reel at 30 fps whose graphics need 2,600 drawn frames.
+        let mut record = json!({});
+        let code = |done| json!({ "event": "export.code_prerender.progress", "done": done, "total": 2600,
+            "elapsed_seconds": 1.0, "frames": 1230 });
+        let mut seen = vec![percent(&mut record, json!({ "stage": "code", "done": 0, "of": 0 }))];
+        seen.extend((0..=2600).step_by(260).map(|done| percent(&mut record, code(done))));
+        assert_eq!(seen[6], 45, "half the graphics is near half the bar: {seen:?}");
+        seen.push(percent(&mut record, json!({ "stage": "audio", "done": 1, "of": 1 })));
+        seen.extend((0..=1230).step_by(123).map(|done| percent(&mut record, json!({ "stage": "video", "done": done, "of": 1230 }))));
+        assert!(seen.is_sorted(), "{seen:?}");
+        assert_eq!(*seen.last().unwrap(), 99, "the supervisor sets 100 when the job commits");
+
+        // Few graphic frames in a long video keep the small code band.
+        assert_eq!(code_share(10, Some(18_000)), 5.0);
+        // Events without an output frame count keep the old 5% band.
+        let mut old = json!({});
+        percent(&mut old, json!({ "event": "export.code_prerender.progress", "done": 1, "total": 1, "elapsed_seconds": 1.0 }));
+        assert_eq!(old["progress"], 5);
+        assert_eq!(percent(&mut old, json!({ "stage": "audio", "done": 1, "of": 1 })), 15);
+    }
 }

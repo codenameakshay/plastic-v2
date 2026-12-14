@@ -1984,13 +1984,19 @@ pub fn export_raster_with_features(
     progress: &mut dyn FnMut(&str, u64, u64),
 ) -> Result<ExportFeatureReport> {
     let mut code_started = None;
+    // Output frames still to encode after the graphics, so a job can weigh the two phases.
+    // Approximate under a GIF phase offset; it only sizes the progress bar.
+    let frames = opts.frames.as_ref().map_or_else(|| {
+        let f = frame_count(p);
+        opts.fps.map_or(f, |fps| f * u64::from(fps) / u64::from(p.canvas.fps.max(1)))
+    }, |r| r.end - r.start);
     let mut progress = |stage: &str, done, total| {
         if stage == "code" {
             let started = code_started.get_or_insert_with(Instant::now);
             if total > 0 {
                 eprintln!("{}", serde_json::json!({
                     "event": "export.code_prerender.progress", "done": done, "total": total,
-                    "elapsed_seconds": started.elapsed().as_secs_f64(),
+                    "elapsed_seconds": started.elapsed().as_secs_f64(), "frames": frames,
                 }));
             }
         }
