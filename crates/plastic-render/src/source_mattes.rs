@@ -234,12 +234,7 @@ impl Cache {
         for mask in self.masks.values_mut() {
             if mask.last_used != self.tick { mask.video.park(); }
         }
-        while self.masks.len() > CACHE_WINDOWS {
-            let oldest = self.masks.iter().filter(|(_, mask)| mask.last_used != self.tick)
-                .min_by_key(|(_, mask)| mask.last_used).map(|(key, _)| key.clone());
-            let Some(oldest) = oldest else { break };
-            self.masks.remove(&oldest);
-        }
+        self.evict_masks();
         for mask in self.ready.values_mut() {
             if mask.last_used != self.tick && let ReadyFrames::Video { source, .. } = &mut mask.frames { source.park(); }
         }
@@ -250,6 +245,36 @@ impl Cache {
             self.ready.remove(&oldest);
         }
         Ok(frame)
+    }
+
+    fn evict_masks(&mut self) {
+        while self.masks.len() > CACHE_WINDOWS {
+            let oldest = self.masks.iter().filter(|(_, mask)| mask.last_used != self.tick)
+                .min_by_key(|(_, mask)| mask.last_used).map(|(key, _)| key.clone());
+            let Some(oldest) = oldest else { break };
+            self.masks.remove(&oldest);
+        }
+    }
+
+    /// The person matte of a code graphic's asset file at source time `at`: a still when
+    /// `still_size` is set, else the window around `at`, cached like clip mattes.
+    pub(crate) fn asset_pixels(
+        &mut self, path: &Path, still_size: Option<(u32, u32)>, duration: Time, at: Time,
+        repo_root: &Path, cancel: &Cancel,
+    ) -> Result<MaskPixels> {
+        self.tick += 1;
+        let source = SourceVersion::read(path.to_owned())?;
+        let (span, at) = if still_size.is_some() {
+            ((Time::ZERO, Time::ZERO), Time::ZERO)
+        } else {
+            let at = Time(at.0.clamp(0, duration.0.saturating_sub(1).max(0)));
+            let start = at.0.div_euclid(WINDOW) * WINDOW;
+            ((Time(start), Time(start.saturating_add(WINDOW).min(duration.0))), at)
+        };
+        let key = MaskKey { source, in_point: Time::ZERO, span, still_size, settings: String::new(), occlusion: false };
+        let pixels = self.pixels(key, at, repo_root, cancel, "");
+        self.evict_masks();
+        pixels
     }
 
     fn ready_path(&mut self, project: &Project, dir: &Path, media: &str, attr: &serde_json::Value, still: bool) -> Result<Option<PathBuf>> {

@@ -84,6 +84,8 @@ pub struct AssetRef {
     media: String,
     offset: f64,
     looping: bool,
+    /// Give the graphic the person cut out on transparency instead of the full frame.
+    matte: bool,
 }
 
 #[derive(Serialize)]
@@ -96,6 +98,8 @@ enum AssetRaw {
         offset: f64,
         #[serde(rename = "loop", default)]
         looping: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        matte: bool,
     },
 }
 
@@ -112,13 +116,15 @@ impl<'de> Deserialize<'de> for AssetRaw {
             offset: f64,
             #[serde(rename = "loop", default)]
             looping: bool,
+            #[serde(default)]
+            matte: bool,
         }
 
         match serde_json::Value::deserialize(deserializer)? {
             serde_json::Value::String(media) => Ok(Self::Id(media)),
             value @ serde_json::Value::Object(_) => {
                 let full: Full = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
-                Ok(Self::Full { media: full.media, offset: full.offset, looping: full.looping })
+                Ok(Self::Full { media: full.media, offset: full.offset, looping: full.looping, matte: full.matte })
             }
             _ => Err(serde::de::Error::custom("asset reference must be a media id or object")),
         }
@@ -128,25 +134,33 @@ impl<'de> Deserialize<'de> for AssetRaw {
 impl From<AssetRaw> for AssetRef {
     fn from(raw: AssetRaw) -> Self {
         match raw {
-            AssetRaw::Id(media) => AssetRef { media, offset: 0.0, looping: false },
-            AssetRaw::Full { media, offset, looping } => AssetRef { media, offset, looping },
+            AssetRaw::Id(media) => AssetRef { media, offset: 0.0, looping: false, matte: false },
+            AssetRaw::Full { media, offset, looping, matte } => AssetRef { media, offset, looping, matte },
         }
     }
 }
 
 impl From<AssetRef> for AssetRaw {
     fn from(a: AssetRef) -> Self {
-        if a.offset == 0.0 && !a.looping {
+        if a.offset == 0.0 && !a.looping && !a.matte {
             AssetRaw::Id(a.media)
         } else {
-            AssetRaw::Full { media: a.media, offset: a.offset, looping: a.looping }
+            AssetRaw::Full { media: a.media, offset: a.offset, looping: a.looping, matte: a.matte }
         }
     }
 }
 
 impl AssetRef {
     pub fn new(media: impl Into<String>, offset: f64, looping: bool) -> Self {
-        AssetRef { media: media.into(), offset, looping }
+        AssetRef { media: media.into(), offset, looping, matte: false }
+    }
+
+    pub fn with_matte(self, matte: bool) -> Self {
+        AssetRef { matte, ..self }
+    }
+
+    pub fn with_media(self, media: impl Into<String>) -> Self {
+        AssetRef { media: media.into(), ..self }
     }
 
     pub fn media(&self) -> &str {
@@ -160,6 +174,10 @@ impl AssetRef {
 
     pub fn looping(&self) -> bool {
         self.looping
+    }
+
+    pub fn matte(&self) -> bool {
+        self.matte
     }
 }
 

@@ -110,6 +110,8 @@ pub struct AssetImage {
     pub width: u32,
     pub height: u32,
     pub video: Option<VideoAsset>,
+    /// Supplied per `frame` as the person cut out on transparency.
+    pub matte: bool,
 }
 
 pub struct VideoAsset {
@@ -309,6 +311,8 @@ impl CodeRenderer {
                 .to_str()
                 .with_context(|| format!("asset {name} path is not UTF-8"))?;
             let value = match &asset.video {
+                // A matted image arrives with each frame, like a video frame.
+                None if asset.matte => json!({ "matte": true, "width": asset.width, "height": asset.height }),
                 None => json!({ "path": path, "width": asset.width, "height": asset.height }),
                 Some(v) => json!({ "kind": "video", "duration": v.duration, "width": asset.width, "height": asset.height }),
             };
@@ -545,6 +549,7 @@ pub fn clip_key(clip: &CodeClip) -> Result<String> {
         hash_bytes(&mut hasher, asset.path.as_os_str().as_encoded_bytes());
         hasher.update(&asset.width.to_le_bytes());
         hasher.update(&asset.height.to_le_bytes());
+        hasher.update(&[u8::from(asset.matte)]);
         match &asset.video {
             None => hash_file(&mut hasher, &asset.path)?,
             // Video graphics are cached by content: size/mtime alone can miss same-metadata replacements.
@@ -882,7 +887,7 @@ for await (const line of createInterface({input:process.stdin})) console.log('{"
             source: "export default () => null",
             width: 32, height: 24,
             assets: (0..count).map(|i| (format!("image{i}"), AssetImage {
-                path: file.clone(), width: 32, height: 24, video: None,
+                path: file.clone(), width: 32, height: 24, video: None, matte: false,
             })).collect(),
         };
         img.set_len(8 * 1024 * 1024)?;
@@ -1070,6 +1075,7 @@ setInterval(() => {{}}, 1000);
                     width: 1,
                     height: 1,
                     video: None,
+                    matte: false,
                 },
             )]),
         };
@@ -1089,7 +1095,7 @@ setInterval(() => {{}}, 1000);
                 source: "export default () => null",
                 width: 320,
                 height: 180,
-                assets: BTreeMap::from([("v".into(), AssetImage { path: path.clone(), width: 2, height: 2, video: Some(VideoAsset { duration: 2.0, offset, looping }) })]),
+                assets: BTreeMap::from([("v".into(), AssetImage { path: path.clone(), width: 2, height: 2, video: Some(VideoAsset { duration: 2.0, offset, looping }), matte: false })]),
             })
         };
         let base = key(0.0, false)?;
@@ -1111,7 +1117,7 @@ setInterval(() => {{}}, 1000);
             source: "export default () => null",
             width: 320,
             height: 180,
-            assets: BTreeMap::from([("v".into(), AssetImage { path: path.clone(), width: 2, height: 2, video: Some(VideoAsset { duration: 2.0, offset: 0.0, looping: false }) })]),
+            assets: BTreeMap::from([("v".into(), AssetImage { path: path.clone(), width: 2, height: 2, video: Some(VideoAsset { duration: 2.0, offset: 0.0, looping: false }), matte: false })]),
         };
         let before = clip_key(&clip)?;
         fs::write(&path, b"other")?;
@@ -1145,6 +1151,7 @@ setInterval(() => {{}}, 1000);
                     width: 1,
                     height: 1,
                     video: None,
+                    matte: false,
                 },
             )]),
         };
@@ -1168,6 +1175,7 @@ setInterval(() => {{}}, 1000);
                     width: 1,
                     height: 1,
                     video: None,
+                    matte: false,
                 },
             )]),
         };

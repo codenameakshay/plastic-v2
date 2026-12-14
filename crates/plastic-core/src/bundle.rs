@@ -597,7 +597,7 @@ fn code_assets(code: &Value) -> Result<BTreeMap<String, AssetRef>> {
                         None => str_of(value, "mediaItemId")?,
                     };
                     let offset = o.get("in").map_or(Ok(0.0), |v| v.as_f64().with_context(|| format!("asset {name}: in is not a number")))?;
-                    AssetRef::new(id, offset, bool_or(value, "loop", false))
+                    AssetRef::new(id, offset, bool_or(value, "loop", false)).with_matte(bool_or(value, "matte", false))
                 }
                 _ => bail!("asset {name} is neither a string nor an object"),
             };

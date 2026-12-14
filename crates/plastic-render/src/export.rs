@@ -730,7 +730,7 @@ pub(crate) fn clip_for<'a>(project: &'a Project, dir: &Path, media: &str) -> Res
             _ => bail!("code asset {name} -> {id} is not an image or video"),
         };
         let path = project.media_path(dir, id).with_context(|| format!("unknown media {id}"))?;
-        images.insert(name.clone(), AssetImage { path, width, height, video });
+        images.insert(name.clone(), AssetImage { path, width, height, video, matte: asset.matte() });
     }
     Ok(CodeClip { source, width: *width, height: *height, assets: images })
 }
@@ -1482,7 +1482,7 @@ pub struct CodeFrameJob {
 pub struct CodeFrameWorker {
     renderer: Option<CodeRenderer>,
     open: Option<String>,
-    sources: HashMap<PathBuf, VideoSource>,
+    sources: AssetSources,
     preview_static_proofs: HashMap<PathBuf, bool>,
 }
 
@@ -1560,7 +1560,9 @@ impl CodeFrameWorker {
                 let renderer = self.renderer.as_mut().context("code renderer not initialized")?;
                 if preview {
                     renderer.open_preview(clip, key)?;
-                    self.sources.clear();
+                    // Keep cut-out mattes: they are slow to make and keyed by source file.
+                    self.sources.videos.clear();
+                    self.sources.stills.clear();
                     Ok(())
                 } else {
                     renderer.open(clip)
@@ -1582,7 +1584,7 @@ impl CodeFrameWorker {
         std::fs::File::create_new(&tmp)?;
         let _cleanup = TemporaryPath { path: tmp.clone(), directory: false };
         let (video_frames, _video_cleanup) =
-            video_asset_frames(clip, at, &mut self.sources, path, matches!(capture, CodeCapture::Export { hardware: true, .. }))?;
+            video_asset_frames(clip, at, &mut self.sources, path, matches!(capture, CodeCapture::Export { hardware: true, .. }), root, cancel)?;
         let retries = renderer.frame_with_retries(at.secs(), &tmp, &video_frames)?;
         if retries > 0 && let CodeCapture::Export { media, events: Some(events), .. } = capture {
             events(CodeSandboxEvent::ScreenshotRetry { media, source_seconds: at.secs(), retries });
@@ -1808,36 +1810,84 @@ fn prerender_code_with_events(
 
 /// The frame of every video asset of `clip` at graphic time `at`, as PNG files next to `near`:
 /// media time is `in + at`, wrapped at the duration when looping, else held on the last frame.
-pub(crate) fn video_asset_frames(clip: &CodeClip, at: Time, sources: &mut HashMap<PathBuf, VideoSource>, near: &Path, exporting: bool) -> Result<(BTreeMap<String, PathBuf>, Vec<TemporaryPath>)> {
+/// Decoders and person mattes that a code graphic's video and matted assets draw from.
+#[derive(Default)]
+pub(crate) struct AssetSources {
+    videos: HashMap<PathBuf, VideoSource>,
+    /// Premultiplied RGBA of matted image assets.
+    stills: HashMap<PathBuf, Vec<u8>>,
+    mattes: crate::source_mattes::Cache,
+}
+
+/// A PNG per video or matted asset name holding the frame to show at `at`. A matted asset is
+/// the person on transparency, with straight alpha.
+pub(crate) fn video_asset_frames(
+    clip: &CodeClip, at: Time, sources: &mut AssetSources, near: &Path, exporting: bool, root: &Path, cancel: &Cancel,
+) -> Result<(BTreeMap<String, PathBuf>, Vec<TemporaryPath>)> {
     let mut frames = BTreeMap::new();
     let mut guards = Vec::new();
     for (name, asset) in &clip.assets {
-        let Some(v) = &asset.video else { continue };
-        let mut media_secs = v.offset + at.secs();
-        if v.looping && v.duration > 0.0 {
-            media_secs = media_secs.rem_euclid(v.duration);
-        }
-        if !sources.contains_key(&asset.path) {
-            sources.insert(asset.path.clone(), open_video_source(&asset.path, exporting, None)?);
-        }
-        let src = sources.get_mut(&asset.path).context("video source")?;
-        let nv12 = src.frame_at(Time((media_secs * plastic_core::time::FLICKS_PER_SEC as f64).round() as i64))?;
-        // A 1x1 opaque matte converts NV12 to premultiplied SDR RGBA (tone-mapping HLG sources).
-        let rgba = if src.hlg {
-            plastic_media::matte::hlg_nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
-        } else {
-            plastic_media::matte::nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
+        let (width, height, mut rgba) = match &asset.video {
+            None if !asset.matte => continue,
+            None => {
+                let (w, h) = (asset.width, asset.height);
+                if !sources.stills.contains_key(&asset.path) {
+                    sources.stills.insert(asset.path.clone(), decode_rgba(&asset.path, w, h)?);
+                }
+                let mask = sources.mattes.asset_pixels(&asset.path, Some((w.max(2) & !1, h.max(2) & !1)), Time::ZERO, Time::ZERO, root, cancel)
+                    .with_context(|| format!("matte asset {name}"))?;
+                (w, h, crate::source_mattes::mask_rgba(&sources.stills[&asset.path], w, h, &mask.data, mask.width, mask.height))
+            }
+            Some(v) => {
+                let mut media_secs = v.offset + at.secs();
+                if v.looping && v.duration > 0.0 {
+                    media_secs = media_secs.rem_euclid(v.duration);
+                }
+                let t = Time((media_secs * plastic_core::time::FLICKS_PER_SEC as f64).round() as i64);
+                if !sources.videos.contains_key(&asset.path) {
+                    sources.videos.insert(asset.path.clone(), open_video_source(&asset.path, exporting, None)?);
+                }
+                let src = sources.videos.get_mut(&asset.path).context("video source")?;
+                let nv12 = src.frame_at(t)?;
+                // Without a matte, a 1x1 opaque one converts NV12 to SDR RGBA (tone-mapping HLG sources).
+                let rgba = if asset.matte {
+                    let duration = Time::try_from_secs(v.duration).context("invalid video asset duration")?;
+                    let mask = sources.mattes.asset_pixels(&asset.path, None, duration, t, root, cancel)
+                        .with_context(|| format!("matte asset {name}"))?;
+                    crate::source_mattes::mask_nv12(&nv12, src.width, src.height, &mask, src.hlg)
+                } else if src.hlg {
+                    plastic_media::matte::hlg_nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
+                } else {
+                    plastic_media::matte::nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
+                };
+                (src.width, src.height, rgba)
+            }
         };
+        if asset.matte {
+            unpremultiply(&mut rgba);
+        }
         let png_path = unique_sibling(near, "video.png");
         let file = std::fs::File::create_new(&png_path).with_context(|| format!("create {}", png_path.display()))?;
         guards.push(TemporaryPath { path: png_path.clone(), directory: false });
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), src.width, src.height);
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header()?.write_image_data(&rgba).with_context(|| format!("write {}", png_path.display()))?;
         frames.insert(name.clone(), png_path);
     }
     Ok((frames, guards))
+}
+
+/// PNG stores straight alpha.
+fn unpremultiply(px: &mut [u8]) {
+    for p in px.as_chunks_mut::<4>().0 {
+        let a = u16::from(p[3]);
+        if (1..255).contains(&a) {
+            for c in &mut p[..3] {
+                *c = ((u16::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
 }
 
 pub(crate) struct TemporaryPath {
@@ -4191,7 +4241,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
                 let cached = frames.code_path("code", at).unwrap();
                 let clip = frames.code_clip("code").unwrap();
                 let direct = dir.join("direct.png");
-                let (assets, _assets) = video_asset_frames(&clip, at, &mut HashMap::new(), &direct, true).unwrap();
+                let (assets, _assets) = video_asset_frames(&clip, at, &mut AssetSources::default(), &direct, true, &repo, &Cancel::new()).unwrap();
                 let mut renderer = CodeRenderer::spawn(&repo, &Cancel::new()).unwrap();
                 renderer.open(&clip).unwrap();
                 renderer.frame_with(at.secs(), &direct, &assets).unwrap();
@@ -4562,12 +4612,13 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
                     width: 16,
                     height: 16,
                     video: Some(VideoAsset { duration: 5.0 / 30.0, offset: 0.0, looping: false }),
+                    matte: false,
                 },
             )]),
         };
         let near = dir.join("frame.png");
-        let mut sources = HashMap::new();
-        let (frames, _guards) = video_asset_frames(&clip, Time::ZERO, &mut sources, &near, true)?;
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (frames, _guards) = video_asset_frames(&clip, Time::ZERO, &mut AssetSources::default(), &near, true, &repo, &Cancel::new())?;
         let (w, h, rgba) = decode_png_premultiplied(&frames["v"])?;
         assert_eq!((w, h), (16, 16));
         let px = &rgba[(8 * 16 + 8) * 4..(8 * 16 + 8) * 4 + 4];
@@ -4575,6 +4626,55 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
             px[0].abs_diff(164) <= 4 && px[1].abs_diff(164) <= 4 && px[2].abs_diff(164) <= 4 && px[3] == 255,
             "expected tone-mapped HLG video asset near 164, got {px:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn matted_assets_show_the_person_on_transparency() -> Result<()> {
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-matted-asset"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let person = repo.join("crates/plastic-render/tests/fixtures/source-matte-person.png");
+        let video = dir.join("person.mp4");
+        let made = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-loop", "1", "-framerate", "12", "-i"]).arg(&person)
+            .args(["-t", "1", "-threads", "1", "-pix_fmt", "yuv420p"]).arg(&video)
+            .output()?;
+        ensure!(made.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&made.stderr));
+        let asset = |path: &Path, video: Option<VideoAsset>, matte| AssetImage { path: path.into(), width: 320, height: 180, video, matte };
+        let source = r#"export default function Graphic({ assets }) {
+  return <img src={assets.still.url} style={{ position: "absolute", left: 0, top: 0, width: 320, height: 180 }} />;
+}"#;
+        let clip = CodeClip {
+            source,
+            width: 320,
+            height: 180,
+            assets: BTreeMap::from([
+                ("plain".into(), asset(&video, Some(VideoAsset { duration: 1.0, offset: 0.0, looping: false }), false)),
+                ("walker".into(), asset(&video, Some(VideoAsset { duration: 1.0, offset: 0.0, looping: false }), true)),
+                ("still".into(), asset(&person, None, true)),
+            ]),
+        };
+        let (frames, _guards) = video_asset_frames(&clip, Time::from_millis(500), &mut AssetSources::default(), &dir.join("frame.png"), true, &repo, &Cancel::new())?;
+        let alpha = |name: &str, (x, y): (usize, usize)| -> Result<u8> {
+            let (w, _, rgba) = decode_png_premultiplied(&frames[name])?;
+            Ok(rgba[(y * w as usize + x) * 4 + 3])
+        };
+        let (face, background) = ((150, 95), (55, 90));
+        assert_eq!(alpha("plain", background)?, 255);
+        for name in ["walker", "still"] {
+            assert!(alpha(name, face)? > 230, "{name}: the person must stay opaque");
+            assert!(alpha(name, background)? < 10, "{name}: the background must be transparent");
+        }
+        // The graphic receives the cut-out, not the full still it was bound to.
+        let drawn = dir.join("drawn.png");
+        let mut renderer = CodeRenderer::spawn(&repo, &Cancel::new())?;
+        renderer.open(&clip)?;
+        renderer.frame_with(0.5, &drawn, &frames)?;
+        let (w, _, rgba) = decode_png_premultiplied(&drawn)?;
+        let drawn_alpha = |(x, y): (usize, usize)| rgba[(y * w as usize + x) * 4 + 3];
+        assert!(drawn_alpha(face) > 230 && drawn_alpha(background) < 10, "{:?}", (drawn_alpha(face), drawn_alpha(background)));
         Ok(())
     }
 

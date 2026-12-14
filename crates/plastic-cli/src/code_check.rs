@@ -15,7 +15,7 @@ fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, a
     let mut media = BTreeMap::new();
     let mut assets = BTreeMap::new();
     for arg in asset_args {
-        let (name, target, offset, looping) = crate::parse_asset_arg(arg)?;
+        let (name, target, asset) = crate::parse_asset_arg(arg)?;
         let file = std::fs::canonicalize(crate::shellexpand_home(target)).with_context(|| format!("--asset {name}: no file {target}"))?;
         let kind = crate::probe_media_kind(&file)?;
         if !matches!(kind, MediaKind::Image { .. } | MediaKind::Video { .. }) {
@@ -23,7 +23,7 @@ fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, a
         }
         let id = format!("asset-{name}");
         media.insert(id.clone(), Media { name: file.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()), path: file, kind });
-        assets.insert(name, plastic_core::model::AssetRef::new(id, offset, looping));
+        assets.insert(name, asset.with_media(id));
     }
     media.insert("graphic".to_string(), Media { name: "graphic".into(), path: PathBuf::new(), kind: MediaKind::Code { source, width, height, assets } });
     let item = Item { id: "graphic".into(), name: "graphic".into(), start: plastic_core::time::Time::ZERO, end: crate::secs_to_time(duration), content: Content::Code { media: "graphic".into(), src_in: plastic_core::time::Time::ZERO, look: Look::default() }, hidden: false, z_index: 0.0, unsupported: Default::default() };

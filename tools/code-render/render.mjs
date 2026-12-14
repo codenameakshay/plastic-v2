@@ -162,6 +162,10 @@ async function prepareClip({ source, width, height, assets }) {
       assetMap[name] = { url: BLANK, width: a.width, height: a.height, kind: "video", duration: a.duration };
       continue;
     }
+    if (a.matte) {
+      assetMap[name] = { url: BLANK, width: a.width, height: a.height, kind: "image", matte: true };
+      continue;
+    }
     const bytes = await readFile(a.path);
     const mime = MIME[path.extname(a.path).toLowerCase()] ?? "image/png";
     assetMap[name] = {
@@ -236,7 +240,7 @@ async function frameProps({ time, assets: videoFrames }) {
   if (!clip) throw new Error("no clip is open");
   const assets = { ...clip.assets };
   for (const [name, file] of Object.entries(videoFrames ?? {})) {
-    if (assets[name]?.kind !== "video") throw new Error(`frame override for ${name}, which is not a video asset`);
+    if (assets[name]?.kind !== "video" && !assets[name]?.matte) throw new Error(`frame override for ${name}, which is not a video or matted asset`);
     const bytes = await readFile(file);
     assets[name] = { ...assets[name], url: `data:image/png;base64,${bytes.toString("base64")}` };
   }

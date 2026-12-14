@@ -8,8 +8,8 @@ use plastic_media::cancel::Cancel;
 use plastic_media::code::{CodeClip, CodeRenderer};
 
 use crate::export::{
-    TemporaryPath, interactive_code_workers, clip_for, decode_png_premultiplied, unique_sibling,
-    video_asset_frames,
+    AssetSources, TemporaryPath, interactive_code_workers, clip_for, decode_png_premultiplied,
+    unique_sibling, video_asset_frames,
 };
 
 pub struct DrawCheck {
@@ -194,6 +194,7 @@ pub fn check_draws(
                                     check,
                                     &out,
                                     order,
+                                    root,
                                     cancel,
                                 )
                             })();
@@ -235,16 +236,18 @@ fn probe(
     check: &DrawCheck,
     out: &Path,
     order: DrawOrder,
+    root: &Path,
     cancel: &Cancel,
 ) -> Result<()> {
-    let run = |renderer: &mut CodeRenderer,
+    // Shared by both passes so a matted asset is cut out once per source window.
+    let mut sources = AssetSources::default();
+    let mut run = |renderer: &mut CodeRenderer,
                order: &mut dyn Iterator<Item = usize>,
                compare: &mut dyn FnMut(usize, Vec<u8>) -> Result<()>|
      -> Result<()> {
         renderer
             .open_for_check(clip)
             .with_context(|| sample_label(check.samples[0]))?;
-        let mut sources = HashMap::new();
         for index in order {
             let at = check.samples[index];
             (|| {
@@ -253,7 +256,7 @@ fn probe(
                     path: out.into(),
                     directory: false,
                 };
-                let (assets, _guards) = video_asset_frames(clip, at, &mut sources, out, true)?;
+                let (assets, _guards) = video_asset_frames(clip, at, &mut sources, out, true, root, cancel)?;
                 renderer.frame_for_check(at.secs(), out, &assets)?;
                 let (w, h, pixels) = decode_png_premultiplied(out)?;
                 ensure!(

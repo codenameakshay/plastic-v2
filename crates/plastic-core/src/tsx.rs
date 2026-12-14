@@ -1366,12 +1366,12 @@ pub fn shader_from_preset_doc(text: &str) -> Result<ShaderItem> {
     anyhow::ensure!(composition.get("source").is_some(), "preset must contain inline shader source");
     Ok(shader_props(Path::new("."), composition)?.0)
 }
-/// Plain media id when the asset has no offset or loop, else `{ src, in?, loop? }`.
+/// Plain media id when the asset has no offset, loop or matte, else `{ src, in?, loop?, matte? }`.
 fn assets_out(assets: &BTreeMap<String, AssetRef>) -> Value {
     let map: Map<String, Value> = assets
         .iter()
         .map(|(name, a)| {
-            let value = if a.offset() == 0.0 && !a.looping() {
+            let value = if a.offset() == 0.0 && !a.looping() && !a.matte() {
                 json!(a.media())
             } else {
                 let mut o = Map::new();
@@ -1381,6 +1381,9 @@ fn assets_out(assets: &BTreeMap<String, AssetRef>) -> Value {
                 }
                 if a.looping() {
                     o.insert("loop".into(), json!(true));
+                }
+                if a.matte() {
+                    o.insert("matte".into(), json!(true));
                 }
                 Value::Object(o)
             };
@@ -1570,8 +1573,9 @@ impl Decode<'_> {
                     bail!("code asset {name}: `in` must be a non-negative number of seconds");
                 }
                 let looping = value.get("loop").map_or(Ok(false), |v| v.as_bool().context("code asset `loop` must be a boolean"))?;
+                let matte = value.get("matte").map_or(Ok(false), |v| v.as_bool().context("code asset `matte` must be a boolean"))?;
                 let media = self.media_ref(src, "image", Time::ZERO)?;
-                assets.insert(name.clone(), AssetRef::new(media, offset, looping));
+                assets.insert(name.clone(), AssetRef::new(media, offset, looping).with_matte(matte));
             }
         }
         let dim = |key: &str, default: u32| -> Result<u32> {
@@ -4120,6 +4124,17 @@ mod tests {
         let mut blank = p.clone();
         blank.tracks.clear();
         assert_eq!(apply(None, &blank, &source, Path::new("."), true).unwrap().project, p);
+    }
+    #[test]
+    fn tsx_roundtrip_matted_asset() {
+        let mut p = all_kinds();
+        let MediaKind::Code { assets, .. } = &mut p.media.get_mut("c").unwrap().kind else { panic!() };
+        assets.insert("walker".into(), AssetRef::new("v", 0.0, false).with_matte(true));
+        let source = print(&p, "r");
+        let applied = apply(Some(&p), &p, &source, Path::new("."), true).unwrap();
+        let MediaKind::Code { assets, .. } = &applied.project.media["c"].kind else { panic!() };
+        assert!(assets["walker"].matte(), "{source}");
+        assert_eq!(applied.project, p);
     }
     #[test]
     #[ignore = "local 42.5-minute project; run with --include-ignored"]

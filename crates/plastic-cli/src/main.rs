@@ -299,7 +299,7 @@ enum Cmd {
         /// Compatibility flag. Graphics are always checked before placement.
         #[arg(long)]
         check: bool,
-        /// Project media (id or name) or a file the graphic reads as `assets.<name>`: name=media[,in=SECONDS][,loop]. Repeatable.
+        /// Project media (id or name) or a file the graphic reads as `assets.<name>`: name=media[,in=SECONDS][,loop][,matte]. Repeatable.
         #[arg(long = "asset")]
         assets: Vec<String>,
     },
@@ -573,7 +573,7 @@ enum CodeCmd {
         /// Keep the rendered frames in this folder.
         #[arg(long)]
         out: Option<PathBuf>,
-        /// Project media is not available here: name=file[,in=SECONDS][,loop]. Repeatable.
+        /// Project media is not available here: name=file[,in=SECONDS][,loop][,matte]. Repeatable.
         #[arg(long = "asset")]
         assets: Vec<String>,
         /// Lint and compile without drawing sample frames.
@@ -1362,20 +1362,21 @@ fn reframe(p: &mut Project, aspect: &str) -> Result<()> {
     Ok(())
 }
 
-/// `name=media[,in=SECONDS][,loop]` as (name, media, offset, loop).
-fn parse_asset_arg(arg: &str) -> Result<(String, &str, f64, bool)> {
-    let (name, rest) = arg.split_once('=').with_context(|| format!("--asset {arg} must look like name=media[,in=SECONDS][,loop]"))?;
+/// `name=media[,in=SECONDS][,loop][,matte]` as the asset name, the media, and its reference.
+fn parse_asset_arg(arg: &str) -> Result<(String, &str, plastic_core::model::AssetRef)> {
+    let (name, rest) = arg.split_once('=').with_context(|| format!("--asset {arg} must look like name=media[,in=SECONDS][,loop][,matte]"))?;
     let mut parts = rest.split(',');
     let target = parts.next().unwrap_or_default();
-    let (mut offset, mut looping) = (0.0, false);
+    let (mut offset, mut looping, mut matte) = (0.0, false, false);
     for part in parts {
         match part.split_once('=') {
             Some(("in", v)) => offset = v.parse().with_context(|| format!("--asset {arg}: in must be seconds"))?,
             None if part == "loop" => looping = true,
+            None if part == "matte" => matte = true,
             _ => bail!("--asset {arg}: unknown option {part}"),
         }
     }
-    Ok((name.to_string(), target, offset, looping))
+    Ok((name.to_string(), target, plastic_core::model::AssetRef::new("", offset, looping).with_matte(matte)))
 }
 
 fn graphic_cmd(project: &Path, file: &Path, at: f64, duration: f64, track: Option<String>, asset_args: &[String]) -> Result<serde_json::Value> {
@@ -1392,7 +1393,7 @@ fn graphic_cmd(project: &Path, file: &Path, at: f64, duration: f64, track: Optio
     let stem: String = file.file_stem().map_or("graphic".into(), |s| s.to_string_lossy().into_owned());
     let mut assets = std::collections::BTreeMap::new();
     for arg in asset_args {
-        let (name, target, offset, looping) = parse_asset_arg(arg)?;
+        let (name, target, asset) = parse_asset_arg(arg)?;
         // A project media id or name, or a file that is added to the project first.
         let media = match p.media.get(target).map(|_| target.to_string()).or_else(|| p.media.iter().find(|(_, m)| m.name == target).map(|(k, _)| k.clone())) {
             Some(m) => m,
@@ -1401,7 +1402,7 @@ fn graphic_cmd(project: &Path, file: &Path, at: f64, duration: f64, track: Optio
         if !matches!(p.media[&media].kind, MediaKind::Image { .. } | MediaKind::Video { .. }) {
             bail!("--asset {name}: {media} is not an image or video");
         }
-        assets.insert(name, AssetRef::new(media, offset, looping));
+        assets.insert(name, asset.with_media(media));
     }
     let (placed, id, _) = place_code_graphic(&mut p, &stem, start..end, track.as_deref(), source, assets)?;
     graphic_gate::require_clean(Some(&before), &p, project, "not added, the project is unchanged")?;
@@ -4184,6 +4185,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("plastic-cli-{name}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn asset_arg_reads_matte() {
+        let (name, target, asset) = parse_asset_arg("walker=clip.mp4,in=2.5,loop,matte").unwrap();
+        assert_eq!((name.as_str(), target), ("walker", "clip.mp4"));
+        assert_eq!(asset.with_media("m"), plastic_core::model::AssetRef::new("m", 2.5, true).with_matte(true));
+        assert!(!parse_asset_arg("walker=clip.mp4").unwrap().2.matte());
     }
 
     #[test]
