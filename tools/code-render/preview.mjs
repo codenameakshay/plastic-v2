@@ -207,7 +207,7 @@ async function draw(props) {
   if (clip.pageErrors.length) throw new Error(clip.pageErrors.join("\n"));
 }
 
-async function frame({ time, out, assets: videoFrames }) {
+async function frame({ time, frame, fps, out, assets: videoFrames }) {
   if (!page) throw new Error("no clip is open");
   const assets = { ...clip.assets };
   for (const [name, file] of Object.entries(videoFrames ?? {})) {
@@ -215,7 +215,7 @@ async function frame({ time, out, assets: videoFrames }) {
     const bytes = await readFile(file);
     assets[name] = { ...assets[name], url: `data:image/png;base64,${bytes.toString("base64")}` };
   }
-  const props = { time, width: clip.width, height: clip.height, assets };
+  const props = { time, frame, fps, width: clip.width, height: clip.height, assets };
   await draw(props);
   const { bytes, retries } = await captureWithRetry(
     // Leave room for drawing inside the 30-second interactive watchdog.

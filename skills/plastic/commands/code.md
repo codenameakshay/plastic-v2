@@ -40,10 +40,12 @@ Export one synchronous default function with exactly one input parameter. It can
 | Input | Meaning |
 | --- | --- |
 | `time` | Seconds in the graphic. An untrimmed item starts at zero. A trimmed item starts at its source `in` point. |
+| `frame` | The integer frame in the graphic, `round(time * fps)`. Plastic computes it, so it carries no float error. |
+| `fps` | The project's frame rate. `plastic code check` takes it from `--fps` (default 30). |
 | `width`, `height` | The composition dimensions, before Plastic fits it to the frame. |
 | `assets` | Media bindings declared for the graphic. The default is an empty object. |
 
-Plastic can request frames in any order. Derive opacity, positions, and transforms from `time` instead of a clock, a CSS animation, or a value left over from the previous frame. Return native JSX or SVG. Assign a stable `key` to each element in a list. Leave the root background transparent if footage belongs behind it. Plastic centers and fits the composition without stretching it.
+Plastic can request frames in any order. Use `frame` for exact beats, such as `frame >= 10` for "from frame 10", because `time >= 10 / 24` can miss by one frame. Derive opacity, positions, and transforms from `time` instead of a clock, a CSS animation, or a value left over from the previous frame. Return native JSX or SVG. Assign a stable `key` to each element in a list. Leave the root background transparent if footage belongs behind it. Plastic centers and fits the composition without stretching it.
 
 The supported value imports are `Fragment` from `react`, `Canvas` from `@react-three/fiber`, `Lottie` from `@plastic/lottie`, `Sketch` from `@plastic/p5`, and deterministic APIs from `three`. React hooks, `drei`, Three.js loaders, network requests, and dynamic imports are unavailable. Use `Inter, sans-serif` for reproducible text. Other named families depend on the host. The lint rejects system font stacks and stacks that start with a generic family.
 

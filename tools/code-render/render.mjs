@@ -232,7 +232,7 @@ async function draw({ page, pageErrors }, props, inspect = false, canReuse = fal
   return result;
 }
 
-async function frameProps({ time, assets: videoFrames }) {
+async function frameProps({ time, frame, fps, assets: videoFrames }) {
   if (!clip) throw new Error("no clip is open");
   const assets = { ...clip.assets };
   for (const [name, file] of Object.entries(videoFrames ?? {})) {
@@ -240,7 +240,7 @@ async function frameProps({ time, assets: videoFrames }) {
     const bytes = await readFile(file);
     assets[name] = { ...assets[name], url: `data:image/png;base64,${bytes.toString("base64")}` };
   }
-  return { time, width: clip.width, height: clip.height, assets };
+  return { time, frame, fps, width: clip.width, height: clip.height, assets };
 }
 
 async function frame(req) {

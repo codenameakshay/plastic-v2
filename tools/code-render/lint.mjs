@@ -170,9 +170,9 @@ function canCompareDrawInputs(program) {
   const code = program.body.filter((n) => n.type !== "TSTypeAliasDeclaration" && n.type !== "TSInterfaceDeclaration");
   if (code.length !== 1 || code[0].type !== "ExportDefaultDeclaration") return false;
   const [input] = code[0].declaration.params ?? [];
-  if (input?.type !== "ObjectPattern" || !input.properties.some((p) => nameOf(p.key) === "time") ||
+  if (input?.type !== "ObjectPattern" || !input.properties.some((p) => ["time", "frame"].includes(nameOf(p.key))) ||
       !input.properties.every((p) => p.type === "ObjectProperty" && !p.computed &&
-        ["time", "width", "height"].includes(nameOf(p.key)) && p.value.type === "Identifier")) return false;
+        ["time", "frame", "fps", "width", "height"].includes(nameOf(p.key)) && p.value.type === "Identifier")) return false;
   let safe = true;
   walk(code[0].declaration.body, null, null, (node) => {
     // The generic walker skips TS declaration internals. Some declarations

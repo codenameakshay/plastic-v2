@@ -732,7 +732,7 @@ pub(crate) fn clip_for<'a>(project: &'a Project, dir: &Path, media: &str) -> Res
         let path = project.media_path(dir, id).with_context(|| format!("unknown media {id}"))?;
         images.insert(name.clone(), AssetImage { path, width, height, video });
     }
-    Ok(CodeClip { source, width: *width, height: *height, assets: images })
+    Ok(CodeClip { source, width: *width, height: *height, fps: project.canvas.fps, assets: images })
 }
 
 impl Frames {
@@ -3821,6 +3821,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
             decode_png_premultiplied(&out)
         };
         renderer.open_preview(&CodeClip {
+            fps: 30,
             source: r#"export default function G({ width, time }) {
                 return <div style={{width: width / 2, height: 16,
                     backgroundColor: time < 1 ? "rgba(255,0,0,.5)" : "blue"}} />;
@@ -3836,6 +3837,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         assert_eq!(&capture(&mut renderer, 1.0)?.2[..4], &[0, 0, 255, 255]);
 
         renderer.open_preview(&CodeClip {
+            fps: 30,
             source: r##"import { Canvas } from "@react-three/fiber";
                 export default function G(_input) {
                     return <Canvas><mesh><boxGeometry /><meshBasicMaterial color="#00ff00" toneMapped={false} /></mesh></Canvas>;
@@ -4196,6 +4198,39 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
     }
 
     #[test]
+    fn code_graphic_frame_input_is_exact_even_when_the_item_starts_late() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        if plastic_media::code::renderer_key(&repo).is_err() {
+            eprintln!("skipping: code renderer prerequisites (Chromium) are missing");
+            return;
+        }
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-code-frame-input"), "test");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Red before graphic frame 10, blue from it on; `fps` is read too, so a wrong rate would flip the colour.
+        let source = "export default function G({ frame, fps, width, height }) { return <div style={{ width, height, background: fps === 24 && frame < 10 ? 'red' : 'blue' }} />; }";
+        for start in [0, 360] {
+            let mut p = code_project();
+            p.canvas.fps = 24;
+            let MediaKind::Code { source: code, .. } = &mut p.media.get_mut("code").unwrap().kind else { unreachable!() };
+            *code = source.into();
+            p.tracks[0].items[0].start = Time::of_frame(start, 24);
+            p.tracks[0].items[0].end = Time::of_frame(start + 20, 24);
+            let mut frames = Frames::new(Arc::new(p), &dir, 16, 16).unwrap();
+            frames.code_cache = dir.join(format!("cache-{start}"));
+            frames.exporting = true;
+            for (graphic_frame, red) in [(9, true), (10, false), (11, false)] {
+                let k = start + graphic_frame;
+                prerender_code(&mut frames, k..k + 1, &repo, 1, &Cancel::new()).unwrap();
+                let px = frames.render(k).unwrap();
+                let i = (8 * 16 + 8) * 4;
+                let (r, b) = (px[i], px[i + 2]);
+                assert!(if red { r > 200 && b < 60 } else { b > 200 && r < 60 }, "start={start} frame={graphic_frame}: {:?}", &px[i..i + 3]);
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn failed_code_frame_cleans_temporary_output() {
         let dir = unique_sibling(&std::env::temp_dir().join("plastic-code-failure"), "test");
         fake_sidecar(&dir, [255, 0, 0, 255], true);
@@ -4546,6 +4581,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         let hlg = dir.join("hlg.mp4");
         write_hlg_video(&hlg, 16, 16, 30, 5, 721)?;
         let clip = CodeClip {
+            fps: 30,
             source: "",
             width: 16,
             height: 16,

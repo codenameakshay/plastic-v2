@@ -19,6 +19,7 @@ fn unique_code_source() -> String {
             .as_nanos();
         let source = format!("export default () => '{nonce}-{}';", std::process::id());
         let clip = CodeClip {
+            fps: 30,
             source: &source,
             width: WIDTH,
             height: HEIGHT,

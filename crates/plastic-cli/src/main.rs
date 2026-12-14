@@ -285,7 +285,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: motion_cmd::MotionCmd,
     },
-    /// Add a React/TSX motion graphic (default export `Graphic({ time, width, height, assets })`) and place it.
+    /// Add a React/TSX motion graphic (default export `Graphic({ time, frame, fps, width, height, assets })`) and place it.
     Graphic {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
         file: PathBuf,
@@ -576,6 +576,9 @@ enum CodeCmd {
         width: u32,
         #[arg(long, default_value_t = 1080)]
         height: u32,
+        /// Frame rate the graphic sees as `fps`; `frame` is `round(time * fps)`.
+        #[arg(long, default_value_t = 30)]
+        fps: u32,
         /// Frames to render, evenly spaced (at least 6).
         #[arg(long, default_value_t = 6)]
         frames: usize,
@@ -3545,8 +3548,8 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 last_full_run: ledger.last_full_run.as_deref(),
             },
         ),
-        Cmd::Code { cmd: CodeCmd::Check { file, duration, width, height, frames, at, sheet, out, assets, no_render } } =>
-            code_check::check(&file, duration, (width, height), (!no_render).then_some((frames, &at, sheet.as_deref(), out.as_deref())), &assets),
+        Cmd::Code { cmd: CodeCmd::Check { file, duration, width, height, fps, frames, at, sheet, out, assets, no_render } } =>
+            code_check::check(&file, duration, (width, height), fps, (!no_render).then_some((frames, &at, sheet.as_deref(), out.as_deref())), &assets),
         Cmd::Transcript { cmd: TranscriptCmd::Export { project, format, out, words } } => {
             let p = Project::load(&project)?;
             let cues = export_text::cues(&spoken_words(&p, &project)?, words)?;
