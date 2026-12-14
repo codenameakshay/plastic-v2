@@ -3553,6 +3553,9 @@ impl Preview {
                 self.app.command_error = self.stop_app_chat().err().map(|error| format!("{error:#}"));
                 cx.notify();
             }
+            Ok(Some(app::Command::ChatAnswer(answers))) => {
+                self.app.command_error = self.answer_app_chat(&answers, cx).err().map(|error| format!("{error:#}"));
+            }
             Ok(Some(app::Command::Sleep)) => {
                 self.command_renders = self.renders;
                 if let Some(reason) = self.sleep_blocker() {

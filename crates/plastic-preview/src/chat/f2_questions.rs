@@ -119,6 +119,34 @@ impl Question {
         })
     }
 
+    /// The question as app chat status reports it to CLI and MCP clients.
+    pub fn report(&self) -> Value {
+        json!({"questions": self.prompts.iter().map(|prompt| json!({
+            "header": prompt.header, "question": prompt.question, "multiSelect": prompt.multiple,
+            "isOther": prompt.other,
+            "options": prompt.options.iter().map(|option| json!({
+                "label": option.label, "description": option.description,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>()})
+    }
+
+    /// Answers typed outside the panel, one text per prompt. A text that
+    /// matches an option label (ignoring case) selects that option; any other
+    /// text is the free-text "Other" answer.
+    pub fn text_answers(&self, texts: &[String]) -> anyhow::Result<Vec<Answer>> {
+        anyhow::ensure!(texts.len() == self.prompts.len(),
+            "This question has {} parts. Give one answer per part, in order.", self.prompts.len());
+        self.prompts.iter().zip(texts).map(|(prompt, text)| {
+            let wanted = text.trim().to_lowercase();
+            if let Some(index) = prompt.options.iter().position(|option| option.label.to_lowercase() == wanted) {
+                return Ok(Answer { options: BTreeSet::from([index]), text: None });
+            }
+            anyhow::ensure!(prompt.other, "Choose one of: {}.",
+                prompt.options.iter().map(|option| option.label.as_str()).collect::<Vec<_>>().join(", "));
+            Ok(Answer { options: BTreeSet::new(), text: Some(text.clone()) })
+        }).collect()
+    }
+
     pub fn reply(&self, answers: &[Answer]) -> anyhow::Result<Value> {
         anyhow::ensure!(
             answers.len() == self.prompts.len(),

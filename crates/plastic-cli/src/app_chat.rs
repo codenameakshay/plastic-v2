@@ -23,13 +23,19 @@ pub(crate) struct Args {
     /// Stop the active turn.
     #[arg(long, conflicts_with_all = ["prompt", "agent", "model", "effort", "wait"])]
     stop: bool,
+    /// Answer the question Chat is waiting on. A text that matches an option
+    /// label (ignoring case) selects it; other text is the free-text answer.
+    /// Repeat once per part when the question has several parts.
+    #[arg(long, value_name = "TEXT", conflicts_with_all = ["prompt", "stop", "agent", "model", "effort"])]
+    answer: Vec<String>,
     #[arg(long)]
     agent: Option<Agent>,
     #[arg(long)]
     model: Option<String>,
     #[arg(long)]
     effort: Option<String>,
-    /// Wait for model discovery and the final turn report.
+    /// Wait for model discovery and the final turn report. Returns early with
+    /// status awaiting_answer when Chat asks a question; reply with --answer.
     #[arg(long)]
     wait: bool,
     /// Seconds to wait for model discovery and the turn.
@@ -46,11 +52,13 @@ enum Action {
 impl Args {
     pub(crate) fn run(self) -> Result<Value> {
         if let Some(Action::Status { project }) = self.action {
-            ensure!(self.project.is_none() && self.prompt.is_none() && !self.stop, "Use app chat status <project>.");
+            ensure!(self.project.is_none() && self.prompt.is_none() && !self.stop && self.answer.is_empty(),
+                "Use app chat status <project>.");
             return status(Some(project));
         }
         let project = self.project.context("Chat needs a project.")?;
         if self.stop { return stop(Some(project)); }
+        if !self.answer.is_empty() { return answer(Some(project), self.answer, self.wait, self.timeout); }
         let prompt = self.prompt.context("Chat needs a prompt.")?;
         let mut command = json!({"cmd": "chat", "prompt": prompt});
         if let Some(agent) = self.agent {
@@ -68,6 +76,13 @@ pub(super) fn mcp(a: super::Input<'_>) -> Result<Value> {
     match a.0["cmd"].as_str() {
         Some("chat_stop") => return stop(project),
         Some("chat_status") => return status(project),
+        Some("chat_answer") => {
+            let answers = a.0["answers"].as_array().context("chat_answer needs answers")?.iter()
+                .map(|answer| answer.as_str().map(str::to_owned).context("each answer must be text"))
+                .collect::<Result<_>>()?;
+            let wait = a.0.get("wait").is_none() || a.flag("wait")?;
+            return answer(project, answers, wait, a.u32("timeout")?.unwrap_or(DEFAULT_TIMEOUT));
+        }
         _ => {}
     }
     let mut command = json!({"cmd":"chat", "prompt": a.required("prompt")?});
@@ -98,6 +113,31 @@ fn stop(project: Option<PathBuf>) -> Result<Value> {
     let ack = crate::app_command(&project, json!({"cmd":"chat_stop", "chat_session":session}))?;
     if let Some(error) = ack["command_error"].as_str() { bail!("Editor refused chat stop: {error}"); }
     Ok(chat_status(&ack))
+}
+
+fn answer(project: Option<PathBuf>, answers: Vec<String>, wait: bool, timeout: u32) -> Result<Value> {
+    ensure!(timeout > 0, "Chat timeout must be greater than zero.");
+    let deadline = Instant::now() + Duration::from_secs(u64::from(timeout));
+    let project = crate::app_windows::target(project)?;
+    let app = crate::app_state(&project)?;
+    let session = app["chat_session"].as_str().context("This editor does not support app chat.")?;
+    let turn = app["chat_status"]["turn_id"].clone();
+    let ack = crate::app_command(&project, json!({"cmd":"chat_answer", "chat_session":session, "answers":answers}))?;
+    if let Some(error) = ack["command_error"].as_str() { bail!("Editor refused chat answer: {error}"); }
+    if !wait { return Ok(chat_status(&ack)); }
+    loop {
+        let state = crate::app_state(&project).context("The editor closed while waiting for Chat.")?;
+        ensure!(state["chat_session"] == session, "The editor window changed while waiting for Chat.");
+        match state.get("chat_status") {
+            Some(status) if status["status"] == "awaiting_answer" => return Ok(status.clone()),
+            Some(_) => {}
+            None if !turn.is_null() && state["chat_result"]["turn_id"] == turn => return Ok(state["chat_result"].clone()),
+            None => return Ok(json!({"status": "idle", "running_tools": []})),
+        }
+        let now = Instant::now();
+        ensure!(now < deadline, "Chat wait timed out after {timeout} s. The editor can continue the turn; check Chat before retrying.");
+        std::thread::sleep(POLL.min(deadline - now));
+    }
 }
 
 fn submit(project: Option<PathBuf>, mut command: Value, wait: bool, timeout: u32) -> Result<Value> {
@@ -162,6 +202,10 @@ fn submit_once(project: &Path, state: &Path, mut command: Value, session: &str, 
         if now >= next_probe {
             let state = crate::app_state(project).with_context(|| format!("The editor closed while waiting for Chat turn {id}."))?;
             ensure!(state["chat_session"] == session, "The editor window changed while waiting for Chat turn {id}.");
+            // A question blocks the turn until someone answers it with --answer.
+            if wait && state["chat_status"]["turn_id"] == id && state["chat_status"]["status"] == "awaiting_answer" {
+                return Ok(state["chat_status"].clone());
+            }
             next_probe = now + Duration::from_secs(1);
         }
         // Another command can run during this wait. Only the private receipt

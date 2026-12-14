@@ -233,8 +233,8 @@ fn tool_list() -> Vec<Value> {
             "out": { "type": "string", "description": "Output .mp4; defaults to .plastic/preview.mp4 inside the project" }
         }), &[]),
         tool_spec("app_context", "Read the playhead target and displayed frame separately, plus selection, timeline zoom, playback, export progress and the latest export result. Omit project for the front Plastic window and a list of open windows.", json!({}), &[], Some(false)),
-        tool_spec("app_command", "Drive an open editor. Omit project to use the front Plastic window. Switch requires a project and changes focus. Export and chat do not take focus. Chat sends a prompt and can return its reply, tool calls, timeline revisions, and final status. Use chat_status for the running tools and their progress. Use chat_stop to stop the active turn without reverting edits.", json!({
-            "cmd": { "type": "string", "enum": ["seek", "play", "pause", "select", "reload", "sleep", "wake", "switch", "close", "export", "chat", "chat_stop", "chat_status"] },
+        tool_spec("app_command", "Drive an open editor. Omit project to use the front Plastic window. Switch requires a project and changes focus. Export and chat do not take focus. Chat sends a prompt and can return its reply, tool calls, timeline revisions, and final status. Use chat_status for the running tools and their progress. Use chat_stop to stop the active turn without reverting edits. When chat_status is awaiting_answer, reply with chat_answer.", json!({
+            "cmd": { "type": "string", "enum": ["seek", "play", "pause", "select", "reload", "sleep", "wake", "switch", "close", "export", "chat", "chat_stop", "chat_status", "chat_answer"] },
             "at": { "type": "number", "description": "seek: timeline seconds" },
             "rate": crate::mcp_tools::rate_schema(),
             "item": { "type": "string", "description": "select: item id" },
@@ -244,7 +244,8 @@ fn tool_list() -> Vec<Value> {
             "agent": { "type": "string", "enum": ["claude", "codex"], "description": "chat: provider; defaults to the selection in Chat" },
             "model": { "type": "string", "description": "chat: model override for the turn" },
             "effort": { "type": "string", "description": "chat: reasoning effort override for the turn" },
-            "wait": { "type": "boolean", "default": true, "description": "chat: wait for the report; false returns the turn ID and current running tools once the provider accepts the prompt" },
+            "answers": { "type": "array", "items": { "type": "string" }, "description": "chat_answer: one answer per question in pending_question; an option label selects that option, other text is a free-text answer" },
+            "wait": { "type": "boolean", "default": true, "description": "chat: wait for the report or a pending question (status awaiting_answer); false returns the turn ID and current running tools once the provider accepts the prompt" },
             "timeout": { "type": "integer", "minimum": 1, "default": 300, "description": "chat: seconds to wait after delivery; a timeout does not cancel the turn" }
         }), &["cmd"], Some(false)),
     ];

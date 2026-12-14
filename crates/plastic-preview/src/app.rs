@@ -12,6 +12,8 @@
 //! disk, discards unsaved edits), sleep, wake, snapshot, close, and export.
 //! Chat takes a prompt and optional agent, model, and effort. Include the
 //! live chat_session from app.json. The latest report appears in chat_result.
+//! While chat_status.status is awaiting_answer, chat_answer takes answers
+//! (one text per question in chat_status.pending_question).
 //! Wait for app.json.last_command == id before
 //! sending another command. IDs must increase within an editor session.
 //! The editor claims and deletes the command file, then acknowledges its id.
@@ -84,6 +86,7 @@ pub enum Command {
     Snapshot,
     Chat(ChatRequest),
     ChatStop,
+    ChatAnswer(Vec<String>),
     ProofAddTitle,
     ProofChat(ChatAction),
     ProofSelectMany(Vec<String>),
@@ -293,6 +296,11 @@ fn parse_command(v: &Value, proof_edits: bool) -> Result<Command> {
         "snapshot" => Command::Snapshot,
         "chat" => Command::Chat(parse_chat(v)?),
         "chat_stop" => Command::ChatStop,
+        "chat_answer" => Command::ChatAnswer(v["answers"].as_array().filter(|answers| !answers.is_empty())
+            .context("chat answer needs answers")?.iter()
+            .map(|answer| answer.as_str().filter(|text| !text.trim().is_empty()).map(str::to_owned)
+                .context("each chat answer must be nonempty text"))
+            .collect::<Result<_>>()?),
         "proof_add_title" if proof_edits => Command::ProofAddTitle,
         "proof_chat" if proof_edits => {
             v["pid"].as_u64().context("chat action needs the proof editor pid")?;
@@ -513,7 +521,7 @@ impl AppFiles {
         }
         // A project can arrive with a mailbox file already in it. Reject
         // Chat commands placed there before this window published its session.
-        if matches!(v["cmd"].as_str(), Some("chat" | "chat_stop")) {
+        if matches!(v["cmd"].as_str(), Some("chat" | "chat_stop" | "chat_answer")) {
             anyhow::ensure!(v["chat_session"].as_str() == Some(&self.chat_session),
                 "Chat needs the current editor session.");
         }

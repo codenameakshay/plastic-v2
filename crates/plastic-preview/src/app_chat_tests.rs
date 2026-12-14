@@ -156,6 +156,7 @@ fn mailbox(
                 if !started { loading_attempts += 1; }
             }),
             Ok(Some(app::Command::ChatStop)) => chat.stop_app_chat(),
+            Ok(Some(app::Command::ChatAnswer(answers))) => chat.answer_app_chat(&answers),
             Ok(None) => Ok(()),
             Ok(Some(other)) => anyhow::bail!("Unexpected headless request: {other:?}"),
             Err(error) => Err(error),
@@ -511,5 +512,64 @@ fn verify_streams_progress_on_mcp_and_to_the_editor() -> Result<()> {
         assert_eq!(events[step + 1]["writer"], "chat:test-verify-progress");
         assert_eq!(events[step + 1]["params"]["message"], message);
     }
+    Ok(())
+}
+
+const ASKING_FAKE: &str = r#"#!/bin/sh
+set -eu
+IFS= read -r prompt
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"fake-session"}' \
+    '{"type":"control_request","request_id":"ask-export","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"header":"Export","question":"Where is the round 2 export file?","multiSelect":false,"options":[{"label":"Desktop","description":"The usual export folder"},{"label":"Downloads","description":"Where the browser saved it"}]}]}}}'
+IFS= read -r answer
+printf '%s\n' "$answer" > .plastic/chat-proof-answer
+printf '%s\n' '{"type":"stream_event","event":{"type":"message_start"}}' \
+    '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Found the export."}}}' \
+    '{"type":"result","subtype":"success","is_error":false,"result":"Found the export."}'
+"#;
+
+#[test]
+#[ignore = "build plastic and plastic-preview; no window is opened"]
+fn app_chat_reports_a_pending_question_and_answer_resumes_the_turn() -> Result<()> {
+    let editor = Editor::with_fake(ASKING_FAKE)?;
+    let answer = |args: &[&str]| editor.cli().args(["app", "chat"]).arg(&editor.project).args(args).output();
+    let idle = answer(&["--answer", "Desktop"])?;
+    assert!(!idle.status.success(), "{idle:?}");
+    assert!(String::from_utf8(idle.stderr)?.contains("Chat is not waiting for an answer."));
+
+    // --wait returns on the question instead of blocking until the timeout.
+    let started = Instant::now();
+    let waited = json_output(editor.chat("Find the export", &["--model", "test", "--wait", "--timeout", "30"])?)?;
+    assert!(started.elapsed() < Duration::from_secs(15), "wait blocked on the question");
+    assert_eq!(waited["status"], "awaiting_answer", "{waited}");
+    assert_eq!(waited["pending_question"], json!({"questions": [{
+        "header": "Export", "question": "Where is the round 2 export file?", "multiSelect": false, "isOther": true,
+        "options": [{"label": "Desktop", "description": "The usual export folder"},
+            {"label": "Downloads", "description": "Where the browser saved it"}],
+    }]}));
+    let status = editor.chat_status()?;
+    assert_eq!(status["status"], "awaiting_answer");
+    assert_eq!(status["turn_id"], waited["turn_id"]);
+    assert_eq!(status["pending_question"], waited["pending_question"]);
+
+    let done = json_output(answer(&["--answer", "downloads", "--wait", "--timeout", "10"])?)?;
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(done["turn_id"], waited["turn_id"]);
+    assert_eq!(done["reply"], "Found the export.");
+    let wire: serde_json::Value = serde_json::from_slice(&fs::read(editor.file("chat-proof-answer"))?)?;
+    assert_eq!(wire["response"]["response"]["updatedInput"]["answers"],
+        json!({"Where is the round 2 export file?": "Downloads"}));
+
+    // Free text goes through MCP as the Other answer.
+    let started = json_output(editor.chat("Find it again", &["--model", "test"])?)?;
+    editor.until(|| editor.state("chat_status")["status"] == "awaiting_answer");
+    let result = editor.mcp(json!({"cmd": "chat_answer", "project": editor.project,
+        "answers": ["On the shared drive"], "timeout": 10}))?;
+    assert_eq!(result["isError"], false, "{result}");
+    let report: serde_json::Value = serde_json::from_str(result["content"][0]["text"].as_str().context("MCP answer")?)?;
+    assert_eq!(report["status"], "done", "{report}");
+    assert_eq!(report["turn_id"], started["turn_id"]);
+    let wire: serde_json::Value = serde_json::from_slice(&fs::read(editor.file("chat-proof-answer"))?)?;
+    assert_eq!(wire["response"]["response"]["updatedInput"]["answers"],
+        json!({"Where is the round 2 export file?": "On the shared drive"}));
     Ok(())
 }
