@@ -65,7 +65,6 @@ plastic media probe ./demo.plastic interview
 plastic media grab ./demo.plastic interview --at 99 --out last.png
 plastic media filmstrip ./demo.plastic interview --at 2.5,0.5,1.5 --columns 2 --tile-width 80 --out strip.png
 plastic media levels ./demo.plastic interview --at 2.5
-plastic media measure ./demo.plastic interview --at 2.5 --box 0,0,1920,1080 --threshold 24 --points "960,540;10,10"
 plastic media scenes ./demo.plastic interview --threshold 0.3
 ```
 
@@ -78,6 +77,10 @@ then top to bottom. `levels` reports luma deciles from 0 to 1 at `--at`, or
 the middle of the source by default.
 
 ## Measure pixels in a frame
+
+```sh
+plastic media measure ./demo.plastic interview --at 2.5 --box 0,0,1920,1080 --threshold 24 --points "960,540;10,10"
+```
 
 `measure` decodes one source frame at native size and reports JSON: the frame
 `width` and `height`; `bounds` (x, y, width, height) of the pixels whose luma
