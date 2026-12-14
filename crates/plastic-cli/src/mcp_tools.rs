@@ -74,11 +74,13 @@ pub fn list() -> Vec<Value> {
         ),
         standalone(
             "create_project",
-            "Create an empty 1080p, 30 fps project with video and caption tracks. Add media with add_media, then place items with apply_timeline.",
+            "Create an empty project (1920x1080 at 30 fps unless width, height, fps are set) with video and caption tracks. Add media with add_media, then place items with apply_timeline.",
             json!({
                 "name": string("Display name. Becomes the folder name in the library unless out is set."),
                 "out": string("Optional .plastic project folder."), "open": boolean("Open the new window after creating the project."),
-                "focus": boolean("Open the project and bring its window to the front.")
+                "focus": boolean("Open the project and bring its window to the front."),
+                "width": integer("Canvas width in pixels. Default 1920."), "height": integer("Canvas height in pixels. Default 1080."),
+                "fps": integer("Frames per second. Default 30.")
             }),
             &["name"],
         ),
@@ -213,6 +215,17 @@ pub fn list() -> Vec<Value> {
             "Return a PNG of one frame from a media file. Time is relative to the source, not the timeline. Large PNG replies are downscaled. Use look for composited timeline frames.",
             json!({
                 "media": media, "at": number("Source second, default 0."), "width": integer("Requested width in pixels. Omit for native dimensions.")
+            }),
+            &["media"],
+        ),
+        project(
+            "measure_frame",
+            "Measure one source frame in pixels. Returns the frame size, the bounding box of pixels brighter than the luma threshold inside the box (or the whole frame), the box's mean colour as hex, and the hex colour at each point. Use it to find a picture's exact edges on a black canvas or to read colours.",
+            json!({
+                "media": media, "at": number("Source second, default 0."),
+                "box": string("Only measure inside this pixel box: x,y,width,height."),
+                "threshold": integer("Luma 0-255 a pixel must exceed, default 24."),
+                "points": string("Pixels to read colours at: x,y;x,y.")
             }),
             &["media"],
         ),
@@ -614,7 +627,7 @@ impl Input<'_> {
         );
         Ok(value)
     }
-    fn project(&self) -> Result<PathBuf> {
+    pub(crate) fn project(&self) -> Result<PathBuf> {
         library::resolve_arg(&shellexpand_home(&self.required("project")?))
     }
 }
@@ -652,6 +665,10 @@ fn markdown(text: &str) -> Vec<Value> {
     vec![json!({ "type": "text", "text": text })]
 }
 pub(crate) fn image(file: &Path) -> Result<Value> {
+    image_within(file, mcp::IMAGE_BUDGET)
+}
+
+pub(crate) fn image_within(file: &Path, budget: usize) -> Result<Value> {
     use std::io::Read;
     let mut input = std::fs::File::open(file)
         .with_context(|| format!("open image {}", file.display()))?;
@@ -664,8 +681,8 @@ pub(crate) fn image(file: &Path) -> Result<Value> {
     } else {
         anyhow::bail!("{} is not a PNG or JPEG", file.display());
     };
-    let bytes = if input.metadata()?.len() > mcp::IMAGE_BUDGET as u64 {
-        resize_mcp_image(file, mime == "image/png")?
+    let bytes = if input.metadata()?.len() > budget as u64 {
+        resize_mcp_image(file, mime == "image/png", budget)?
     } else {
         let mut bytes = header.to_vec();
         input.read_to_end(&mut bytes)?;
@@ -674,8 +691,9 @@ pub(crate) fn image(file: &Path) -> Result<Value> {
     Ok(json!({ "type": "image", "mimeType": mime, "data": mcp::base64(&bytes) }))
 }
 
-fn resize_mcp_image(file: &Path, png: bool) -> Result<Vec<u8>> {
+fn resize_mcp_image(file: &Path, png: bool, budget: usize) -> Result<Vec<u8>> {
     use std::ffi::OsStr;
+    ensure!(budget > 0, "MCP image is too large for the response budget");
     let temp = TempDir::new()?;
     let output = temp.0.join(if png { "image.png" } else { "image.jpg" });
     let codec = if png { "png" } else { "mjpeg" };
@@ -699,7 +717,7 @@ fn resize_mcp_image(file: &Path, png: bool) -> Result<Vec<u8>> {
         crate::media_tools::ffmpeg(args).context("resize image for MCP reply")?;
         let bytes = std::fs::read(&output)?;
         ensure!(!bytes.is_empty(), "MCP image is empty after resize");
-        if bytes.len() <= mcp::IMAGE_BUDGET {
+        if bytes.len() <= budget {
             return Ok(bytes);
         }
         ensure!(percent > 1, "MCP image is too large for the response budget");
@@ -901,6 +919,9 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 out: a.path("out")?,
                 open: a.flag("open")?,
                 focus: a.flag("focus")?,
+                width: a.u32("width")?,
+                height: a.u32("height")?,
+                fps: a.u32("fps")?,
             },
         },
         "verify_timeline" => {
@@ -1083,6 +1104,16 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 min: a.num("minDuration")?.unwrap_or(0.35) as f32,
             },
         },
+        "measure_frame" => {
+            let area = match a.text("box")? {
+                Some(t) => t.split(',').map(|n| n.trim().parse::<u32>().context("box is x,y,width,height")).collect::<Result<Vec<_>>>()?,
+                None => vec![],
+            };
+            let threshold = a.u32("threshold")?.map(|t| u8::try_from(t).context("threshold is 0 to 255")).transpose()?.unwrap_or(24);
+            let file = agent_cli::project_media(project()?, Some(&media()?))?;
+            let report = crate::media_inspect::measure(&file, a.num("at")?.unwrap_or(0.0), &area, threshold, a.text("points")?.as_deref())?;
+            return Ok(mcp::text(&report));
+        }
         "grab_frame" => {
             return image_tool("frame.png", |out| {
                 source(MediaCmd::Grab {
@@ -1129,7 +1160,7 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
             let ephemeral = out.is_none();
             let args = agent_cli::MatteArgs {
                 project: project()?,
-                media: media()?,
+                media: Some(media()?),
                 from: a.num("from")?,
                 to: a.num("to")?,
                 out,

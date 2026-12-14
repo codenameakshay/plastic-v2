@@ -104,14 +104,73 @@ fn code_check_writes_a_sheet_and_fails_on_lint() {
     let (ok, bad, sheet) = (d.join("ok.tsx"), d.join("bad.tsx"), d.join("sheet.jpg"));
     std::fs::write(&ok, "export default function Graphic({ time, width, height }) { return <div style={{ width, height, background: `hsl(${time * 60}, 80%, 50%)` }} />; }").unwrap();
     std::fs::write(&bad, "export default function Graphic(_input) { return <div>{Math.random()}</div>; }").unwrap();
-    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: ok, duration: 2.0, width: 160, height: 90, frames: 6, sheet: Some(sheet.clone()), out: None, assets: vec![], no_render: false } }).unwrap();
+    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: ok, duration: 2.0, width: 160, height: 90, fps: 30, frames: 6, at: vec![], sheet: Some(sheet.clone()), out: None, assets: vec![], no_render: false } }).unwrap();
     assert_eq!(report["ok"], true, "{report}");
     assert_eq!(report["frames"].as_array().unwrap().len(), 6);
     assert!(std::fs::metadata(&sheet).unwrap().len() > 0);
-    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: bad, duration: 2.0, width: 160, height: 90, frames: 6, sheet: Some(d.join("bad.jpg")), out: None, assets: vec![], no_render: false } }).unwrap();
+    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: bad, duration: 2.0, width: 160, height: 90, fps: 30, frames: 6, at: vec![], sheet: Some(d.join("bad.jpg")), out: None, assets: vec![], no_render: false } }).unwrap();
     assert_eq!(report["ok"], false);
     assert!(report["findings"][0].as_str().unwrap().starts_with("[nondeterministic-random]"), "{report}");
     assert!(!d.join("bad.jpg").exists());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn code_check_at_renders_exact_times_and_rejects_bad_ones() {
+    let d = dir("codeat");
+    let ok = d.join("ok.tsx");
+    std::fs::write(&ok, "export default function Graphic({ time, width, height }) { return <div style={{ width, height, background: `hsl(${time * 60}, 80%, 50%)` }} />; }").unwrap();
+    let check = |at: Vec<f64>| run(Cmd::Code { cmd: CodeCmd::Check { file: ok.clone(), duration: 2.0, width: 160, height: 90, fps: 30, frames: 6, at, sheet: Some(d.join("s.png")), out: None, assets: vec![], no_render: false } });
+    let report = check(vec![0.5, 1.0, 1.9]).unwrap();
+    let times: Vec<f64> = report["frames"].as_array().unwrap().iter().map(|f| f["at"].as_f64().unwrap()).collect();
+    assert_eq!(times.len(), 3, "{report}");
+    assert!((times[0] - 0.5).abs() < 0.04 && (times[1] - 1.0).abs() < 0.04 && (times[2] - 1.9).abs() < 0.04, "{times:?}");
+    assert!(check(vec![2.5]).unwrap_err().to_string().contains("outside"));
+    assert!(Cli::try_parse_from(["plastic", "code", "check", "g.tsx", "--at", "1,2", "--frames", "6"]).is_err());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn code_check_gives_the_graphic_an_integer_frame_at_the_given_fps() {
+    let d = dir("codeframe");
+    let file = d.join("frame.tsx");
+    std::fs::write(&file, "export default function Graphic({ frame, width, height }) { return <div style={{ width, height, background: frame < 10 ? 'red' : 'blue' }} />; }").unwrap();
+    let report = run(Cmd::Code { cmd: CodeCmd::Check { file, duration: 2.0, width: 32, height: 18, fps: 24, frames: 6, at: vec![9.0 / 24.0, 10.0 / 24.0, 11.0 / 24.0], sheet: None, out: Some(d.join("frames")), assets: vec![], no_render: false } }).unwrap();
+    assert_eq!(report["ok"], true, "{report}");
+    let png = |i: usize| std::fs::read(report["frames"][i]["frame"].as_str().unwrap()).unwrap();
+    assert_ne!(png(0), png(1), "frame 9 is red and frame 10 is blue: {report}");
+    assert_eq!(png(1), png(2), "frames 10 and 11 are both blue: {report}");
+    assert!(Cli::try_parse_from(["plastic", "code", "check", "g.tsx", "--fps", "24"]).is_ok());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn code_check_rejects_invalid_fps_and_unrepresentable_duration() {
+    let d = dir("codebad");
+    let file = d.join("ok.tsx");
+    std::fs::write(&file, "export default function Graphic({ width, height }) { return <div style={{ width, height, background: 'red' }} />; }").unwrap();
+    for fps in [0, 29, 1_000_000_000] {
+        let err = code_check::check(&file, 2.0, (32, 18), fps, None, &[]).unwrap_err();
+        assert!(err.to_string().contains("--fps"), "fps {fps}: {err:#}");
+    }
+    let err = code_check::check(&file, 1e20, (32, 18), 30, None, &[]).unwrap_err();
+    assert!(err.to_string().contains("flicks"), "duration 1e20: {err:#}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn code_check_preserves_distinct_frame_files_at_high_fps() {
+    let d = dir("code2400");
+    let file = d.join("frame.tsx");
+    std::fs::write(&file, "export default function Graphic({ frame, width, height }) { return <div style={{ width, height, background: frame === 0 ? 'red' : 'blue' }} />; }").unwrap();
+    let out_dir = d.join("frames");
+    let at = [0.0, 1.0 / 2400.0];
+    let report = code_check::check(&file, 1.0, (32, 18), 2400, Some((6, at.as_slice(), None, Some(out_dir.as_path()))), &[]).unwrap();
+    assert_eq!(report["ok"], true, "{report}");
+    let p0 = report["frames"][0]["frame"].as_str().unwrap();
+    let p1 = report["frames"][1]["frame"].as_str().unwrap();
+    assert_ne!(p0, p1, "high-fps samples must not collide on filename: {report}");
+    assert_ne!(std::fs::read(p0).unwrap(), std::fs::read(p1).unwrap(), "frame 0 (red) and frame 1 (blue) must keep distinct pixels");
     std::fs::remove_dir_all(&d).unwrap();
 }
 

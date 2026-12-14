@@ -106,3 +106,30 @@ console.log(JSON.stringify({ filepath, extractor_key: 'Fixture', title: 'Playlis
         b"new video"
     );
 }
+
+#[test]
+fn one_bad_link_does_not_stop_the_rest_of_the_batch() {
+    let f = Fixture::new();
+    f.write("upstream/one.mp4", "first");
+    f.write("upstream/two.mp4", "second");
+    let url = |name: &str| format!("file://{}", f.path(&format!("upstream/{name}")).display());
+    let (one, gone, two) = (url("one.mp4"), url("gone.mp4"), url("two.mp4"));
+
+    let mixed = f.output(&["--json", "download", &one, &gone, &two, "--out", "got"], None);
+    assert!(mixed.status.success(), "{mixed:?}");
+    let report = parse_json(&String::from_utf8_lossy(&mixed.stdout));
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(report["files"].as_array().unwrap().len(), 2, "{report}");
+    let results = report["results"].as_array().unwrap();
+    assert_eq!(results.iter().map(|r| r["ok"].as_bool().unwrap()).collect::<Vec<_>>(), [true, false, true]);
+    assert_eq!(report["failed"][0]["url"], gone.as_str());
+    assert!(report["failed"][0]["error"].as_str().is_some_and(|e| !e.is_empty()), "{report}");
+    assert!(String::from_utf8_lossy(&mixed.stderr).contains(&gone));
+    assert_eq!(fs::read(f.path("got/two.mp4")).unwrap(), b"second");
+
+    let all = f.output(&["--json", "download", &gone, &url("also-gone.mp4"), "--out", "got2"], None);
+    assert!(!all.status.success());
+    let report = parse_json(&String::from_utf8_lossy(&all.stdout));
+    assert_eq!(report["ok"], false, "{report}");
+    assert_eq!(report["failed"].as_array().unwrap().len(), 2, "{report}");
+}

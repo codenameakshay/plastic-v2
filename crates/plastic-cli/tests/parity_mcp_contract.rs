@@ -840,3 +840,141 @@ fn mcp_grab_frame_caps_transparent_pngs_without_changing_the_cli_export() {
     f.json(&["media", "grab", "$project", "alpha", "--out", "cli-after.png"]);
     assert_eq!(fs::read(f.path("cli-after.png")).unwrap(), cli);
 }
+
+#[test]
+fn mcp_look_past_24_frames_needs_a_sheet_and_tiles_them() {
+    let f = Fixture::new();
+    let mut session = Session::new(&f);
+    let call = |extra: Value| {
+        let mut arguments = json!({ "project": f.project, "range": [0.0, 2.9], "every": 0.05, "width": 160 });
+        arguments.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({ "name": "look", "arguments": arguments })
+    };
+    let refused = session.request("tools/call", call(json!({})));
+    assert_eq!(refused["isError"], true);
+    let text = refused["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("at most 24") && text.contains("sheet"), "{text}");
+
+    let sheet = f.path("sweep.jpg");
+    let reply = session.request("tools/call", call(json!({ "sheet": sheet })));
+    assert_eq!(reply["isError"], false, "{reply}");
+    assert_eq!(reply["structuredContent"]["frames"].as_array().unwrap().len(), 59);
+    // 59 frames tile into three sheets of at most 24.
+    for name in ["sweep.jpg", "sweep-2.jpg", "sweep-3.jpg"] {
+        assert!(f.path(name).is_file(), "{name}");
+    }
+    assert!(!f.path("sweep-4.jpg").exists());
+    session.finish();
+}
+
+#[test]
+fn mcp_look_honors_out_width_validates_paths_and_reports_frame_time() {
+    let f = Fixture::new();
+    f.json(&["project", "canvas", "$project", "--width", "640", "--height", "360"]);
+    f.json(&["media", "add", "$project", "still.png", "--id", "still", "--no-copy"]);
+    let registered = plastic_core::model::Project::load(&f.project)
+        .unwrap()
+        .media_path(&f.project, "still")
+        .unwrap();
+    let still_before = fs::read(&registered).unwrap();
+    let mut session = Session::new(&f);
+    let mut look = |args: Value| {
+        let mut arguments = json!({ "project": f.project });
+        arguments.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+        session.request("tools/call", json!({ "name": "look", "arguments": arguments }))
+    };
+
+    let scaled = look(json!({ "at": [0.5], "out": f.path("frames-160"), "width": 160 }));
+    assert_eq!(scaled["isError"], false, "{scaled}");
+    let frame_path = scaled["structuredContent"]["frames"][0]["frame"].as_str().unwrap();
+    let (w, h, _) = png_pixels(&fs::read(frame_path).unwrap());
+    assert_eq!((w, h), (160, 90), "out with explicit width must scale written PNGs");
+
+    let bad_ext = look(json!({ "at": [0.5], "sheet": f.path("bad.webp"), "out": f.path("frames") }));
+    assert_eq!(bad_ext["isError"], true, "{bad_ext}");
+    assert!(!f.path("frames").exists(), "invalid sheet path must fail before creating out directory");
+
+    let state_out = look(json!({ "at": [0.5], "out": f.project.join(".plastic/frames") }));
+    assert_eq!(state_out["isError"], true, "{state_out}");
+    assert!(!f.project.join(".plastic/frames").exists());
+    let file_out = look(json!({ "at": [0.5], "out": f.project.join("project.json") }));
+    assert_eq!(file_out["isError"], true, "{file_out}");
+    let state_sheet = look(json!({ "at": [0.5], "sheet": f.project.join(".PLASTIC/sheet.jpg") }));
+    assert_eq!(state_sheet["isError"], true, "{state_sheet}");
+
+    assert!(!f.path("newsub").exists());
+    let nested = look(json!({ "at": [0.5], "sheet": f.path("newsub/sweep.jpg") }));
+    assert_eq!(nested["isError"], false, "{nested}");
+    assert!(f.path("newsub/sweep.jpg").is_file());
+
+    let overwrite = look(json!({ "at": [0.5], "sheet": &registered }));
+    assert_eq!(overwrite["isError"], true, "{overwrite}");
+    assert_eq!(fs::read(&registered).unwrap(), still_before, "registered project media must not be overwritten");
+
+    let inline = look(json!({ "at": [0.54], "width": 80 }));
+    assert_eq!(inline["isError"], false, "{inline}");
+    assert_eq!(inline["structuredContent"]["frames"][0]["at"], 0.54);
+    assert_eq!(inline["structuredContent"]["frames"][0]["frame_time"], 0.5);
+
+    let against = look(json!({ "at": [0.54], "against": f.path("still.png") }));
+    assert_eq!(against["isError"], false, "{against}");
+    assert_eq!(against["structuredContent"]["frames"][0]["at"], 0.54);
+    assert_eq!(against["structuredContent"]["frames"][0]["frame_time"], 0.5);
+
+    session.finish();
+}
+
+#[test]
+fn mcp_look_caps_combined_inline_sheets_within_image_budget() {
+    const IMAGE_BUDGET: usize = 3 * 1024 * 1024;
+    let f = Fixture::new();
+    let (w, h) = (480u32, 270u32);
+    let mut seed = 0x9e37_79b9u32;
+    let pixels: Vec<u8> = (0..w * h * 3).map(|_| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as u8
+    }).collect();
+    {
+        let mut encoder = png::Encoder::new(fs::File::create(f.path("noise.png")).unwrap(), w, h);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    }
+    let mut canvas = f.source();
+    canvas["project"]["canvas"]["width"] = json!(w);
+    canvas["project"]["canvas"]["height"] = json!(h);
+    f.write("canvas.json", &canvas.to_string());
+    f.json(&["source", "apply", "$project", "canvas.json"]);
+    f.write("noisy.tsx", r#"<timeline><track kind="video"><image id="noise" src="./noise.png" start={0} end={4} /></track></timeline>"#);
+    f.json(&["source", "apply", "$project", "noisy.tsx"]);
+
+    let at: Vec<f64> = (0..72).map(|i| i as f64 / 24.0).collect();
+    let mut session = Session::new(&f);
+    let reply = session.request("tools/call", json!({
+        "name": "look",
+        "arguments": { "project": f.project, "at": at, "sheet": f.path("noisy.png") }
+    }));
+    assert_eq!(reply["isError"], false, "{reply}");
+    assert_eq!(reply["structuredContent"]["frames"].as_array().unwrap().len(), 72);
+    let disk_total: usize = ["noisy.png", "noisy-2.png", "noisy-3.png"].iter()
+        .map(|name| fs::metadata(f.path(name)).unwrap().len() as usize)
+        .sum();
+    assert!(disk_total > IMAGE_BUDGET, "fixture sheets only used {disk_total} bytes on disk");
+    assert!(!f.path("noisy-4.png").exists());
+    let images: Vec<_> = reply["content"].as_array().unwrap().iter()
+        .filter(|entry| entry["type"] == "image")
+        .collect();
+    assert_eq!(images.len(), 3, "expected 3 inline sheets");
+    let mut raw_total = 0usize;
+    for img in images {
+        assert_eq!(img["mimeType"], "image/png");
+        let raw = decode_base64(img["data"].as_str().unwrap());
+        let (iw, ih, _) = png_pixels(&raw);
+        assert!(iw > 0 && ih > 0);
+        raw_total += raw.len();
+    }
+    assert!(raw_total <= IMAGE_BUDGET, "inline sheets used {raw_total} raw bytes, exceeding {IMAGE_BUDGET}");
+    session.finish();
+}

@@ -139,7 +139,7 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
 fn all_non_scene_starters_export_h264_with_distinct_recipe_frames() -> Result<()> {
     in_scratch("all_non_scene_starters_export_h264_with_distinct_recipe_frames", |root| {
         let frames = render_group(root, |id| !id.starts_with("scene."))?;
-        assert_eq!(frames.len(), 18);
+        assert_eq!(frames.len(), 19);
         let scene_ids: Vec<_> = catalog().iter().map(|r| r.id.as_str())
             .filter(|id| id.starts_with("scene.")).collect();
         assert_eq!(scene_ids, SCENE_IDS, "every scene must have a preview verifier");
@@ -265,7 +265,7 @@ fn reel_templates_render_fixed_behaviors() -> Result<()> {
         let mut renderer = CodeRenderer::spawn(&repo, &cancel)?;
         let out = root.join("frame.png");
         let mut render = |source: &str, assets: BTreeMap<String, AssetImage>, times: &[f64]| -> Result<Vec<Vec<u8>>> {
-            renderer.open(&CodeClip { source, width: W, height: H, assets })?;
+            renderer.open(&CodeClip { source, width: W, height: H, fps: 30, assets })?;
             let mut frames = Vec::with_capacity(times.len());
             for &t in times {
                 renderer.frame(t, &out)?;

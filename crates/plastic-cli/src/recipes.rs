@@ -118,6 +118,15 @@ fn kit(id: &str) -> &'static [(&'static str, &'static str)] {
                 include_str!("../../../recipes/match-cut/shaders/shaders.json"),
             ),
         ],
+        "reel.creator-tutorial" => &[
+            ("STYLE.md", include_str!("../../../recipes/creator-tutorial/STYLE.md")),
+            ("structure.json", include_str!("../../../recipes/creator-tutorial/structure.json")),
+            ("templates/tv-frame.glsl", include_str!("../../../recipes/creator-tutorial/templates/tv-frame.glsl")),
+            ("templates/captions.tsx", include_str!("../../../recipes/creator-tutorial/templates/captions.tsx")),
+            ("templates/kinetic.tsx", include_str!("../../../recipes/creator-tutorial/templates/kinetic.tsx")),
+            ("templates/app-screen.tsx", include_str!("../../../recipes/creator-tutorial/templates/app-screen.tsx")),
+            ("templates/pip-cards.tsx", include_str!("../../../recipes/creator-tutorial/templates/pip-cards.tsx")),
+        ],
         "reel.lyric-collage" => &[
             ("STYLE.md", include_str!("../../../recipes/lyric-collage/STYLE.md")),
             ("structure.json", include_str!("../../../recipes/lyric-collage/structure.json")),
@@ -516,6 +525,7 @@ mod tests {
             out: Some(path.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         })
         .unwrap();
         path
@@ -523,14 +533,14 @@ mod tests {
 
     #[test]
     fn every_local_recipe_composes_a_prompt_and_installs_its_kit() {
-        assert_eq!(catalog().len(), 23);
+        assert_eq!(catalog().len(), 24);
         let listing = run(RecipesCmd::List).unwrap();
-        assert_eq!(listing["recipes"].as_array().unwrap().len(), 23);
+        assert_eq!(listing["recipes"].as_array().unwrap().len(), 24);
         let ids = catalog()
             .iter()
             .map(|r| &r.id)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(ids.len(), 23);
+        assert_eq!(ids.len(), 24);
         for recipe in catalog() {
             let root = crate::TempDir::new().unwrap();
             let path = project(&root.0);

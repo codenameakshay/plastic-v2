@@ -242,6 +242,7 @@ fn m5_templates_render_the_same_pixels_when_seeking_out_of_order() {
         let placement = scratch.run(&["motion", "new", &template, project.to_str().unwrap()]);
         let source = saved_source(&project, &placement, 0., duration);
         let clip = CodeClip {
+            fps: 30,
             source: &source,
             width: 480,
             height: 270,

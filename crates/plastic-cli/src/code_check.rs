@@ -5,13 +5,11 @@ use plastic_core::model::{Content, Item, Look, Media, MediaKind, Project, Track,
 use plastic_core::time::Time;
 use plastic_render::export::{Frames, prerender_code};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-const FPS: u32 = 30;
-
 /// A one-graphic project in memory; each `--asset name=file` becomes project media the graphic reads as `assets.<name>`.
-fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, asset_args: &[String]) -> Result<Project> {
+fn scratch_project(source: String, (width, height): (u32, u32), fps: u32, duration: f64, asset_args: &[String]) -> Result<Project> {
     let mut media = BTreeMap::new();
     let mut assets = BTreeMap::new();
     for arg in asset_args {
@@ -30,7 +28,7 @@ fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, a
     Ok(Project {
         id: "code-check".into(),
         name: "code-check".into(),
-        canvas: plastic_core::model::Canvas { width, height, fps: FPS, sample_rate: 48_000 },
+        canvas: plastic_core::model::Canvas { width, height, fps, sample_rate: 48_000 },
         media,
         tracks: vec![Track { unsupported: Default::default(), id: "graphics".into(), name: "Graphics".into(), kind: TrackKind::Video, visible: true, muted: false, items: vec![item], locked: Default::default(), solo: Default::default() }],
         provenance: None,
@@ -38,15 +36,25 @@ fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, a
     })
 }
 
-pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usize, Option<&Path>, Option<&Path>)>, asset_args: &[String]) -> Result<serde_json::Value> {
+/// Sample count, exact times (overriding the count when set), contact sheet and frame folder.
+pub type Samples<'a> = (usize, &'a [f64], Option<&'a Path>, Option<&'a Path>);
+
+pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Option<Samples<'_>>, asset_args: &[String]) -> Result<serde_json::Value> {
     if !duration.is_finite() || duration <= 0.0 {
         bail!("--duration must be a positive number of seconds");
     }
-    if samples.is_some_and(|(frames, _, _)| frames < 6) {
+    crate::checked_seconds(duration)?;
+    if samples.is_some_and(|(frames, at, _, _)| at.is_empty() && frames < 6) {
         bail!("--frames must be at least 6");
+    }
+    if let Some(t) = samples.iter().flat_map(|s| s.1).find(|t| !t.is_finite() || **t < 0.0 || **t > duration) {
+        bail!("--at {t} is outside the {duration}s duration");
     }
     if size.0 == 0 || size.1 == 0 {
         bail!("--width and --height must be positive");
+    }
+    if fps == 0 || plastic_core::time::FLICKS_PER_SEC % i64::from(fps) != 0 {
+        bail!("--fps must be positive and divide flicks per second (e.g. 24, 25, 30, 50, 60)");
     }
     let source = crate::read_source_arg(file)?;
     let findings = plastic_media::code::lint_source_findings(&crate::repo_root(), &source)
@@ -55,10 +63,10 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
         return Ok(json!({ "ok": false, "file": file, "findings": findings }));
     }
 
-    let mut p = scratch_project(source, size, duration, asset_args)?;
+    let mut p = scratch_project(source, size, fps, duration, asset_args)?;
     let dir = crate::TempDir::new()?;
     let cancel = plastic_media::cancel::Cancel::new();
-    let Some((frames, sheet, out)) = samples else {
+    let Some((frames, at, sheet, out)) = samples else {
         let renderer = Frames::new(std::sync::Arc::new(p), &dir.0, size.0, size.1)?;
         let mut checker = plastic_media::code::CodeRenderer::spawn_for_check(&crate::repo_root(), &cancel, &dir.0)?;
         let retries = checker.open_for_check(&renderer.code_clip("graphic")?)?;
@@ -66,7 +74,7 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
     };
     let frames_dir = out.map_or_else(|| dir.0.join("frames"), Path::to_path_buf);
     std::fs::create_dir_all(&frames_dir).with_context(|| format!("create {}", frames_dir.display()))?;
-    let total = crate::secs_to_time(duration).frame_ceil(FPS).max(1);
+    let total = crate::secs_to_time(duration).frame_ceil(fps).max(1);
     let mut blank_project = p.clone();
     blank_project.tracks.clear();
     let mut blank = Frames::new(std::sync::Arc::new(blank_project), &dir.0, size.0, size.1)?;
@@ -75,16 +83,20 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
 
     // Pack the sparse source samples into one batch to keep a warm renderer.
     // Each one-frame item still reads the graphic at its original source time.
-    let count = frames as u64;
-    let samples: Vec<_> = (0..count).map(|i| i * (total - 1) / (count - 1)).collect();
+    let samples: Vec<u64> = if at.is_empty() {
+        (0..frames as u64).map(|i| i * (total - 1) / (frames as u64 - 1)).collect()
+    } else {
+        at.iter().map(|t| ((t * f64::from(fps)).round() as u64).min(total - 1)).collect()
+    };
+    let count = samples.len() as u64;
     let graphic = p.tracks[0].items.pop().context("missing check graphic")?;
     p.tracks[0].items = samples.iter().enumerate().map(|(i, &source)| {
         let mut item = graphic.clone();
         item.id = format!("check-{i}");
-        item.start = Time::of_frame(i as u64, FPS);
-        item.end = Time::of_frame(i as u64 + 1, FPS);
+        item.start = Time::of_frame(i as u64, fps);
+        item.end = Time::of_frame(i as u64 + 1, fps);
         if let Content::Code { src_in, .. } = &mut item.content {
-            *src_in = Time::of_frame(source, FPS);
+            *src_in = Time::of_frame(source, fps);
         }
         item
     }).collect();
@@ -94,10 +106,22 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
     prerender_code(&mut renderer, 0..count, &crate::repo_root(), 1, &cancel)
         .context("render graphic check samples")?;
     let (mut report, mut tiles, mut labels) = (Vec::new(), Vec::new(), Vec::new());
+    let mut names = HashSet::new();
     for (i, k) in samples.into_iter().enumerate() {
-        let at = k as f64 / f64::from(FPS);
+        let at = k as f64 / f64::from(fps);
         let rgba = renderer.render(i as u64).with_context(|| format!("graphic fails at {at:.2}s"))?.to_vec();
-        let path = frames_dir.join(format!("frame-{at:.3}.png"));
+        let mut name = format!("frame-{at:.3}.png");
+        if !names.insert(name.clone()) {
+            let mut ordinal = i;
+            loop {
+                name = format!("frame-{at:.3}-{ordinal}.png");
+                if names.insert(name.clone()) {
+                    break;
+                }
+                ordinal += 1;
+            }
+        }
+        let path = frames_dir.join(name);
         // Saved frames stay flattened over opaque black, as before; only the sheet shows a checkerboard.
         crate::write_png(&path, size.0, size.1, &flatten(&rgba, size.0, |_, _| 0))?;
         report.push(json!({ "at": at, "painted": rgba != blank, "frame": path }));

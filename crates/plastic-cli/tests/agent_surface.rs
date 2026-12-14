@@ -1657,6 +1657,14 @@ fn grab_outputs_raw_ranges_exact_crops_and_encoded_quality() {
     json_cli(s.cli().args(["media", "grab", "./edit.plastic", "source", "--at", "1.25",
         "--width", "24", "--out", "frame.png"]));
     mcp_image_matches(&s, "grab_frame", json!({"project":"./edit.plastic","media":"source","at":1.25,"width":24}), "frame.png");
+    let measured = json_cli(s.cli().args(["media", "measure", "./edit.plastic", "source", "--at", "0.5", "--points", "0,0", "--box", "0,0,4,4"]));
+    assert_eq!(measured["bounds"]["width"], 4, "{measured}");
+    assert!(measured["mean_color"].as_str().unwrap().starts_with('#'), "{measured}");
+    let reply = mcp_script(&mut s.cli(), &[request(1, "measure_frame", json!({"project":"./edit.plastic","media":"source","at":0.5,"points":"0,0","box":"0,0,4,4"}))]);
+    assert_eq!(reply[0]["result"]["isError"], false, "{}", reply[0]);
+    let via_mcp: Value = serde_json::from_str(reply[0]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(via_mcp["mean_color"], measured["mean_color"]);
+    assert_eq!(via_mcp["points"], measured["points"]);
     let count = json_cli(s.cli().args(["media", "grab", "colors.mp4", "--fps", "4", "--count", "3",
         "--format", "gray", "--width", "6", "--out", "gray.raw"]));
     assert_eq!(count["count"], 3);
@@ -1691,6 +1699,20 @@ fn grab_outputs_raw_ranges_exact_crops_and_encoded_quality() {
     assert_eq!(area.len(), 17 * 11 * 3);
     assert_eq!(lanczos.len(), area.len());
     assert_ne!(area, lanczos, "the selected filter must change resampled pixels");
+}
+
+#[test]
+fn media_sheet_tiles_a_single_frame_image_that_reports_a_duration() {
+    let s = Scratch::new();
+    // A one-frame GIF with a 5 s delay probes as an image of 5 s; seeking to 2.5 s skips its only frame.
+    passed(Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x64:r=0.2",
+        "-frames:v", "1"]).arg(s.path("still.gif")).output().unwrap());
+    passed(Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=96x64:r=24:d=1",
+        "-pix_fmt", "yuv420p"]).arg(s.path("clip.mp4")).output().unwrap());
+    json_cli(s.cli().args(["new", "clip.mp4", "--out", "edit.plastic"]));
+    json_cli(s.cli().args(["media", "add", "./edit.plastic", "still.gif"]));
+    let sheet = json_cli(s.cli().args(["media", "sheet", "./edit.plastic", "still", "source", "--columns", "2", "--out", "sheet.png"]));
+    assert_eq!(sheet["media"], json!(["still.gif", "clip.mp4"]));
 }
 
 #[test]

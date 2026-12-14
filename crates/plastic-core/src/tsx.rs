@@ -722,6 +722,14 @@ const KEY_PROPS: &[(&str, &str)] = &[
     ("directionalBlur", "directional_blur"),
     ("glowIntensity", "glow_intensity"),
     ("shadowOpacity", "shadow_opacity"),
+    ("cornerTlX", "corner_tl_x"),
+    ("cornerTlY", "corner_tl_y"),
+    ("cornerTrX", "corner_tr_x"),
+    ("cornerTrY", "corner_tr_y"),
+    ("cornerBrX", "corner_br_x"),
+    ("cornerBrY", "corner_br_y"),
+    ("cornerBlX", "corner_bl_x"),
+    ("cornerBlY", "corner_bl_y"),
 ];
 const TRANSITIONS: [&str; 2] = ["transitionIn", "transitionOut"];
 const TRANSITION_FIELDS: [&str; 5] = ["presetId", "preset", "duration", "direction", "easing"];
@@ -1683,12 +1691,16 @@ impl Decode<'_> {
                 .to_string(),
             None => fresh(&mut self.used, "item"),
         };
-        let start: Time =
-            serde_json::from_value(flicks(a.get("start").context("start is required")?)?)?;
-        let end: Time = serde_json::from_value(flicks(a.get("end").context("end is required")?)?)?;
-        if start < Time::ZERO || end <= start {
+        // Seconds written as `439/24` rounded to 6 decimals land a few flicks past the frame, so the item would
+        // still draw there. Snap to the frame when within a microsecond.
+        let raw_start: Time = serde_json::from_value(flicks(a.get("start").context("start is required")?)?)?;
+        let raw_end: Time = serde_json::from_value(flicks(a.get("end").context("end is required")?)?)?;
+        if raw_start < Time::ZERO || raw_end <= raw_start {
             bail!("start/end must form a positive, nonnegative span");
         }
+        let snap = |t: Time| t.snap_to_frame(self.project.canvas.fps, FLICKS_PER_SEC / 1_000_000);
+        let (snapped_start, snapped_end) = (snap(raw_start), snap(raw_end));
+        let (start, end) = if snapped_start < snapped_end { (snapped_start, snapped_end) } else { (raw_start, raw_end) };
         let src_in: Time = serde_json::from_value(flicks(a.get("in").unwrap_or(&json!(0)))?)?;
         let src_out = a.get("out").map(flicks).transpose()?;
         let pending = a.get("pending") == Some(&json!(true));
@@ -2635,7 +2647,11 @@ pub fn apply_with_grade_match(
             error(
                 &mut diagnostics,
                 tree.root.line,
-                format!("unsupported timeline attribute {key}"),
+                if ["fps", "width", "height"].contains(&key.as_str()) {
+                    format!("unsupported timeline attribute {key}; set the canvas with `plastic project canvas <project> --width W --height H --fps F`")
+                } else {
+                    format!("unsupported timeline attribute {key}")
+                },
             );
         }
     }
@@ -2712,7 +2728,7 @@ pub fn apply_with_grade_match(
                 error(
                     &mut diagnostics,
                     tree.root.line,
-                    format!("markers must be an array of model markers: {e}"),
+                    format!("markers must be an array of model markers: {e}. Write each `at` as seconds in a string, such as \"18.22s\"; a bare number is flicks"),
                 );
                 None
             }
@@ -3517,7 +3533,7 @@ mod tests {
             ease_in_out: true,
         }];
         look.keyframes.extend([KeyProp::MaskX, KeyProp::MaskY, KeyProp::MaskFeather, KeyProp::DirectionalBlur,
-            KeyProp::Sharpen, KeyProp::GlowIntensity, KeyProp::ShadowOpacity].map(|property| KeyframeTrack {
+            KeyProp::Sharpen, KeyProp::GlowIntensity, KeyProp::ShadowOpacity].into_iter().chain(KeyProp::CORNERS).map(|property| KeyframeTrack {
             property,
             keyframes: vec![Keyframe { time: Time::from_millis(250), value: 0.5 }],
             ease_in_out: false,
@@ -3741,10 +3757,10 @@ mod tests {
             "lensCorrection={{", "directionalBlur={{", "cornerPin={{", "dropShadow={{", "stroke={{", "glow={{", "motionBlur={{",
             "deflicker={{", "faceBlur={{", "pin={{", "\"rollingShutter\":0.8", "\"model\":\"perspective\"", "speedRamp={[",
             "speedInterpolation=\"flow\"", "\"presetId\":\"morph-cut\"", "pan={-0.3}", "eq={[", "deEsser={{", "duck={{",
-            "volumeKeyframes={[", "\"property\":\"maskFeather\"", "\"at\":3.2", "{\"time\":1.2,\"value\":0.25}"] {
+            "volumeKeyframes={[", "\"property\":\"maskFeather\"", "\"property\":\"cornerTlX\"", "\"property\":\"cornerBlY\"", "\"at\":3.2", "{\"time\":1.2,\"value\":0.25}"] {
             assert!(source.contains(attr), "{attr} missing from\n{source}");
         }
-        for stored in ["\"fx\"", "\"ramp\"", "\"interpolation\"", "mask_feather"] {
+        for stored in ["\"fx\"", "\"ramp\"", "\"interpolation\"", "mask_feather", "corner_tl_x"] {
             assert!(!source.contains(stored), "{stored} leaked into\n{source}");
         }
         assert_eq!(apply(Some(&p), &p, &source, Path::new("."), true).unwrap().project, p);
@@ -3982,6 +3998,17 @@ mod tests {
         .unwrap();
         assert_eq!(preferred_editor.conflicts, ["marker intro"]);
         assert_eq!(preferred_editor.project.markers[0].name, "Editor intro");
+    }
+
+    #[test]
+    fn tsx_marker_at_takes_the_documented_seconds_string_and_names_it_on_error() {
+        let base = titles();
+        let with = |markers: &str| print(&base, "r").replace("markers={[]}", &format!("markers={{{markers}}}"));
+        let applied = apply(Some(&base), &base, with(r#"[{"id":"m1","at":"18.22s","name":"gap-ok"}]"#), Path::new("."), true).unwrap();
+        assert_eq!(applied.project.markers[0].at, Time::from_millis(18_220));
+        let err = apply(Some(&base), &base, with(r#"[{"id":"m1","at":18.22,"name":"gap-ok"}]"#), Path::new("."), true)
+            .expect_err("a fractional number is not a time").to_string();
+        assert!(err.contains("\"18.22s\""), "{err}");
     }
 
     #[test]
@@ -4750,6 +4777,14 @@ mod tests {
     }
 
     #[test]
+    fn tsx_canvas_attribute_error_names_the_canvas_command() {
+        let err = apply(None, &empty(), "<timeline fps={24}><track></track></timeline>".to_string(), Path::new("."), true)
+            .expect_err("fps is rejected")
+            .to_string();
+        assert!(err.contains("plastic project canvas"), "{err}");
+    }
+
+    #[test]
     fn tsx_malformed_keyframes_return_diagnostics_without_panicking() {
         for value in ["[1]", r#"[{property:'x',keyframes:[1]}]"#] {
             let source = format!(
@@ -4998,6 +5033,39 @@ mod tests {
         .unwrap();
         assert!(applied.conflicts.iter().any(|c| c == "track titles"));
         assert!(applied.project.tracks.is_empty());
+    }
+
+    #[test]
+    fn tsx_item_times_within_a_microsecond_of_a_frame_snap_to_it() {
+        let mut p = titles();
+        p.canvas.fps = 24;
+        let source = r#"<timeline aspect="16:9"><track id="t" name="T"><text id="a" start={0} end={18.291667} textContent="A"/><text id="b" start={18.291667} end={19.0} textContent="B"/><text id="c" start={19.0} end={19.0004} textContent="C"/></track></timeline>"#;
+        let items = apply(None, &p, source, Path::new("."), true).unwrap().project.tracks[0].items.clone();
+        let frame = Time::of_frame(439, 24);
+        assert_eq!((items[0].end, items[1].start), (frame, frame));
+        assert_eq!(items[2].end, Time::try_from_secs(19.0004).unwrap(), "0.4 ms is intent, not rounding noise");
+    }
+
+    #[test]
+    fn tsx_sub_microsecond_item_roundtrips_without_collapsing() {
+        let mut p = titles();
+        p.canvas.fps = 24;
+        p.tracks[0].items.truncate(1);
+        p.tracks[0].items[0].start = Time::ZERO;
+        p.tracks[0].items[0].end = Time(500);
+        assert!(p.problems().is_empty(), "{:?}", p.problems());
+        let applied = apply(Some(&p), &p, print(&p, "r"), Path::new("."), true).unwrap();
+        assert_eq!(applied.project, p);
+        assert!(applied.ops.is_empty());
+    }
+
+    #[test]
+    fn tsx_negative_start_within_a_microsecond_of_zero_is_rejected() {
+        let mut p = titles();
+        p.canvas.fps = 24;
+        let source = r#"<timeline aspect="16:9"><track id="t" name="T"><text id="a" start={-0.0000005} end={1} textContent="A"/></track></timeline>"#;
+        let err = apply(None, &p, source, Path::new("."), true).unwrap_err();
+        assert!(err.to_string().contains("start/end must form a positive, nonnegative span"), "{err}");
     }
 
     #[test]

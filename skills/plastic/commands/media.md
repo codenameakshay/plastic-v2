@@ -76,6 +76,23 @@ its last frame. Filmstrip tiles use the order in `--at`, left to right and
 then top to bottom. `levels` reports luma deciles from 0 to 1 at `--at`, or
 the middle of the source by default.
 
+## Measure pixels in a frame
+
+```sh
+plastic media measure ./demo.plastic interview --at 2.5 --box 0,0,1920,1080 --threshold 24 --points "960,540;10,10"
+```
+
+`measure` decodes one source frame at native size and reports JSON: the frame
+`width` and `height`; `bounds` (x, y, width, height) of the pixels whose luma
+is above `--threshold` (0-255, default 24) inside `--box x,y,width,height`
+(default the whole frame), or `null` if none; the box's `mean_color` as hex; and
+the hex `color` at each `--points "x,y;x,y"` pixel. Use it to find the exact
+edges of a picture on a black canvas, or to read a colour from a reference frame.
+Over MCP it is `measure_frame` with `media`, `at`, `box` (`"x,y,w,h"`),
+`threshold` and `points` (`"x,y;x,y"`). Quote `--points`, because `;` ends a
+shell command. For a rounded picture, the box is its outer bounds. Dark edges
+below the threshold fall outside it, so lower `--threshold` to include them.
+
 ## Reuse scene cuts
 
 Run the same scan twice to read the cached cut times. Use a lower threshold to find smaller changes.
@@ -244,7 +261,7 @@ Remove timeline items that use a media ID before removing that ID. Another proje
 
 Apple Vision mattes isolate people in video. On macOS 14 or later, a still-image matte finds the main foreground subject. A hard `--occlusion` matte still looks for a person. By default, a video matte is a silent grayscale H.264 MP4 at the source frame rate. It fits within 1920 × 1080 pixels. The reported `first` is the source second corresponding to matte time zero. `media cutout` makes a transparent PNG, while the top-level `cutout` command adds a person-only copy of a timeline item. For a caption or effect that should sit behind the speaker, see [behind-subject compositing](../techniques/behind-subject-compositing.md).
 
-Without `--out`, `media cutout` writes `./<name>-cutout.png`. For a file outside the project, `media matte` writes `./<name>-matte.png` for a still or `./<name>-matte.mp4` for video. For project media, `media matte` returns a read-only cached PNG or MP4 inside the project. Use `--out` to make a separate delivery you can edit. Deliveries replace existing regular files after rendering succeeds; they cannot replace the source, target a symlink, or go inside the reference editor's or Plastic's library.
+Without `--out`, `media cutout` writes `./<name>-cutout.png`. For a file outside the project, `media matte` writes `./<name>-matte.png` for a still or `./<name>-matte.mp4` for video. For project media, `media matte` returns a read-only cached PNG or MP4 inside the project. Use `--out` to make a separate delivery you can edit. For a plain image or video file, leave out the project and pass the file path as the only argument to `media matte` or `media cutout`; Plastic then uses a throwaway cache. Deliveries replace existing regular files after rendering succeeds; they cannot replace the source, target a symlink, or go inside the reference editor's or Plastic's library. The one exception is the project folder you pass (for example its `build/` or `media/`); other projects, the library root and a project's `.plastic` state stay protected.
 
 `matte` and `cutout` cache results by source, range, and mode. Use `--force` to recompute a cached result. For video, `--fast` uses Apple Vision's faster model and reuses the mask for identical consecutive frames. It still writes every output frame at its source time. For soft still mattes, `--fast` limits the detector input to 640 pixels on its longest side. It still finds non-person subjects and writes the mask at the usual output size. The JSON field `analysisSize` gives the detector input size before padding. `--occlusion` makes a hard mask and reports the share of frames with a confident subject.
 

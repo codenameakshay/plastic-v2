@@ -2099,6 +2099,8 @@ impl Preview {
         self.source_marks.reconcile(&self.project, &project);
         self.project = project;
         self.target = at.frame_ceil(self.project.canvas.fps);
+        // `target` is now in the new rate; after_edit must not convert it again.
+        self.fps = self.project.canvas.fps;
         self.saved = disk;
         self.external = None;
         self.conflicts.clear();

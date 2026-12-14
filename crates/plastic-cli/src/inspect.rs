@@ -1430,6 +1430,10 @@ fn frame_size(path: &Path) -> Result<(u32, u32)> {
 }
 
 fn png_size(path: &Path) -> Result<(u32, u32)> {
+    if matches!(path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("jpg" | "jpeg")) {
+        let video = plastic_media::probe::probe(path)?.video.with_context(|| format!("no picture in {}", path.display()))?;
+        return Ok((video.width, video.height));
+    }
     let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let reader = png::Decoder::new(BufReader::new(file)).read_info().with_context(|| format!("read PNG header {}", path.display()))?;
     let info = reader.info();
@@ -1977,6 +1981,23 @@ mod tests {
         contact_sheet(&frames, &[], 2, 320, &out).unwrap();
         // Tiles are 320 x 180 (the 160x90 frames scaled to the tile width), so 2 columns x 2 rows.
         assert_eq!(png_size(&out).unwrap(), (640, 360));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn contact_sheet_takes_jpeg_frames() {
+        let dir = std::env::temp_dir().join(format!("plastic-sheet-jpg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let frame = dir.join("f.jpg");
+        let output = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=160x90:d=1", "-frames:v", "1", "-y"])
+            .arg(&frame)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let out = dir.join("sheet.jpg");
+        contact_sheet(&[frame.clone(), frame], &[], 2, 320, &out).unwrap();
+        assert_eq!(png_size(&out).unwrap(), (640, 180));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

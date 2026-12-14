@@ -24,7 +24,7 @@ Plastic tries its managed yt-dlp first, then a working yt-dlp on PATH. If neithe
 
 Without `--out`, files land in the working directory. If a name in the output directory is taken, Plastic adds `-2`, `-3`, and so on to new downloads. If you pass an explicit file to `--out`, Plastic refuses to replace it. For multiple links, `--out` must name a directory. For video downloads, match the output extension to the downloaded file. For audio extraction, Plastic replaces the output extension with `.m4a` unless you specify `.mp3`.
 
-The `downloads` report includes each path, site, title, and duration in seconds when known. A link to a specific video in a playlist downloads that video. A playlist link downloads its first entry.
+The `downloads` report includes each path, site, title, and duration in seconds when known. With several links, Plastic tries every one. A failed link, such as a 404, does not stop the rest. The report lists each link in `results` with `ok` and either `path` or `error`, and lists the failed ones in `failed`. Plastic prints each failure to stderr. The command exits with status 1 and `ok: false` only when every link failed. The MCP `download_media` tool takes one link per call. A link to a specific video in a playlist downloads that video. A playlist link downloads its first entry.
 
 `--max-height` selects a video at or below the requested height. If the site offers none at that size, Plastic downloads the best available video.
 

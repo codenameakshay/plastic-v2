@@ -2708,14 +2708,15 @@ fn doc_media_sheet_marks_tenths_and_halfway_points() {
     assert_eq!(w, 640);
     let stride = pixels.len() / (w * h) as usize;
     let luma = |x, y| pixels[(y * w + x) as usize * stride];
-    assert!(luma(15, 7) < 8, "the space between lines must stay black");
+    // Row 27 sits between the first two horizontal rules and below a tile's corner time label.
+    assert!(luma(15, 27) < 8, "the space between lines must stay black");
     for i in 1..10 {
         let x = 32 * i;
         let y = 18 * i;
-        assert!(luma(x, 7) > 75, "missing vertical rule at {x}");
+        assert!(luma(x, 27) > 75, "missing vertical rule at {x}");
         assert!(luma(15, y) > 75, "missing horizontal rule at {y}");
     }
-    assert!(luma(160, 7) > luma(32, 7) + 50, "vertical halfway rule");
+    assert!(luma(160, 27) > luma(32, 27) + 50, "vertical halfway rule");
     assert!(luma(15, 90) > luma(15, 18) + 50, "horizontal halfway rule");
     assert_eq!(f.source(), before);
 }

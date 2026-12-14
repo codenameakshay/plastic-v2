@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use plastic_core::{model::{MediaKind, Project}, time::Time};
-use plastic_media::probe::{self, Probe};
+use plastic_media::probe::{self, Probe, ProbeKind};
 use serde_json::{Value, json};
 
 use crate::{TempDir, audio_tools, inspect, media_tools};
@@ -39,6 +39,23 @@ pub struct GrabOptions {
     pub quality: Option<f64>,
 }
 
+#[derive(Args)]
+pub struct MeasureArgs {
+    pub file: PathBuf,
+    pub media: Option<String>,
+    #[arg(long, default_value_t = 0.0)]
+    pub at: f64,
+    /// Only measure inside this pixel box: x,y,width,height.
+    #[arg(long = "box", value_delimiter = ',', value_name = "X,Y,WIDTH,HEIGHT")]
+    pub area: Vec<u32>,
+    /// Luma (0-255) a pixel must exceed to count as part of the picture.
+    #[arg(long, default_value_t = 24)]
+    pub threshold: u8,
+    /// Report the colour at these pixels: "x,y;x,y".
+    #[arg(long)]
+    pub points: Option<String>,
+}
+
 struct Picture {
     probe: Probe,
     width: u32,
@@ -68,14 +85,16 @@ impl Picture {
         if self.probe.duration <= 0.0 {
             return Ok(0.0);
         }
-        let fps = self
-            .probe
-            .video
-            .as_ref()
-            .context("media has no picture")?
-            .avg_fps;
-        if at + 1.0 / fps < self.probe.duration {
-            return Ok(at);
+        if !matches!(self.probe.kind, ProbeKind::Image) {
+            let fps = self
+                .probe
+                .video
+                .as_ref()
+                .context("media has no picture")?
+                .avg_fps;
+            if at + 1.0 / fps < self.probe.duration {
+                return Ok(at);
+            }
         }
         let index = probe::pts_index(file)?;
         ensure!(!index.is_empty(), "media has no frames");
@@ -333,6 +352,92 @@ pub fn levels(file: &Path, at: Option<f64>) -> Result<Value> {
     Ok(json!({ "media": file, "at": time, "deciles": deciles }))
 }
 
+/// `x,y,w,h` from `--box`.
+pub fn parse_box(parts: &[u32], (fw, fh): (u32, u32)) -> Result<[u32; 4]> {
+    let [x, y, w, h] = *parts else { bail!("--box needs x,y,width,height") };
+    ensure!(
+        w > 0 && h > 0 && x.checked_add(w).is_some_and(|r| r <= fw) && y.checked_add(h).is_some_and(|b| b <= fh),
+        "--box {x},{y},{w},{h} is outside the {fw}x{fh} frame"
+    );
+    Ok([x, y, w, h])
+}
+
+/// `x,y;x,y` from `--points`.
+pub fn parse_points(text: &str) -> Result<Vec<(u32, u32)>> {
+    text.split(';').filter(|p| !p.trim().is_empty()).map(|p| {
+        let (x, y) = p.split_once(',').with_context(|| format!("point {p:?} needs x,y"))?;
+        Ok((x.trim().parse().with_context(|| format!("point {p:?}: bad x"))?, y.trim().parse().with_context(|| format!("point {p:?}: bad y"))?))
+    }).collect()
+}
+
+/// Bright-pixel bounds, mean colour and point colours of an RGBA frame. Alpha is composited on black.
+pub fn measure_pixels(rgba: &[u8], (fw, fh): (u32, u32), area: Option<[u32; 4]>, threshold: u8, points: &[(u32, u32)]) -> Result<Value> {
+    ensure!(fw > 0 && fh > 0, "frame dimensions must be positive");
+    let expected = (fw as usize)
+        .checked_mul(fh as usize)
+        .and_then(|n| n.checked_mul(4))
+        .unwrap_or(usize::MAX);
+    ensure!(rgba.len() == expected, "rgba buffer size {} does not match {fw}x{fh} frame", rgba.len());
+    let [bx, by, bw, bh] = area.unwrap_or([0, 0, fw, fh]);
+    ensure!(
+        bw > 0 && bh > 0 && bx.checked_add(bw).is_some_and(|r| r <= fw) && by.checked_add(bh).is_some_and(|b| b <= fh),
+        "--box {bx},{by},{bw},{bh} is outside the {fw}x{fh} frame"
+    );
+    let hex = |p: &[u8]| {
+        let a = u32::from(p[3]);
+        let c = |v: u8| (u32::from(v) * a + 127) / 255;
+        format!("#{:02x}{:02x}{:02x}", c(p[0]), c(p[1]), c(p[2]))
+    };
+    let at = |x: u32, y: u32| &rgba[((y as usize) * (fw as usize) + (x as usize)) * 4..][..4];
+    let (mut sum, mut min, mut max) = ([0u64; 3], (u32::MAX, u32::MAX), (0u32, 0u32));
+    let mut bright = 0u64;
+    for y in by..by + bh {
+        for x in bx..bx + bw {
+            let p = at(x, y);
+            let a = u64::from(p[3]);
+            let rgb = [0, 1, 2].map(|i| (u64::from(p[i]) * a + 127) / 255);
+            for i in 0..3 { sum[i] += rgb[i]; }
+            let luma = (2126 * rgb[0] + 7152 * rgb[1] + 722 * rgb[2]) / 10_000;
+            if luma > u64::from(threshold) {
+                bright += 1;
+                (min, max) = ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)));
+            }
+        }
+    }
+    let n = u64::from(bw) * u64::from(bh);
+    let mean = format!("#{:02x}{:02x}{:02x}", (sum[0] + n / 2) / n, (sum[1] + n / 2) / n, (sum[2] + n / 2) / n);
+    let bounds = (bright > 0).then(|| json!({ "x": min.0, "y": min.1, "width": max.0 - min.0 + 1, "height": max.1 - min.1 + 1 }));
+    let colors = points.iter().map(|&(x, y)| {
+        ensure!(x < fw && y < fh, "point {x},{y} is outside the {fw}x{fh} frame");
+        Ok(json!({ "x": x, "y": y, "color": hex(at(x, y)) }))
+    }).collect::<Result<Vec<_>>>()?;
+    Ok(json!({
+        "width": fw, "height": fh, "box": { "x": bx, "y": by, "width": bw, "height": bh }, "threshold": threshold,
+        "bounds": bounds, "bright_pixels": bright, "mean_color": mean, "points": colors,
+    }))
+}
+
+/// Decode one native-size frame and measure it: `plastic media measure`.
+pub fn measure(file: &Path, at: f64, area: &[u32], threshold: u8, points: Option<&str>) -> Result<Value> {
+    let picture = Picture::open(file)?;
+    let time = picture.single_time(file, at)?;
+    let size = (picture.width, picture.height);
+    let area = if area.is_empty() { None } else { Some(parse_box(area, size)?) };
+    let points = points.map(parse_points).transpose()?.unwrap_or_default();
+    for &(x, y) in &points {
+        ensure!(x < size.0 && y < size.1, "point {x},{y} is outside the {}x{} frame", size.0, size.1);
+    }
+    let scratch = TempDir::new()?;
+    let out = scratch.0.join("frame.rgba");
+    let grabbed = grab(file, Some(out.clone()), GrabOptions { at: Some(time), format: Some("rgba".into()), ..GrabOptions::default() })?;
+    let rgba = fs::read(out)?;
+    ensure!(rgba.len() == (size.0 as usize) * (size.1 as usize) * 4, "decoded frame has an unexpected size");
+    let mut report = measure_pixels(&rgba, size, area, threshold, &points)?;
+    report["media"] = json!(file);
+    report["at"] = grabbed["at"].clone();
+    Ok(report)
+}
+
 pub fn sheet(
     project: &Path,
     media: &[String],
@@ -406,12 +511,36 @@ pub fn sheet(
     )
 }
 
+/// A bare file has no project, so its matte cache lives in a throwaway project that is deleted afterwards.
+fn scratch_project_for(args: &mut crate::agent_cli::MatteArgs) -> Result<Option<TempDir>> {
+    if args.media.is_some() {
+        return Ok(None);
+    }
+    let file = PathBuf::from(crate::shellexpand_home(&args.project.to_string_lossy()));
+    ensure!(file.is_file(), "give a project and media, or the path to an image or video file");
+    let scratch = TempDir::new()?;
+    let dir = scratch.0.join("scratch.plastic");
+    let track = |name: &str, kind| plastic_core::model::Track {
+        id: name.into(), name: name.into(), kind, visible: true, muted: false, items: vec![],
+        locked: false, solo: false, unsupported: Default::default(),
+    };
+    Project {
+        id: "scratch".into(), name: "scratch".into(),
+        canvas: plastic_core::model::Canvas { width: 1920, height: 1080, fps: 30, sample_rate: 48_000 },
+        media: Default::default(), markers: Default::default(), provenance: None,
+        tracks: vec![track("Video", plastic_core::model::TrackKind::Video)],
+    }.save_new(&dir)?;
+    args.media = Some(file.to_string_lossy().into_owned());
+    args.project = dir;
+    Ok(Some(scratch))
+}
+
 fn matte_source(args: &mut crate::agent_cli::MatteArgs) -> Result<(PathBuf, Option<String>)> {
     args.project = crate::library::resolve_arg(&crate::shellexpand_home(&args.project.to_string_lossy()))?
         .canonicalize()?;
     ensure_outside_library(&args.project)?;
     let project = Project::load(&args.project)?;
-    let source = audio_tools::resolve_source(&project, &args.project, &args.media)?;
+    let source = audio_tools::resolve_source(&project, &args.project, args.media.as_deref().context("missing media")?)?;
     let name = source.id.map(|id| project.media[id].name.clone());
     Ok((source.path, name))
 }
@@ -503,11 +632,52 @@ fn inside_directory(path: &Path, root: &Path) -> bool {
     resolve_matte_parent(root).is_ok_and(|resolved_root| path.starts_with(resolved_root))
 }
 
-fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Path) -> Result<()> {
+/// The project folder the command was given counts as the caller's own space, except its state and nested projects.
+fn in_own_project(dir: &Path, out: &Path, project: Option<&Path>, plastic_library: &Path) -> Result<bool> {
+    let Some(root) = project.and_then(|p| p.canonicalize().ok()) else {
+        return Ok(false);
+    };
+    if !root.join("project.json").symlink_metadata().is_ok_and(|m| m.is_file())
+        || inside_directory(plastic_library, &root)
+    {
+        return Ok(false);
+    }
+    let Ok(rest) = dir.strip_prefix(&root) else {
+        return Ok(false);
+    };
+    ensure!(
+        !rest.components().any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(".plastic")),
+        "matte output must not replace a cache file"
+    );
+    ensure!(
+        !dir.ancestors()
+            .take_while(|p| *p != root.as_path())
+            .any(|p| p.join("project.json").symlink_metadata().is_ok_and(|m| m.is_file())),
+        "matte output must not write inside another project"
+    );
+    if dir == root {
+        let name = out.file_name().context("matte output needs a filename")?.to_string_lossy();
+        ensure!(
+            !name.eq_ignore_ascii_case("project.json"),
+            "matte output must not replace project.json"
+        );
+        ensure!(
+            !name.starts_with('.')
+                && !name.eq_ignore_ascii_case("timeline.tsx")
+                && !name.eq_ignore_ascii_case("transcript.json"),
+            "matte output must not replace project state"
+        );
+    }
+    Ok(true)
+}
+
+fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Path, project: Option<&Path>) -> Result<()> {
     let dir = resolve_matte_parent(output_parent(out))?;
     ensure_outside_library(&dir)?;
-    ensure!(!inside_directory(&dir, plastic_library),
-        "matte must not write delivery files inside the Plastic library");
+    if !in_own_project(&dir, out, project, plastic_library)? {
+        ensure!(!inside_directory(&dir, plastic_library),
+            "matte must not write delivery files inside the Plastic library");
+    }
     ensure!(!dir.ancestors().any(|p| ["image-mattes", "video-mattes", "matte-media"]
         .iter().any(|name| named_under(p, ".plastic", name))),
         "matte output must not replace a cache file");
@@ -525,24 +695,24 @@ fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Pa
     Ok(())
 }
 
-pub(super) fn check_matte_output(out: &Path, source: Option<&Path>) -> Result<()> {
-    check_matte_output_in(out, source, &crate::library::library_root(None))
+pub(super) fn check_matte_output(out: &Path, source: Option<&Path>, project: Option<&Path>) -> Result<()> {
+    check_matte_output_in(out, source, &crate::library::library_root(None), project)
 }
 
 fn with_matte_output_in(
-    out: Option<PathBuf>, filename: &str, source: &Path, plastic_library: &Path,
+    out: Option<PathBuf>, filename: &str, source: &Path, plastic_library: &Path, project: Option<&Path>,
     render: impl FnOnce(PathBuf) -> Result<Value>,
 ) -> Result<Value> {
     if let Some(path) = &out {
-        check_matte_output_in(path, Some(source), plastic_library)?;
+        check_matte_output_in(path, Some(source), plastic_library, project)?;
     }
     crate::agent_cli::with_output(out, filename, |out| {
-        check_matte_output_in(&out, Some(source), plastic_library)?;
+        check_matte_output_in(&out, Some(source), plastic_library, project)?;
         let parent = output_parent(&out).canonicalize()?;
         let stage = TempDir::new_in(&parent).context("stage matte output")?;
         let staged = stage.0.join(out.file_name().context("matte output needs a filename")?);
         let mut report = render(staged.clone())?;
-        check_matte_output_in(&out, Some(source), plastic_library)?;
+        check_matte_output_in(&out, Some(source), plastic_library, project)?;
         ensure!(parent == output_parent(&out).canonicalize()?, "matte output directory changed");
         fs::rename(staged, &out).context("publish matte output")?;
         report["out"] = json!(out);
@@ -551,18 +721,19 @@ fn with_matte_output_in(
 }
 
 fn with_matte_output(
-    out: Option<PathBuf>, filename: &str, source: &Path,
+    out: Option<PathBuf>, filename: &str, source: &Path, project: Option<&Path>,
     render: impl FnOnce(PathBuf) -> Result<Value>,
 ) -> Result<Value> {
-    with_matte_output_in(out, filename, source, &crate::library::library_root(None), render)
+    with_matte_output_in(out, filename, source, &crate::library::library_root(None), project, render)
 }
 
 fn legacy_matte(mut args: crate::agent_cli::MatteArgs, source: &Path, cutout: bool) -> Result<Value> {
     let out = args.out.take();
-    with_matte_output(out, if cutout { "cutout.png" } else { "matte.mkv" }, source, |staged| {
+    let project = args.project.clone();
+    with_matte_output(out, if cutout { "cutout.png" } else { "matte.mkv" }, source, Some(&project), |staged| {
         media_tools::state_dir(&args.project, "matte-media", true)?;
         // Bind the legacy generator to the same source checked at publication.
-        args.media = source.canonicalize()?.to_str().context("matte source path is not UTF-8")?.into();
+        args.media = Some(source.canonicalize()?.to_str().context("matte source path is not UTF-8")?.into());
         args.out = Some(staged);
         crate::agent_cli::matte(args, cutout)
     })
@@ -573,6 +744,7 @@ pub fn cutout(args: crate::agent_cli::MatteArgs) -> Result<Value> {
 }
 
 fn cutout_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Result<Value> {
+    let _scratch = scratch_project_for(&mut args)?;
     let (source, name) = matte_source(&mut args)?;
     let kind = crate::probe_media_kind(&source)?;
     // MCP callers can also extract a single cutout at a video timestamp.
@@ -599,6 +771,7 @@ pub fn matte_for_mcp(args: crate::agent_cli::MatteArgs, cutout: bool) -> Result<
 }
 
 fn matte_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Result<Value> {
+    let _scratch = scratch_project_for(&mut args)?;
     let (source, name) = matte_source(&mut args)?;
     let kind = crate::probe_media_kind(&source)?;
     let project_delivery = cli && args.out.is_none() && name.is_some();
@@ -610,7 +783,7 @@ fn matte_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Resu
         })?);
     }
     if let Some(out) = &args.out {
-        check_matte_output(out, Some(&source))?;
+        check_matte_output(out, Some(&source), Some(&args.project))?;
     }
     if let MediaKind::Image { width, height } = kind {
         return still_matte(args, &source, width, height, project_delivery);
@@ -632,7 +805,8 @@ fn matte_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Resu
         return cached_video_matte(args, &source);
     }
     let out = args.out.take();
-    with_matte_output(out, "matte.mp4", &source, |staged| video_matte(args, &source, &staged))
+    let project = args.project.clone();
+    with_matte_output(out, "matte.mp4", &source, Some(&project), |staged| video_matte(args, &source, &staged))
 }
 
 fn cached_video_matte(args: crate::agent_cli::MatteArgs, source: &Path) -> Result<Value> {
@@ -853,7 +1027,7 @@ fn still_matte(args: crate::agent_cli::MatteArgs, source: &Path, width: u32, hei
     if project_delivery {
         deliver(None)
     } else {
-        with_matte_output(args.out, "matte.png", &source, |out| deliver(Some(out)))
+        with_matte_output(args.out, "matte.png", &source, Some(&args.project), |out| deliver(Some(out)))
     }
 }
 
@@ -939,6 +1113,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn measure_pixels_finds_the_bright_box_and_colours() {
+        // 8x6 black frame with a 3x2 red-ish block at (2,1).
+        let mut rgba = [0, 0, 0, 255].repeat(48);
+        for y in 1..3 { for x in 2..5 { rgba[(y * 8 + x) * 4..][..4].copy_from_slice(&[200, 100, 50, 255]); } }
+        let r = measure_pixels(&rgba, (8, 6), None, 24, &[(3, 2), (0, 0)]).unwrap();
+        assert_eq!(r["bounds"], json!({ "x": 2, "y": 1, "width": 3, "height": 2 }));
+        assert_eq!(r["points"][0]["color"], "#c86432");
+        assert_eq!(r["points"][1]["color"], "#000000");
+        let inside = measure_pixels(&rgba, (8, 6), Some([2, 1, 3, 2]), 24, &[]).unwrap();
+        assert_eq!(inside["mean_color"], "#c86432");
+        assert!(measure_pixels(&rgba, (8, 6), None, 250, &[]).unwrap()["bounds"].is_null());
+        assert_eq!(parse_points("1,2; 3,4").unwrap(), vec![(1, 2), (3, 4)]);
+        assert!(parse_box(&[5, 3, 4, 3], (8, 6)).is_err());
+        assert!(parse_box(&[u32::MAX, 0, 1, 1], (u32::MAX, 1)).is_err());
+        assert!(measure_pixels(&[], (0, 0), None, 24, &[]).is_err());
+        assert!(measure_pixels(&rgba[..4], (8, 6), None, 24, &[]).is_err());
+        assert!(measure_pixels(&rgba, (8, 6), Some([u32::MAX, 0, 1, 1]), 24, &[]).is_err());
+        assert!(measure_pixels(&rgba, (8, 6), Some([0, 0, 0, 1]), 24, &[]).is_err());
+        let temp = TempDir::new().unwrap();
+        let png = temp.0.join("m.png");
+        crate::write_png(&png, 8, 6, &rgba).unwrap();
+        let r = measure(&png, 0.0, &[], 24, Some("3,2")).unwrap();
+        assert_eq!(r["bounds"], json!({ "x": 2, "y": 1, "width": 3, "height": 2 }));
+        assert_eq!(r["points"][0]["color"], "#c86432");
+        assert!(measure(&png, 0.0, &[], 24, Some("8,0")).is_err());
+    }
+
+    #[test]
     fn matte_output_rejects_protected_directories_without_creating_them() {
         let temp = TempDir::new().unwrap();
         let source = temp.0.join("source.png");
@@ -952,6 +1154,7 @@ mod tests {
             "cutout.png",
             &source,
             &plastic_lib,
+            None,
             |_| panic!("render must not run for Plastic library path"),
         ).unwrap_err();
         assert!(format!("{err:#}").contains("Plastic library"), "{err:#}");
@@ -963,6 +1166,7 @@ mod tests {
             Some(ref_injected.join("cutout.png")),
             "cutout.png",
             &source,
+            None,
             |_| panic!("render must not run for reference editor library path"),
         ).unwrap_err();
         assert!(format!("{err:#}").contains("reference editor"), "{err:#}");
@@ -973,13 +1177,60 @@ mod tests {
             Some(cache_injected.join("cutout.png")),
             "cutout.png",
             &source,
+            None,
             |_| panic!("render must not run for matte cache path"),
         ).unwrap_err();
         assert!(format!("{err:#}").contains("cache file"), "{err:#}");
         assert!(!cache_injected.exists(), "must not create directory inside matte cache");
 
         let traversal = temp.0.join("missing/../cutout.png");
-        assert!(check_matte_output(&traversal, Some(&source)).is_err());
+        assert!(check_matte_output(&traversal, Some(&source), None).is_err());
+    }
+
+    #[test]
+    fn matte_output_allows_the_given_project_folder_but_not_its_state_or_siblings() {
+        let temp = TempDir::new().unwrap();
+        let source = temp.0.join("source.png");
+        fs::write(&source, b"source").unwrap();
+        let lib = temp.0.join("library");
+        let project = lib.join("a.plastic");
+        let other = lib.join("b.plastic");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(project.join("project.json"), b"{}").unwrap();
+        fs::write(other.join("project.json"), b"{}").unwrap();
+        let ok = |out: &Path, project: &Path| check_matte_output_in(out, Some(&source), &lib, Some(project));
+        ok(&project.join("build/cut.png"), &project).unwrap();
+        ok(&project.join("media/cut.png"), &project).unwrap();
+        ok(&project.join("cut.png"), &project).unwrap();
+        assert!(ok(&other.join("build/cut.png"), &project).is_err(), "another project stays protected");
+        assert!(ok(&lib.join("cut.png"), &project).is_err(), "library root stays protected");
+        assert!(ok(&other.join("build/cut.png"), &lib).is_err(), "library root cannot masquerade as project");
+        assert!(ok(&lib.join("cut.png"), &lib).is_err(), "library root cannot write into itself");
+
+        let [ref_parent, ref_name] = plastic_core::format_ids::LIBRARY_DIR;
+        let ref_project = temp.0.join(ref_parent).join(ref_name).join("demo.cardboard");
+        fs::create_dir_all(&ref_project).unwrap();
+        fs::write(ref_project.join("project.json"), b"{}").unwrap();
+        assert!(ok(&ref_project.join("cut.png"), &ref_project).is_err(), "reference editor library stays protected");
+
+        assert!(ok(&project.join(".plastic/matte-media/x.png"), &project).is_err());
+        assert!(ok(&project.join(".PLASTIC/x.png"), &project).is_err());
+        assert!(ok(&project.join(".plastic"), &project).is_err());
+        assert!(ok(&project.join("project.json"), &project).is_err());
+        assert!(ok(&project.join("PROJECT.JSON"), &project).is_err());
+        assert!(ok(&project.join("timeline.tsx"), &project).is_err());
+        assert!(ok(&project.join("transcript.json"), &project).is_err());
+        assert!(ok(&project.join(".project-transaction.json"), &project).is_err());
+
+        let nested = project.join("nested.plastic");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("project.json"), b"{}").unwrap();
+        assert!(ok(&nested.join("cut.png"), &project).is_err(), "nested project stays protected");
+
+        fs::write(lib.join("project.json"), b"{}").unwrap();
+        assert!(ok(&other.join("build/cut.png"), &lib).is_err(), "planted project.json in library must not bypass guard");
+        assert!(ok(&lib.join("cut.png"), &lib).is_err(), "planted project.json in library must not allow root write");
     }
 
     #[test]
@@ -989,10 +1240,10 @@ mod tests {
         fs::write(&source, b"source").unwrap();
         let out = temp.0.join("new/sub/matte.mp4");
 
-        check_matte_output(&out, Some(&source)).unwrap();
+        check_matte_output(&out, Some(&source), None).unwrap();
         assert!(!temp.0.join("new").exists(), "check_matte_output must not create directories");
 
-        let report = with_matte_output(Some(out.clone()), "matte.mp4", &source, |staged| {
+        let report = with_matte_output(Some(out.clone()), "matte.mp4", &source, None, |staged| {
             fs::write(&staged, b"matte-bytes")?;
             Ok(json!({ "ok": true }))
         }).unwrap();
@@ -1036,6 +1287,47 @@ mod tests {
     }
 
     #[test]
+    fn measure_reports_snapped_video_timestamp_matching_grab() {
+        let temp = TempDir::new().unwrap();
+        let clip = temp.0.join("clip.mp4");
+        media_tools::ffmpeg([
+            Path::new("-v"), Path::new("error"),
+            Path::new("-f"), Path::new("lavfi"),
+            Path::new("-i"), Path::new("color=c=red:s=64x64:r=24:d=1"),
+            Path::new("-c:v"), Path::new("libx264"),
+            Path::new("-pix_fmt"), Path::new("yuv420p"),
+            Path::new("-y"), &clip,
+        ]).unwrap();
+
+        let grabbed = grab(
+            &clip,
+            Some(temp.0.join("frame.png")),
+            GrabOptions { at: Some(0.52), ..Default::default() },
+        ).unwrap();
+        let measured = measure(&clip, 0.52, &[], 24, None).unwrap();
+        assert_eq!(grabbed["at"], json!(0.5));
+        assert_eq!(measured["at"], grabbed["at"]);
+    }
+
+    #[test]
+    fn measure_and_levels_handle_single_frame_long_delay_gif() {
+        let temp = TempDir::new().unwrap();
+        let gif = temp.0.join("still.gif");
+        media_tools::ffmpeg([
+            Path::new("-v"), Path::new("error"),
+            Path::new("-f"), Path::new("lavfi"),
+            Path::new("-i"), Path::new("color=c=red:s=64x64:r=0.2"),
+            Path::new("-frames:v"), Path::new("1"),
+            Path::new("-y"), &gif,
+        ]).unwrap();
+
+        let measured = measure(&gif, 2.5, &[], 24, None).unwrap();
+        assert_eq!(measured["at"], json!(0.0));
+        let luma = levels(&gif, None).unwrap();
+        assert_eq!(luma["at"], json!(0.0));
+    }
+
+    #[test]
     fn sheet_tiles_a_still_jpeg_photo() {
         let scratch = TempDir::new().unwrap();
         let root = scratch.0.join("sheet.plastic");
@@ -1044,6 +1336,7 @@ mod tests {
             out: Some(root.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let photo = scratch.0.join("photo.jpg");
         media_tools::ffmpeg([

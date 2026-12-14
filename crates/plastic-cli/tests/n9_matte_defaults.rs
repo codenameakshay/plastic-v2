@@ -308,3 +308,76 @@ fn mcp_retains_the_mp4_without_writing_to_the_working_directory() {
     assert!(!f.path("take.01-matte.mp4").exists());
     assert_eq!(f.source(), before);
 }
+
+#[test]
+fn matte_and_cutout_take_a_bare_file_and_write_into_the_given_project() {
+    let f = Fixture::new();
+    let source = portrait(&f, "inputs/plate.png");
+    // No project argument: the first argument is the file.
+    let cut = f.json(&["media", "cutout", source.to_str().unwrap(), "--out", f.path("bare-cut.png").to_str().unwrap()]);
+    assert_eq!(path(&cut), f.path("bare-cut.png"));
+    assert!(png_pixels(&fs::read(f.path("bare-cut.png")).unwrap()).2.len() == 320 * 180 * 4);
+    let matte = f.json(&["media", "matte", source.to_str().unwrap(), "--out", f.path("bare-matte.png").to_str().unwrap()]);
+    assert_eq!(path(&matte), f.path("bare-matte.png"));
+    // A bare name that is not a file still needs MEDIA.
+    assert!(!f.output(&["media", "matte", "$project"], None).status.success());
+    // The project folder given to the command may hold its own deliveries.
+    let inside = f.project.join("build/plate-cut.png");
+    let cut = f.json(&["media", "cutout", "$project", source.to_str().unwrap(), "--out", inside.to_str().unwrap()]);
+    assert_eq!(path(&cut), inside);
+    assert!(inside.is_file());
+}
+
+#[test]
+fn mcp_matte_creates_own_project_subdirs_and_rejects_library_root_as_project() {
+    let f = Fixture::new();
+    let source = portrait(&f, "inputs/plate.png");
+    let inside = f.project.join("build/plate-cut.png");
+    let request = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "matte_media",
+            "arguments": {
+                "project": f.project,
+                "media": source,
+                "cutout": true,
+                "out": inside,
+            }
+        }
+    });
+    let output = passed(run(
+        f.command().arg("mcp").env("PLASTIC_MCP_TIMEOUT_SECS", "420"),
+        Some(&format!("{request}\n")),
+    ));
+    let reply = parse_json(&output);
+    let result = &reply["result"];
+    assert_eq!(result["isError"], false, "{reply}");
+    let report = parse_json(result["content"][0]["text"].as_str().unwrap());
+    assert_eq!(path(&report), inside);
+    assert!(inside.is_file());
+    assert_eq!(png_pixels(&fs::read(&inside).unwrap()).2.len(), 320 * 180 * 4);
+
+    let other = f.path("library/other.plastic");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("project.json"), b"{}").unwrap();
+    let blocked_dir = other.join("build");
+    let blocked_out = blocked_dir.join("plate-cut.png");
+    let denied = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "matte_media",
+            "arguments": {
+                "project": f.path("library"),
+                "media": source,
+                "cutout": true,
+                "out": blocked_out,
+            }
+        }
+    });
+    let output = passed(run(
+        f.command().arg("mcp").env("PLASTIC_MCP_TIMEOUT_SECS", "420"),
+        Some(&format!("{denied}\n")),
+    ));
+    let reply = parse_json(&output);
+    let result = &reply["result"];
+    assert_eq!(result["isError"], true, "{reply}");
+    assert!(!blocked_dir.exists(), "rejected MCP matte_media must not create directories in another project");
+}

@@ -250,6 +250,23 @@ fn corner_pin_maps_the_centre_to_the_crossing_of_the_diagonals() {
 }
 
 #[test]
+fn corner_pin_corners_can_be_keyframed() {
+    let dir = Dir::new("pin-keys");
+    // A white picture pinned to a rectangle whose bottom-right corner slides from x = +30 to x = +10 (canvas px).
+    let s = 1080.0 / 64.0;
+    let corners = [[-30.0 * s, -30.0 * s], [30.0 * s, -30.0 * s], [30.0 * s, 30.0 * s], [-30.0 * s, 30.0 * s]];
+    let mut look = fx(json!({"cornerPin": {"corners": corners}}));
+    look.keyframes.push(keyframes(KeyProp::CornerBrX, &[(Time::ZERO, (30.0 * s) as f32), (Time::of_frame(2, 30), (10.0 * s) as f32)]));
+    let white = || img(64, 64, look.clone(), |_, _| [255; 3]);
+    let first = render(&dir.0, (64, 64), &[white()], 0);
+    let last = render(&dir.0, (64, 64), &[white()], 2);
+    // Frame 0 still fills the lower right; by frame 2 the corner has moved in and that area is empty.
+    assert_eq!(px(&first, 64, 58, 58), [255; 3], "{:?}", px(&first, 64, 58, 58));
+    assert_eq!(px(&last, 64, 58, 58), [0; 3], "{:?}", px(&last, 64, 58, 58));
+    assert_eq!(px(&last, 64, 12, 12), [255; 3]);
+}
+
+#[test]
 fn shadow_stroke_and_glow_draw_outside_the_layer_alpha() {
     let dir = Dir::new("style");
     // A white 20 px square centred at (32, 540): x 22..42, y 530..550.
@@ -332,4 +349,56 @@ fn deflicker_evens_out_alternating_frame_brightness() {
     assert!(raw.iter().enumerate().all(|(k, &v)| (v - if k % 2 == 0 { 100 } else { 140 }).abs() <= 2), "{raw:?}");
     let even = render_clip(fx(json!({"deflicker": {"amount": 1}})));
     assert!(even.iter().all(|&v| (v - 120).abs() <= 3), "{even:?}");
+}
+
+/// Writes a 1 s H.264 clip from an ffmpeg lavfi graph.
+fn lavfi_video(path: &Path, graph: &str) {
+    let status = Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .arg(path).stdin(Stdio::null()).status().unwrap();
+    assert!(status.success());
+}
+
+/// A red clip cut out by a person matte (a 32x192 white box on black), over a blue picture.
+fn matted_over_blue(dir: &Path, fx_json: Value) -> Vec<u8> {
+    let size = (128, 1080);
+    lavfi_video(&dir.join("red.mp4"), "color=c=red:s=128x1080:r=30:d=1");
+    lavfi_video(&dir.join("matte.mp4"), "color=c=black:s=128x1080:r=30:d=1,drawbox=x=48:y=432:w=32:h=192:color=white:t=fill");
+    let mut blue = std::fs::File::create(dir.join("blue.png")).unwrap();
+    let mut encoder = png::Encoder::new(&mut blue, size.0, size.1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().unwrap().write_image_data(&[0, 0, 255, 255].repeat((size.0 * size.1) as usize)).unwrap();
+    let video = |id: &str| json!({"name": id, "path": format!("{id}.mp4"), "type": "video", "width": size.0, "height": size.1, "duration": Time::from_millis(1000), "has_audio": false});
+    let mut look = fx(fx_json);
+    look.matte = Some(plastic_core::model::MatteRef { media: "matte".into(), first: Time::ZERO, invert: false });
+    let p = project(size, vec![
+        ("red".into(), video("red")), ("matte".into(), video("matte")),
+        ("blue".into(), json!({"name": "blue", "path": "blue.png", "type": "image", "width": size.0, "height": size.1})),
+    ], vec![
+        json!({"id": "cut", "name": "cut", "start": 0, "end": Time::from_millis(1000), "type": "video", "media": "red", "src_in": 0, "look": look}),
+        json!({"id": "bg", "name": "bg", "start": 0, "end": Time::from_millis(1000), "type": "image", "media": "blue", "look": Look::default()}),
+    ]);
+    Frames::new(Arc::new(p), dir, size.0, size.1).unwrap().render(0).unwrap().to_vec()
+}
+
+#[test]
+fn directional_blur_on_a_matted_clip_follows_the_cutout_not_the_source_rectangle() {
+    let dir = Dir::new("matte-dirblur");
+    let is_blue = |p: [i32; 3]| p[2] > 200 && p[0] < 60;
+    // Horizontal blur of 12 px: the red box may spread to about x = 36 and x = 92, never further.
+    let blurred = matted_over_blue(&dir.0, json!({"directionalBlur": {"amount": 12, "angle": 0}}));
+    assert!(px(&blurred, 128, 64, 528)[0] > 200, "centre of the cutout is red: {:?}", px(&blurred, 128, 64, 528));
+    for (x, y) in [(44, 528), (84, 528)] {
+        assert!(px(&blurred, 128, x, y)[0] > 50, "({x}, {y}) is inside the horizontal blur and must pick up red: {:?}", px(&blurred, 128, x, y));
+    }
+    for (x, y) in [(4, 528), (30, 528), (100, 528), (124, 528), (64, 426), (64, 100), (64, 1000), (4, 4), (124, 1076)] {
+        assert!(is_blue(px(&blurred, 128, x, y)), "({x}, {y}) is outside the matte's blur and must stay background: {:?}", px(&blurred, 128, x, y));
+    }
+    // Without the blur the cutout is the same box.
+    let sharp = matted_over_blue(&dir.0, json!({}));
+    for (x, y) in [(30, 528), (44, 528), (84, 528)] {
+        assert!(is_blue(px(&sharp, 128, x, y)), "sharp ({x}, {y}) must stay background: {:?}", px(&sharp, 128, x, y));
+    }
+    assert!(px(&sharp, 128, 64, 528)[0] > 200);
 }

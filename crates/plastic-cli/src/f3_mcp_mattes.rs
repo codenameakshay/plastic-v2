@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use plastic_core::{history, matte, model::Project, ops, transcript::Heard};
+use plastic_core::{history, matte, model::Project, transcript::Heard};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -78,15 +78,7 @@ pub(super) fn prepare(args: &Value) -> Result<()> {
     let titles: Vec<_> = matte::unprepared_behind_subject(&current).into_iter().map(str::to_owned).collect();
     let mut staged = crate::StagedMattes::new()?;
     for title in titles {
-        let (track, item) = ops::find(&current, &title).context("missing behind-subject item")?;
-        let item = &current.tracks[track].items[item];
-        let z = item.z_index;
-        let jobs: Vec<_> = matte::uncovered_cutouts(&current, track, item).into_iter()
-            .map(|(clip, from, to)| (clip.to_owned(), from, to)).collect();
-        for (clip, from, to) in jobs {
-            let (track, _) = ops::find(&current, &title).context("missing behind-subject item")?;
-            crate::make_cutout(&mut current, project, &clip, Some((from, to, z)), track, false, &mut staged)?;
-        }
+        crate::prepare_title_cutouts(&mut current, project, &title, &[], &mut staged)?;
     }
     if staged.outputs.is_empty() || !transcript_safe(project, &current)? {
         return Ok(());

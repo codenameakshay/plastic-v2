@@ -13,6 +13,20 @@ struct Gap<'a> {
     to: Time,
     frame: Option<(u32, Time)>,
     locked: bool,
+    /// A `gap-ok` timeline marker sits in the gap: the author left it on purpose.
+    intended: bool,
+}
+
+/// A marker named `gap-ok` (or `gap-ok: why`) at or within a millisecond of the gap says it is deliberate.
+fn marked_intended(p: &Project, from: Time, to: Time) -> bool {
+    let slack = Time::from_millis(1);
+    let lo = Time(from.0.saturating_sub(slack.0));
+    let hi = Time(to.0.saturating_add(slack.0));
+    p.markers.iter().any(|m| {
+        let name = m.name.trim().to_ascii_lowercase();
+        name.strip_prefix("gap-ok").is_some_and(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with(char::is_whitespace))
+            && lo <= m.at && m.at <= hi
+    })
 }
 
 pub(crate) fn valid_fps(fps: u32) -> bool {
@@ -69,7 +83,7 @@ fn gaps<'a>(p: &'a Project, range: Option<&Range<Time>>, export_fps: Option<u32>
                     && audible(left) && audible(item)
                     && range.is_none_or(|range| left.end < range.end && range.start < item.start);
                 if frame.is_some() || audio_dropout {
-                    found.push(Gap { track: &track.name, left, to: item.start, frame, locked: track.locked });
+                    found.push(Gap { track: &track.name, left, to: item.start, frame, locked: track.locked, intended: marked_intended(p, left.end, item.start) });
                 }
             }
             if previous.is_none_or(|left| item.end > left.end) {
@@ -119,7 +133,7 @@ fn extended_out(p: &Project, item: &Item, to: Time) -> Option<(Item, Time)> {
 
 pub(crate) fn findings<'a>(p: &'a Project, range: Option<&Range<Time>>, export_fps: Option<u32>) -> impl Iterator<Item = Finding> + use<'a> {
     let gaps = gaps(p, range, export_fps);
-    let ramped: std::collections::BTreeSet<&str> = gaps.iter().filter(|gap| matches!(&gap.left.content,
+    let ramped: std::collections::BTreeSet<&str> = gaps.iter().filter(|gap| !gap.intended && matches!(&gap.left.content,
         Content::Video { speed, .. } | Content::Audio { speed, .. } if speed.ramp.is_some())).map(|gap| gap.left.id.as_str()).collect();
     let skipped: Vec<_> = ramped.into_iter().map(|id| super::ramp_skipped(id, "track gap repair")).collect();
     gaps.into_iter().map(|gap| {
@@ -128,11 +142,13 @@ pub(crate) fn findings<'a>(p: &'a Project, range: Option<&Range<Time>>, export_f
             None => "interrupts audio between video frames".into(),
         };
         Finding {
-            severity: "warning",
+            severity: if gap.intended { "info" } else { "warning" },
             item: Some(gap.left.id.clone()),
-            message: format!("track gap on {:?}: {:.9}s to {:.9}s, {effect}",
-                gap.track, gap.left.end.secs(), gap.to.secs()),
-            fix: if !gap.locked && extended_out(p, gap.left, gap.to).is_some() {
+            message: format!("track gap on {:?}: {:.9}s to {:.9}s, {effect}{}",
+                gap.track, gap.left.end.secs(), gap.to.secs(), if gap.intended { " (marked gap-ok, intended)" } else { "" }),
+            fix: if gap.intended {
+                "None. A gap-ok marker marks this gap as deliberate.".into()
+            } else if !gap.locked && extended_out(p, gap.left, gap.to).is_some() {
                 format!("Run verify --fix-joins to extend {} to {:.9}s without moving other clips.",
                     gap.left.id, gap.to.secs())
             } else {
@@ -151,7 +167,7 @@ pub(crate) struct ClosedGap {
 
 pub(crate) fn repair(p: &mut Project, export_fps: Option<u32>, range: Option<&Range<Time>>) -> Vec<ClosedGap> {
     let candidates: Vec<_> = gaps(p, range, export_fps).into_iter()
-        .filter(|gap| !gap.locked)
+        .filter(|gap| !gap.locked && !gap.intended)
         .filter_map(|gap| extended_out(p, gap.left, gap.to).map(|(item, source)| (item, gap.left.end, source)))
         .collect();
     candidates.into_iter().filter_map(|(extended, from, source)| {

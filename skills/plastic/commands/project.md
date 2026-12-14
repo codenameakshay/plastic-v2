@@ -31,7 +31,16 @@ plastic import "./Demo.bundle" --out ./from-bundle.plastic
 plastic new recording.mov --out ./new-cut.plastic
 ```
 
-`create` makes an empty 1920×1080 project at 30 fps. Without `--out`, it uses a folder in the library. `--open` launches the window in the background. `--focus` opens the project and brings it forward. `new` starts with one recording on the video track. `import` reads the bundle without modifying it. Imported media can still refer to files outside the Plastic folder.
+`create` makes an empty 1920×1080 project at 30 fps unless you pass `--width`, `--height` or `--fps` (for a vertical reel: `--width 1080 --height 1920 --fps 24`). Without `--out`, it uses a folder in the library. `--open` launches the window in the background. `--focus` opens the project and brings it forward. `new` starts with one recording on the video track. `import` reads the bundle without modifying it. Imported media can still refer to files outside the Plastic folder.
+
+## Change the canvas
+
+```sh
+plastic project canvas ./demo.plastic
+plastic project canvas ./demo.plastic --width 1080 --height 1920 --fps 24
+```
+
+With no flags it prints the canvas. With flags it changes only those values and saves like any other edit: a revision check, a history entry (so `undo` works), and an open editor merges it. The TSX `<timeline>` tag cannot set `fps`, `width` or `height`; use this command. MCP: `create_project` takes the same `width`, `height` and `fps`.
 
 For a native Premiere project, see [Import a native Premiere project](premiere.md).
 

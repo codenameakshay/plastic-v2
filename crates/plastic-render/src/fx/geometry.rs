@@ -4,7 +4,8 @@
 //! Motion blur: v23 and v24 = the transform at shutter open and close relative to now
 //! (dx px, dy px, rotation radians, scale ratio).
 use super::{Layer, Prepared};
-use plastic_core::fx::CornerPin;
+use plastic_core::fx::{CornerPin, keyed};
+use plastic_core::model::KeyProp;
 use plastic_core::motion::animate;
 use plastic_core::time::Time;
 
@@ -104,7 +105,14 @@ pub fn pack(layer: &Layer<'_>, out: &mut Prepared) {
     let pad = if reach > 0.0 { reach + 2.0 } else { 0.0 };
     if let Some(pin) = &fx.corner_pin {
         out.uniform[22] = [PINNED, 0.0, 0.0, 0.0];
-        let ndc = pin_ndc(pin, layer.canvas, design);
+        // Each corner can be keyframed (`cornerTlX` ...); `keyed` falls back to the authored value.
+        let mut pin = *pin;
+        for property in KeyProp::CORNERS {
+            if let Some((i, j)) = property.corner() {
+                pin.corners[i][j] = f64::from(keyed(layer.look, property, layer.local));
+            }
+        }
+        let ndc = pin_ndc(&pin, layer.canvas, design);
         out.uniform[23] = [ndc[0][0], ndc[0][1], ndc[1][0], ndc[1][1]];
         out.uniform[24] = [ndc[2][0], ndc[2][1], ndc[3][0], ndc[3][1]];
         out.uniform[25] = quad_w(&pin.corners.map(|c| c.map(|v| v as f32)));

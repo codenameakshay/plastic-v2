@@ -60,10 +60,29 @@ impl Time {
         Time(k as i64 * (FLICKS_PER_SEC / fps as i64))
     }
 
+    /// The nearest frame time when it is within `tolerance` flicks, else self.
+    pub fn snap_to_frame(self, fps: u32, tolerance: i64) -> Time {
+        if fps == 0 || FLICKS_PER_SEC % fps as i64 != 0 {
+            return self;
+        }
+        let (t, per) = (self.0 as i128, (FLICKS_PER_SEC / fps as i64) as i128);
+        let nearest = (t + per / 2).div_euclid(per) * per;
+        match i64::try_from(nearest) {
+            Ok(n) if (nearest - t).abs() <= tolerance as i128 => Time(n),
+            _ => self,
+        }
+    }
+
     /// Smallest frame index whose time is >= self.
     pub fn frame_ceil(self, fps: u32) -> u64 {
         let per = FLICKS_PER_SEC / fps as i64;
         (self.0.max(0) as u64).div_ceil(per as u64)
+    }
+
+    /// Frame on screen at this time: the largest frame index whose time is <= self (what an export shows).
+    pub fn frame_floor(self, fps: u32) -> u64 {
+        let per = FLICKS_PER_SEC / fps as i64;
+        (self.0.max(0) as u64) / per as u64
     }
 
     /// Smallest sample index whose time is >= self.

@@ -109,6 +109,7 @@ fn reel_preview(id: &str) -> Option<&'static [&'static str]> {
         "reel.founder-story" => Some(&["templates/captions.tsx"]),
         "reel.retro-explainer" => Some(&["templates/halftone-overlay.tsx", "templates/kinetic-title.tsx"]),
         "reel.recreate-reference" => Some(&["templates/onion-skin.tsx"]),
+        "reel.creator-tutorial" => Some(&["templates/captions.tsx", "templates/kinetic.tsx"]),
         _ => None,
     }
 }

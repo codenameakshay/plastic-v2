@@ -127,6 +127,8 @@ pub struct CodeClip<'a> {
     pub source: &'a str,
     pub width: u32,
     pub height: u32,
+    /// The project's frame rate, handed to the graphic as `fps` and used for its `frame` input.
+    pub fps: u32,
     pub assets: BTreeMap<String, AssetImage>,
 }
 
@@ -140,6 +142,8 @@ pub struct CodeRenderer {
     cancel: Cancel,
     done: Arc<AtomicBool>,
     deadline: Option<Arc<DrawDeadline>>,
+    /// The open clip's frame rate; `frame_request` derives the integer `frame` from it.
+    fps: u32,
 }
 
 struct Sidecar {
@@ -262,6 +266,7 @@ impl CodeRenderer {
             cancel: cancel.clone(),
             done,
             deadline: deadline.clone(),
+            fps: 30,
         };
         let mut line = String::new();
         let read = renderer
@@ -334,7 +339,9 @@ impl CodeRenderer {
         if check {
             request["check"] = json!(true);
         }
-        Ok(self.request(request)?["retries"].as_u64().unwrap_or(0))
+        let reply = self.request(request)?;
+        self.fps = clip.fps;
+        Ok(reply["retries"].as_u64().unwrap_or(0))
     }
 
     pub fn frame(&mut self, time_secs: f64, out: &Path) -> Result<()> {
@@ -371,7 +378,16 @@ impl CodeRenderer {
             let path = path.to_str().with_context(|| format!("asset {name} frame path is not UTF-8"))?;
             assets.insert(name.clone(), json!(path));
         }
-        let mut request = json!({ "op": "frame", "time": time_secs, "out": out_str, "assets": assets });
+        // The integer frame comes from the same time, rounded here so a graphic never compares floats against it.
+        let raw_frame = (time_secs * f64::from(self.fps)).round();
+        anyhow::ensure!(raw_frame.is_finite(), "code frame index is not finite");
+        let frame = if raw_frame == 0.0 { 0.0 } else { raw_frame };
+        let frame_json = if frame.abs() <= (1i64 << 53) as f64 {
+            json!(frame as i64)
+        } else {
+            json!(frame)
+        };
+        let mut request = json!({ "op": "frame", "time": time_secs, "frame": frame_json, "fps": self.fps, "out": out_str, "assets": assets });
         if check {
             request["check"] = json!(true);
         }
@@ -547,6 +563,7 @@ pub fn clip_key(clip: &CodeClip) -> Result<String> {
     hash_bytes(&mut hasher, clip.source.as_bytes());
     hasher.update(&clip.width.to_le_bytes());
     hasher.update(&clip.height.to_le_bytes());
+    hasher.update(&clip.fps.to_le_bytes());
     for (name, asset) in &clip.assets {
         hash_bytes(&mut hasher, name.as_bytes());
         hash_bytes(&mut hasher, asset.path.as_os_str().as_encoded_bytes());
@@ -893,6 +910,7 @@ for await (const line of createInterface({input:process.stdin})) console.log('{"
         let img = fs::File::create(&file)?;
         let mut renderer = CodeRenderer::spawn(&dir, &Cancel::new())?;
         let clip = |count| CodeClip {
+            fps: 30,
             source: "export default () => null",
             width: 32, height: 24,
             assets: (0..count).map(|i| (format!("image{i}"), AssetImage {
@@ -930,7 +948,7 @@ process.stdin.once('data', () => setTimeout(() => console.log('{"ok":true,"retri
 "#)?;
         let cancel = Cancel::new();
         let mut renderer = CodeRenderer::spawn_with_mode(&dir.0, &cancel, false, Some((&dir.0, Duration::from_secs(5))))?;
-        let clip = CodeClip { source: "export default () => null", width: 32, height: 24, assets: BTreeMap::new() };
+        let clip = CodeClip { fps: 30, source: "export default () => null", width: 32, height: 24, assets: BTreeMap::new() };
         assert_eq!(renderer.open_for_check(&clip)?, 1);
         Ok(())
     }
@@ -1074,6 +1092,7 @@ setInterval(() => {{}}, 1000);
         let path = dir.join("asset.png");
         fs::write(&path, b"first")?;
         let clip = CodeClip {
+            fps: 30,
             source: "export default () => null",
             width: 320,
             height: 180,
@@ -1101,6 +1120,7 @@ setInterval(() => {{}}, 1000);
         fs::write(&path, b"video")?;
         let key = |offset: f64, looping: bool| -> Result<String> {
             clip_key(&CodeClip {
+                fps: 30,
                 source: "export default () => null",
                 width: 320,
                 height: 180,
@@ -1123,6 +1143,7 @@ setInterval(() => {{}}, 1000);
         fs::File::options().write(true).open(&path)?.set_times(fs::FileTimes::new().set_modified(fixed))?;
         let original_mtime = fs::metadata(&path)?.modified()?;
         let clip = CodeClip {
+            fps: 30,
             source: "export default () => null",
             width: 320,
             height: 180,
@@ -1150,6 +1171,7 @@ setInterval(() => {{}}, 1000);
         let path = dir.join("asset.png");
         fs::write(&path, b"same image")?;
         let mut clip = CodeClip {
+            fps: 30,
             source: "export default () => null",
             width: 320,
             height: 180,
@@ -1174,6 +1196,7 @@ setInterval(() => {{}}, 1000);
     fn missing_asset_cannot_reuse_a_rendered_clip_key() -> Result<()> {
         let dir = unique_dir("missing-asset")?;
         let clip = CodeClip {
+            fps: 30,
             source: "export default () => null",
             width: 320,
             height: 180,
@@ -1269,6 +1292,7 @@ setInterval(() => {{}}, 1000);
                 source: "export default () => null",
                 width: 320,
                 height: 180,
+                fps: 30,
                 assets: BTreeMap::from([(
                     "subject".into(),
                     AssetImage { path: path.to_path_buf(), width: 320, height: 180, video, matte },
@@ -1378,6 +1402,7 @@ setInterval(() => {{}}, 1000);
   return <div style={{ position: "absolute", left: 100, top: 50, width: 80, height: 80, background: "rgb(255,0,0)", opacity: Math.min(1, time) }} />;
 }"#;
         let clip = CodeClip {
+            fps: 30,
             source,
             width: 320,
             height: 180,
@@ -1405,6 +1430,7 @@ setInterval(() => {{}}, 1000);
         let dir = unique_dir("preview-capture")?;
         let mut renderer = CodeRenderer::spawn_preview(&repo_root(), &Cancel::new())?;
         let mut clip = CodeClip {
+            fps: 30,
             source: r#"export default function Graphic({ time, width }) {
                 return <div style={{ position: "absolute", left: width / 2, top: 20, width: 80,
                     height: 80, background: time < 1 ? "red" : "blue" }} />;
@@ -1485,6 +1511,7 @@ process.exit(1);
         let mut renderer = CodeRenderer::spawn(&repo_root(), &Cancel::new())?;
 
         let bad = CodeClip {
+            fps: 30,
             source: "export default function Graphic(_input) { throw new Error(\"boom\"); }",
             width: 320,
             height: 180,
@@ -1503,6 +1530,7 @@ process.exit(1);
   return <div style={{ position: "absolute", left: 0, top: 0, width: 10, height: 10, background: "rgb(0,255,0)" }} />;
 }"#;
         let good = CodeClip {
+            fps: 30,
             source: good_source,
             width: 320,
             height: 180,
@@ -1520,8 +1548,9 @@ process.exit(1);
     fn module_initialization_errors_preserve_the_previous_clip() -> Result<()> {
         let dir = unique_dir("module-error")?;
         let mut renderer = CodeRenderer::spawn(&repo_root(), &Cancel::new())?;
-        let source = "export default function Graphic(_input) { return <div style={{width:10,height:10,background:'rgb(0,255,0)'}} />; }";
+        let source = "export default function Graphic({ fps, frame }) { const color = fps === 24 && frame === 10 ? 'rgb(0,255,0)' : 'rgb(255,0,0)'; return <div style={{width:10,height:10,background:color}} />; }";
         renderer.open(&CodeClip {
+            fps: 24,
             source,
             width: 32,
             height: 32,
@@ -1530,6 +1559,7 @@ process.exit(1);
         let source = "throw new Error('module initialization failed'); export default function Graphic(_input) { return null; }";
         let error = renderer
             .open(&CodeClip {
+                fps: 60,
                 source,
                 width: 32,
                 height: 32,
@@ -1538,9 +1568,68 @@ process.exit(1);
             .expect_err("broken modules must fail to open");
         assert!(format!("{error:#}").contains("module scope holds only imports"), "{error:#}");
         let out = dir.join("previous.png");
-        renderer.frame(0.0, &out)?;
+        renderer.frame(10.0 / 24.0, &out)?;
         let pixels = rgba_pixels(&out, 32, 32)?;
         assert_eq!(pixel(&pixels, 32, 5, 5), [0, 255, 0, 255]);
+        Ok(())
+    }
+
+    #[test]
+    fn frame_request_serializes_negative_zero_as_zero_and_rejects_overflow() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("frame-number")?);
+        let scripts = dir.0.join("tools/code-render");
+        fs::create_dir_all(&scripts)?;
+        let log = dir.0.join("requests.jsonl");
+        fs::write(
+            scripts.join("render.mjs"),
+            format!(
+                r#"
+import {{ appendFileSync }} from "node:fs";
+import {{ createInterface }} from "node:readline";
+console.log('{{"ok":true,"ready":true}}');
+for await (const line of createInterface({{ input: process.stdin }})) {{
+  appendFileSync({}, line + "\n");
+  console.log('{{"ok":true}}');
+}}
+"#,
+                json!(log)
+            ),
+        )?;
+        let mut renderer = CodeRenderer::spawn(&dir.0, &Cancel::new())?;
+        renderer.open(&CodeClip {
+            fps: 30,
+            source: "export default () => null",
+            width: 32,
+            height: 24,
+            assets: BTreeMap::new(),
+        })?;
+        renderer.frame(-0.0, &dir.0.join("neg-zero.png"))?;
+        let overflow = renderer
+            .frame(1e308, &dir.0.join("overflow.png"))
+            .expect_err("overflowing frame index must error");
+        assert!(format!("{overflow:#}").contains("not finite"), "{overflow:#}");
+        drop(renderer);
+
+        let lines: Vec<String> = fs::read_to_string(&log)?.lines().map(str::to_owned).collect();
+        assert_eq!(lines.len(), 2, "only open and -0.0 frame should be sent: {lines:?}");
+        assert!(
+            lines[1].contains("\"frame\":0,") || lines[1].contains("\"frame\":0}"),
+            "frame must serialize as integer 0: {}",
+            lines[1]
+        );
+        assert!(
+            !lines[1].contains("\"frame\":-0"),
+            "frame must not serialize as -0.0: {}",
+            lines[1]
+        );
+        let frame_req: Value = serde_json::from_str(&lines[1])?;
+        assert_eq!(frame_req["frame"].as_i64(), Some(0));
         Ok(())
     }
 
@@ -1555,7 +1644,7 @@ process.exit(1);
         ] {
             let source =
                 format!("export default function Graphic() {{ {expression}; return <div />; }}");
-            match renderer.open(&CodeClip { source: &source, width: 32, height: 32, assets: BTreeMap::new() }) {
+            match renderer.open(&CodeClip { fps: 30, source: &source, width: 32, height: 32, assets: BTreeMap::new() }) {
                 Err(error) => assert!(format!("{error:#}").contains("] "), "{expression}: {error:#}"),
                 Ok(()) => {
                     let error = renderer.frame(0.0, &dir.join("frame.png")).expect_err(expression);
@@ -1578,7 +1667,7 @@ process.exit(1);
             let source = format!("export default function Graphic() {{ {expression}; return <div />; }}");
             // The static lint catches what it can at open; the runtime sandbox catches the rest at render.
             let out = dir.join("frame.png");
-            match renderer.open(&CodeClip { source: &source, width: 32, height: 32, assets: BTreeMap::new() }) {
+            match renderer.open(&CodeClip { fps: 30, source: &source, width: 32, height: 32, assets: BTreeMap::new() }) {
                 Err(error) => assert!(format!("{error:#}").contains("] "), "{expression}: {error:#}"),
                 Ok(()) => {
                     let error = renderer.frame(0.0, &out).expect_err(expression);
@@ -1595,7 +1684,7 @@ process.exit(1);
         let mut renderer = CodeRenderer::spawn(&repo_root(), &Cancel::new())?;
         for global in ["window", "document", "performance", "fetch", "setTimeout", "setInterval", "requestAnimationFrame"] {
             let source = format!("export default function Graphic() {{ const x = typeof {global}; return <div title={{x}} />; }}");
-            let error = renderer.open(&CodeClip { source: &source, width: 32, height: 32, assets: BTreeMap::new() }).expect_err(global);
+            let error = renderer.open(&CodeClip { fps: 30, source: &source, width: 32, height: 32, assets: BTreeMap::new() }).expect_err(global);
             assert!(format!("{error:#}").contains(global), "{global}: {error:#}");
         }
         Ok(())
@@ -1702,11 +1791,12 @@ process.stdin.once('data', () => process.stderr.write('frame diagnostic', () => 
         let mut renderer = CodeRenderer::spawn(&repo_root(), &Cancel::new())?;
         let source = "export default function Graphic(_input) { function Child() { return <div />; } return <Child />; }";
         let error = renderer
-            .open(&CodeClip { source, width: 32, height: 32, assets: BTreeMap::new() })
+            .open(&CodeClip { fps: 30, source, width: 32, height: 32, assets: BTreeMap::new() })
             .expect_err("only native elements are supported");
         assert!(format!("{error:#}").contains("unknown component <Child>"), "{error:#}");
         let source = "export default function Graphic(_input) { return <><div style={{width:10,height:10,background:'rgb(0,255,0)'}} /></>; }";
         renderer.open(&CodeClip {
+            fps: 30,
             source,
             width: 32,
             height: 32,
@@ -1758,6 +1848,7 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
         let cancel = Cancel::new();
         let mut renderer = CodeRenderer::spawn(&repo_root(), &cancel)?;
         renderer.open(&CodeClip {
+            fps: 30,
             source,
             width: 32,
             height: 32,
@@ -1833,6 +1924,7 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
             .to_string();
 
         let clip = CodeClip {
+            fps: 30,
             source: &source,
             width: 1920,
             height: 1080,

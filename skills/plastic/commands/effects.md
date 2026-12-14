@@ -74,7 +74,10 @@ Keep the slide smaller than the picture's overhang past the frame edge, or a dar
 Shadow, stroke and glow follow the keyed and masked shape, not only the box.
 `maskX`, `maskY`, `maskFeather`, `sharpen`, `directionalBlur`,
 `glowIntensity` and `shadowOpacity` can be keyframed. `maskX` and `maskY` move
-the shape by a fraction of the picture.
+the shape by a fraction of the picture. Each `cornerPin` corner can be keyframed too, as
+`cornerTlX`, `cornerTlY`, `cornerTrX`, `cornerTrY`, `cornerBrX`, `cornerBrY`, `cornerBlX` and
+`cornerBlY` (design px from the frame centre). Keyframe only the corners that move, so a
+sign can lift off along a path and stay in perspective.
 
 ```tsx
 <clip logInput="apple-log" denoise={{amount:0.4}} sharpen={{amount:0.6,radius:1.5}}

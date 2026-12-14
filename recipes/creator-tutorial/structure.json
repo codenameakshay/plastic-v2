@@ -1,0 +1,109 @@
+{
+  "name": "Creator tutorial reel",
+  "aspect": "9:16",
+  "frame": [1080, 1920],
+  "fps": 24,
+  "note": "Fractions of the reel length D. The reference runs 72.833 s (1748 frames at 24 fps). Scale each beat to the creator's script and cut on voice onsets.",
+  "referenceSeconds": 72.833,
+  "tvFrame": {
+    "box": { "left": 23, "top": 665, "right": 1057, "bottom": 1255 },
+    "centre": [540, 960],
+    "window": { "x": 24, "y": 667, "w": 1032, "h": 586 },
+    "widthFraction": 0.959,
+    "cornerProfile": {
+      "note": "Squircle. First lit x on a white frame, rows below the top edge. Reference first, shipped shader second.",
+      "rows": [1, 5, 10, 20, 40, 60, 90, 120],
+      "referenceX": [315, 145, 106, 76, 50, 38, 30, 26],
+      "shaderX": [314, 144, 106, 76, 50, 38, 30, 26],
+      "tolerancePx": 5,
+      "tooRoundFirstTry": [317, 237, 195, 147, 105, 73, 48, 37]
+    },
+    "vignette": { "referenceLuma": [51, 90, 126], "at": "1, 2, 4 % of the window height inward", "shaderLuma": [52, 77, 126], "shaderAtPx": [6, 12, 24], "edgeDark": 0.1, "rampPx": 56, "featherPx": 1 },
+    "outside": "#000000"
+  },
+  "pacing": { "captionLineSeconds": [0.3, 1.2], "captionWords": [1, 7], "openingCaptions": "one word each" },
+  "palette": {
+    "white": "#ffffff", "lime": "#dcf55e", "newestWord": "#e2f06a", "negative": "#ff4a3c", "appCaption": "#eee63c",
+    "cream": "#f5f1c6", "strobePink": "#e8a0e8", "pastelPink": "#eda6ef", "blue": "#a9c7f3", "cyan": "#7ed4ec",
+    "yellow": "#f7f13a", "darkRed": "#d42a1c", "wordmark": "#d6f03c", "button": "#d8f22e"
+  },
+  "fonts": {
+    "caption": "Helvetica Neue Bold 700",
+    "display": "Anton",
+    "promo": "Stint Ultra Condensed",
+    "script": "condensed calligraphic italic serif (Playfair Display Italic)",
+    "appHeadline": "Archivo Black"
+  },
+  "caption": {
+    "size": { "body": 50, "underApp": 44, "cta": 36, "punch": 118 },
+    "shadow": "0 2px 7px rgba(0,0,0,0.65), 0 0 2px rgba(0,0,0,0.5)",
+    "tracking": -0.4,
+    "rows": { "low": 0.735, "underApp": 0.835, "checkerApp": 0.72, "centre": 0.45, "opening": 0.49 },
+    "lockTo": "transcript word onset"
+  },
+  "kinetic": {
+    "strobe": { "colors": ["#f5f1c6", "#e8a0e8"], "hz": 12, "titles": ["THE NEW 4K", "IN 4K", "RIGHT NOW"] },
+    "blurInFrames": 3,
+    "echo": { "scale": 1.12, "opacity": 0.5, "frames": 1 },
+    "stutterFrames": 4,
+    "pop": { "from": 1.05, "seconds": 0.1 },
+    "counter": { "from": "f190", "reaches99": "f204", "holdTo": "f213", "bgFlash": ["f192", "f195", "f198", "f201", "f204"], "zoomOut": "f215" },
+    "layers": {
+      "behind": ["opening words: are, now, on, another"],
+      "front": ["AND THAT'S IT.", "good / sloppy PiP cards", "location PiP", "seriously.", "all promo titles", "wordmark"],
+      "under": ["location. script under the card fan"]
+    },
+    "titles": [
+      { "text": "ALL OF THIS?", "font": "Anton", "size": 176, "widthFraction": 0.44 },
+      { "text": "WAS MADE IN 3 STEPS", "font": "Anton", "size": 290, "widthFraction": 0.8 },
+      { "text": "THE NEW 4K", "font": "Anton", "size": 308, "widthFraction": 0.97, "mode": "strobe" },
+      { "text": "model name", "font": "Anton", "size": [127, 237], "widthFraction": [0.32, 0.65], "mode": "hblur" },
+      { "text": "all of our assets", "font": "Stint Ultra Condensed", "size": 640, "widthFraction": 0.89, "mode": "blur" },
+      { "text": "IN 4K", "font": "Anton", "size": 500, "widthFraction": 0.82, "mode": "strobe" },
+      { "text": "AND THAT'S IT.", "font": "Anton", "size": 454, "widthFraction": 0.95, "color": "#f7f13a" },
+      { "text": "seriously.", "font": "Helvetica Neue Bold", "size": 162, "widthFraction": 0.635 },
+      { "text": "that's all it takes.", "font": "Anton", "size": 446, "widthFraction": 0.96, "mode": "sweep" },
+      { "text": "RIGHT NOW", "font": "Stint Ultra Condensed", "size": 600, "widthFraction": 0.96, "mode": "strobe" },
+      { "text": "60% off / 14 days / 60 days", "font": "Stint Ultra Condensed", "size": 660, "widthFraction": [0.57, 0.59] },
+      { "text": "for limited time only", "font": "Stint Ultra Condensed", "size": 430, "widthFraction": 0.93, "heightOfWindow": 0.55 }
+    ]
+  },
+  "appScreen": {
+    "panel": [1400, 820],
+    "baseZoom": 0.625,
+    "zoomCap": 1.7,
+    "push": { "from": "f862", "to": "f880", "cutToHostAt": "f880" },
+    "fadeInSeconds": 0.3,
+    "opacityOverHost": 0.85,
+    "dropdownOpacity": 0.9,
+    "bezel": "light grey graph-paper bezel kept through the zoom"
+  },
+  "cards": {
+    "sheet": { "box": [0.05, 0.16, 0.37, 0.58], "radius": 24, "poses": 4, "people": 1 },
+    "location": { "box": [0.58, 0.2, 0.94, 0.54], "radius": 24, "xRange": [0.56, 0.95] },
+    "goodSloppy": { "radius": 0, "inFrontOfHost": true },
+    "fan": { "rotDeg": [-8, 0, 8], "centreFirst": true, "exit": "f936" },
+    "clearAt": "f639"
+  },
+  "beats": [
+    { "id": "hook", "from": 0, "to": 0.138, "referenceSeconds": [0, 10.04], "note": "host close-up, word-by-word captions, opening words behind the host, lv. counter" },
+    { "id": "proof", "from": 0.138, "to": 0.252, "referenceSeconds": [10.04, 18.33], "note": "TV push-in, surreal B-roll, WAS MADE IN 3 STEPS, 1-frame strobe back to the host" },
+    { "id": "intro", "from": 0.252, "to": 0.335, "referenceSeconds": [18.33, 24.4], "note": "here's how i made this video, strobe title, model name, wordmark splash, two things" },
+    { "id": "step1", "from": 0.335, "to": 0.503, "referenceSeconds": [24.4, 36.67], "note": "character sheet and location PiPs, good/sloppy cards, app screen 1, push into GENERATE" },
+    { "id": "step2", "from": 0.503, "to": 0.65, "referenceSeconds": [36.67, 47.38], "note": "location, card fan, liminal collage, app screen 2" },
+    { "id": "step3", "from": 0.65, "to": 0.789, "referenceSeconds": [47.38, 57.46], "note": "all of our assets, model title, IN 4K strobe, app screen 3 over the host" },
+    { "id": "payoff", "from": 0.789, "to": 0.858, "referenceSeconds": [57.46, 62.5], "note": "AND THAT'S IT., walk-out gag, seriously., that's all it takes." },
+    { "id": "promo", "from": 0.858, "to": 0.972, "referenceSeconds": [62.5, 70.8], "note": "RIGHT NOW strobe, big wordmark, 60% off, 14 days, 60 days, for limited time only" },
+    { "id": "cta", "from": 0.972, "to": 1.0, "referenceSeconds": [70.8, 72.83], "note": "comment WORD and i'll send you the link; end the caption one frame early for a clean loop" }
+  ],
+  "tvRoom": { "flashFrame": "f273", "screenFillsAt": ["f278", "f280"], "glowSeconds": [11.96, 12.08], "tvWidthFraction": 0.55 },
+  "walkOut": { "easeFrames": [10, 12], "motionBlur": "slight", "plate": "real empty-room plate, never black, never mirrored inpaint" },
+  "rules": [
+    "Stock footage only for B-roll. No frames from the reference. No AI image generation unless the user asks.",
+    "Every shot must move; check two frames 0.25 s apart in every span.",
+    "Use the creator's own voice track. No added clipping.",
+    "One consistent host, no laptop or desk in the foreground.",
+    "After any footage swap, audit every track for stale clips and cutouts."
+  ],
+  "export": { "size": "1080x1920", "fps": 24, "bitrate": 12, "lufs": -14, "audio": "the creator's own track, untouched" }
+}

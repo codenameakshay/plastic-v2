@@ -22,6 +22,26 @@ pub enum ProjectCmd {
         /// Open the new project and bring its window forward.
         #[arg(long)]
         focus: bool,
+        /// Canvas width in pixels (default 1920).
+        #[arg(long)]
+        width: Option<u32>,
+        /// Canvas height in pixels (default 1080).
+        #[arg(long)]
+        height: Option<u32>,
+        /// Frames per second (default 30).
+        #[arg(long)]
+        fps: Option<u32>,
+    },
+    /// Show or change a project's canvas size and frame rate.
+    Canvas {
+        #[arg(value_parser = library::resolve_project)]
+        project: PathBuf,
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        fps: Option<u32>,
     },
     #[command(visible_alias = "ls")]
     List {
@@ -78,6 +98,9 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
             out,
             open: open_after,
             focus,
+            width,
+            height,
+            fps,
         } => {
             let name = name.trim();
             ensure!(!name.is_empty(), "the project name is empty");
@@ -111,9 +134,9 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
                 ),
                 name: name.to_owned(),
                 canvas: Canvas {
-                    width: 1920,
-                    height: 1080,
-                    fps: 30,
+                    width: width.unwrap_or(1920),
+                    height: height.unwrap_or(1080),
+                    fps: fps.unwrap_or(30),
                     sample_rate: 48_000,
                 },
                 tracks: vec![
@@ -124,6 +147,8 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
                 markers: vec![],
                 provenance: None,
             };
+            let problems = p.problems();
+            ensure!(problems.is_empty(), "{}", problems.join("; "));
             if open_after || focus {
                 launch_executable(focus)?;
             }
@@ -132,6 +157,18 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
                 open(&out, None, focus).with_context(|| format!("project saved at {}; retry with plastic app open", out.display()))?;
             }
             Ok(json!({ "project": out, "name": name, "canvas": p.canvas }))
+        }
+        ProjectCmd::Canvas { project, width, height, fps } => {
+            let (mut p, rev) = Project::load_revision(&project)?;
+            if width.is_some() || height.is_some() || fps.is_some() {
+                p.canvas.width = width.unwrap_or(p.canvas.width);
+                p.canvas.height = height.unwrap_or(p.canvas.height);
+                p.canvas.fps = fps.unwrap_or(p.canvas.fps);
+                let problems = p.problems();
+                ensure!(problems.is_empty(), "{}", problems.join("; "));
+                save(&p, &project, "project canvas", &rev)?;
+            }
+            Ok(json!({ "project": project, "canvas": p.canvas }))
         }
         ProjectCmd::List { root } => run(Cmd::Projects { root }),
         ProjectCmd::Show { project } => {
@@ -456,7 +493,7 @@ pub struct ExportArgs {
     pub to: Option<f64>,
     #[arg(long, value_parser = ["very low", "low", "medium", "high", "very high"], conflicts_with = "bitrate")]
     pub quality: Option<String>,
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    #[arg(long, value_parser = parse_mbps)]
     pub bitrate: Option<u32>,
     #[arg(long, allow_hyphen_values = true)]
     pub target_lufs: Option<f64>,
@@ -917,12 +954,30 @@ pub fn download_cli(a: DownloadArgs) -> Result<Value> {
         Some(dir) => dir,
         None => std::env::current_dir().context("resolve download directory")?,
     };
-    let files = a
-        .urls
-        .iter()
-        .map(|url| download_with_audio_format(url, &dir, &a.options, "m4a"))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(download_report(files))
+    if let [url] = a.urls.as_slice() {
+        return Ok(download_report(vec![download_with_audio_format(url, &dir, &a.options, "m4a")?]));
+    }
+    // Try every link. One bad link does not stop the rest.
+    let (mut files, mut results) = (Vec::new(), Vec::new());
+    for url in &a.urls {
+        match download_with_audio_format(url, &dir, &a.options, "m4a") {
+            Ok(file) => {
+                results.push(json!({ "url": url, "ok": true, "path": file.path }));
+                files.push(file);
+            }
+            Err(error) => {
+                eprintln!("download failed for {url}: {error:#}");
+                results.push(json!({ "url": url, "ok": false, "error": format!("{error:#}") }));
+            }
+        }
+    }
+    let any = !files.is_empty();
+    let mut report = download_report(files);
+    report["failed"] = json!(results.iter().filter(|r| r["ok"] == false).collect::<Vec<_>>());
+    report["results"] = json!(results);
+    // `ok: false` exits nonzero. That happens only when every link failed.
+    report["ok"] = json!(any);
+    Ok(report)
 }
 
 pub fn download(url: &str, dir: &Path, opts: &DownloadOptions) -> Result<PathBuf> {
@@ -1171,8 +1226,9 @@ pub fn look_frame(path: &Path, canvas: Canvas, width: Option<u32>, rgba: &[u8]) 
 #[derive(Args)]
 pub struct MatteArgs {
     #[arg(value_parser = library::resolve_project)]
+    /// A project, or an image or video file when MEDIA is left out.
     pub project: PathBuf,
-    pub media: String,
+    pub media: Option<String>,
     #[arg(long)]
     pub from: Option<f64>,
     #[arg(long)]
@@ -1194,7 +1250,7 @@ pub fn matte(a: MatteArgs, cutout: bool) -> Result<Value> {
     use plastic_media::matte::{MatteMode, make_matte_with_mode, make_still_matte};
     use sha2::{Digest, Sha256};
 
-    let file = project_media(a.project.clone(), Some(&a.media))?;
+    let file = project_media(a.project.clone(), a.media.as_deref())?;
     let still = matches!(crate::probe_media_kind(&file)?, MediaKind::Image { .. });
     let from = a.from.unwrap_or(0.0);
     if still {
@@ -1360,6 +1416,7 @@ mod matte_writer_tests {
             out: Some(project.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let media = crate::repo_root().join("crates/plastic-render/tests/fixtures/source-matte-person.png");
         let editor = OpenOptions::new().read(true).write(true)
@@ -1368,7 +1425,7 @@ mod matte_writer_tests {
 
         let error = matte(MatteArgs {
             project: project.clone(),
-            media: media.to_string_lossy().into_owned(),
+            media: Some(media.to_string_lossy().into_owned()),
             from: None,
             to: None,
             out: None,
@@ -1428,6 +1485,7 @@ mod media_writer_tests {
             out: Some(project.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let source = crate::repo_root().join("crates/plastic-render/tests/fixtures/source-matte-person.png");
         let url = format!("file://{}", source.canonicalize().unwrap().display());
@@ -1448,5 +1506,66 @@ mod media_writer_tests {
         assert!(format!("{:#}", result.unwrap_err()).contains("older, different, or unverified"));
         assert!(!project.join("media").exists(), "URL output must remain staged outside the bundle");
         drop(editor);
+    }
+}
+
+#[cfg(test)]
+mod canvas_tests {
+    use super::*;
+
+    #[test]
+    fn create_and_canvas_set_size_and_fps_through_history() {
+        let temp = crate::TempDir::new().unwrap();
+        let dir = temp.0.join("c.plastic");
+        let made = project(ProjectCmd::Create {
+            name: "Canvas".into(), out: Some(dir.clone()), open: false, focus: false,
+            width: Some(1080), height: Some(1920), fps: Some(24),
+        }).unwrap();
+        assert_eq!(made["canvas"]["fps"], 24);
+        let canvas = |w, h, f| project(ProjectCmd::Canvas { project: dir.clone(), width: w, height: h, fps: f });
+        assert_eq!(canvas(None, None, None).unwrap()["canvas"]["width"], 1080);
+        let out = canvas(Some(720), None, Some(30)).unwrap();
+        assert_eq!((out["canvas"]["width"].as_u64(), out["canvas"]["height"].as_u64(), out["canvas"]["fps"].as_u64()), (Some(720), Some(1920), Some(30)));
+        assert_eq!(Project::load(&dir).unwrap().canvas.width, 720);
+        assert!(!plastic_core::history::list(&dir).unwrap().is_empty());
+        assert!(canvas(None, None, Some(0)).is_err());
+        assert_eq!(Project::load(&dir).unwrap().canvas.fps, 30);        // Undoing the canvas edit restores the frame rate with the size.
+        let restored = plastic_core::history::undo_timeline(&dir, None, |_, _| Ok(())).unwrap();
+        assert_eq!((restored.canvas.width, restored.canvas.fps), (1080, 24));
+        assert_eq!(Project::load(&dir).unwrap().canvas.fps, 24);
+    }
+}
+
+/// `--bitrate`: whole Mbps (`12`), `12M`/`12m`, or `12000k`/`12000K` (kbps, rounded to whole Mbps), 1 to 1000 Mbps.
+pub fn parse_mbps(s: &str) -> Result<u32, String> {
+    let s = s.trim();
+    let (digits, per_mbps) = match s.chars().last() {
+        Some('M' | 'm') => (&s[..s.len() - 1], 1.0),
+        Some('k' | 'K') => (&s[..s.len() - 1], 1000.0),
+        _ => (s, 1.0),
+    };
+    let n: f64 = digits.trim().parse().map_err(|_| format!("bitrate `{s}` is not a number of Mbps; use 12, 12M or 12000k"))?;
+    if !n.is_finite() {
+        return Err(format!("bitrate `{s}` is not a number of Mbps; use 12, 12M or 12000k"));
+    }
+    let mbps = (n / per_mbps).round();
+    if (1.0..=1000.0).contains(&mbps) { Ok(mbps as u32) } else { Err(format!("bitrate `{s}` must be 1 to 1000 Mbps")) }
+}
+
+#[cfg(test)]
+mod bitrate_tests {
+    use super::parse_mbps;
+
+    #[test]
+    fn bitrate_takes_m_and_k_suffixes() {
+        assert_eq!(parse_mbps("12"), Ok(12));
+        assert_eq!(parse_mbps("12M"), Ok(12));
+        assert_eq!(parse_mbps("12m"), Ok(12));
+        assert_eq!(parse_mbps("12000k"), Ok(12));
+        assert_eq!(parse_mbps("8500K"), Ok(9));
+        assert_eq!(parse_mbps("100k"), Err("bitrate `100k` must be 1 to 1000 Mbps".into()));
+        assert_eq!(parse_mbps("NaN"), Err("bitrate `NaN` is not a number of Mbps; use 12, 12M or 12000k".into()));
+        assert_eq!(parse_mbps("inf"), Err("bitrate `inf` is not a number of Mbps; use 12, 12M or 12000k".into()));
+        assert!(parse_mbps("0").is_err() && parse_mbps("1001M").is_err() && parse_mbps("fast").is_err() && parse_mbps("").is_err());
     }
 }

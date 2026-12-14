@@ -72,6 +72,8 @@ Set the same composition mode on a `<code>` item. Keep the graphic's root transp
 
 Replace the caption in the example above with the graphic. Run the same apply, matte, and review commands. Preview and export prepare missing mattes by default.
 
+`mattes` makes a cutout only where a clip overlaps the graphic's own time range, and trims each cutout to that overlap. Cutouts of clips on one source track share one Cutout track while they do not overlap. A graphic that spans a whole reel but draws only in parts needs `--range FROM,TO`, in timeline seconds. Repeat it for each part: `plastic mattes ./demo.plastic --range 2,5 --range 12,14`. Ranges only narrow the work. Render and export still prepare the other spans of a behind-subject item unless you pass `--no-mattes`.
+
 ## Review a new occlusion edit
 
 Before a matte is ready, `look` draws captions and graphics with `fallback: "front"` in front. It does not compute a matte. To review or deliver a saved edit without an open window, run preview or export. These commands prepare missing mattes and save the bindings. Later renders reuse a binding that covers the same source range.
@@ -90,7 +92,9 @@ plastic cutout ./demo.plastic clip
 plastic source print ./demo.plastic --tsx > timeline.tsx
 ```
 
-Place the Cutout track above the graphics and keep the original clip below them. Apply the edited TSX with `plastic source apply ./demo.plastic timeline.tsx`. Use the same `look` command to check that the person covers the graphics and the original background shows through.
+Place the Cutout track above the graphics and keep the original clip below them.
+
+By default each copy goes on its own new Cutout track, and a generated timeline that you apply again deletes those tracks. To keep the copy on a track you own, pass `--track <id>`. The command fails, and changes nothing, if the copy would overlap an item on that track. To set the matte on the clip itself, pass `--in-place`: the clip then shows only the person, so use it for a clip that is a person-only layer. The JSON output gives `item`, `track`, `matte`, `first`, and `tsx`. `tsx.attribute` is the exact `plastic={...}` attribute that a generator script can put on a TSX element to reproduce the matte. Apply the edited TSX with `plastic source apply ./demo.plastic timeline.tsx`. Use the same `look` command to check that the person covers the graphics and the original background shows through.
 
 ## Bake an ordinary layer
 

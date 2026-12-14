@@ -20,6 +20,8 @@ Without `--tsx`, `print` returns JSON with `revision` and `project`. Applying JS
 
 `--from` and `--lines` select canonical TSX even without `--tsx`. Lines start at 1. With `--json`, the reply includes `source`, the selected line bounds, the total line count, and the revision.
 
+An item draws on every frame from its `start` up to, but not including, its `end`. To cut on a frame, write the time as `frame/fps` with full precision (`439/24` is `18.291666666666668`) on both items. Plastic snaps times within 1 µs of a frame to it, so six decimals are enough. A time rounded to 4 decimals (`18.2917`) lies 0.3 ms past the frame, and the earlier item still draws on that frame.
+
 ```tsx
 export default (
   <timeline aspect="16:9">
@@ -47,6 +49,7 @@ Use literals for attributes. A string in braces supports escapes, such as `textC
 plastic source check ./demo.plastic generator.tsx --eval
 plastic source apply ./demo.plastic generator.tsx --eval
 plastic set ./demo.plastic title '{"look":{"opacity":0.5}}'
+plastic set ./demo.plastic title '{"transform":{"x":40,"scale":1.5}}'
 plastic edit ./demo.plastic --ops ops.json --dry-run
 ```
 

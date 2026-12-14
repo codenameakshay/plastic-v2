@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse } from "@babel/parser";
-import { lint } from "./lint.mjs";
+import { analyze, lint } from "./lint.mjs";
 
 test("motion imports expose only the kit API", () => {
   assert.deepEqual(lint(`import { Scene, timeline, Circle, Create } from "plastic/motion";
@@ -55,4 +55,14 @@ test("lint allows URLs displayed as text but rejects external image sources", ()
   assert.deepEqual(lint(`export default function Graphic(_input){const label = "https://example.com"; return <div title={label}>{label}</div>;}`), []);
   assert(lint(`export default function Graphic(_input){return <img src="https://example.com/image.png"/>;}`).some((s) => s.includes("external-asset")));
   assert(lint(`export default function Graphic(_input){const image="https://example.com/image.png"; return <img src={image}/>;}`).some((s) => s.includes("external-asset")));
+});
+
+test("frame and fps are draw inputs like time", () => {
+  const body = "return <div style={{ width, height, opacity: frame < 10 ? 0 : fps / 100 }} />;";
+  const source = (names) => `export default function Graphic({ ${names} }) { ${body} }`;
+  const draw = (names) => analyze(source(names), { proveDrawInputs: true });
+  assert.deepEqual(draw("frame, fps, width, height"), { findings: [], timeInvariant: false, drawInputsComparable: true });
+  // Reading only fps and size never varies with time, so the comparison proof still needs a time-like input.
+  assert.equal(draw("fps, width, height").drawInputsComparable, false);
+  assert.equal(draw("frame, fps, width, height, extra").drawInputsComparable, false);
 });

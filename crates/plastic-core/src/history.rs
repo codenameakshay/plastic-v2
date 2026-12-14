@@ -1294,6 +1294,7 @@ fn undo_with_transcript_policy_locked(
         });
         restored.canvas.width = snapshot.canvas.width;
         restored.canvas.height = snapshot.canvas.height;
+        restored.canvas.fps = snapshot.canvas.fps;
         restored.tracks = snapshot.tracks;
         restored.markers = snapshot.markers;
         for item in restored.tracks.iter().flat_map(|track| &track.items) {

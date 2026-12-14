@@ -5,13 +5,13 @@ use serde_json::json;
 #[path = "app_chat_tests.rs"]
 mod tests;
 
-struct Target<'a> {
-    dir: &'a Path,
-    playhead: f64,
-    selection: Vec<String>,
-    providers: &'a [(Provider, PathBuf)],
-    catalogs: [Option<&'a models::Catalog>; 2],
-    skills: Vec<skills::Skill>,
+pub(super) struct Target<'a> {
+    pub(super) dir: &'a Path,
+    pub(super) playhead: f64,
+    pub(super) selection: Vec<String>,
+    pub(super) providers: &'a [(Provider, PathBuf)],
+    pub(super) catalogs: [Option<&'a models::Catalog>; 2],
+    pub(super) skills: Vec<skills::Skill>,
 }
 
 impl Conversation {
@@ -54,7 +54,28 @@ impl Conversation {
         Ok(())
     }
 
-    fn submit_app_chat(
+    pub(super) fn submit_app_chat_continuing(
+        &mut self,
+        continue_latest: bool,
+        input: app::ChatRequest,
+        files: &app::AppFiles,
+        target: Target<'_>,
+        start: impl FnOnce(Request) -> Result<Job>,
+    ) -> Result<bool> {
+        let previous = self.model.selected;
+        let resumed = continue_latest && self.continue_latest(target.dir);
+        if resumed {
+            self.model.selected = f2_provider_settings::reconcile(target.providers, self.model.selected);
+        }
+        let result = self.submit_app_chat(input, files, target, start);
+        if resumed && !matches!(result, Ok(true)) && self.active.is_none() && self.repair.is_none() {
+            self.model = Model::new(previous);
+            self.history_dirty = false;
+        }
+        result
+    }
+
+    pub(super) fn submit_app_chat(
         &mut self, input: app::ChatRequest, files: &app::AppFiles, target: Target<'_>,
         start: impl FnOnce(Request) -> Result<Job>,
     ) -> Result<bool> {
@@ -72,9 +93,10 @@ impl Conversation {
         anyhow::ensure!(input.effort.is_none() || overrides.effort.is_some(), "Invalid chat effort.");
         let base = self.model.choice(provider, &files.chat_models);
         let (choice, resume) = if overrides != models::Choice::default() {
+            let model_changed = overrides.model.is_some() && overrides.model != base.model;
             let choice = models::Choice {
                 model: overrides.model.or_else(|| base.model.clone()),
-                effort: overrides.effort.or_else(|| base.effort.clone()),
+                effort: overrides.effort.or_else(|| (!model_changed).then(|| base.effort.clone()).flatten()),
             };
             let resume = choice == base;
             (choice, resume)
@@ -159,19 +181,26 @@ impl Preview {
         anyhow::ensure!(self.prompt.is_none() && !self.close_prompt.visible() && !self.export_dialog,
             "Resolve the open editor dialog first.");
         let playhead = self.playhead().secs();
-        let chat = self.chat.get_or_insert_with(|| Chat::new(cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true)));
+        self.chat_or_latest(cx);
+        let chat = self.chat.as_mut().expect("chat_or_latest created the chat");
         anyhow::ensure!(chat.background.is_none() && !chat.close_window,
             "Chat is busy. Reopen the background conversation or wait for it to finish.");
         chat.refresh_providers();
+        let previous_selected = chat.conversation.model.selected;
+        let continue_latest = chat.can_continue_latest_for_app_chat();
         let catalogs = PROVIDERS.map(|provider| {
             let index = provider as usize;
             chat.discovery[index].is_none().then_some(&chat.catalogs[index])
         });
-        let result = chat.conversation.submit_app_chat(input, &self.app, Target {
+        let result = chat.conversation.submit_app_chat_continuing(continue_latest, input, &self.app, Target {
             dir: &self.dir, playhead, selection: self.selection.iter().cloned().collect(),
             providers: &chat.providers, catalogs, skills: chat.skills.iter().copied().collect(),
         }, Job::launch);
+        if chat.conversation.model.selected != previous_selected {
+            chat.picker = None;
+        }
         if matches!(result, Ok(true)) {
+            chat.history = None;
             chat.picker = None;
             chat.compact_settings = false;
             chat.jump_to_latest();

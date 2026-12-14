@@ -214,11 +214,13 @@ fn tool_list() -> Vec<Value> {
         tool("check_timeline", "Dry run: what apply_timeline would do (ops, conflicts, diagnostics, pending). Changes nothing", json!({ "source": source, "edits": edits, "rev": rev, "prefer": prefer }), &[]),
         tool("apply_timeline", "Change the timeline with edits (or a whole source); returns ops, conflicts, diagnostics, pending and the new revision", json!({ "source": source, "edits": edits, "rev": rev, "prefer": prefer }), &[]),
         tool("look", "Show frames of the live timeline, including unsaved edits and effects, or the saved timeline. Defaults to the live playhead or 0. Each frame reports its source: live-fresh or saved.", json!({
-            "at": { "oneOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "maxItems": 24 }] },
+            "at": { "oneOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "maxItems": 200 }] },
             "range": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "[from, to] in timeline seconds" },
             "every": { "type": "number", "exclusiveMinimum": 0, "description": "Seconds between samples in range, defaults to 0.5" },
             "width": { "type": "integer", "minimum": 1, "maximum": 8192, "description": "Maximum width in pixels, defaults to 640" },
             "fresh": { "type": "boolean", "description": "Render the saved project now, without asking the live editor. Defaults to false." },
+            "sheet": { "type": "string", "description": "Write the frames as contact sheets (.jpg or .png, 24 frames each; later sheets add -2, -3 to the name) instead of returning every frame. Allows up to 200 frames. Without sheet or out, look returns at most 24 frames." },
+            "out": { "type": "string", "description": "Folder to save every frame as a PNG file. Allows up to 200 frames and returns paths instead of images." },
             "against": { "type": "string", "description": "Path to a reference video or image. Returns one sheet (reference row over project row, a column per time) and each time's SSIM and mean difference instead of single frames." },
             "againstOffset": { "type": "number", "description": "With against: seconds added to each timeline time to get the reference time. Default 0." }
         }), &[]),
@@ -621,29 +623,142 @@ pub(crate) fn timeline_candidate(
 // Three MiB of compressed images expand to at most four MiB of base64.
 pub(crate) const IMAGE_BUDGET: usize = 3 * 1024 * 1024;
 
+const MAX_LOOK_INLINE: usize = 24;
+const MAX_LOOK_FILES: usize = 200;
+const SHEET_FRAMES: usize = 24;
+const MAX_INLINE_SHEETS: usize = 3;
+
+fn resolve_path(path: &Path) -> Result<PathBuf> {
+    use std::path::Component;
+    let absolute = if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir().context("resolve current directory")?.join(path)
+    };
+    let mut prefix = absolute;
+    let mut suffix: Vec<Option<std::ffi::OsString>> = Vec::new();
+    let mut resolved = loop {
+        match std::fs::canonicalize(&prefix) {
+            Ok(found) => break found,
+            Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
+                let Some(comp) = prefix.components().next_back() else {
+                    break PathBuf::new();
+                };
+                match comp {
+                    Component::CurDir => {}
+                    Component::ParentDir => suffix.push(None),
+                    Component::Normal(name) => suffix.push(Some(name.to_owned())),
+                    _ => break PathBuf::new(),
+                }
+                let Some(parent) = prefix.parent().map(Path::to_path_buf) else {
+                    break PathBuf::new();
+                };
+                prefix = parent;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    for part in suffix.into_iter().rev() {
+        match part {
+            Some(name) => resolved.push(name),
+            None => { resolved.pop(); }
+        }
+    }
+    Ok(resolved)
+}
+
+fn is_in_project_state(project: &Path, path: &Path) -> Result<bool> {
+    let state = resolve_path(&project.join(".plastic"))?;
+    let target = resolve_path(path)?;
+    let state_parts: Vec<_> = state.components().collect();
+    let target_parts: Vec<_> = target.components().collect();
+    Ok(target_parts.len() >= state_parts.len()
+        && state_parts.iter().zip(&target_parts).all(|(a, b)| {
+            a.as_os_str().as_encoded_bytes().eq_ignore_ascii_case(b.as_os_str().as_encoded_bytes())
+        }))
+}
+
 fn look(project: &Path, args: &Value) -> Result<Value> {
     let input = crate::mcp_tools::Input(args);
     let at = if let Some(t) = args.get("at").and_then(Value::as_f64) { vec![t] } else { input.numbers("at")? };
     let range = input.numbers("range")?;
     let every = input.num("every")?.unwrap_or(0.5);
-    let width = input.u32("width")?.unwrap_or(640);
+    let explicit_width = input.u32("width")?;
+    let width = explicit_width.unwrap_or(640);
     anyhow::ensure!((1..=8192).contains(&width), "width must be 1..8192");
+    let fresh = input.flag("fresh")?;
     let samples = match range.as_slice() { [] => 0, [a, b] => crate::inspect::range_times(*a, *b, every)?.len(), _ => bail!("range needs two times") };
-    anyhow::ensure!(at.len() + samples <= 24, "look returns at most 24 frames; narrow the range or increase every");
-    let tmp = crate::TempDir::new()?;
+    let (sheet_out, frames_out) = (input.path("sheet")?, input.path("out")?);
+    let to_files = sheet_out.is_some() || frames_out.is_some();
+    let limit = if to_files { MAX_LOOK_FILES } else { MAX_LOOK_INLINE };
+    anyhow::ensure!(at.len() + samples <= limit, "look returns at most {limit} frames{}; narrow the range or increase every",
+        if to_files { "" } else { " inline; pass sheet (a .jpg path) or out (a folder) for up to 200" });
     let against = input.text("against")?;
     let against_offset = input.num("againstOffset")?;
     anyhow::ensure!(against.is_some() || against_offset.is_none(), "againstOffset requires against");
+    if against.is_none()
+        && let Some(first) = &sheet_out
+    {
+        let stem = first.file_stem().filter(|s| !s.is_empty())
+            .with_context(|| format!("sheet must be a .jpg or .png file path: {}", first.display()))?
+            .to_string_lossy();
+        let ext = first.extension().and_then(|e| e.to_str())
+            .filter(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+            .with_context(|| format!("sheet must be a .jpg or .png file path: {}", first.display()))?;
+        let total_frames = (at.len() + samples).max(1);
+        let sheet_count = total_frames.div_ceil(SHEET_FRAMES);
+        for n in 0..sheet_count {
+            let path = if n == 0 { first.clone() } else { first.with_file_name(format!("{stem}-{}.{ext}", n + 1)) };
+            anyhow::ensure!(!path.is_dir(), "sheet path {} is a directory", path.display());
+            anyhow::ensure!(!is_in_project_state(project, &path)?, "sheet path {} must not target project state (.plastic)", path.display());
+            crate::mcp_tools::check_project_output(project, &path)?;
+        }
+    }
+    if let Some(dir) = &frames_out {
+        anyhow::ensure!(!dir.as_os_str().is_empty(), "out must be a non-empty folder path");
+        anyhow::ensure!(!is_in_project_state(project, dir)?, "out path {} must not target project state (.plastic)", dir.display());
+        anyhow::ensure!(!std::fs::metadata(dir).is_ok_and(|m| !m.is_dir()), "out path {} is not a directory", dir.display());
+    }
+    if against.is_none()
+        && let Some(first) = &sheet_out
+        && let Some(parent) = first.parent().filter(|p| !p.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    }
+    let tmp = crate::TempDir::new()?;
     let sheet = against.as_ref().map(|_| tmp.0.join("against.jpg"));
-    let result = super::run(Cmd::Look { project: project.to_path_buf(), at, fresh: input.flag("fresh")?, out: Some(tmp.0.clone()), range, every,
-        width: None, format: "png".into(), sheet: sheet.clone(), stats: false, compare: false, reference: None,
+    let result = super::run(Cmd::Look { project: project.to_path_buf(), at, fresh, out: Some(frames_out.clone().unwrap_or_else(|| tmp.0.clone())), range, every,
+        width: if frames_out.is_some() && sheet.is_none() { explicit_width } else { None }, format: "png".into(), sheet: sheet.clone(), stats: false, compare: false, reference: None,
         against, against_offset: against_offset.unwrap_or(0.0) });
     let r = result?;
+    if to_files && sheet.is_none() {
+        let rows: Vec<_> = r["frames"].as_array().into_iter().flatten().collect();
+        let mut content = Vec::new();
+        let mut sheets = Vec::new();
+        if let Some(first) = &sheet_out {
+            let (stem, ext) = (first.file_stem().unwrap_or_default().to_string_lossy(), first.extension().unwrap_or_default().to_string_lossy());
+            let inline_count = rows.chunks(SHEET_FRAMES).len().min(MAX_INLINE_SHEETS);
+            for (n, chunk) in rows.chunks(SHEET_FRAMES).enumerate() {
+                let path = if n == 0 { first.clone() } else { first.with_file_name(format!("{stem}-{}.{ext}", n + 1)) };
+                let tiles: Vec<_> = chunk.iter().filter_map(|f| f["frame"].as_str().map(PathBuf::from)).collect();
+                let labels: Vec<_> = chunk.iter().map(|f| format!("{:.2}s", f["frame_time"].as_f64().unwrap_or_default())).collect();
+                crate::inspect::contact_sheet(&tiles, &labels, 4, 480, &path)?;
+                if n < MAX_INLINE_SHEETS {
+                    content.push(crate::mcp_tools::image_within(&path, IMAGE_BUDGET / inline_count.max(1))?);
+                }
+                sheets.push(path);
+            }
+        }
+        let frames: Vec<_> = rows.iter().map(|f| json!({ "at": f["at"], "frame_time": f["frame_time"], "source": f["source"], "frame": frames_out.as_ref().map(|_| &f["frame"]) })).collect();
+        let report = json!({ "rendered_state": r["rendered_state"], "frames": frames, "sheets": sheets, "out": frames_out, "matte_fallbacks": r["matte_fallbacks"] });
+        content.insert(0, json!({ "type": "text", "text": serde_json::to_string_pretty(&report)? }));
+        return Ok(json!({ "content": content, "structuredContent": report, "isError": false }));
+    }
     if let Some(sheet) = sheet {
         // One sheet instead of every frame: reference row over project row, a column per time, 10 columns a band.
         let frames: Vec<_> = r["frames"].as_array().into_iter().flatten().map(|f| {
             let a = &f["against"];
-            json!({ "at": f["at"], "source": f["source"], "reference_time": a["time"], "ssim": a["ssim"], "mad": a["mad"], "error": a["error"], "warnings": f["warnings"] })
+            json!({ "at": f["at"], "frame_time": f["frame_time"], "source": f["source"], "reference_time": a["time"], "ssim": a["ssim"], "mad": a["mad"], "error": a["error"], "warnings": f["warnings"] })
         }).collect();
         let report = json!({ "rendered_state": r["rendered_state"], "frames": frames, "against": r["against"],
             "matte_fallbacks": r["matte_fallbacks"],
@@ -684,7 +799,7 @@ fn look(project: &Path, args: &Value) -> Result<Value> {
         items.push(json!({ "type": "image", "data": base64(&bytes), "mimeType": mime }));
     }
     let sources: Vec<_> = r["frames"].as_array().into_iter().flatten()
-        .map(|f| json!({ "at": f["at"], "source": f["source"] })).collect();
+        .map(|f| json!({ "at": f["at"], "frame_time": f["frame_time"], "source": f["source"] })).collect();
     Ok(json!({
         "content": items,
         "structuredContent": { "rendered_state": r["rendered_state"], "frames": sources },
@@ -951,7 +1066,7 @@ mod tests {
         assert_eq!(names, ["print_timeline", "check_timeline", "apply_timeline", "look", "verify", "preview", "app_context", "app_command",
             "list_motion_templates", "create_motion_graphic",
             "list_projects", "create_project", "verify_timeline", "remove_words", "timeline_history", "undo_timeline", "list_media",
-            "add_media", "proxy_job_status", "download_media", "capture_web_page", "probe_media", "stabilize_media", "detect_scenes", "detect_silence", "grab_frame",
+            "add_media", "proxy_job_status", "download_media", "capture_web_page", "probe_media", "stabilize_media", "detect_scenes", "detect_silence", "grab_frame", "measure_frame",
             "filmstrip", "matte_media", "transcribe_media", "search_transcript", "caption_from_transcript", "sync_audio", "compress_audio", "measure_loudness",
             "waveform_image", "waveform_levels", "process_audio", "export_video", "job_status", "cancel_job", "open_in_app", "seek", "play", "pause",
             "screenshot", "generate_voice", "list_voices", "search_voices", "generate_music", "generate_sfx", "docs",
@@ -1191,5 +1306,18 @@ mod tests {
         let reply = one(call(41, "look", json!({ "project": project, "at": [0.5], "againstOffset": 0.25 })));
         assert_eq!(reply["isError"], true, "againstOffset without against must fail: {reply}");
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn image_within_rejects_zero_budget_without_looping() {
+        let tmp = crate::TempDir::new().unwrap();
+        let path = tmp.0.join("tiny.png");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut encoder = png::Encoder::new(file, 2, 2);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&[255; 16]).unwrap();
+        let err = crate::mcp_tools::image_within(&path, 0).unwrap_err();
+        assert!(err.to_string().contains("budget"), "{err:#}");
     }
 }
