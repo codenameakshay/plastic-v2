@@ -608,6 +608,7 @@ mod tests {
             out: Some(dir.0.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         })
         .unwrap();
         let audio = dir.0.join("source.wav");

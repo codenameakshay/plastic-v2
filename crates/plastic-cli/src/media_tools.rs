@@ -1309,6 +1309,7 @@ mod writer_tests {
             out: Some(project.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let manifest = fs::read(project.join("project.json")).unwrap();
         let editor = fs::OpenOptions::new().read(true).write(true)
@@ -1350,6 +1351,7 @@ mod writer_tests {
             out: Some(root.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let source = temp.0.join("source.mov");
         fs::write(&source, b"source").unwrap();
@@ -1377,6 +1379,7 @@ mod writer_tests {
             out: Some(root.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let file = root.join("media/copied.png");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1404,6 +1407,7 @@ mod writer_tests {
             out: Some(root.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         for revision in 0..21 {
             let mut project = Project::load(&root).unwrap();

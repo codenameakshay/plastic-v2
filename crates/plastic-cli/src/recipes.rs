@@ -483,6 +483,7 @@ mod tests {
             out: Some(path.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         })
         .unwrap();
         path

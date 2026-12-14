@@ -22,6 +22,26 @@ pub enum ProjectCmd {
         /// Open the new project and bring its window forward.
         #[arg(long)]
         focus: bool,
+        /// Canvas width in pixels (default 1920).
+        #[arg(long)]
+        width: Option<u32>,
+        /// Canvas height in pixels (default 1080).
+        #[arg(long)]
+        height: Option<u32>,
+        /// Frames per second (default 30).
+        #[arg(long)]
+        fps: Option<u32>,
+    },
+    /// Show or change a project's canvas size and frame rate.
+    Canvas {
+        #[arg(value_parser = library::resolve_project)]
+        project: PathBuf,
+        #[arg(long)]
+        width: Option<u32>,
+        #[arg(long)]
+        height: Option<u32>,
+        #[arg(long)]
+        fps: Option<u32>,
     },
     #[command(visible_alias = "ls")]
     List {
@@ -77,6 +97,9 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
             out,
             open: open_after,
             focus,
+            width,
+            height,
+            fps,
         } => {
             let name = name.trim();
             ensure!(!name.is_empty(), "the project name is empty");
@@ -110,9 +133,9 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
                 ),
                 name: name.to_owned(),
                 canvas: Canvas {
-                    width: 1920,
-                    height: 1080,
-                    fps: 30,
+                    width: width.unwrap_or(1920),
+                    height: height.unwrap_or(1080),
+                    fps: fps.unwrap_or(30),
                     sample_rate: 48_000,
                 },
                 tracks: vec![
@@ -123,6 +146,8 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
                 markers: vec![],
                 provenance: None,
             };
+            let problems = p.problems();
+            ensure!(problems.is_empty(), "{}", problems.join("; "));
             if open_after || focus {
                 launch_executable(focus)?;
             }
@@ -131,6 +156,18 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
                 open(&out, None, focus).with_context(|| format!("project saved at {}; retry with plastic app open", out.display()))?;
             }
             Ok(json!({ "project": out, "name": name, "canvas": p.canvas }))
+        }
+        ProjectCmd::Canvas { project, width, height, fps } => {
+            let (mut p, rev) = Project::load_revision(&project)?;
+            if width.is_some() || height.is_some() || fps.is_some() {
+                p.canvas.width = width.unwrap_or(p.canvas.width);
+                p.canvas.height = height.unwrap_or(p.canvas.height);
+                p.canvas.fps = fps.unwrap_or(p.canvas.fps);
+                let problems = p.problems();
+                ensure!(problems.is_empty(), "{}", problems.join("; "));
+                save(&p, &project, "project canvas", &rev)?;
+            }
+            Ok(json!({ "project": project, "canvas": p.canvas }))
         }
         ProjectCmd::List { root } => run(Cmd::Projects { root }),
         ProjectCmd::Show { project } => {
@@ -1359,6 +1396,7 @@ mod matte_writer_tests {
             out: Some(project.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let media = crate::repo_root().join("crates/plastic-render/tests/fixtures/source-matte-person.png");
         let editor = OpenOptions::new().read(true).write(true)
@@ -1427,6 +1465,7 @@ mod media_writer_tests {
             out: Some(project.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         }).unwrap();
         let source = crate::repo_root().join("crates/plastic-render/tests/fixtures/source-matte-person.png");
         let url = format!("file://{}", source.canonicalize().unwrap().display());
@@ -1447,5 +1486,29 @@ mod media_writer_tests {
         assert!(format!("{:#}", result.unwrap_err()).contains("older, different, or unverified"));
         assert!(!project.join("media").exists(), "URL output must remain staged outside the bundle");
         drop(editor);
+    }
+}
+
+#[cfg(test)]
+mod canvas_tests {
+    use super::*;
+
+    #[test]
+    fn create_and_canvas_set_size_and_fps_through_history() {
+        let temp = crate::TempDir::new().unwrap();
+        let dir = temp.0.join("c.plastic");
+        let made = project(ProjectCmd::Create {
+            name: "Canvas".into(), out: Some(dir.clone()), open: false, focus: false,
+            width: Some(1080), height: Some(1920), fps: Some(24),
+        }).unwrap();
+        assert_eq!(made["canvas"]["fps"], 24);
+        let canvas = |w, h, f| project(ProjectCmd::Canvas { project: dir.clone(), width: w, height: h, fps: f });
+        assert_eq!(canvas(None, None, None).unwrap()["canvas"]["width"], 1080);
+        let out = canvas(Some(720), None, Some(30)).unwrap();
+        assert_eq!((out["canvas"]["width"].as_u64(), out["canvas"]["height"].as_u64(), out["canvas"]["fps"].as_u64()), (Some(720), Some(1920), Some(30)));
+        assert_eq!(Project::load(&dir).unwrap().canvas.width, 720);
+        assert!(!plastic_core::history::list(&dir).unwrap().is_empty());
+        assert!(canvas(None, None, Some(0)).is_err());
+        assert_eq!(Project::load(&dir).unwrap().canvas.fps, 30);
     }
 }

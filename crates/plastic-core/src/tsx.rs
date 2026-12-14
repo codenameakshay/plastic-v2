@@ -2575,7 +2575,11 @@ pub fn apply_with_grade_match(
             error(
                 &mut diagnostics,
                 tree.root.line,
-                format!("unsupported timeline attribute {key}"),
+                if ["fps", "width", "height"].contains(&key.as_str()) {
+                    format!("unsupported timeline attribute {key}; set the canvas with `plastic project canvas <project> --width W --height H --fps F`")
+                } else {
+                    format!("unsupported timeline attribute {key}")
+                },
             );
         }
     }
@@ -4533,6 +4537,14 @@ mod tests {
         );
         assert_eq!(applied.project, current);
         assert!(applied.ops.is_empty());
+    }
+
+    #[test]
+    fn tsx_canvas_attribute_error_names_the_canvas_command() {
+        let err = apply(None, &empty(), "<timeline fps={24}><track></track></timeline>".to_string(), Path::new("."), true)
+            .expect_err("fps is rejected")
+            .to_string();
+        assert!(err.contains("plastic project canvas"), "{err}");
     }
 
     #[test]

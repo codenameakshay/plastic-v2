@@ -74,11 +74,13 @@ pub fn list() -> Vec<Value> {
         ),
         standalone(
             "create_project",
-            "Create an empty 1080p, 30 fps project with video and caption tracks. Add media with add_media, then place items with apply_timeline.",
+            "Create an empty project (1920x1080 at 30 fps unless width, height, fps are set) with video and caption tracks. Add media with add_media, then place items with apply_timeline.",
             json!({
                 "name": string("Display name. Becomes the folder name in the library unless out is set."),
                 "out": string("Optional .plastic project folder."), "open": boolean("Open the new window after creating the project."),
-                "focus": boolean("Open the project and bring its window to the front.")
+                "focus": boolean("Open the project and bring its window to the front."),
+                "width": integer("Canvas width in pixels. Default 1920."), "height": integer("Canvas height in pixels. Default 1080."),
+                "fps": integer("Frames per second. Default 30.")
             }),
             &["name"],
         ),
@@ -901,6 +903,9 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 out: a.path("out")?,
                 open: a.flag("open")?,
                 focus: a.flag("focus")?,
+                width: a.u32("width")?,
+                height: a.u32("height")?,
+                fps: a.u32("fps")?,
             },
         },
         "verify_timeline" => {

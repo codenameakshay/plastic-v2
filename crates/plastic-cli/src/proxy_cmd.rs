@@ -542,6 +542,7 @@ mod tests {
             out: Some(project.clone()),
             open: false,
             focus: false,
+            width: None, height: None, fps: None,
         })
         .unwrap();
         let mut p = Project::load(&project).unwrap();
