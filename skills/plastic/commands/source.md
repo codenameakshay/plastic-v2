@@ -47,6 +47,7 @@ Use literals for attributes. A string in braces supports escapes, such as `textC
 plastic source check ./demo.plastic generator.tsx --eval
 plastic source apply ./demo.plastic generator.tsx --eval
 plastic set ./demo.plastic title '{"look":{"opacity":0.5}}'
+plastic set ./demo.plastic title '{"transform":{"x":40,"scale":1.5}}'
 plastic edit ./demo.plastic --ops ops.json --dry-run
 ```
 

@@ -260,7 +260,16 @@ fn apply_to(p: &mut Project, op: &Op) -> Result<Option<String>> {
             let (ti, ii) = locate(p, item)?;
             let old = &p.tracks[ti].items[ii];
             let mut json = serde_json::to_value(old)?;
-            merge(&mut json, set);
+            // The TSX attribute is `transform={{x,y,scale,rotation}}`; in the model it lives in `look`.
+            let mut set = set.clone();
+            if json.get("look").is_some()
+                && let Some(o) = set.as_object_mut()
+                && let Some(t) = o.remove("transform")
+                && let Some(look) = o.entry("look").or_insert_with(|| serde_json::json!({})).as_object_mut()
+            {
+                look.entry("transform").or_insert(t);
+            }
+            merge(&mut json, &set);
             let new: Item = serde_json::from_value(json).with_context(|| format!("patch does not fit item {item}"))?;
             if new.id != old.id {
                 bail!("a patch cannot change an item's id");
@@ -1341,6 +1350,15 @@ mod tests {
         assert!(apply(&mut p, &Op::Patch { item: id.clone(), set: serde_json::json!({"end": 0}) }).is_err());
         assert!(apply(&mut p, &Op::Patch { item: id, set: serde_json::json!({"look": {"opacity": "loud"}}) }).is_err());
         assert_eq!(p, before);
+    }
+
+    #[test]
+    fn patch_takes_transform_at_the_top_level_like_the_tsx_attribute() {
+        let mut p = project();
+        let id = p.tracks[0].items[0].id.clone();
+        apply(&mut p, &Op::Patch { item: id, set: serde_json::json!({"transform": {"x": 40.0, "scale": 2.0}, "look": {"opacity": 0.5}}) }).unwrap();
+        let Content::Video { look, .. } = &p.tracks[0].items[0].content else { panic!() };
+        assert_eq!((look.transform.x, look.transform.scale, look.transform.y, look.opacity), (40.0, 2.0, 0.0, 0.5));
     }
 
     #[test]
