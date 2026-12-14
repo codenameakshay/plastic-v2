@@ -15,7 +15,7 @@ the order of work and the checklist for each round. Keep every note in the proje
 1. `plastic probe <reference>`: width, height, fps, frame count, audio. Create the project at that size and fps.
 2. Add the reference as media. If the rules allow its audio, place it now; otherwise voice or source the audio
    (`plastic voice --engine elevenlabs`) and match its timing.
-3. `plastic transcribe <project>` (or `plastic audio transcribe <project> <reference media>`) for every word time.
+3. `plastic transcribe <project>` (or `plastic audio transcribe <project> <reference media> --format words`) for every word time.
 4. Filmstrip the whole video (MCP `filmstrip`, or `plastic look <project> --range 0,<D> --every 0.25 --sheet
    work/strip.jpg` with the reference on a track), then read consecutive frames (every 1/fps) around each event with
    MCP `grab_frame`.
@@ -37,15 +37,16 @@ the order of work and the checklist for each round. Keep every note in the proje
    Fix the worst times first. Keep the change only if SSIM rises and the sheet looks closer.
 7. Tick the scene's row in `work/shotlist.md` with the frames you checked.
 
-Optional: `templates/onion-skin.tsx` on a top "Guide" track overlays the reference (difference or 50%) with a frame
-counter. Hide it before you verify or export.
+Optional: `templates/onion-skin.tsx` on the top Graphics track overlays the reference at 50% opacity with a frame
+counter and thirds lines (use `plastic look --against <reference>` for exact diffs and SSIM). Hide or delete it before
+you verify or export.
 
 ## Before export
 
 - [ ] Every row in `work/shotlist.md` is ticked, with its checked frames.
 - [ ] `plastic look --against` at every event: no frame more than a frame or two late.
 - [ ] The rules hold: no generated media in the project (`plastic media list <project>`).
-- [ ] The guide track is hidden or deleted.
+- [ ] Any onion-skin overlay is hidden or deleted.
 - [ ] `plastic verify <project>` is clean.
 - [ ] Export at the reference size and fps, e.g. `plastic render <project> -o work/rebuild.mp4 --bitrate 12`, then
       `plastic probe work/rebuild.mp4`: the frame count equals the reference's.

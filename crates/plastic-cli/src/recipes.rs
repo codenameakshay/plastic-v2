@@ -787,6 +787,63 @@ mod tests {
     }
 
     #[test]
+    fn reel_docs_catalog_and_templates_match_contracts() {
+        let recreate = find("reel.recreate-reference").unwrap();
+        let process = kit_file("reel.recreate-reference", "PROCESS.md");
+        let onion = kit_file("reel.recreate-reference", "templates/onion-skin.tsx");
+        for (label, text) in [("prompt", recreate.prompt.as_str()), ("PROCESS.md", process)] {
+            assert!(
+                text.contains("plastic audio transcribe <project> <reference media> --format words"),
+                "reel.recreate-reference {label} must pass --format words to plastic audio transcribe"
+            );
+        }
+        assert!(onion.contains("mode: 'overlay'"));
+        assert!(onion.contains("plastic look --against <reference>"));
+        assert!(onion.contains(
+            "plastic graphic <project> work/onion-skin.tsx --at 0 --duration <D> --asset ref=<reference media>"
+        ));
+        for (label, text) in [("onion-skin.tsx", onion), ("PROCESS.md", process)] {
+            assert!(
+                !text.contains("--track Guide") && !text.contains("\"Guide\""),
+                "{label} must not assume a pre-existing Guide track"
+            );
+            assert!(
+                !text.contains("difference"),
+                "{label} must not reference unsupported difference blend mode"
+            );
+        }
+
+        let retro = find("reel.retro-explainer").unwrap();
+        let structure: Value =
+            serde_json::from_str(kit_file("reel.retro-explainer", "structure.json")).unwrap();
+        let scene_count = structure["scenes"].as_array().unwrap().len();
+        let beats = retro
+            .prompt
+            .split_once("in 12 sentences: ")
+            .and_then(|(_, rest)| rest.split_once('.'))
+            .map(|(list, _)| list.split(',').map(str::trim).collect::<Vec<_>>())
+            .expect("reel.retro-explainer prompt must list its 12 sentence beats");
+        assert_eq!(beats.len(), scene_count);
+        assert!(beats.contains(&"the title"));
+
+        let lyric_style = kit_file("reel.lyric-collage", "STYLE.md");
+        assert!(
+            lyric_style.contains("Graphic({ time, width, height, assets })"),
+            "reel.lyric-collage STYLE.md must note destructuring assets in Graphic props"
+        );
+
+        let name_card = kit_file("reel.retro-explainer", "templates/name-card.tsx");
+        assert!(
+            name_card.contains("C.portraitFilter !== 'none'"),
+            "name-card.tsx must handle portraitFilter: 'none' cleanly"
+        );
+        assert!(
+            name_card.contains("time < C.exit[1]"),
+            "name-card.tsx must bound exit MotionBlur on the upper end"
+        );
+    }
+
+    #[test]
     fn oversized_inputs_do_not_install_an_unusable_recipe() {
         let root = crate::TempDir::new().unwrap();
         let path = project(&root.0);

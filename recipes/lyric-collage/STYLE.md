@@ -81,7 +81,7 @@ Handwritten lines must be Latin script (transliterate Hindi, as the original doe
 - Glow or bloom on text or stars. The style is flat.
 - An all-direction blur toggled on and off for camera moves. Use `MotionBlur` along the move instead.
 - A cut-out in the wrong pose or scale for its role, such as a standing person where the scene needs one lounging. Keep one person-to-prop scale.
-- The envelopes and pen in `paper-note.tsx` and `envelope-letter.tsx` are inline SVG, a starting point only: the style uses photographic cut-outs. For a closer match, make a stock photo cut-out with `plastic media cutout`, add it as an asset, and draw it with an `img` whose `src` is `assets.<name>.url`.
+- The envelopes and pen in `paper-note.tsx` and `envelope-letter.tsx` are inline SVG, a starting point only: the style uses photographic cut-outs. For a closer match, make a stock photo cut-out with `plastic media cutout`, add it as an asset, add `assets` to `Graphic({ time, width, height, assets })`, and draw it with an `<img src={assets.<name>.url} />`.
 - A pink fade into the final cut.
 - Upright, heavy script with the letters spaced apart, or a clip wipe in place of `WriteOn`.
 - A 4000 px wrapped scene in 64 `MotionBlur` samples, which costs up to 2 minutes a frame. Wrap frame-sized layers and use 16–24 samples.
