@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { createServer as createTcpServer } from "node:net";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -198,6 +199,107 @@ test("capture fails on an HTTP error page and writes nothing", { timeout: 110_00
     assert.match(error.stderr, /returned HTTP 403 Forbidden; nothing was captured/);
     await assert.rejects(readFile(out), { code: "ENOENT" });
   } finally {
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("capture fails on an HTTP error page even when networkidle times out", { timeout: 110_000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "plastic-capture-"));
+  const pending = new Set();
+  const server = createServer((req, res) => {
+    if (req.url === "/hang") {
+      pending.add(res);
+      res.on("close", () => pending.delete(res));
+      res.writeHead(200, { "Content-Type": "image/png" });
+      return;
+    }
+    res.writeHead(503, { "Content-Type": "text/html" });
+    res.end('<!doctype html><title>Unavailable</title><h1>503 Service Unavailable</h1><img src="/hang">');
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const out = path.join(dir, "unavailable.png");
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1"], {
+      timeout: 100_000,
+      env: { ...process.env, PLASTIC_CAPTURE_GOTO_TIMEOUT_MS: "500" },
+    }).then(() => null, (e) => e);
+    assert.ok(error, "capture of a 503 page that times out networkidle must fail");
+    assert.equal(error.code, 4);
+    assert.equal(error.stdout, "");
+    assert.match(error.stderr, /returned HTTP 503 Service Unavailable; nothing was captured/);
+    await assert.rejects(readFile(out), { code: "ENOENT" });
+  } finally {
+    for (const res of pending) res.destroy();
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("capture fails when a 200 page client-redirects to an HTTP error page", { timeout: 110_000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "plastic-capture-"));
+  const server = createServer((req, res) => {
+    if (req.url === "/denied") {
+      res.writeHead(403, { "Content-Type": "text/html" });
+      res.end("<!doctype html><title>Forbidden</title><h1>403 Forbidden</h1>");
+      return;
+    }
+    if (req.url === "/js") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end('<!doctype html><script>setTimeout(() => location.replace("/denied"), 650)</script>');
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end('<!doctype html><meta http-equiv="refresh" content="0;url=/denied">');
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    for (const [route, name, extra] of [
+      ["/meta", "meta.png", []],
+      ["/js", "js.png", ["--wait", "0.5"]],
+    ]) {
+      const out = path.join(dir, name);
+      const error = await run(process.execPath, [script, `${base}${route}`, out, "--width", "96", "--height", "80", "--scale", "1", ...extra], {
+        timeout: 100_000,
+      }).then(() => null, (e) => e);
+      assert.ok(error, `capture of ${route} redirecting to 403 must fail`);
+      assert.equal(error.code, 4);
+      assert.equal(error.stdout, "");
+      assert.match(error.stderr, /\/denied returned HTTP 403 Forbidden; nothing was captured/);
+      await assert.rejects(readFile(out), { code: "ENOENT" });
+    }
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("capture fails when the server times out before sending a response", { timeout: 110_000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "plastic-capture-"));
+  const sockets = new Set();
+  const server = createTcpServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const out = path.join(dir, "silent.png");
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1"], {
+      timeout: 100_000,
+      env: { ...process.env, PLASTIC_CAPTURE_GOTO_TIMEOUT_MS: "500" },
+    }).then(() => null, (e) => e);
+    assert.ok(error, "capture of a silent server must fail");
+    assert.notEqual(error.code, 0);
+    assert.equal(error.stdout, "");
+    assert.match(error.stderr, /timed out before sending a response/);
+    await assert.rejects(readFile(out), { code: "ENOENT" });
+  } finally {
+    for (const socket of sockets) socket.destroy();
     await new Promise((r) => server.close(r));
     await rm(dir, { recursive: true, force: true });
   }

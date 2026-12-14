@@ -32,6 +32,8 @@ const fullPage = args.includes("--full-page");
 // Some pages (bare image URLs, bot walls) never answer page.evaluate; never hang the caller.
 const overrideLimit = Number(process.env.PLASTIC_CAPTURE_TIMEOUT_SECS);
 const limit = Number.isFinite(overrideLimit) && overrideLimit > 0 ? overrideLimit : 120 + wait;
+const overrideGotoTimeout = Number(process.env.PLASTIC_CAPTURE_GOTO_TIMEOUT_MS);
+const gotoTimeout = Number.isFinite(overrideGotoTimeout) && overrideGotoTimeout > 0 ? overrideGotoTimeout : 45_000;
 let browser;
 let timedOut = false;
 setTimeout(async () => {
@@ -203,6 +205,12 @@ async function stitched(page, session, type) {
 
 class PageStatusError extends Error {}
 
+function checkStatus(res) {
+  if (res && res.status() >= 400) {
+    throw new PageStatusError(`${res.url() || url} returned HTTP ${res.status()} ${res.statusText()}`.trim() + "; nothing was captured");
+  }
+}
+
 try {
   const page = await browser.newPage({
     viewport: { width, height },
@@ -214,16 +222,41 @@ try {
   if (theme === "force-dark") {
     await session.send("Emulation.setAutoDarkModeOverride", { enabled: true });
   }
-  const response = await page.goto(url, { waitUntil: "networkidle", timeout: 45_000 }).catch(async (e) => {
+  let lastMainResponse = null;
+  page.on("response", (res) => {
+    if (res.frame() === page.mainFrame() && res.request().isNavigationRequest()) {
+      lastMainResponse = res;
+    }
+  });
+  let gotoTimedOut = false;
+  const response = await page.goto(url, { waitUntil: "networkidle", timeout: gotoTimeout }).catch((e) => {
     // Pages that never go network-idle still render; keep what loaded.
-    if (String(e).includes("Timeout")) return null;
+    if (String(e).includes("Timeout")) {
+      gotoTimedOut = true;
+      return null;
+    }
     throw e;
   });
   // An error page is not the page that was asked for; never publish it as media.
-  if (response && response.status() >= 400) {
-    throw new PageStatusError(`${url} returned HTTP ${response.status()} ${response.statusText()}`.trim() + "; nothing was captured");
+  const navResponse = lastMainResponse ?? response;
+  checkStatus(navResponse);
+  if (gotoTimedOut && !navResponse) {
+    throw new Error(`${url} timed out before sending a response`);
   }
-  await settle(page, 500 + wait * 1000);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await settle(page, 500 + wait * 1000);
+      break;
+    } catch (err) {
+      if (!String(err).includes("Execution context was destroyed")) throw err;
+      checkStatus(lastMainResponse ?? response);
+      await page.waitForLoadState("domcontentloaded", { timeout: gotoTimeout }).catch(() => {});
+      checkStatus(lastMainResponse ?? response);
+      if (attempt === 2) throw err;
+    }
+  }
+  const finalResponse = lastMainResponse ?? response;
+  checkStatus(finalResponse);
   const type = out.toLowerCase().endsWith(".jpg") || out.toLowerCase().endsWith(".jpeg") ? "jpeg" : "png";
   let bytes;
   let imageScale = scale;
@@ -256,7 +289,7 @@ try {
   }
   await writeFile(out, bytes);
   const title = await within(3000, page.title(), "");
-  console.log(JSON.stringify({ path: out, width: size[0], height: size[1], scale: imageScale, warning, title, status: response ? response.status() : null }));
+  console.log(JSON.stringify({ path: out, width: size[0], height: size[1], scale: imageScale, warning, title, status: finalResponse ? finalResponse.status() : null }));
 } catch (err) {
   if (err instanceof PageStatusError) {
     console.error(err.message);
