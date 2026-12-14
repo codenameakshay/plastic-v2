@@ -45,8 +45,16 @@ pub fn assert_tiles(f: &Fixture, bytes: &[u8], want: &Tiles) {
         assert_eq!(tw, want.width);
         assert_eq!(h, th * want.times.len().div_ceil(want.columns));
         let (x, y) = ((i % want.columns) * tw, (i / want.columns) * th);
+        // Each tile's time label is burned into a box in its top-left corner: 9 cells tall and
+        // 6 cells per character plus a margin, with a cell of 1/98 of the tile height (at least 1 px).
+        let cell = ((th as f64 / 14.0).max(7.0) / 7.0).round().max(1.0) as usize;
+        let label = format!("{time:.2}s").len().min(tw.saturating_sub(cell) / (6 * cell));
+        let (box_w, box_h) = (label * 6 * cell + cell, 9 * cell);
         for row in 0..th {
             for col in 0..tw {
+                if label > 0 && row < box_h && col < box_w {
+                    continue;
+                }
                 let got = ((y + row) * w + x + col) * stride;
                 let reference = (row * tw + col) * channels;
                 assert_eq!(

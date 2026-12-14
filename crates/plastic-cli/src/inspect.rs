@@ -735,6 +735,16 @@ pub fn compare(a: &[u8], b: &[u8]) -> Result<(f64, f64)> {
 
 /// Tiles image files into one contact sheet (png, jpg, or bmp by extension) with `columns` columns, each tile `tile_width` wide; labels are drawn under tiles with ffmpeg drawtext when available, else burned into the top-left corner of each tile in Rust.
 pub fn contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, out: &Path) -> Result<()> {
+    sheet(frames, labels, columns, tile_width, out, true)
+}
+
+/// Like [`contact_sheet`], but always burns labels into the tile corners, so the sheet's size and layout
+/// do not depend on whether this ffmpeg has drawtext.
+pub fn burned_contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, out: &Path) -> Result<()> {
+    sheet(frames, labels, columns, tile_width, out, false)
+}
+
+fn sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, out: &Path, drawtext: bool) -> Result<()> {
     if frames.is_empty() {
         bail!("contact sheet needs at least one frame");
     }
@@ -761,7 +771,7 @@ pub fn contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile
     // Without drawtext (or when it fails, for example with no usable font) the labels are burned into
     // copies of the frames in Rust, so a tile always carries its label.
     if !labels.is_empty() {
-        if drawtext_available()? && run_sheet(frames, Some(labels), columns, tile_width, tile_height, out, jpeg).is_ok() {
+        if drawtext && drawtext_available()? && run_sheet(frames, Some(labels), columns, tile_width, tile_height, out, jpeg).is_ok() {
             return Ok(());
         }
         return run_burned_sheet(frames, labels, columns, tile_width, tile_height, out, jpeg);
@@ -1486,7 +1496,8 @@ fn run_sheet(frames: &[PathBuf], labels: Option<&[String]>, columns: usize, tile
             let x = (i % columns) as u32 * tile_width;
             let y = (i / columns) as u32 * cell_height;
             let next = format!("[o{i}]");
-            parts.push(format!("{current}[t{i}]overlay={x}:{y}{next}"));
+            // Composite in RGB: the black canvas is 4:2:0, which would smear tile colours.
+            parts.push(format!("{current}[t{i}]overlay={x}:{y}:format=rgb{next}"));
             current = next;
         }
 

@@ -1126,7 +1126,7 @@ pub fn filmstrip(file: &Path, count: Option<usize>, every: Option<f64>, at: Vec<
         let part = partial_sibling(out, &ext);
         let frames: Vec<PathBuf> = (0..count).map(|i| tmp.join(format!("f{i:03}.png"))).collect();
         let labels: Vec<String> = times.iter().map(|t| format!("{t:.2}s")).collect();
-        let made = crate::inspect::contact_sheet(&frames, &labels, cols, width, &part).context("tile filmstrip").and_then(|()| std::fs::rename(&part, out).with_context(|| format!("write {}", out.display())));
+        let made = crate::inspect::burned_contact_sheet(&frames, &labels, cols, width, &part).context("tile filmstrip").and_then(|()| std::fs::rename(&part, out).with_context(|| format!("write {}", out.display())));
         if made.is_err() {
             let _ = std::fs::remove_file(&part);
         }
@@ -1257,14 +1257,12 @@ mod tests {
         assert_eq!(times.len(), 6);
         assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
         assert!(times[0] > 0.0 && times[5] < 3.0, "{times:?}");
-        let (w, h) = dims(&out);
-        assert!(w == 960 && (h == 90 || h == 90 + crate::inspect::LABEL_BAND), "unexpected strip size {w}x{h}");
+        assert_eq!(dims(&out), (960, 90));
         let (_, _, plain) = crate::inspect::read_rgba(&out).unwrap();
         assert!(plain.chunks(4).any(|p| p[..3] != plain[..3]), "sheet is not blank");
         let wide = dir.join("wide.png");
         assert_eq!(filmstrip(&clip, Some(8), None, vec![], None, &wide, 160).unwrap().len(), 8);
-        let (w, h) = dims(&wide);
-        assert!(w == 960 && (h == 180 || h == 180 + 2 * crate::inspect::LABEL_BAND), "unexpected wide strip size {w}x{h}");
+        assert_eq!(dims(&wide), (960, 180));
         let nested = dir.join("new/folder/strip.png");
         filmstrip(&clip, Some(2), None, vec![], None, &nested, 160).unwrap();
         assert!(nested.exists());

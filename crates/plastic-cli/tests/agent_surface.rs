@@ -1840,12 +1840,7 @@ fn media_defaults_leave_real_images_and_batch_reports_partial_results() {
     let png = png::Decoder::new(BufReader::new(image))
         .read_info()
         .unwrap();
-    assert_eq!(png.info().width, 160);
-    assert!(
-        png.info().height == 46 || png.info().height == 46 + 32,
-        "unexpected filmstrip height: {}",
-        png.info().height
-    );
+    assert_eq!((png.info().width, png.info().height), (160, 46));
     json_cli(s.cli().args([
         "media",
         "filmstrip",
