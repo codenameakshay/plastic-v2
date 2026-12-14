@@ -181,7 +181,7 @@ test("full-page capture lowers scale before truncating past the one-times cap", 
   });
 });
 
-test("capture fails on an HTTP error page and writes nothing", { timeout: 110_000 }, async () => {
+test("capture keeps an HTTP error page unless asked to fail on it", { timeout: 110_000 }, async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "plastic-capture-"));
   const server = createServer((req, res) => {
     res.writeHead(403, { "Content-Type": "text/html" });
@@ -189,9 +189,13 @@ test("capture fails on an HTTP error page and writes nothing", { timeout: 110_00
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   try {
-    const out = path.join(dir, "denied.png");
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1"], { timeout: 100_000 })
+    const kept = path.join(dir, "kept.png");
+    const { stdout } = await run(process.execPath, [script, url, kept, "--width", "96", "--height", "80", "--scale", "1"], { timeout: 100_000 });
+    assert.equal(JSON.parse(stdout).status, 403);
+    await readFile(kept);
+    const out = path.join(dir, "denied.png");
+    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1", "--fail-on-http-error"], { timeout: 100_000 })
       .then(() => null, (e) => e);
     assert.ok(error, "capture of a 403 page must fail");
     assert.equal(error.code, 4);
@@ -221,7 +225,7 @@ test("capture fails on an HTTP error page even when networkidle times out", { ti
   try {
     const out = path.join(dir, "unavailable.png");
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1"], {
+    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1", "--fail-on-http-error"], {
       timeout: 100_000,
       env: { ...process.env, PLASTIC_CAPTURE_GOTO_TIMEOUT_MS: "500" },
     }).then(() => null, (e) => e);
@@ -257,12 +261,16 @@ test("capture fails when a 200 page client-redirects to an HTTP error page", { t
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
+    // Without the flag the capture is kept, and reports the final page's status.
+    const kept = path.join(dir, "kept.png");
+    const { stdout } = await run(process.execPath, [script, `${base}/meta`, kept, "--width", "96", "--height", "80", "--scale", "1"], { timeout: 100_000 });
+    assert.equal(JSON.parse(stdout).status, 403);
     for (const [route, name, extra] of [
       ["/meta", "meta.png", []],
       ["/js", "js.png", ["--wait", "0.5"]],
     ]) {
       const out = path.join(dir, name);
-      const error = await run(process.execPath, [script, `${base}${route}`, out, "--width", "96", "--height", "80", "--scale", "1", ...extra], {
+      const error = await run(process.execPath, [script, `${base}${route}`, out, "--width", "96", "--height", "80", "--scale", "1", "--fail-on-http-error", ...extra], {
         timeout: 100_000,
       }).then(() => null, (e) => e);
       assert.ok(error, `capture of ${route} redirecting to 403 must fail`);

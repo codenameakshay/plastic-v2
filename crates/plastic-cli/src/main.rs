@@ -2859,6 +2859,10 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 if full_motion {
                     cmd.arg("--full-motion");
                 }
+                // An error page is fine to inspect, but never add it to a project as media.
+                if project.is_some() {
+                    cmd.arg("--fail-on-http-error");
+                }
                 if let Some(sel) = &selector {
                     cmd.args(["--selector", sel]);
                 }

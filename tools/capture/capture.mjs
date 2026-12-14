@@ -1,6 +1,7 @@
 // Screenshot of a web page for `plastic capture`, in a headless Chromium browser.
 // node capture.mjs <url> <out.png|out.jpg> [--full-page] [--selector css] [--width 1440] [--height 900] [--scale 2]
-//                  [--theme light|dark|force-dark] [--wait seconds]
+//                  [--theme light|dark|force-dark] [--wait seconds] [--fail-on-http-error]
+// With --fail-on-http-error, an HTTP >= 400 final page exits 4 and writes nothing.
 // Prints {"path","width","height","title","status"} as JSON.
 import { createRequire } from "node:module";
 import { existsSync, realpathSync } from "node:fs";
@@ -14,7 +15,7 @@ const { chromium } = require("playwright-core");
 const args = process.argv.slice(2);
 const [url, out] = args;
 if (!url || !out) {
-  console.error("usage: capture.mjs <url> <out> [--full-page] [--selector css] [--width n] [--height n] [--scale n] [--theme t] [--wait s]");
+  console.error("usage: capture.mjs <url> <out> [--full-page] [--selector css] [--width n] [--height n] [--scale n] [--theme t] [--wait s] [--fail-on-http-error]");
   process.exit(2);
 }
 const opt = (name, fallback) => {
@@ -29,6 +30,8 @@ const rawWait = Number(opt("wait", 0));
 const wait = Number.isFinite(rawWait) && rawWait > 0 ? rawWait : 0;
 const selector = opt("selector", null);
 const fullPage = args.includes("--full-page");
+// Projects must not get an error page as media; a plain capture keeps it for inspection.
+const failOnHttpError = args.includes("--fail-on-http-error");
 // Some pages (bare image URLs, bot walls) never answer page.evaluate; never hang the caller.
 const overrideLimit = Number(process.env.PLASTIC_CAPTURE_TIMEOUT_SECS);
 const limit = Number.isFinite(overrideLimit) && overrideLimit > 0 ? overrideLimit : 120 + wait;
@@ -206,7 +209,7 @@ async function stitched(page, session, type) {
 class PageStatusError extends Error {}
 
 function checkStatus(res) {
-  if (res && res.status() >= 400) {
+  if (failOnHttpError && res && res.status() >= 400) {
     throw new PageStatusError(`${res.url() || url} returned HTTP ${res.status()} ${res.statusText()}`.trim() + "; nothing was captured");
   }
 }
@@ -237,7 +240,7 @@ try {
     }
     throw e;
   });
-  // An error page is not the page that was asked for; never publish it as media.
+  // In project mode an error page is not the page that was asked for; never add it as media.
   const navResponse = lastMainResponse ?? response;
   checkStatus(navResponse);
   if (gotoTimedOut && !navResponse) {

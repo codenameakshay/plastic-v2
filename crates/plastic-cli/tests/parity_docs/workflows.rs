@@ -2119,6 +2119,23 @@ fn doc_capture_keeps_the_http_error_image_and_starts_without_cookies() {
 }
 
 #[test]
+fn doc_capture_into_a_project_fails_on_an_http_error_and_adds_nothing() {
+    let f = Fixture::new();
+    let web = Web::new();
+    let before = f.source()["project"]["media"].clone();
+    let media_dir = f.project.join("media");
+    let files = || fs::read_dir(&media_dir).map(|d| d.count()).unwrap_or(0);
+    let count = files();
+    let url = format!("{}/unavailable", web.url);
+    let out = run(f.command().args(["--json", "capture", &url, "--project"]).arg(&f.project), None);
+    assert!(!out.status.success(), "a 404 page was added to the project");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("returned HTTP 404") && stderr.contains("nothing was captured"), "{stderr}");
+    assert_eq!(f.source()["project"]["media"], before);
+    assert_eq!(files(), count, "the error page reached the media folder");
+}
+
+#[test]
 fn doc_project_listing_and_rename_keep_the_path_and_resolve_the_new_name() {
     let f = Fixture::new();
     let body = doc(&f, "project");
