@@ -1608,6 +1608,7 @@ fn make_cutout(p: &mut Project, project: &Path, item_id: &str, range: Option<(Ti
     let m = plastic_media::matte::make_matte(&repo_root(), &src, from.secs(), to.secs(), &file, &plastic_media::cancel::Cancel::new())?;
     let duration = secs_to_time(m.frames as f64 / plastic_media::probe::probe(&file)?.video.map_or(30.0, |v| v.avg_fps));
     add_media(p, &id, Media { name, path: rel, kind: MediaKind::Video { width, height, duration, has_audio: false } })?;
+    staged.outputs.push(file);
     if matches!(place, CutoutPlace::InPlace) {
         let first = secs_to_time(m.first);
         let Content::Video { look, .. } = &mut p.tracks[ti].items[ii].content else { unreachable!() };
@@ -1636,7 +1637,6 @@ fn make_cutout(p: &mut Project, project: &Path, item_id: &str, range: Option<(Ti
     }
     let first = secs_to_time(m.first);
     let placed = apply(p, &Op::Insert { track: track.clone(), item: Box::new(copy) })?;
-    staged.outputs.push(file);
     Ok((placed, track, id, m.frames, first))
 }
 

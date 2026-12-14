@@ -117,5 +117,11 @@ fn cutout_in_place_sets_the_matte_on_the_original() {
     assert!(cutout_tracks(&f).is_empty());
     let (ti, ii) = plastic_core::ops::find(&p, "c").unwrap();
     let plastic_core::model::Content::Video { look, .. } = &p.tracks[ti].items[ii].content else { panic!() };
-    assert_eq!(look.matte.as_ref().unwrap().media, report["matte"].as_str().unwrap());
+    let id = report["matte"].as_str().unwrap();
+    assert_eq!(look.matte.as_ref().unwrap().media, id);
+    // The matte file must exist on disk, or the next render fails in ffprobe.
+    let file = f.project.join("mattes").join(format!("{id}.mkv"));
+    assert!(file.metadata().is_ok_and(|m| m.len() > 0), "missing matte {}", file.display());
+    // And a render that reads it succeeds.
+    passed(plastic(&f, &path, &["look", "$project", "--fresh", "--at", "2.5", "--out", "$dir/looks"]));
 }
