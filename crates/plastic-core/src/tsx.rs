@@ -2632,14 +2632,7 @@ pub fn apply_with_grade_match(
                 "markers must be an array of model marker objects",
             );
         }
-        // A fractional `at` is seconds (`18.22`); a whole number stays flicks, as the file writes it.
-        let mut value = value.clone();
-        for at in value.as_array_mut().into_iter().flatten().filter_map(|m| m.get_mut("at")) {
-            if let Some(secs) = at.as_f64().filter(|_| at.is_f64()) {
-                *at = serde_json::json!(Time::from_secs_ms(secs).0);
-            }
-        }
-        match serde_json::from_value::<Vec<Marker>>(value) {
+        match serde_json::from_value::<Vec<Marker>>(value.clone()) {
             Ok(markers) => {
                 let mut ids = BTreeSet::new();
                 for marker in &markers {
@@ -2663,7 +2656,7 @@ pub fn apply_with_grade_match(
                 error(
                     &mut diagnostics,
                     tree.root.line,
-                    format!("markers must be an array of model markers: {e}"),
+                    format!("markers must be an array of model markers: {e}. Write each `at` as seconds in a string, such as \"18.22s\"; a bare number is flicks"),
                 );
                 None
             }
@@ -3931,13 +3924,14 @@ mod tests {
     }
 
     #[test]
-    fn tsx_marker_at_accepts_fractional_seconds_as_documented() {
+    fn tsx_marker_at_takes_the_documented_seconds_string_and_names_it_on_error() {
         let base = titles();
-        let source = print(&base, "r").replace("markers={[]}", r#"markers={[{"id":"m1","at":18.22,"name":"gap-ok"},{"id":"m2","at":"2s","name":"b"}]}"#);
-        assert!(source.contains("18.22"), "{source}");
-        let applied = apply(Some(&base), &base, source, Path::new("."), true).unwrap();
-        let at: Vec<_> = applied.project.markers.iter().map(|m| m.at).collect();
-        assert_eq!(at, [Time::from_millis(18_220), Time::from_millis(2_000)]);
+        let with = |markers: &str| print(&base, "r").replace("markers={[]}", &format!("markers={{{markers}}}"));
+        let applied = apply(Some(&base), &base, with(r#"[{"id":"m1","at":"18.22s","name":"gap-ok"}]"#), Path::new("."), true).unwrap();
+        assert_eq!(applied.project.markers[0].at, Time::from_millis(18_220));
+        let err = apply(Some(&base), &base, with(r#"[{"id":"m1","at":18.22,"name":"gap-ok"}]"#), Path::new("."), true)
+            .expect_err("a fractional number is not a time").to_string();
+        assert!(err.contains("\"18.22s\""), "{err}");
     }
 
     #[test]
