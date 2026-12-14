@@ -145,7 +145,7 @@ impl GifSettings {
         let fps = GIF_RATES[self.rate];
         let grid = from.frame_ceil(fps);
         let first = grid - u64::from(Time::of_frame(grid, fps) > from);
-        opts.frames = Some(first..first + (to - from).frame_ceil(fps));
+        opts.frames = Some(first..first + plastic_core::plan::frames_before(to - from, fps));
         opts.fps = Some(fps);
         opts.size = Some(self.size(project.canvas.width, project.canvas.height));
         Ok(GifOptions {

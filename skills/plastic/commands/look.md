@@ -56,6 +56,19 @@ its midpoint at grey instead of stretching further. Each run replaces only its
 own sliders. Without `--dry-run`, Plastic saves the result as one undoable edit.
 MCP `auto_color` takes `item`, `at`, `mode` and `dryRun`.
 
+## Compare with a reference video
+
+```sh
+plastic look ./demo.plastic --at 0.5,2,4,6,8,10 --against ./reference.mp4 --sheet compare.jpg
+plastic look ./demo.plastic --at 1,3 --against ./reference.mp4 --against-offset 0.4 --sheet compare.jpg
+```
+
+`--against` takes a video or an image. For each time, `look` also reads the reference's frame at the same time and scales it to the project frame. `--against-offset` is added to each timeline time to get the reference time, for a reference that starts earlier or later. With `--sheet`, the reference row is on top and the project row is below it, with one column for each time. A sheet has up to 10 columns, then wraps into more bands. The reference frames are also saved in `against/` beside the project frames.
+
+Each frame in the JSON has an `against` object with `ssim`, `mad` and `time` (the reference time). `ssim` is the structural similarity of all colour channels: 1 means the same picture, and lower is further off. `mad` is the mean difference per channel from 0 to 255: 0 means the same. A top-level `against.furthest_off` lists the three times with the lowest `ssim`. Fix those times first. These scores compare pixels, so a shifted picture scores low even when it looks close; use the sheet to see why. If the reference has no frame at a time, that frame has an `error` and shows black on the sheet. A reference with another shape is fitted inside the frame with black bars.
+
+MCP `look` takes `against` and `againstOffset`. It then returns the sheet as one image and the scores, instead of single frames.
+
 ## Return frames over MCP
 
 Send this call to inspect four times without moving the playhead:

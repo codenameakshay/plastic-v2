@@ -683,14 +683,19 @@ impl Drop for LintInput {
 }
 
 pub fn renderer_key(repo_root: &Path) -> Result<String> {
-    renderer_key_for(repo_root, "tools/code-render/render.mjs")
+    renderer_key_for(repo_root, "tools/code-render/render.mjs", &user_fonts_fingerprint())
 }
 
 pub fn preview_renderer_key(repo_root: &Path) -> Result<String> {
-    renderer_key_for(repo_root, "tools/code-render/preview.mjs")
+    renderer_key_for(repo_root, "tools/code-render/preview.mjs", &user_fonts_fingerprint())
 }
 
-fn renderer_key_for(repo_root: &Path, entry: &str) -> Result<String> {
+pub fn renderer_key_with_fonts(repo_root: &Path, preview: bool, fonts_fingerprint: &str) -> Result<String> {
+    let entry = if preview { "tools/code-render/preview.mjs" } else { "tools/code-render/render.mjs" };
+    renderer_key_for(repo_root, entry, fonts_fingerprint)
+}
+
+fn renderer_key_for(repo_root: &Path, entry: &str, fonts_fingerprint: &str) -> Result<String> {
     let mut hasher = blake3::Hasher::new();
     let resolver = "tools/code-render/browser.mjs";
     for relative in [
@@ -698,6 +703,8 @@ fn renderer_key_for(repo_root: &Path, entry: &str) -> Result<String> {
         resolver,
         "tools/format-ids.mjs",
         "tools/code-render/capture.mjs",
+        "tools/code-render/image-mips.mjs",
+        "tools/code-render/user-fonts.mjs",
         "tools/code-render/package-lock.json",
         "tools/code-render/lint.mjs",
         "tools/code-render/runtime/core.js",
@@ -705,6 +712,8 @@ fn renderer_key_for(repo_root: &Path, entry: &str) -> Result<String> {
         "tools/code-render/runtime/lottie.jsx",
         "tools/code-render/runtime/p5.jsx",
         "tools/code-render/motion/index.jsx",
+        "tools/code-render/motion/blur.mjs",
+        "tools/code-render/motion/write-on.mjs",
         "tools/code-render/motion/scene.jsx",
         "tools/code-render/motion/shapes.mjs",
         "tools/code-render/motion/animations.mjs",
@@ -726,7 +735,33 @@ fn renderer_key_for(repo_root: &Path, entry: &str) -> Result<String> {
     }
     let browser = std::str::from_utf8(&output.stdout)?.trim_end_matches(['\r', '\n']);
     hash_file(&mut hasher, Path::new(browser))?;
+    hash_bytes(&mut hasher, fonts_fingerprint.as_bytes());
     Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Fonts from `plastic fonts install` change how graphics that name them draw (user-fonts.mjs).
+pub fn user_fonts_fingerprint() -> String {
+    let Some(home) = std::env::var_os("HOME") else { return String::new() };
+    user_fonts_fingerprint_in(&Path::new(&home).join("Library/Fonts"))
+}
+
+pub fn user_fonts_fingerprint_in(dir: &Path) -> String {
+    let Ok(entries) = fs::read_dir(dir) else { return String::new() };
+    let mut files: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if !(name.starts_with("plastic-") && name.ends_with(".ttf")) {
+                return None;
+            }
+            // Follow symlinks so the fingerprint reflects the target font file, not the link itself.
+            let meta = fs::metadata(entry.path()).ok()?;
+            let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            Some(format!("{name}:{}:{}", meta.len(), modified.map_or(0, |d| d.as_nanos())))
+        })
+        .collect();
+    files.sort();
+    files.join("\n")
 }
 
 fn hash_bytes(hasher: &mut blake3::Hasher, bytes: &[u8]) {
@@ -1156,6 +1191,8 @@ setInterval(() => {{}}, 1000);
             "tools/code-render/preview.mjs",
             "tools/format-ids.mjs",
             "tools/code-render/capture.mjs",
+            "tools/code-render/image-mips.mjs",
+            "tools/code-render/user-fonts.mjs",
             "tools/code-render/package-lock.json",
             "tools/code-render/lint.mjs",
             "tools/code-render/runtime/core.js",
@@ -1163,6 +1200,8 @@ setInterval(() => {{}}, 1000);
             "tools/code-render/runtime/lottie.jsx",
             "tools/code-render/runtime/p5.jsx",
             "tools/code-render/motion/index.jsx",
+            "tools/code-render/motion/blur.mjs",
+            "tools/code-render/motion/write-on.mjs",
             "tools/code-render/motion/scene.jsx",
             "tools/code-render/motion/shapes.mjs",
             "tools/code-render/motion/animations.mjs",
@@ -1191,6 +1230,35 @@ setInterval(() => {{}}, 1000);
         }
         fs::write(browser, b"browser version two")?;
         assert_ne!(before, renderer_key(&dir)?);
+        Ok(())
+    }
+
+    #[test]
+    fn user_fonts_fingerprint_tracks_added_symlinked_and_removed_fonts() -> Result<()> {
+        let dir = unique_dir("user-fonts-fp")?;
+        let missing = dir.join("missing");
+        assert_eq!(user_fonts_fingerprint_in(&missing), "");
+
+        let fonts = dir.join("Fonts");
+        fs::create_dir_all(&fonts)?;
+        fs::write(fonts.join("Other.ttf"), b"ignored")?;
+        assert_eq!(user_fonts_fingerprint_in(&fonts), "");
+
+        let target = dir.join("source-font.ttf");
+        fs::write(&target, b"short")?;
+        let link = fonts.join("plastic-Linked-400.ttf");
+        std::os::unix::fs::symlink(&target, &link)?;
+        let first = user_fonts_fingerprint_in(&fonts);
+        assert!(first.contains("plastic-Linked-400.ttf:5:"), "{first}");
+
+        fs::write(&target, b"longer-font-data")?;
+        let updated = user_fonts_fingerprint_in(&fonts);
+        assert_ne!(first, updated, "symlink target change must change the fingerprint");
+        assert!(updated.contains("plastic-Linked-400.ttf:16:"), "{updated}");
+
+        fs::remove_file(&link)?;
+        assert_eq!(user_fonts_fingerprint_in(&fonts), "");
+        let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
 

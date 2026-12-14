@@ -48,6 +48,78 @@ graphic is static, or if the graphic depends on assets.
 
 If the underlying footage is bright, choose a title color with more contrast or add a local backing shape.
 
+## Add motion blur to fast moves
+
+Real footage blurs along the direction of travel, because the shutter stays open while things move. A fast graphic that is sharp in every frame looks fake next to it. Use `MotionBlur` from `plastic/motion` for whip pans, flying or falling layers, and text exits.
+
+`MotionBlur` draws the scene at several times inside one frame's shutter and averages them. The smear follows the real motion, with no spread in other directions. It also works on transparent graphics over video.
+
+```tsx
+import { MotionBlur } from "plastic/motion";
+
+export default function Graphic({ time, width, height }) {
+	const fly = (t) => {
+		const p = Math.min(1, t / 0.4);
+		const eased = 1 - Math.pow(1 - p, 3);
+		return (
+			<div style={{
+				position: "absolute", top: "40%", left: -width * 0.2 + width * 0.6 * eased,
+				width: width * 0.2, height: width * 0.2, borderRadius: 24, background: "#8de2c0",
+			}} />
+		);
+	};
+	return (
+		<div style={{ width, height, position: "relative" }}>
+			<MotionBlur time={time} render={fly} />
+		</div>
+	);
+}
+```
+
+- `render` is a function of time. Compute the position from the `t` it gets, not from the outer `time`.
+- Use `shutter={180}` (the default). Pick `samples` from how far the layer moves in one frame: the copies must overlap, or the smear shows as separate ghost copies. With a 180° shutter the smear is half the distance moved in a frame, so use about one sample for every 8 px the layer moves in a frame (copies 4 px apart). A slow drift needs 6 to 8, a fast text exit 16 to 24, and a whip pan 32 to 64. The limit is 64. Look at a frame in the middle of the move: if you can count copies, raise `samples`.
+- Set `fps` to the export frame rate if it is not 30. The blur spans `shutter / 360 / fps` seconds, centered on the frame time, so the sharp pose does not shift.
+- Blur only what moves. Wrap the moving layer, not the whole frame, when the background is still. `MotionBlur` fills its positioned parent.
+- Each sample draws the layer again as its own layer the size of the wrapped element. Eight samples cost about eight times the drawing work and memory. Keep the wrapped element no larger than the frame: zoom a scene with a transform on a frame-sized wrapper, not by drawing it at 4000 px. A full-frame scene with 64 samples can take minutes per frame to export.
+- `shutter={0}` draws one sharp frame.
+- Do not fake motion blur with `filter: blur()`. It blurs in every direction and pops on and off.
+
+## Write handwriting on
+
+Use `WriteOn` from `plastic/motion` to make handwriting appear as if a pen writes it. It shows real text through a soft mask that moves left to right. The edge of the mask leans like cursive (12° by default), so tall loops fade in and are not cut. `writeOnPen` tells you where the edge is, so a pen image can stay on the ink.
+
+```tsx
+import { WriteOn, writeOnPen } from "plastic/motion";
+
+export default function Graphic({ time, width, height, assets }) {
+	const line = {
+		time, text: "Simti si likhai", start: 7.4, end: 9.4,
+		style: { position: "absolute", left: 120, top: 200, fontFamily: "Marck Script", fontSize: 64, color: "#2b2723" },
+	};
+	const pen = writeOnPen(line);
+	// The pen image is 160 x 160 and its nib is at (12, 148). Put the nib on (pen.x, pen.y).
+	return (
+		<div style={{ position: "relative", width, height }}>
+			<WriteOn {...line} />
+			<img src={assets.pen.url} style={{
+				position: "absolute", width: 160, height: 160, opacity: pen.writing ? 1 : 0,
+				left: 120 + pen.x - 12, top: 200 + pen.y - 148, transformOrigin: "12px 148px",
+			}} />
+		</div>
+	);
+}
+```
+
+- `writeOnPen` returns `{ x, y, angle, progress, writing }`. `x` and `y` are in the `WriteOn` box. Add the box `left` and `top` to get a position on the frame. `y` is on the baseline of the line being written. `progress` goes from 0 to 1. `writing` is false before `start`, after `end`, and while the pen is lifted between words.
+- Pass the same `text`, `start`, `end`, `style`, `words`, `lineHeight`, `slant`, and `feather` to both. Build them once, as in the example.
+- The nib offset is the point of the pen image that touches the paper, in image pixels. Subtract it from `pen.x` and `pen.y`, so the nib sits on the ink. Set `transformOrigin` to the nib if you also rotate the image.
+- Time is spread over the glyphs by their width, with a quick hop over each space. To sync with a song, pass `words={[{ start: 7.4, end: 8.0 }, ...]}`, one entry per word, in reading order. A word does not show before its `start`. Set `end` to the end of the last word.
+- Use `\n` in `text` for more lines. A line is finished before the next one starts. Set `lineHeight` if you need it.
+- Place the box with `left`, `top`, or `transform` in `style`. Do not use `margin` or `padding`. Text is left aligned.
+- Pick a joined cursive font for joined handwriting. See `plastic docs fonts`. Set `slant` to 0 for upright fonts.
+- Before `start` nothing shows. Add `hold` to show the whole text instead. After `end` the plain text shows.
+- Do not cut letters with a hard clip wipe, such as one `clip-path` or `overflow: hidden` box that grows. It slices tall loops and looks mechanical.
+
 ## Use headlines, a shared accent, and a data baseline
 
 Use sentence case. Put the change of subject in the headline. Skip labels that repeat it. If the viewer needs a progress marker, put one in a fixed place.

@@ -636,7 +636,7 @@ fn merged(mut props: Value, extra: Value) -> Value {
 type ProTool = (&'static str, fn() -> Value, fn(&Value) -> Result<Vec<Value>>);
 
 /// Pro-effect tools; each lives beside its CLI command.
-const PRO_TOOLS: [ProTool; 7] = [
+const PRO_TOOLS: [ProTool; 9] = [
     ("search_stock_images", crate::stock::mcp_spec, crate::stock::mcp_call),
     ("set_effects", crate::fx_cmd::mcp_spec, crate::fx_cmd::mcp_call),
     ("track_media", crate::track_cmd::mcp_spec, crate::track_cmd::mcp_call),
@@ -644,6 +644,8 @@ const PRO_TOOLS: [ProTool; 7] = [
     ("scopes", crate::scopes_cmd::mcp_spec, crate::scopes_cmd::mcp_call),
     ("auto_color", crate::color_cmd::mcp_spec, crate::color_cmd::mcp_call),
     ("audio_effects", crate::audio_edit::mcp_spec, crate::audio_edit::mcp_call),
+    ("search_fonts", crate::fonts::search_spec, crate::fonts::search_call),
+    ("install_font", crate::fonts::install_spec, crate::fonts::install_call),
 ];
 
 fn markdown(text: &str) -> Vec<Value> {

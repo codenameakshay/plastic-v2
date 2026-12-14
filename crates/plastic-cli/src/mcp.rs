@@ -218,7 +218,9 @@ fn tool_list() -> Vec<Value> {
             "range": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "[from, to] in timeline seconds" },
             "every": { "type": "number", "exclusiveMinimum": 0, "description": "Seconds between samples in range, defaults to 0.5" },
             "width": { "type": "integer", "minimum": 1, "maximum": 8192, "description": "Maximum width in pixels, defaults to 640" },
-            "fresh": { "type": "boolean", "description": "Render the saved project now, without asking the live editor. Defaults to false." }
+            "fresh": { "type": "boolean", "description": "Render the saved project now, without asking the live editor. Defaults to false." },
+            "against": { "type": "string", "description": "Path to a reference video or image. Returns one sheet (reference row over project row, a column per time) and each time's SSIM and mean difference instead of single frames." },
+            "againstOffset": { "type": "number", "description": "With against: seconds added to each timeline time to get the reference time. Default 0." }
         }), &[]),
         tool("verify", "Problems that would stop or spoil an export, including mid-speech audio joins. Full retake verification can be slow.", json!({
             "from_time": { "type": "number", "minimum": 0, "description": "Check from this timeline second, inclusive." },
@@ -628,9 +630,29 @@ fn look(project: &Path, args: &Value) -> Result<Value> {
     let samples = match range.as_slice() { [] => 0, [a, b] => crate::inspect::range_times(*a, *b, every)?.len(), _ => bail!("range needs two times") };
     anyhow::ensure!(at.len() + samples <= 24, "look returns at most 24 frames; narrow the range or increase every");
     let tmp = crate::TempDir::new()?;
+    let against = input.text("against")?;
+    let against_offset = input.num("againstOffset")?;
+    anyhow::ensure!(against.is_some() || against_offset.is_none(), "againstOffset requires against");
+    let sheet = against.as_ref().map(|_| tmp.0.join("against.jpg"));
     let result = super::run(Cmd::Look { project: project.to_path_buf(), at, fresh: input.flag("fresh")?, out: Some(tmp.0.clone()), range, every,
-        width: None, format: "png".into(), sheet: None, stats: false, compare: false, reference: None });
+        width: None, format: "png".into(), sheet: sheet.clone(), stats: false, compare: false, reference: None,
+        against, against_offset: against_offset.unwrap_or(0.0) });
     let r = result?;
+    if let Some(sheet) = sheet {
+        // One sheet instead of every frame: reference row over project row, a column per time, 10 columns a band.
+        let frames: Vec<_> = r["frames"].as_array().into_iter().flatten().map(|f| {
+            let a = &f["against"];
+            json!({ "at": f["at"], "source": f["source"], "reference_time": a["time"], "ssim": a["ssim"], "mad": a["mad"], "error": a["error"], "warnings": f["warnings"] })
+        }).collect();
+        let report = json!({ "rendered_state": r["rendered_state"], "frames": frames, "against": r["against"],
+            "matte_fallbacks": r["matte_fallbacks"],
+            "reading": "ssim near 1 = same picture; mad is the mean 0-255 difference. Lowest ssim = furthest off." });
+        return Ok(json!({
+            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&report)? }, crate::mcp_tools::image(&sheet)?],
+            "structuredContent": report,
+            "isError": false,
+        }));
+    }
     let frames: Vec<_> = r["frames"].as_array().into_iter().flatten()
         .map(|f| -> Result<_> {
             let path = f["frame"].as_str().context("look returned no frame path")?;
@@ -933,7 +955,8 @@ mod tests {
             "waveform_image", "waveform_levels", "process_audio", "export_video", "job_status", "cancel_job", "open_in_app", "seek", "play", "pause",
             "screenshot", "generate_voice", "list_voices", "search_voices", "generate_music", "generate_sfx", "docs",
             "generate_image", "list_recipes", "read_recipe", "write_recipe", "proxy_status", "make_proxy", "import_premiere",
-            "search_stock_images", "set_effects", "track_media", "retime_media", "scopes", "auto_color", "audio_effects"]);
+            "search_stock_images", "set_effects", "track_media", "retime_media", "scopes", "auto_color", "audio_effects",
+            "search_fonts", "install_font"]);
         let tools = r[1]["result"]["tools"].as_array().unwrap();
         for name in ["play", "app_command"] {
             let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
@@ -1153,5 +1176,13 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn look_rejects_against_offset_without_against() {
+        let project = project();
+        let reply = one(call(41, "look", json!({ "project": project, "at": [0.5], "againstOffset": 0.25 })));
+        assert_eq!(reply["isError"], true, "againstOffset without against must fail: {reply}");
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 }

@@ -986,7 +986,7 @@ fn black_gaps_in(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
         return;
     }
     let end = p.duration();
-    let total = end.frame_ceil(fps);
+    let total = plastic_core::plan::frames_before(end, fps);
     let canvas = (p.canvas.width, p.canvas.height);
     // Sweep only the items that can draw on this frame. Rebuilding the full
     // render plan for every frame scans the whole timeline, including audio

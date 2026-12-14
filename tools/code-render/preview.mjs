@@ -2,6 +2,7 @@
 // the full-resolution export renderer or its disk cache.
 import { createInterface } from "node:readline";
 import { readFile, writeFile } from "node:fs/promises";
+import { totalmem } from "node:os";
 import { fileURLToPath } from "node:url";
 import { LEGACY_SCOPE } from "../format-ids.mjs";
 
@@ -11,6 +12,8 @@ import { build, transform } from "esbuild";
 import { chromium } from "playwright-core";
 import { captureSession, captureWithRetry, captureWithin, resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
+import { warmImageMips } from "./image-mips.mjs";
+import { userFontFaces } from "./user-fonts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
@@ -38,7 +41,9 @@ const reply = (obj) => new Promise((resolve) => process.stdout.write(JSON.string
 const fail = (err) => ({ ok: false, error: err instanceof Error ? err.message : String(err) });
 
 let browser;
-const previewFlags = ["--disable-frame-rate-limit", "--disable-gpu-vsync"];
+// The tile memory budget matches render.mjs, so many composited layers do not drop tiles.
+const previewFlags = ["--disable-frame-rate-limit", "--disable-gpu-vsync",
+  `--force-gpu-mem-available-mb=${Math.round(Math.min(2048, totalmem() / 8 / 2 ** 20))}`];
 try {
   browser = await chromium.launch({
     executablePath: resolveBrowser().path,
@@ -148,6 +153,7 @@ async function open({ source, width, height, assets, previewKey }) {
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
+${userFontFaces(source)}
 html,body{margin:0;background:transparent;width:${width}px;height:${height}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #stage{width:${width}px;height:${height}px;position:relative}
@@ -167,8 +173,10 @@ async function loadPage({ width, height, assets, html, previewKey }) {
     await next.setContent(html);
     await next.evaluate(async () => {
       await document.fonts.load("500 16px Inter");
+      await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
       await document.fonts.ready;
     });
+    await warmImageMips(next, assets);
     if (pageErrors.length) throw new Error(pageErrors.join("\n"));
     cdp = await captureSession(next, width, height);
     await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });

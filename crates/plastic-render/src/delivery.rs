@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 
 /// The CLI and editor export the same half-open interval on the output grid.
 pub fn video_frames(duration: Time, from: Option<Time>, to: Option<Time>, fps: u32) -> Range<u64> {
-    let total = duration.frame_ceil(fps);
+    let total = plastic_core::plan::frames_before(duration, fps);
     from.map_or(0, |time| time.frame_ceil(fps))
-        ..to.map_or(total, |time| time.frame_ceil(fps).min(total))
+        ..to.map_or(total, |time| plastic_core::plan::frames_before(time, fps).min(total))
 }
 
 type Cue<'a> = (Time, Time, &'a str);
@@ -249,6 +249,14 @@ mod tests {
     use plastic_core::model::{Canvas, Item, Media, MediaKind, Track, TrackKind};
     use plastic_core::time::Time;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_millisecond_rounded_end_matches_the_export_frame_count() {
+        let end = Time::from_millis(14_567);
+        assert_eq!(video_frames(end, None, None, 30), 0..437);
+        assert_eq!(video_frames(end, None, Some(end), 30), 0..437);
+        assert_eq!(video_frames(Time::from_millis(14_568), None, None, 30), 0..438);
+    }
 
     fn project() -> Project {
         let style = plastic_core::model::CaptionStyle {

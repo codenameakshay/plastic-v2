@@ -45,7 +45,7 @@ Use times that show the changed title and a nearby unchanged shot. See [source](
 - The first track draws on top. Put titles and captions above the video they should cover.
 - `start` and `end` are timeline seconds. `in` and `out` are source seconds. `src` takes a media ID, name, or file path. Use IDs when file names repeat.
 - Use `<clip>` for video, `<image>` for stills, `<audio>` for sound, `<text>` for titles, and `<caption>` for text with word timings. Read [source](commands/source.md) before writing other elements.
-- For animated titles and overlays, read [motion graphics](techniques/motion-graphics.md) and [code](commands/code.md). For Three.js, read [3D scenes](techniques/3d-scenes.md) and [3D scene templates](techniques/3d-scene-templates.md). For pixel effects and matte-aware grading, read [shader](commands/shader.md).
+- For animated titles and overlays, read [motion graphics](techniques/motion-graphics.md) and [code](commands/code.md). For Three.js, read [3D scenes](techniques/3d-scenes.md) and [3D scene templates](techniques/3d-scene-templates.md). For pixel effects and matte-aware grading, read [shader](commands/shader.md). To rebuild a finished video the user gives you (a reel, an ad, a title sequence), follow [recreate a reference](techniques/recreate-a-reference.md). For fonts beyond those on this Mac, use [fonts](commands/fonts.md).
 
 ## Make visual explainers
 

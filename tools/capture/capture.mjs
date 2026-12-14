@@ -25,23 +25,49 @@ const width = Number(opt("width", 1440));
 const height = Number(opt("height", 900));
 const scale = Math.min(4, Math.max(1, Number(opt("scale", 2))));
 const theme = opt("theme", "light");
-const wait = Number(opt("wait", 0));
+const rawWait = Number(opt("wait", 0));
+const wait = Number.isFinite(rawWait) && rawWait > 0 ? rawWait : 0;
 const selector = opt("selector", null);
 const fullPage = args.includes("--full-page");
+// Some pages (bare image URLs, bot walls) never answer page.evaluate; never hang the caller.
+const overrideLimit = Number(process.env.PLASTIC_CAPTURE_TIMEOUT_SECS);
+const limit = Number.isFinite(overrideLimit) && overrideLimit > 0 ? overrideLimit : 120 + wait;
+let browser;
+let timedOut = false;
+setTimeout(async () => {
+  timedOut = true;
+  console.error(`capture timed out after ${limit}s; the page never finished rendering`);
+  try {
+    await within(2000, browser?.close());
+  } catch {}
+  process.exit(3);
+}, limit * 1000).unref();
+function within(ms, promise, fallback) {
+  if (!promise) return Promise.resolve(fallback);
+  let timer;
+  let timedOut = false;
+  return Promise.race([
+    promise.catch((err) => { if (!timedOut) throw err; return fallback; }),
+    new Promise((resolve) => {
+      timer = setTimeout(() => { timedOut = true; resolve(fallback); }, ms);
+      timer.unref();
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 const localResolver = new URL("browser.mjs", renderer);
 // A relocated capture script can share the renderer's linked node_modules.
 const resolver = existsSync(localResolver) ? localResolver
   : new URL("../browser.mjs", pathToFileURL(`${realpathSync(new URL("node_modules", renderer))}/`));
 const { resolveBrowser } = await import(resolver);
-const browser = await chromium.launch({
+browser = await chromium.launch({
   executablePath: resolveBrowser().path,
   headless: true,
   args: ["--mute-audio", "--hide-scrollbars"],
 });
 
 async function settle(page, delay, budget = 3000) {
-  await page.evaluate(async ({ delay, budget }) => {
+  await within(delay + budget + 2000, page.evaluate(async ({ delay, budget }) => {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     if (delay) await sleep(delay);
     const end = performance.now() + budget;
@@ -49,7 +75,7 @@ async function settle(page, delay, budget = 3000) {
       a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime))) {
       await sleep(50);
     }
-  }, { delay, budget });
+  }, { delay, budget }));
 }
 
 const MAX_IMAGE_EDGE = 16384;
@@ -209,14 +235,25 @@ try {
   } else {
     bytes = await page.screenshot({ type });
   }
-  const size = await page.evaluate(async ({base64, type}) => {
-    const image = new Image();
-    image.src = `data:image/${type};base64,${base64}`;
-    await image.decode();
-    return [image.naturalWidth, image.naturalHeight];
-  }, {base64: bytes.toString("base64"), type});
+  // Decode on a blank page: the captured site's CSP may block data: images.
+  const probe = await browser.newPage();
+  let size;
+  try {
+    size = await probe.evaluate(async ({base64, type}) => {
+      const image = new Image();
+      image.src = `data:image/${type};base64,${base64}`;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }, {base64: bytes.toString("base64"), type});
+  } finally {
+    await probe.close();
+  }
   await writeFile(out, bytes);
-  console.log(JSON.stringify({ path: out, width: size[0], height: size[1], scale: imageScale, warning, title: await page.title(), status: response ? response.status() : null }));
+  const title = await within(3000, page.title(), "");
+  console.log(JSON.stringify({ path: out, width: size[0], height: size[1], scale: imageScale, warning, title, status: response ? response.status() : null }));
+} catch (err) {
+  if (!timedOut) throw err;
 } finally {
-  await browser.close();
+  await browser.close().catch(() => {});
+  if (timedOut) process.exit(3);
 }

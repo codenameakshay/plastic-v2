@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import { readFile, writeFile } from "node:fs/promises";
+import { totalmem } from "node:os";
 import { fileURLToPath } from "node:url";
 import { LEGACY_SCOPE } from "../format-ids.mjs";
 
@@ -8,6 +9,8 @@ import path from "node:path";
 import { build, transform } from "esbuild";
 import { chromium, errors } from "playwright-core";
 import { captureSession, captureWithin, captureWithRetry, resolveBrowser, retryTimeouts } from "./capture.mjs";
+import { warmImageMips } from "./image-mips.mjs";
+import { userFontFaces } from "./user-fonts.mjs";
 import { analyze } from "./lint.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -67,8 +70,13 @@ try {
     headless: true,
     // GPU raster can make transformed text depend on earlier frames.
     // Use CPU raster for exact captures, while keeping SwiftShader for WebGL.
+    // cc never rasters tiles past its tile memory budget (a few hundred MB by default) and draws them
+    // transparent, and which tiles miss changes between draws. Many composited layers (MotionBlur copies
+    // of a big scene) pass it, so frames dropped content at random. The budget is a cap, not an allocation.
+    // Capped at 2 GB (or an eighth of RAM) per worker so two export workers stay inside Plastic's memory
+    // budget; 1 GB was enough for 259 layers of 4302x4148. ponytail: a frame that needs more can still drop tiles.
     args: ["--use-angle=swiftshader", "--use-gl=angle", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
-      "--disable-gpu-rasterization"],
+      "--disable-gpu-rasterization", `--force-gpu-mem-available-mb=${Math.round(Math.min(2048, totalmem() / 8 / 2 ** 20))}`],
   });
 } catch (err) {
   await reply(fail(err));
@@ -166,6 +174,7 @@ async function prepareClip({ source, width, height, assets }) {
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
+${userFontFaces(source)}
 html,body{margin:0;background:transparent;width:${width}px;height:${height}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #stage{width:${width}px;height:${height}px;position:relative}
@@ -188,8 +197,10 @@ async function loadPage(spec, signal) {
     await next.setContent(html, signal ? { timeout: 0 } : undefined);
     await next.evaluate(async () => {
       await document.fonts.load("500 16px Inter");
+      await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
       await document.fonts.ready;
     });
+    await warmImageMips(next, spec.assets);
     if (pageErrors.length) throw new Error(pageErrors.join("\n"));
   } catch (err) {
     discardPage(next);

@@ -1081,6 +1081,9 @@ pub fn filmstrip(file: &Path, count: Option<usize>, every: Option<f64>, at: Vec<
     let count = times.len();
     let cols = columns.unwrap_or(count.min(6));
     anyhow::ensure!((1..=MAX_TILES).contains(&cols), "--columns must be 1 to {MAX_TILES}");
+    if let Some(dir) = out.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    }
     let scratch = crate::TempDir::new()?;
     let tmp = &scratch.0;
     let result = (|| {
@@ -1220,6 +1223,12 @@ mod tests {
         let wide = dir.join("wide.png");
         assert_eq!(filmstrip(&clip, Some(8), None, vec![], None, &wide, 160).unwrap().len(), 8);
         assert_eq!(dims(&wide), (960, 180));
+        let nested = dir.join("new/folder/strip.png");
+        filmstrip(&clip, Some(2), None, vec![], None, &nested, 160).unwrap();
+        assert!(nested.exists());
+        let bad_dir = dir.join("never-created/sub");
+        assert!(filmstrip(&clip, Some(0), None, vec![], None, &bad_dir.join("strip.png"), 160).is_err());
+        assert!(!bad_dir.exists(), "invalid filmstrip arguments must not create output folders");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

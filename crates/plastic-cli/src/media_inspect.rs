@@ -247,7 +247,8 @@ pub fn grab(file: &Path, out: Option<PathBuf>, options: GrabOptions) -> Result<V
             args.extend(["-noaccurate_seek", "-seek_timestamp", "1", "-ss"].map(OsString::from));
             args.push(seek.into());
         }
-    } else {
+    } else if from > 0.0 {
+        // Seeking a single-image input, even to 0, drops its only frame.
         args.extend(["-ss".into(), format!("{:.6}", (from * 1e6).floor() / 1e6).into()]);
     }
     args.extend([
@@ -995,6 +996,20 @@ mod tests {
         }).unwrap();
         assert_eq!(report["out"], json!(out));
         assert_eq!(fs::read(&out).unwrap(), b"matte-bytes");
+    }
+
+    #[test]
+    fn media_inspect_grab_reads_a_large_jpeg_still() {
+        let scratch = TempDir::new().unwrap();
+        let still = scratch.0.join("photo.jpg");
+        media_tools::ffmpeg([
+            "-f", "lavfi", "-i", "color=red:s=1880x1296:d=1",
+            "-frames:v", "1", "-y", still.to_str().unwrap(),
+        ]).unwrap();
+        let out = scratch.0.join("out.png");
+        let report = grab(&still, Some(out.clone()), GrabOptions { width: Some(320), ..Default::default() }).unwrap();
+        assert_eq!(report["width"], 320);
+        assert!(out.is_file());
     }
 
     #[test]
