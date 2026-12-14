@@ -500,6 +500,7 @@ fn cli_text_answers_pick_labels_ignoring_case_and_send_other_text() -> Result<()
         panic!("question did not decode");
     };
     let report = question.report();
+    assert_eq!(report["id"], "claude:live-claude");
     assert_eq!(report["questions"][0], serde_json::json!({
         "header": "Edits", "question": "What should stay?", "multiSelect": true, "isOther": true,
         "options": [{"label": "Pause", "description": "Use the original timing"},
@@ -517,7 +518,22 @@ fn cli_text_answers_pick_labels_ignoring_case_and_send_other_text() -> Result<()
     let f2_questions::Incoming::Ask(codex) = f2_questions::Question::decode(RequestId::CodexNumber(1), &codex) else {
         panic!("codex question did not decode");
     };
+    assert_eq!(codex.report()["id"], "codex:num:1");
+    let error = codex.text_answers(&["Picture".into(), "Extra".into()]).err().context("two answers for one part")?;
+    assert_eq!(error.to_string(), "This question has 1 part. Give one answer per part, in order.");
     let error = codex.text_answers(&["Video".into()]).err().context("Codex without Other")?;
     assert_eq!(error.to_string(), "Choose one of: Picture, Audio.");
+
+    let padded = serde_json::json!({"questions": [{"id": "format", "question": "What format?",
+        "options": [{"label": " Picture "}, {"label": "Audio"}]}]});
+    let f2_questions::Incoming::Ask(padded) =
+        f2_questions::Question::decode(RequestId::CodexText("req-1".into()), &padded)
+    else {
+        panic!("padded codex question did not decode");
+    };
+    assert_eq!(padded.report()["id"], "codex:text:req-1");
+    let answers = padded.text_answers(&["picture".into()])?;
+    let reply = padded.reply(&answers)?;
+    assert_eq!(reply["result"]["answers"]["format"]["answers"], serde_json::json!([" Picture "]));
     Ok(())
 }

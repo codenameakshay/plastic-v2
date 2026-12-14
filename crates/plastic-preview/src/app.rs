@@ -86,7 +86,7 @@ pub enum Command {
     Snapshot,
     Chat(ChatRequest),
     ChatStop,
-    ChatAnswer(Vec<String>),
+    ChatAnswer(ChatAnswer),
     ProofAddTitle,
     ProofChat(ChatAction),
     ProofSelectMany(Vec<String>),
@@ -176,6 +176,47 @@ fn parse_chat(value: &Value) -> Result<ChatRequest> {
             && name.bytes().all(|byte| byte.is_ascii_digit() || byte.is_ascii_lowercase() || byte == b'-')
     }), "invalid chat receipt");
     Ok(ChatRequest { prompt, agent, model: field("model")?, effort: field("effort")?, receipt })
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ChatAnswer {
+    pub answers: Vec<String>,
+    pub question_id: Option<String>,
+    pub turn_id: Option<String>,
+}
+
+fn parse_chat_answer(value: &Value) -> Result<ChatAnswer> {
+    let answers = value["answers"]
+        .as_array()
+        .filter(|answers| !answers.is_empty())
+        .context("chat answer needs answers")?
+        .iter()
+        .map(|answer| {
+            answer
+                .as_str()
+                .filter(|text| !text.trim().is_empty())
+                .map(str::to_owned)
+                .context("each chat answer must be nonempty text")
+        })
+        .collect::<Result<_>>()?;
+    let optional = |key: &str| {
+        value
+            .get(key)
+            .filter(|field| !field.is_null())
+            .map(|field| {
+                field
+                    .as_str()
+                    .filter(|text| !text.trim().is_empty())
+                    .map(str::to_owned)
+                    .with_context(|| format!("chat answer {key} must be nonempty text"))
+            })
+            .transpose()
+    };
+    Ok(ChatAnswer {
+        answers,
+        question_id: optional("question_id")?,
+        turn_id: optional("turn_id")?,
+    })
 }
 
 fn chat_session_key() -> Result<String> {
@@ -296,11 +337,7 @@ fn parse_command(v: &Value, proof_edits: bool) -> Result<Command> {
         "snapshot" => Command::Snapshot,
         "chat" => Command::Chat(parse_chat(v)?),
         "chat_stop" => Command::ChatStop,
-        "chat_answer" => Command::ChatAnswer(v["answers"].as_array().filter(|answers| !answers.is_empty())
-            .context("chat answer needs answers")?.iter()
-            .map(|answer| answer.as_str().filter(|text| !text.trim().is_empty()).map(str::to_owned)
-                .context("each chat answer must be nonempty text"))
-            .collect::<Result<_>>()?),
+        "chat_answer" => Command::ChatAnswer(parse_chat_answer(v)?),
         "proof_add_title" if proof_edits => Command::ProofAddTitle,
         "proof_chat" if proof_edits => {
             v["pid"].as_u64().context("chat action needs the proof editor pid")?;
@@ -735,6 +772,65 @@ mod tests {
         );
         assert!(parse_command(&json!({"cmd":"seek","at":-1}), false).is_err());
         assert!(parse_command(&json!({"cmd":"seek"}), false).is_err());
+    }
+
+    #[test]
+    fn chat_answer_parses_optional_ids_and_rejects_invalid_fields() {
+        assert_eq!(
+            parse_command(&json!({"cmd": "chat_answer", "answers": ["Desktop"]}), false).unwrap(),
+            Command::ChatAnswer(ChatAnswer {
+                answers: vec!["Desktop".into()],
+                question_id: None,
+                turn_id: None,
+            })
+        );
+        assert_eq!(
+            parse_command(
+                &json!({
+                    "cmd": "chat_answer",
+                    "answers": ["Desktop", "Notes"],
+                    "question_id": "claude:ask-1",
+                    "turn_id": "42",
+                }),
+                false,
+            )
+            .unwrap(),
+            Command::ChatAnswer(ChatAnswer {
+                answers: vec!["Desktop".into(), "Notes".into()],
+                question_id: Some("claude:ask-1".into()),
+                turn_id: Some("42".into()),
+            })
+        );
+        assert_eq!(
+            parse_command(
+                &json!({
+                    "cmd": "chat_answer",
+                    "answers": ["Desktop"],
+                    "question_id": null,
+                    "turn_id": null,
+                }),
+                false,
+            )
+            .unwrap(),
+            Command::ChatAnswer(ChatAnswer {
+                answers: vec!["Desktop".into()],
+                question_id: None,
+                turn_id: None,
+            })
+        );
+        for invalid in [
+            json!({"cmd": "chat_answer"}),
+            json!({"cmd": "chat_answer", "answers": []}),
+            json!({"cmd": "chat_answer", "answers": ["   "]}),
+            json!({"cmd": "chat_answer", "answers": ["Desktop"], "question_id": ""}),
+            json!({"cmd": "chat_answer", "answers": ["Desktop"], "question_id": "  "}),
+            json!({"cmd": "chat_answer", "answers": ["Desktop"], "question_id": 7}),
+            json!({"cmd": "chat_answer", "answers": ["Desktop"], "turn_id": ""}),
+            json!({"cmd": "chat_answer", "answers": ["Desktop"], "turn_id": "  "}),
+            json!({"cmd": "chat_answer", "answers": ["Desktop"], "turn_id": 42}),
+        ] {
+            assert!(parse_command(&invalid, false).is_err(), "{invalid}");
+        }
     }
 
     #[test]

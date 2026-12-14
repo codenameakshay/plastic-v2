@@ -117,11 +117,12 @@ impl Editor {
         let tool = list["result"]["tools"].as_array().context("MCP tool array")?.iter()
             .find(|tool| tool["name"] == "app_command").context("app_command tool")?;
         let properties = &tool["inputSchema"]["properties"];
-        for cmd in ["chat", "chat_status", "chat_stop"] {
+        for cmd in ["chat", "chat_status", "chat_stop", "chat_answer"] {
             assert!(properties["cmd"]["enum"].as_array().unwrap().iter().any(|value| value == cmd));
         }
         assert_eq!(properties["wait"]["default"], true);
-        for key in ["prompt", "agent", "model", "effort", "timeout"] { assert!(!properties[key].is_null(), "{key}"); }
+        assert_eq!(properties["answers"]["minItems"], 1);
+        for key in ["prompt", "agent", "model", "effort", "answers", "timeout"] { assert!(!properties[key].is_null(), "{key}"); }
         let response = lines.next().context("MCP tool result")??;
         Ok(response["result"].clone())
     }
@@ -156,7 +157,7 @@ fn mailbox(
                 if !started { loading_attempts += 1; }
             }),
             Ok(Some(app::Command::ChatStop)) => chat.stop_app_chat(),
-            Ok(Some(app::Command::ChatAnswer(answers))) => chat.answer_app_chat(&answers),
+            Ok(Some(app::Command::ChatAnswer(answer))) => chat.answer_app_chat(&answer),
             Ok(None) => Ok(()),
             Ok(Some(other)) => anyhow::bail!("Unexpected headless request: {other:?}"),
             Err(error) => Err(error),
@@ -541,7 +542,7 @@ fn app_chat_reports_a_pending_question_and_answer_resumes_the_turn() -> Result<(
     let waited = json_output(editor.chat("Find the export", &["--model", "test", "--wait", "--timeout", "30"])?)?;
     assert!(started.elapsed() < Duration::from_secs(15), "wait blocked on the question");
     assert_eq!(waited["status"], "awaiting_answer", "{waited}");
-    assert_eq!(waited["pending_question"], json!({"questions": [{
+    assert_eq!(waited["pending_question"], json!({"id": "claude:ask-export", "questions": [{
         "header": "Export", "question": "Where is the round 2 export file?", "multiSelect": false, "isOther": true,
         "options": [{"label": "Desktop", "description": "The usual export folder"},
             {"label": "Downloads", "description": "Where the browser saved it"}],
@@ -571,5 +572,99 @@ fn app_chat_reports_a_pending_question_and_answer_resumes_the_turn() -> Result<(
     let wire: serde_json::Value = serde_json::from_slice(&fs::read(editor.file("chat-proof-answer"))?)?;
     assert_eq!(wire["response"]["response"]["updatedInput"]["answers"],
         json!({"Where is the round 2 export file?": "On the shared drive"}));
+    Ok(())
+}
+
+#[test]
+fn app_chat_answer_rejects_stale_question_and_turn_ids() -> Result<()> {
+    let scratch = super::super::tests::Scratch::new();
+    let project = scratch.0.join("stale-answer.plastic");
+    let mut baseline = crate::tests::project();
+    baseline.tracks[0].items[0].content = plastic_core::model::Content::Text {
+        text: "Fixture title".into(), style: Default::default(), look: Default::default(),
+    };
+    baseline.save(&project)?;
+    let (mut files, _) = app::AppFiles::open(&project)?;
+    let turn = |files: &mut app::AppFiles, id: u64| -> Result<app_chat::Turn> {
+        files.last_command = Some(id);
+        app_chat::Turn::new(files, &project, None)
+    };
+    let decode = |id: f2_questions::RequestId, question: &str| -> Arc<f2_questions::Question> {
+        let input = json!({"questions": [{"id": "choice", "question": question,
+            "options": [{"label": "Desktop"}, {"label": "Downloads"}]}]});
+        let f2_questions::Incoming::Ask(question) = f2_questions::Question::decode(id, &input) else {
+            panic!("question did not decode");
+        };
+        Arc::new(question)
+    };
+
+    let q1 = decode(f2_questions::RequestId::Claude("q1".into()), "First?");
+    let q2 = decode(f2_questions::RequestId::Claude("q2".into()), "Second?");
+    let mut chat = Conversation::new(Some(Provider::Claude));
+    chat.app_turn = Some(turn(&mut files, 42)?);
+    chat.questions = vec![PendingQuestion::new(q1.clone()), PendingQuestion::new(q2.clone())];
+
+    let wrong_head = app::ChatAnswer {
+        answers: vec!["Desktop".into()],
+        question_id: Some(q2.id.token()),
+        turn_id: Some("42".into()),
+    };
+    assert_eq!(
+        chat.answer_app_chat(&wrong_head).unwrap_err().to_string(),
+        "That question is no longer waiting for an answer.",
+    );
+    assert_eq!(chat.questions.len(), 2);
+
+    chat.questions.remove(0);
+    let stale_q1 = app::ChatAnswer {
+        answers: vec!["Desktop".into()],
+        question_id: Some(q1.id.token()),
+        turn_id: Some("42".into()),
+    };
+    assert_eq!(
+        chat.answer_app_chat(&stale_q1).unwrap_err().to_string(),
+        "That question is no longer waiting for an answer.",
+    );
+    assert_eq!(chat.questions.len(), 1);
+    assert_eq!(chat.questions[0].request.id, q2.id);
+
+    let reused = decode(f2_questions::RequestId::CodexNumber(1), "New turn?");
+    chat.app_turn = Some(turn(&mut files, 43)?);
+    chat.questions = vec![PendingQuestion::new(reused.clone())];
+    let stale_turn = app::ChatAnswer {
+        answers: vec!["Desktop".into()],
+        question_id: Some(reused.id.token()),
+        turn_id: Some("42".into()),
+    };
+    assert_eq!(
+        chat.answer_app_chat(&stale_turn).unwrap_err().to_string(),
+        "That question is no longer waiting for an answer.",
+    );
+    assert_eq!(chat.questions.len(), 1);
+
+    let current = app::ChatAnswer {
+        answers: vec!["Desktop".into()],
+        question_id: Some(reused.id.token()),
+        turn_id: Some("43".into()),
+    };
+    assert_eq!(
+        chat.answer_app_chat(&current).unwrap_err().to_string(),
+        "This turn has ended.",
+    );
+
+    chat.app_turn = None;
+    assert_eq!(
+        chat.answer_app_chat(&stale_turn).unwrap_err().to_string(),
+        "That question is no longer waiting for an answer.",
+    );
+    let manual_turn = app::ChatAnswer {
+        answers: vec!["Desktop".into()],
+        question_id: Some(reused.id.token()),
+        turn_id: None,
+    };
+    assert_eq!(
+        chat.answer_app_chat(&manual_turn).unwrap_err().to_string(),
+        "This turn has ended.",
+    );
     Ok(())
 }

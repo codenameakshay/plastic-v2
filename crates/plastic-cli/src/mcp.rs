@@ -244,9 +244,9 @@ fn tool_list() -> Vec<Value> {
             "agent": { "type": "string", "enum": ["claude", "codex"], "description": "chat: provider; defaults to the selection in Chat" },
             "model": { "type": "string", "description": "chat: model override for the turn" },
             "effort": { "type": "string", "description": "chat: reasoning effort override for the turn" },
-            "answers": { "type": "array", "items": { "type": "string" }, "description": "chat_answer: one answer per question in pending_question; an option label selects that option, other text is a free-text answer" },
-            "wait": { "type": "boolean", "default": true, "description": "chat: wait for the report or a pending question (status awaiting_answer); false returns the turn ID and current running tools once the provider accepts the prompt" },
-            "timeout": { "type": "integer", "minimum": 1, "default": 300, "description": "chat: seconds to wait after delivery; a timeout does not cancel the turn" }
+            "answers": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "chat_answer: one answer per question in pending_question; an option label selects that option, other text is a free-text answer" },
+            "wait": { "type": "boolean", "default": true, "description": "chat / chat_answer: wait for the report or a pending question (status awaiting_answer); false returns the turn ID and current running tools once the provider accepts the prompt" },
+            "timeout": { "type": "integer", "minimum": 1, "default": 300, "description": "chat / chat_answer: seconds to wait after delivery; a timeout does not cancel the turn" }
         }), &["cmd"], Some(false)),
     ];
     tools.extend(crate::mcp_tools::list());
@@ -966,6 +966,12 @@ mod tests {
             assert_eq!(schema["properties"]["rate"]["enum"], json!([1.0, 1.25, 1.5, 2.0]));
             assert!(!schema["required"].as_array().unwrap().contains(&json!("rate")));
         }
+        let app_command = tools.iter().find(|tool| tool["name"] == "app_command").unwrap();
+        let app_props = &app_command["inputSchema"]["properties"];
+        assert!(app_props["cmd"]["enum"].as_array().unwrap().contains(&json!("chat_answer")));
+        assert_eq!(app_props["answers"]["minItems"], 1);
+        assert!(app_props["wait"]["description"].as_str().unwrap().starts_with("chat / chat_answer:"));
+        assert!(app_props["timeout"]["description"].as_str().unwrap().starts_with("chat / chat_answer:"));
         assert_eq!(r[2]["error"]["code"], -32700);
         assert_eq!(r[2]["id"], Value::Null);
         assert_eq!(r[3]["result"], json!({}), "a bad line must not stop the server");

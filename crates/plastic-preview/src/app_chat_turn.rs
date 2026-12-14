@@ -30,10 +30,22 @@ impl Conversation {
         Some(report)
     }
 
-    fn answer_app_chat(&mut self, texts: &[String]) -> Result<()> {
+    fn answer_app_chat(&mut self, input: &app::ChatAnswer) -> Result<()> {
+        if let Some(expected_turn) = input.turn_id.as_deref() {
+            anyhow::ensure!(
+                self.app_turn.as_ref().map(app_chat::Turn::id) == Some(expected_turn),
+                "That question is no longer waiting for an answer."
+            );
+        }
         let request = self.questions.first().filter(|_| !self.stopping)
             .context("Chat is not waiting for an answer.")?.request.clone();
-        self.answer(&request, &request.text_answers(texts)?)
+        if let Some(expected_id) = input.question_id.as_deref() {
+            anyhow::ensure!(
+                request.id.token() == expected_id,
+                "That question is no longer waiting for an answer."
+            );
+        }
+        self.answer(&request, &request.text_answers(&input.answers)?)
     }
 
     fn stop_app_chat(&mut self) -> Result<()> {
@@ -132,10 +144,10 @@ impl Preview {
         Ok(())
     }
 
-    pub(crate) fn answer_app_chat(&mut self, texts: &[String], cx: &mut Context<Self>) -> Result<()> {
+    pub(crate) fn answer_app_chat(&mut self, input: &app::ChatAnswer, cx: &mut Context<Self>) -> Result<()> {
         let chat = self.chat.as_mut().context("Chat is not waiting for an answer.")?;
         let running = chat.background.as_mut().unwrap_or(&mut chat.conversation);
-        running.answer_app_chat(texts)?;
+        running.answer_app_chat(input)?;
         self.app.chat_status = running.app_status();
         cx.notify();
         Ok(())

@@ -65,7 +65,7 @@ The Chat agent can stop and ask a question. While it waits, `status` reports `"s
 
 ```json
 {"status": "awaiting_answer", "turn_id": "42", "agent": "claude", "running_tools": [],
- "pending_question": {"questions": [{"header": "Export", "question": "Where is the round 2 export file?",
+ "pending_question": {"id": "claude:ask-export", "questions": [{"header": "Export", "question": "Where is the round 2 export file?",
    "multiSelect": false, "isOther": true,
    "options": [{"label": "Desktop", "description": "The usual export folder"},
                {"label": "Downloads", "description": "Where the browser saved it"}]}]}}
