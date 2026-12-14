@@ -20,6 +20,8 @@ use super::{
     stream,
 };
 
+const STDOUT_LINE_LIMIT: usize = 16 * 1024 * 1024;
+
 pub fn executable(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -145,8 +147,13 @@ impl Request {
                     "--allowedTools",
                     "Bash(plastic *)",
                     "mcp__plastic",
-                    // The plastic skill links its technique and design guides by relative path.
-                    "Read(~/.claude/skills/plastic/**)",
+                ])
+                // The plastic skill links its technique and design guides by relative path.
+                .args(skill_read_rules(
+                    home.as_deref(),
+                    std::env::var_os("CLAUDE_CONFIG_DIR").as_deref().map(Path::new),
+                ))
+                .args([
                     "--strict-mcp-config",
                     "--mcp-config",
                 ])
@@ -197,6 +204,50 @@ impl Request {
         };
         Ok((cmd, input))
     }
+}
+
+fn push_skill_read_rule(rules: &mut Vec<String>, path: &Path) {
+    if !path.is_absolute() {
+        return;
+    }
+    let Some(text) = path.to_str() else { return };
+    if text.chars().any(|c| c.is_whitespace() || matches!(c, ',' | ')')) {
+        return;
+    }
+    let trimmed = text.trim_start_matches('/').trim_end_matches('/');
+    if trimmed.is_empty() {
+        return;
+    }
+    let rule = format!("Read(//{trimmed}/**)");
+    if !rules.contains(&rule) {
+        rules.push(rule);
+    }
+}
+
+fn skill_read_rules(home: Option<&Path>, claude_config_dir: Option<&Path>) -> Vec<String> {
+    let mut rules = vec!["Read(~/.claude/skills/plastic/**)".to_string()];
+    if let Some(config) = claude_config_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        let dir = config.join("skills/plastic");
+        if dir.is_absolute() {
+            push_skill_read_rule(&mut rules, &dir);
+        } else if let Ok(canonical_config) = std::fs::canonicalize(config) {
+            push_skill_read_rule(&mut rules, &canonical_config.join("skills/plastic"));
+        }
+        if let Ok(canonical) = std::fs::canonicalize(&dir)
+            && canonical != dir
+        {
+            push_skill_read_rule(&mut rules, &canonical);
+        }
+    }
+    if let Some(home) = home.filter(|dir| !dir.as_os_str().is_empty()) {
+        let dir = home.join(".claude/skills/plastic");
+        if let Ok(canonical) = std::fs::canonicalize(&dir)
+            && canonical != dir
+        {
+            push_skill_read_rule(&mut rules, &canonical);
+        }
+    }
+    rules
 }
 
 // TOML basic strings require escaping DEL in addition to the JSON escapes.
@@ -582,7 +633,7 @@ impl Job {
         let Some(inbox) = slot.as_ref() else { return false };
         let mut bytes = [0; 4096];
         let mut received = false;
-        for _ in 0..32 {
+        for _ in 0..512 {
             let Ok((size, _)) = inbox.socket.recv_from(&mut bytes) else { break };
             if let Ok(value) = serde_json::from_slice::<Value>(&bytes[..size])
                 && value["writer"].as_str() == Some(&inbox.writer)
@@ -622,7 +673,7 @@ fn run_fake_turn(request: Request, tx: mpsc::SyncSender<Update>, control: Arc<Co
     control.prompt_accepted.store(true, Ordering::Release);
     writeln!(child.stdin.take().unwrap(), "{prompt}").unwrap();
     let mut stream = stream::Stream::default();
-    for_lines(child.stdout.take().unwrap(), 1024 * 1024, |line| {
+    for_lines(child.stdout.take().unwrap(), STDOUT_LINE_LIMIT, |line| {
         for event in stream.line(request.provider, line) {
             let _ = tx.send(Update::Stream(event));
         }
@@ -838,7 +889,7 @@ fn run(
             let output = thread::Builder::new().spawn_scoped(s, move || {
                 let mut stream = stream::Stream::default();
                 let mut failure = None;
-                for_lines(stdout, 1024 * 1024, |line| {
+                for_lines(stdout, STDOUT_LINE_LIMIT, |line| {
                     if (stream.finished && !read_after_result) || failure.is_some() { return; }
                     let Ok(value) = serde_json::from_slice(line) else { return };
                     match protocol.receive(&value, &mut stream, control) {
@@ -1274,6 +1325,146 @@ mod tests {
         });
         assert!(parser.success);
         assert_eq!(events, [stream::Event::Session("after-noise".into())]);
+    }
+
+    #[test]
+    fn large_tool_result_lines_above_one_mib_are_parsed() {
+        let image = "A".repeat(2 * 1024 * 1024);
+        let line = json!({
+            "type": "user",
+            "message": {
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_filmstrip",
+                    "content": [
+                        {"type": "text", "text": "Saved contact sheet"},
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image}},
+                    ]
+                }]
+            }
+        })
+        .to_string();
+        assert!(line.len() > 1024 * 1024);
+        let input = format!("{line}\n");
+        let mut parser = stream::Stream::default();
+        let mut events = Vec::new();
+        for_lines(input.as_bytes(), STDOUT_LINE_LIMIT, |line| {
+            events.extend(parser.line(Provider::Claude, line));
+        });
+        assert_eq!(
+            events,
+            [stream::Event::ToolResult {
+                id: "toolu_filmstrip".into(),
+                result: "Result: Saved contact sheet".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn skill_read_rules_cover_custom_config_and_symlinks_without_breaking_defaults() {
+        let scratch = Scratch::new();
+        let root = scratch.0.canonicalize().unwrap();
+
+        let home = root.join("home");
+        std::fs::create_dir(&home).unwrap();
+        assert_eq!(
+            skill_read_rules(Some(&home), None),
+            vec!["Read(~/.claude/skills/plastic/**)"]
+        );
+        std::fs::create_dir_all(home.join(".claude/skills/plastic")).unwrap();
+        assert_eq!(
+            skill_read_rules(Some(&home), None),
+            vec!["Read(~/.claude/skills/plastic/**)"]
+        );
+        assert_eq!(
+            skill_read_rules(Some(&home), Some(Path::new(""))),
+            vec!["Read(~/.claude/skills/plastic/**)"]
+        );
+
+        let custom = root.join("custom-claude");
+        std::fs::create_dir_all(custom.join("skills/plastic")).unwrap();
+        let expected_custom = format!(
+            "Read(//{}/skills/plastic/**)",
+            custom.to_str().unwrap().trim_start_matches('/')
+        );
+        assert_eq!(
+            skill_read_rules(Some(&home), Some(&custom)),
+            vec!["Read(~/.claude/skills/plastic/**)".to_string(), expected_custom]
+        );
+
+        let linked_home = root.join("linked-home");
+        let real_target = root.join("repo/skills/plastic");
+        std::fs::create_dir_all(linked_home.join(".claude/skills")).unwrap();
+        std::fs::create_dir_all(&real_target).unwrap();
+        std::os::unix::fs::symlink(&real_target, linked_home.join(".claude/skills/plastic")).unwrap();
+        let expected_target = format!(
+            "Read(//{}/**)",
+            real_target.to_str().unwrap().trim_start_matches('/')
+        );
+        assert_eq!(
+            skill_read_rules(Some(&linked_home), None),
+            vec!["Read(~/.claude/skills/plastic/**)".to_string(), expected_target.clone()]
+        );
+
+        let custom_linked = root.join("custom-linked");
+        std::fs::create_dir_all(custom_linked.join("skills")).unwrap();
+        std::os::unix::fs::symlink(&real_target, custom_linked.join("skills/plastic")).unwrap();
+        let expected_custom_linked = format!(
+            "Read(//{}/skills/plastic/**)",
+            custom_linked.to_str().unwrap().trim_start_matches('/')
+        );
+        assert_eq!(
+            skill_read_rules(Some(&linked_home), Some(&custom_linked)),
+            vec![
+                "Read(~/.claude/skills/plastic/**)".to_string(),
+                expected_custom_linked,
+                expected_target,
+            ]
+        );
+
+        for (index, bad) in ["with spaces", "with,comma", "with)paren"].into_iter().enumerate() {
+            let bad_config = root.join(bad);
+            std::fs::create_dir_all(bad_config.join("skills/plastic")).unwrap();
+            assert_eq!(
+                skill_read_rules(Some(&home), Some(&bad_config)),
+                vec!["Read(~/.claude/skills/plastic/**)"],
+                "bad config dir {bad:?} should be skipped"
+            );
+
+            let clean_home = root.join(format!("clean-home-{index}"));
+            let bad_target = root.join(format!("target-{bad}"));
+            std::fs::create_dir_all(clean_home.join(".claude/skills")).unwrap();
+            std::fs::create_dir_all(&bad_target).unwrap();
+            std::os::unix::fs::symlink(&bad_target, clean_home.join(".claude/skills/plastic")).unwrap();
+            assert_eq!(
+                skill_read_rules(Some(&clean_home), None),
+                vec!["Read(~/.claude/skills/plastic/**)"],
+                "bad symlink target {bad:?} should be skipped"
+            );
+        }
+    }
+
+    #[test]
+    fn poll_activity_drains_progress_bursts_in_a_single_tick() {
+        let inbox = ActivityInbox::new(WRITER.into()).unwrap();
+        let addr = inbox.socket.local_addr().unwrap();
+        let control = Arc::new(Control::default());
+        *control.activity.lock().unwrap() = Some(inbox);
+        let job = Job { updates: None, control, worker: None };
+        let sender = std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let send = |payload: Value| {
+            let bytes = serde_json::to_vec(&payload).unwrap();
+            sender.send_to(&bytes, addr).unwrap();
+        };
+        send(json!({"writer": WRITER, "id": "9:0", "event": "start", "name": "stabilize_media"}));
+        for step in 1..=99 {
+            send(json!({"writer": WRITER, "id": "9:0", "event": "progress", "params": {"progress": step, "total": 100}}));
+        }
+        send(json!({"writer": WRITER, "id": "9:0", "event": "end"}));
+
+        let mut activity = super::super::activity::Activity::default();
+        assert!(job.poll_activity(&mut activity));
+        assert!(activity.report().is_empty());
     }
 
     #[test]
