@@ -33,7 +33,17 @@ impl Activity {
                 self.provider.insert(id.clone(), Running::new(label.clone()));
             }
             Event::ToolResult { id, .. } | Event::ToolFinished { id } => {
-                self.provider.remove(id);
+                let Some(done) = self.provider.remove(id) else { return };
+                // An MCP call ends before the agent gets its result. Its "end" datagram can be
+                // dropped, so keep at most one MCP entry per provider call of that name still running.
+                // ponytail: drops the oldest; a "start" polled after the result can still linger.
+                let running = self.provider.values().filter(|tool| tool.name == done.name).count();
+                let mut stale: Vec<_> = self.mcp.iter().filter(|(_, tool)| tool.name == done.name)
+                    .map(|(id, tool)| (tool.since, id.clone())).collect();
+                stale.sort();
+                for (_, id) in stale.iter().take(stale.len().saturating_sub(running)) {
+                    self.mcp.remove(id);
+                }
             }
             Event::ToolProgress { id, progress } if !progress.is_null() => {
                 if let Some(tool) = self.provider.get_mut(id) {
@@ -100,4 +110,21 @@ pub(super) fn label(tool: &Value) -> String {
         String::new()
     };
     format!("{name} · {}:{:02}{suffix}", seconds / 60, seconds % 60)
+}
+
+#[cfg(test)]
+#[test]
+fn a_finished_call_clears_mcp_entries_whose_end_was_lost() {
+    use super::stream::Tool;
+    let tool = |id: &str| Event::Tool(Tool { id: Some(id.into()), label: "plastic · filmstrip".into(), input: None, result: None });
+    let mut activity = Activity::default();
+    activity.observe(&tool("a"));
+    activity.observe(&tool("b"));
+    for id in ["9:0", "9:1"] {
+        activity.mcp(&json!({"id": id, "event": "start", "name": "filmstrip"}));
+    }
+    activity.observe(&Event::ToolResult { id: "a".into(), result: "Result: ok".into() });
+    assert_eq!(activity.report().len(), 1, "b and one MCP call are still running");
+    activity.observe(&Event::ToolFinished { id: "b".into() });
+    assert_eq!(activity.report(), Vec::<Value>::new());
 }
