@@ -277,7 +277,7 @@ fn run_worker(
         Some("matte_media") => {
             let out = crate::mcp_tools::Input(&params["arguments"]).path("out")?;
             if let Some(out) = &out {
-                crate::media_inspect::check_matte_output(out, None)?;
+                crate::media_inspect::check_matte_output(out, None, matte_project(&params["arguments"]).as_deref())?;
             }
             (None, out.map(OutputStage::new).transpose()?, None, None, None, None, None)
         }
@@ -372,7 +372,7 @@ fn run_worker(
                     if params["name"] == "matte_media" && reply["isError"] == false {
                         let (_, report) = output_report(&mut reply)?;
                         let source = report["source"].as_str().context("missing matte source")?;
-                        crate::media_inspect::check_matte_output(&stage.out, Some(Path::new(source)))?;
+                        crate::media_inspect::check_matte_output(&stage.out, Some(Path::new(source)), matte_project(&params["arguments"]).as_deref())?;
                     }
                     stage.publish(&mut reply, |out| {
                         if let Some(dir) = &output_project {
@@ -562,4 +562,8 @@ unsafe extern "C" {
 pub(super) fn kill_group(group: i32) -> bool {
     // SAFETY: The group is either our own isolated group or our unreaped worker's group.
     (unsafe { killpg(group, 9) }) == 0
+}
+
+fn matte_project(arguments: &Value) -> Option<PathBuf> {
+    crate::mcp_tools::Input(arguments).project().ok()
 }

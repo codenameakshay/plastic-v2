@@ -627,7 +627,7 @@ impl Input<'_> {
         );
         Ok(value)
     }
-    fn project(&self) -> Result<PathBuf> {
+    pub(crate) fn project(&self) -> Result<PathBuf> {
         library::resolve_arg(&shellexpand_home(&self.required("project")?))
     }
 }

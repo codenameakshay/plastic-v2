@@ -588,11 +588,25 @@ fn inside_directory(path: &Path, root: &Path) -> bool {
     resolve_matte_parent(root).is_ok_and(|resolved_root| path.starts_with(resolved_root))
 }
 
-fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Path) -> Result<()> {
+/// The project folder the command was given counts as the caller's own space, except its `.plastic` state.
+fn in_own_project(dir: &Path, out: &Path, project: Option<&Path>) -> Result<bool> {
+    let Some(root) = project.and_then(|p| p.canonicalize().ok()).filter(|root| dir.starts_with(root)) else {
+        return Ok(false);
+    };
+    ensure!(!dir.strip_prefix(&root).is_ok_and(|rest| rest.components().any(|c| c.as_os_str() == ".plastic")),
+        "matte output must not replace a cache file");
+    ensure!(dir != root || out.file_name().is_none_or(|name| name != "project.json"),
+        "matte output must not replace project.json");
+    Ok(true)
+}
+
+fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Path, project: Option<&Path>) -> Result<()> {
     let dir = resolve_matte_parent(output_parent(out))?;
-    ensure_outside_library(&dir)?;
-    ensure!(!inside_directory(&dir, plastic_library),
-        "matte must not write delivery files inside the Plastic library");
+    if !in_own_project(&dir, out, project)? {
+        ensure_outside_library(&dir)?;
+        ensure!(!inside_directory(&dir, plastic_library),
+            "matte must not write delivery files inside the Plastic library");
+    }
     ensure!(!dir.ancestors().any(|p| ["image-mattes", "video-mattes", "matte-media"]
         .iter().any(|name| named_under(p, ".plastic", name))),
         "matte output must not replace a cache file");
@@ -610,24 +624,24 @@ fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Pa
     Ok(())
 }
 
-pub(super) fn check_matte_output(out: &Path, source: Option<&Path>) -> Result<()> {
-    check_matte_output_in(out, source, &crate::library::library_root(None))
+pub(super) fn check_matte_output(out: &Path, source: Option<&Path>, project: Option<&Path>) -> Result<()> {
+    check_matte_output_in(out, source, &crate::library::library_root(None), project)
 }
 
 fn with_matte_output_in(
-    out: Option<PathBuf>, filename: &str, source: &Path, plastic_library: &Path,
+    out: Option<PathBuf>, filename: &str, source: &Path, plastic_library: &Path, project: Option<&Path>,
     render: impl FnOnce(PathBuf) -> Result<Value>,
 ) -> Result<Value> {
     if let Some(path) = &out {
-        check_matte_output_in(path, Some(source), plastic_library)?;
+        check_matte_output_in(path, Some(source), plastic_library, project)?;
     }
     crate::agent_cli::with_output(out, filename, |out| {
-        check_matte_output_in(&out, Some(source), plastic_library)?;
+        check_matte_output_in(&out, Some(source), plastic_library, project)?;
         let parent = output_parent(&out).canonicalize()?;
         let stage = TempDir::new_in(&parent).context("stage matte output")?;
         let staged = stage.0.join(out.file_name().context("matte output needs a filename")?);
         let mut report = render(staged.clone())?;
-        check_matte_output_in(&out, Some(source), plastic_library)?;
+        check_matte_output_in(&out, Some(source), plastic_library, project)?;
         ensure!(parent == output_parent(&out).canonicalize()?, "matte output directory changed");
         fs::rename(staged, &out).context("publish matte output")?;
         report["out"] = json!(out);
@@ -636,15 +650,16 @@ fn with_matte_output_in(
 }
 
 fn with_matte_output(
-    out: Option<PathBuf>, filename: &str, source: &Path,
+    out: Option<PathBuf>, filename: &str, source: &Path, project: Option<&Path>,
     render: impl FnOnce(PathBuf) -> Result<Value>,
 ) -> Result<Value> {
-    with_matte_output_in(out, filename, source, &crate::library::library_root(None), render)
+    with_matte_output_in(out, filename, source, &crate::library::library_root(None), project, render)
 }
 
 fn legacy_matte(mut args: crate::agent_cli::MatteArgs, source: &Path, cutout: bool) -> Result<Value> {
     let out = args.out.take();
-    with_matte_output(out, if cutout { "cutout.png" } else { "matte.mkv" }, source, |staged| {
+    let project = args.project.clone();
+    with_matte_output(out, if cutout { "cutout.png" } else { "matte.mkv" }, source, Some(&project), |staged| {
         media_tools::state_dir(&args.project, "matte-media", true)?;
         // Bind the legacy generator to the same source checked at publication.
         args.media = source.canonicalize()?.to_str().context("matte source path is not UTF-8")?.into();
@@ -695,7 +710,7 @@ fn matte_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Resu
         })?);
     }
     if let Some(out) = &args.out {
-        check_matte_output(out, Some(&source))?;
+        check_matte_output(out, Some(&source), Some(&args.project))?;
     }
     if let MediaKind::Image { width, height } = kind {
         return still_matte(args, &source, width, height, project_delivery);
@@ -717,7 +732,8 @@ fn matte_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Resu
         return cached_video_matte(args, &source);
     }
     let out = args.out.take();
-    with_matte_output(out, "matte.mp4", &source, |staged| video_matte(args, &source, &staged))
+    let project = args.project.clone();
+    with_matte_output(out, "matte.mp4", &source, Some(&project), |staged| video_matte(args, &source, &staged))
 }
 
 fn cached_video_matte(args: crate::agent_cli::MatteArgs, source: &Path) -> Result<Value> {
@@ -938,7 +954,7 @@ fn still_matte(args: crate::agent_cli::MatteArgs, source: &Path, width: u32, hei
     if project_delivery {
         deliver(None)
     } else {
-        with_matte_output(args.out, "matte.png", &source, |out| deliver(Some(out)))
+        with_matte_output(args.out, "matte.png", &source, Some(&args.project), |out| deliver(Some(out)))
     }
 }
 
@@ -1059,6 +1075,7 @@ mod tests {
             "cutout.png",
             &source,
             &plastic_lib,
+            None,
             |_| panic!("render must not run for Plastic library path"),
         ).unwrap_err();
         assert!(format!("{err:#}").contains("Plastic library"), "{err:#}");
@@ -1070,6 +1087,7 @@ mod tests {
             Some(ref_injected.join("cutout.png")),
             "cutout.png",
             &source,
+            None,
             |_| panic!("render must not run for reference editor library path"),
         ).unwrap_err();
         assert!(format!("{err:#}").contains("reference editor"), "{err:#}");
@@ -1080,13 +1098,33 @@ mod tests {
             Some(cache_injected.join("cutout.png")),
             "cutout.png",
             &source,
+            None,
             |_| panic!("render must not run for matte cache path"),
         ).unwrap_err();
         assert!(format!("{err:#}").contains("cache file"), "{err:#}");
         assert!(!cache_injected.exists(), "must not create directory inside matte cache");
 
         let traversal = temp.0.join("missing/../cutout.png");
-        assert!(check_matte_output(&traversal, Some(&source)).is_err());
+        assert!(check_matte_output(&traversal, Some(&source), None).is_err());
+    }
+
+    #[test]
+    fn matte_output_allows_the_given_project_folder_but_not_its_state_or_siblings() {
+        let temp = TempDir::new().unwrap();
+        let source = temp.0.join("source.png");
+        fs::write(&source, b"source").unwrap();
+        let lib = temp.0.join("library");
+        let project = lib.join("a.plastic");
+        let other = lib.join("b.plastic");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let ok = |out: &Path, project: &Path| check_matte_output_in(out, Some(&source), &lib, Some(project));
+        ok(&project.join("build/cut.png"), &project).unwrap();
+        ok(&project.join("media/cut.png"), &project).unwrap();
+        assert!(ok(&other.join("build/cut.png"), &project).is_err(), "another project stays protected");
+        assert!(ok(&lib.join("cut.png"), &project).is_err(), "library root stays protected");
+        assert!(ok(&project.join(".plastic/matte-media/x.png"), &project).is_err());
+        assert!(ok(&project.join("project.json"), &project).is_err());
     }
 
     #[test]
@@ -1096,10 +1134,10 @@ mod tests {
         fs::write(&source, b"source").unwrap();
         let out = temp.0.join("new/sub/matte.mp4");
 
-        check_matte_output(&out, Some(&source)).unwrap();
+        check_matte_output(&out, Some(&source), None).unwrap();
         assert!(!temp.0.join("new").exists(), "check_matte_output must not create directories");
 
-        let report = with_matte_output(Some(out.clone()), "matte.mp4", &source, |staged| {
+        let report = with_matte_output(Some(out.clone()), "matte.mp4", &source, None, |staged| {
             fs::write(&staged, b"matte-bytes")?;
             Ok(json!({ "ok": true }))
         }).unwrap();
