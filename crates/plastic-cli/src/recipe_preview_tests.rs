@@ -1,6 +1,10 @@
 use super::*;
 use crate::recipes::{catalog, find};
 use plastic_core::model::{Content, Project};
+use plastic_media::cancel::Cancel;
+use plastic_media::code::{AssetImage, CodeClip, CodeRenderer};
+use std::collections::BTreeMap;
+use std::ops::Range;
 use std::os::unix::fs::MetadataExt as _;
 use std::process::{Command, Stdio};
 
@@ -203,6 +207,155 @@ fn preview_cache_reuses_the_clip_and_invalidates_on_content_or_revision_change()
         assert!(colorfulness(&frame(&out, "0.25")?) < 2.);
         assert!(super::run(recipe, Some(&out)).is_err(), "--out must not replace an existing file");
         assert!(colorfulness(&frame(&out, "0.25")?) < 2.);
+        Ok(())
+    })
+}
+
+fn solid_asset(path: &Path, width: u32, height: u32, rgba: [u8; 4]) -> Result<AssetImage> {
+    let pixels = rgba.as_slice().repeat((width * height) as usize);
+    crate::write_png(path, width, height, &pixels)?;
+    Ok(AssetImage { path: path.to_owned(), width, height, video: None, matte: false })
+}
+
+fn region_rgb_diff(a: &[u8], b: &[u8], width: usize, xs: Range<usize>, ys: Range<usize>) -> (f64, u8) {
+    let (mut sum, mut count, mut max) = (0u64, 0u64, 0u8);
+    for y in ys {
+        for x in xs.clone() {
+            let i = (y * width + x) * 4;
+            for (&p, &q) in a[i..i + 3].iter().zip(&b[i..i + 3]) {
+                let d = p.abs_diff(q);
+                sum += u64::from(d);
+                max = max.max(d);
+                count += 1;
+            }
+        }
+    }
+    (sum as f64 / count as f64, max)
+}
+
+fn region_color_diff(rgba: &[u8], color: [u8; 3], width: usize, xs: Range<usize>, ys: Range<usize>) -> f64 {
+    let (mut sum, mut count) = (0u64, 0u64);
+    for y in ys {
+        for x in xs.clone() {
+            let i = (y * width + x) * 4;
+            for (&p, &target) in rgba[i..i + 3].iter().zip(&color) {
+                sum += u64::from(p.abs_diff(target));
+                count += 1;
+            }
+        }
+    }
+    sum as f64 / count as f64
+}
+
+fn kit_source(recipe_id: &str, file: &str) -> Result<&'static str> {
+    kit(recipe_id)
+        .iter()
+        .find_map(|(name, content)| (*name == file).then_some(*content))
+        .with_context(|| format!("missing {file} in {recipe_id}"))
+}
+
+#[test]
+fn reel_templates_render_fixed_behaviors() -> Result<()> {
+    in_scratch("reel_templates_render_fixed_behaviors", |root| {
+        const W: u32 = 270;
+        const H: u32 = 480;
+        let w = W as usize;
+        let repo = crate::repo_root();
+        let cancel = Cancel::new();
+        let mut renderer = CodeRenderer::spawn(&repo, &cancel)?;
+        let out = root.join("frame.png");
+        let mut render = |source: &str, assets: BTreeMap<String, AssetImage>, times: &[f64]| -> Result<Vec<Vec<u8>>> {
+            renderer.open(&CodeClip { source, width: W, height: H, assets })?;
+            let mut frames = Vec::with_capacity(times.len());
+            for &t in times {
+                renderer.frame(t, &out)?;
+                let (fw, fh, rgba) = crate::inspect::read_rgba(&out)?;
+                ensure!((fw, fh) == (W, H), "unexpected frame size {fw}x{fh}");
+                frames.push(rgba);
+            }
+            Ok(frames)
+        };
+
+        let red = solid_asset(&root.join("red.png"), 32, 32, [255, 0, 0, 255])?;
+        let onion = kit_source("reel.recreate-reference", "templates/onion-skin.tsx")?;
+        let onion_frame = render(onion, BTreeMap::from([("ref".into(), red)]), &[0.5])?
+            .pop()
+            .context("onion-skin frame")?;
+        let sample_at = (80 * w + 45) * 4;
+        let sample = &onion_frame[sample_at..sample_at + 4];
+        assert!(
+            sample[0] > 200 && (100..=155).contains(&sample[3]),
+            "onion-skin must draw the reference semi-transparently, got RGBA {sample:?}"
+        );
+
+        let green = solid_asset(&root.join("green.png"), 32, 32, [0, 255, 0, 255])?;
+        let newspaper = kit_source("reel.retro-explainer", "templates/newspaper.tsx")?;
+        let with_cloth = render(newspaper, BTreeMap::from([("cloth".into(), green)]), &[0.0])?
+            .pop()
+            .context("newspaper cloth frame")?;
+        let without_cloth = render(newspaper, BTreeMap::new(), &[0.0])?
+            .pop()
+            .context("newspaper plain frame")?;
+        let (cloth_diff, _) = region_rgb_diff(&with_cloth, &without_cloth, w, 40..230, 250..375);
+        assert!(
+            cloth_diff > 50.0,
+            "newspaper cloth must cover the lower half at t=0 (mean RGB diff {cloth_diff:.1})"
+        );
+
+        let iris = kit_source("reel.retro-explainer", "templates/iris-wipe.tsx")?
+            .replace("start: 0.0,", "start: 0.5,")
+            .replace("glow: null,", "glow: { from: 160, to: 4000, at: 0.12 },");
+        assert!(iris.contains("start: 0.5,") && iris.contains("glow: { from: 160,"));
+        let iris_frame = render(&iris, BTreeMap::new(), &[0.1])?
+            .pop()
+            .context("iris-wipe frame")?;
+        let max_alpha = iris_frame.as_chunks::<4>().0.iter().map(|p| p[3]).max().unwrap_or(0);
+        assert_eq!(max_alpha, 0, "iris-wipe glow must not paint before C.start");
+
+        let typewriter = kit_source("reel.retro-explainer", "templates/typewriter-chart.tsx")?;
+        let tw_frames = render(typewriter, BTreeMap::new(), &[0.20, 0.27])?;
+        let (tw_mean, tw_max) = region_rgb_diff(&tw_frames[0], &tw_frames[1], w, 110..160, 75..95);
+        assert!(
+            tw_mean > 2.0 && tw_max > 60,
+            "typewriter-chart must reveal letter 1 on onset (mean {tw_mean:.2}, max {tw_max})"
+        );
+
+        let word_card = kit_source("reel.retro-explainer", "templates/word-reveal-card.tsx")?
+            .replace("exit: [2.05, 2.75],", "exit: [2.05, 2.25],");
+        assert!(word_card.contains("exit: [2.05, 2.25],"));
+        let exit_frame = render(&word_card, BTreeMap::new(), &[2.24])?
+            .pop()
+            .context("word-reveal-card frame")?;
+        let bg_diff = region_color_diff(&exit_frame, [0x2a, 0x14, 0x08], w, 40..230, 0..420);
+        assert!(
+            bg_diff < 5.0,
+            "word-reveal-card short exit must clear the frame by t=2.24 (diff from #2a1408: {bg_diff:.1})"
+        );
+
+        let white = solid_asset(&root.join("white.png"), 100, 100, [240, 240, 240, 255])?;
+        let name_card = kit_source("reel.retro-explainer", "templates/name-card.tsx")?
+            .replace(
+                "portraitFilter: 'brightness(0.98) contrast(1.12) sepia(0.12)',",
+                "portraitFilter: 'none',",
+            )
+            .replace(
+                "roomFilter: 'blur(5px) brightness(0.72) saturate(1.7) sepia(0.55) contrast(1.15) hue-rotate(-10deg)',",
+                "roomFilter: 'none',",
+            );
+        assert!(name_card.contains("portraitFilter: 'none',") && name_card.contains("roomFilter: 'none',"));
+        let nc_frame = render(
+            &name_card,
+            BTreeMap::from([("portrait".into(), white.clone()), ("room".into(), white)]),
+            &[1.5],
+        )?
+        .pop()
+        .context("name-card frame")?;
+        let shadow_diff = region_color_diff(&nc_frame, [240, 240, 240], w, 60..240, 334..348);
+        assert!(
+            shadow_diff > 20.0,
+            "name-card must keep the portrait drop-shadow when portraitFilter is 'none' (diff {shadow_diff:.1})"
+        );
+
         Ok(())
     })
 }

@@ -49,7 +49,7 @@ const scene = (t) => {
   return (
     <div style={{ ...A, inset: 0, overflow: 'hidden', background: C.cloth }}>
       <div style={{ ...A, inset: 0, transform: `translateY(${cam}px)` }}>
-        <div style={{ ...A, left: -100, top: -2300, width: 1280, height: 4400 }}>
+        <div style={{ ...A, left: -100, top: -200, width: 1280, height: 4400 }}>
           {cloth ? <img src={cloth.url} style={{ ...A, inset: 0, width: 1280, height: 4400, objectFit: 'cover', filter: 'saturate(1.1) brightness(1.1)' }} /> : null}
           <div style={{ ...A, inset: 0, backgroundImage: 'repeating-linear-gradient(0deg, rgba(60,0,0,0.16) 0px, rgba(60,0,0,0.16) 1px, transparent 1px, transparent 4px), repeating-linear-gradient(90deg, rgba(255,220,220,0.08) 0px, rgba(255,220,220,0.08) 1px, transparent 1px, transparent 4px)' }} />
           <div style={{ ...A, inset: 0, background: 'rgba(200,24,30,0.28)', mixBlendMode: 'multiply' }} />

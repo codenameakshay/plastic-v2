@@ -74,7 +74,7 @@ const scene = (t) => {
           : <div style={{ ...A, left: -200, top: -150, width: 1480, height: 2220, background: 'radial-gradient(ellipse at 55% 35%, #8a5a30, #3a2212 55%, #1a0e06)' }} />}
         <div style={{ ...A, left: -200, top: -150, width: 1480, height: 2220, background: 'radial-gradient(ellipse at 60% 40%, transparent 40%, rgba(20,8,0,0.55))' }} />
         {person
-          ? <img src={person.url} style={{ ...A, left: C.portrait.x, top: C.portrait.y, width: C.portrait.w, filter: `${C.portraitFilter} drop-shadow(0px 20px 30px rgba(10,4,0,0.5))` }} />
+          ? <img src={person.url} style={{ ...A, left: C.portrait.x, top: C.portrait.y, width: C.portrait.w, filter: C.portraitFilter && C.portraitFilter !== 'none' ? `${C.portraitFilter} drop-shadow(0px 20px 30px rgba(10,4,0,0.5))` : 'drop-shadow(0px 20px 30px rgba(10,4,0,0.5))' }} />
           : <div style={{ ...A, left: C.portrait.x + 230, top: C.portrait.y + 60, width: 540, height: 1500, borderRadius: '270px 270px 40px 40px', background: 'linear-gradient(#1b1512, #0b0807)' }} />}
         {desk ? <img src={desk.url} style={{ ...A, left: -120, top: 1380 + deskY, width: 760, height: 620, objectFit: 'cover', filter: 'blur(9px) brightness(0.8) sepia(0.3)' }} /> : null}
         {lab > 0 ? (
@@ -92,7 +92,7 @@ const scene = (t) => {
 return (
   <div style={{ ...A, left: 0, top: 0, width, height, overflow: 'hidden' }}>
     <div style={{ ...A, left: (width - 1080 * k) / 2, top: (height - 1920 * k) / 2, width: 1080, height: 1920, transformOrigin: '0 0', transform: `scale(${k})`, overflow: 'hidden' }}>
-      {C.exit && time > C.exit[0] - 0.05 ? <MotionBlur time={time} samples={16} render={scene} /> : scene(time)}
+      {C.exit && time > C.exit[0] - 0.05 && time < C.exit[1] + 0.05 ? <MotionBlur time={time} samples={16} render={scene} /> : scene(time)}
     </div>
   </div>
 );

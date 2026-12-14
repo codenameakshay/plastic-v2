@@ -43,8 +43,8 @@ const first = C.points[0];
 const poly = `${line} 1080,2200 -100,2200 -100,${first[1]}`;
 let len = 0;
 for (let i = 1; i < C.points.length; i++) len += Math.hypot(C.points[i][0] - C.points[i - 1][0], C.points[i][1] - C.points[i - 1][1]);
-const n1 = Math.max(0, Math.min(C.line1.length, Math.floor((time - C.type1[0]) / C.type1[1])));
-const n2 = Math.max(0, Math.min(C.line2.length, Math.floor((time - C.type2[0]) / C.type2[1])));
+const n1 = time >= C.type1[0] ? Math.min(C.line1.length, Math.floor((time - C.type1[0]) / C.type1[1]) + 1) : 0;
+const n2 = time >= C.type2[0] ? Math.min(C.line2.length, Math.floor((time - C.type2[0]) / C.type2[1]) + 1) : 0;
 const textW = Math.max(C.line1.length, C.line2.length) * C.size * 0.6;
 
 const chart = (t) => {

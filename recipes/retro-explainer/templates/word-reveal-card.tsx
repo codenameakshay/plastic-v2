@@ -38,7 +38,8 @@ const clip = assets && assets.clip;
 const lineH = C.size * 1.05;
 
 const scene = (t) => {
-  const camY = C.exit ? kf(t, [[C.exit[0], 0], [C.exit[0] + 0.17, 380, 1], [C.exit[0] + 0.32, 1380, 1], [C.exit[1], 1925, 2]]) : 0;
+  const ed = C.exit ? C.exit[1] - C.exit[0] : 0;
+  const camY = C.exit && ed > 0 ? kf(t, [[C.exit[0], 0], [C.exit[0] + ed * (0.17 / 0.7), 380, 1], [C.exit[0] + ed * (0.32 / 0.7), 1380, 1], [C.exit[1], 1925, 2]]) : 0;
   const cx = pose(t, 1);
   const cy = pose(t, 2);
   return (

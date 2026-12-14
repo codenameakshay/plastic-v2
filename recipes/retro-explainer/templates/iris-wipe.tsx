@@ -37,7 +37,7 @@ const ring = C.ring && !done && r > 1
   ? `radial-gradient(circle at ${cx}px ${cy}px, rgba(${C.ring.color},0) ${Math.max(0, r - 4)}px, rgba(${C.ring.color},1) ${r}px, rgba(${C.ring.color},0.85) ${r + C.ring.width}px, rgba(${C.ring.color},0) ${r + C.ring.bloom}px)`
   : null;
 const g = C.glow ? Math.max(0, Math.min(1, (time - C.start) / C.glow.at)) : 0;
-const halo = C.glow && !done
+const halo = C.glow && time >= C.start && !done
   ? `radial-gradient(circle at ${cx}px ${cy}px, rgba(255,255,255,1) ${r}px, rgba(255,255,255,0.97) ${r + 60}px, rgba(255,255,255,0) ${r + C.glow.from + (C.glow.to - C.glow.from) * g * g}px)`
   : null;
 
