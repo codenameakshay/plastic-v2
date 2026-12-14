@@ -98,7 +98,8 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
         let at = k as f64 / f64::from(FPS);
         let rgba = renderer.render(i as u64).with_context(|| format!("graphic fails at {at:.2}s"))?.to_vec();
         let path = frames_dir.join(format!("frame-{at:.3}.png"));
-        crate::write_png(&path, size.0, size.1, &rgba)?;
+        // Saved frames stay flattened over opaque black, as before; only the sheet shows a checkerboard.
+        crate::write_png(&path, size.0, size.1, &flatten(&rgba, size.0, |_, _| 0))?;
         report.push(json!({ "at": at, "painted": rgba != blank, "frame": path }));
         if let Some((tile, label)) = sheet_tile(sheet, &dir.0, i, at, size, &rgba)? {
             tiles.push(tile);
@@ -114,10 +115,14 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
 
 /// Straight-alpha RGBA composited over a 32 px light/mid grey checkerboard, opaque.
 fn over_checkerboard(rgba: &[u8], width: u32) -> Vec<u8> {
+    flatten(rgba, width, |x, y| if (x / 32 + y / 32) % 2 == 0 { 204 } else { 153 })
+}
+
+/// Straight-alpha RGBA composited over an opaque grey level picked per pixel by `back(x, y)`.
+fn flatten(rgba: &[u8], width: u32, back: impl Fn(usize, usize) -> u32) -> Vec<u8> {
     let width = width.max(1) as usize;
     rgba.as_chunks::<4>().0.iter().enumerate().flat_map(|(i, p)| {
-        let (x, y) = (i % width, i / width);
-        let back = if (x / 32 + y / 32) % 2 == 0 { 204u32 } else { 153 };
+        let back = back(i % width, i / width);
         let a = u32::from(p[3]);
         let mix = |c: u8| ((u32::from(c) * a + back * (255 - a) + 127) / 255) as u8;
         [mix(p[0]), mix(p[1]), mix(p[2]), 255]
