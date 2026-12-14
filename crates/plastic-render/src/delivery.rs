@@ -178,10 +178,27 @@ fn source_paths(current_dir: &Path, current_project: &Project, registry: &Path, 
     add_project_sources(current_dir, current_project, &mut paths);
     for dir in projects {
         let bytes = fs::read(dir.join("project.json")).with_context(|| format!("read project media list from {}", dir.display()))?;
-        let project = Project::from_bytes(&bytes).with_context(|| format!("parse project media list from {}", dir.display()))?;
-        add_project_sources(&dir, &project, &mut paths);
+        match Project::from_bytes(&bytes) {
+            Ok(project) => add_project_sources(&dir, &project, &mut paths),
+            // Another project saved by a newer build must not block this export.
+            // Its media paths still need protecting, so read them from the raw JSON.
+            Err(error) => {
+                let raw = raw_media_paths(&dir, &bytes)
+                    .with_context(|| format!("parse project media list from {}: {error:#}", dir.display()))?;
+                paths.extend(raw);
+            }
+        }
     }
     Ok(paths.into_iter().collect())
+}
+
+/// Media paths of a project.json this build cannot load, read without its schema.
+fn raw_media_paths(dir: &Path, bytes: &[u8]) -> Result<Vec<PathBuf>> {
+    let value: serde_json::Value = serde_json::from_slice(bytes)?;
+    let media = value["project"]["media"].as_object().context("project.json has no media map")?;
+    Ok(media.values().filter_map(|m| m["path"].as_str()).filter(|p| !p.is_empty())
+        .map(|p| { let p = Path::new(p); if p.is_absolute() { p.to_owned() } else { dir.join(p) } })
+        .collect())
 }
 
 fn add_project_sources(dir: &Path, project: &Project, paths: &mut BTreeSet<PathBuf>) {
@@ -337,6 +354,26 @@ mod tests {
         saved.media.insert("new-source".into(), media("new.wav"));
         save_project(&root.join("project"), &saved)?;
         assert!(sources.refresh_paths(&current)?.contains(&root.join("project/new.wav")));
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_library_project_from_a_newer_build_keeps_its_media_protected_without_failing() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("plastic-delivery-newer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let library = root.join("library");
+        fs::create_dir_all(library.join("current.plastic"))?;
+        fs::create_dir_all(library.join("newer.plastic"))?;
+        let current = project();
+        fs::write(library.join("current.plastic/project.json"), serde_json::to_vec(&plastic_core::model::ProjectFile::new(current.clone()))?)?;
+        let mut newer = serde_json::to_value(plastic_core::model::ProjectFile::new(project()))?;
+        newer["project"]["media"]["clip"] = serde_json::json!({ "name": "clip", "path": "media/clip.mov", "type": "video", "width": 16, "height": 16, "duration": 1, "has_audio": false, "future_field": true });
+        newer["project"]["media"]["gfx"] = serde_json::json!({ "name": "g", "path": "", "type": "code", "source": "", "width": 16, "height": 16, "assets": { "a": { "media": "clip", "matte": "m" } } });
+        fs::write(library.join("newer.plastic/project.json"), serde_json::to_vec(&newer)?)?;
+        assert!(Project::from_bytes(&fs::read(library.join("newer.plastic/project.json"))?).is_err(), "fixture must be unreadable by this build");
+        let sources = DeliverySources::discover_with_roots(&library.join("current.plastic"), &current, root.join("registry"), library.clone())?;
+        assert!(sources.paths().contains(&library.join("newer.plastic/media/clip.mov")), "{:?}", sources.paths());
         fs::remove_dir_all(root)?;
         Ok(())
     }
