@@ -145,6 +145,8 @@ impl Request {
                     "--allowedTools",
                     "Bash(plastic *)",
                     "mcp__plastic",
+                    // The plastic skill links its technique and design guides by relative path.
+                    "Read(~/.claude/skills/plastic/**)",
                     "--strict-mcp-config",
                     "--mcp-config",
                 ])
@@ -1388,7 +1390,7 @@ mod tests {
             let args: Vec<_> = stdout.split_terminator('\0').collect();
             let prompt = match provider {
                 Provider::Claude => {
-                    assert!(args.windows(4).any(|p| p == ["--allowedTools", "Bash(plastic *)", "mcp__plastic", "--strict-mcp-config"]));
+                    assert!(args.windows(5).any(|p| p == ["--allowedTools", "Bash(plastic *)", "mcp__plastic", "Read(~/.claude/skills/plastic/**)", "--strict-mcp-config"]));
                     args.windows(2).find(|p| p[0] == "--append-system-prompt").unwrap()[1]
                 }
                 Provider::Codex => args.iter().find_map(|arg| arg.strip_prefix("developer_instructions=")).unwrap(),
