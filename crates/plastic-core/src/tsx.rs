@@ -3301,6 +3301,11 @@ pub fn apply_with_grade_match(
             });
         }
     }
+    diagnostics.extend(crate::plan::z_inversions(&result).iter().map(|z| Diagnostic {
+        severity: "warning",
+        line: lines.get(&z.under.1.id).copied().unwrap_or(1),
+        message: z.message(),
+    }));
     if diagnostics.iter().any(|d| d.severity == "error") {
         return Err(SourceError { diagnostics }.into());
     }
@@ -4252,6 +4257,18 @@ mod tests {
             2
         );
         assert_eq!(p, original);
+    }
+    #[test]
+    fn zindex_that_hides_a_higher_track_overlay_warns_on_its_line() {
+        let source = r#"<timeline>
+          <track><text id="halftone" start={0} end={6} textContent="H"/></track>
+          <track><text id="g1" start={0} end={3} zIndex={1} textContent="1"/><text id="g2" start={3} end={6} zIndex={2} textContent="2"/></track>
+        </timeline>"#;
+        let a = apply(None, &empty(), source, Path::new("."), true).unwrap();
+        let z: Vec<_> = a.diagnostics.iter().filter(|d| d.message.starts_with("z-order")).collect();
+        assert_eq!(z.len(), 2, "{:?}", a.diagnostics);
+        assert!(z.iter().all(|d| d.severity == "warning" && d.line == 2));
+        assert!(z[0].message.contains("g1") && z[0].message.contains("halftone") && z[0].message.contains("0.000–3.000s"), "{}", z[0].message);
     }
     #[test]
     fn tsx_escapes_comments_entities_and_literal_forms() {

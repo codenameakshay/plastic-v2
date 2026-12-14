@@ -84,6 +84,11 @@ pub fn lint_in(p: &Project, dir: &Path, range: Option<&Range<Time>>, no_retakes:
     text_findings(p, range, &mut out);
     music_coverage(p, range, &mut out);
     occluded_broll(p, dir, range, &mut out);
+    for z in plastic_core::plan::z_inversions(p).iter().filter(|z| intersect(z.span.clone(), range).is_some()) {
+        let ((_, under), (_, over)) = (z.under, z.over);
+        out.push(finding("warning", Some(&under.id), z.message(), format!(
+            "give {} a zIndex above {} to draw it on top, or remove {}'s zIndex", under.id, over.z_index, over.id)));
+    }
     black_gaps_in(p, range, &mut out);
     out.extend(crate::joins::track_gaps::findings(p, range, export_fps));
     out.extend(crate::joins::fragment_findings(p, dir, range, no_retakes));
@@ -1802,6 +1807,25 @@ mod tests {
         assert_eq!(gaps.iter().map(|f| f.message.as_str()).collect::<Vec<_>>(),
             ["black from 1280.017s to 1280.500s while the project continues"]);
         assert!(elapsed < std::time::Duration::from_secs(1), "layout gap scan took {elapsed:?}");
+    }
+
+    #[test]
+    fn lint_warns_when_zindex_hides_a_higher_track_overlay() {
+        let dir = test_dir("z-order");
+        let _scratch = crate::TempDir(dir.clone());
+        let g = |id: &str, s, e, z| Item { z_index: z, ..item(id, s, e, text(id)) };
+        let p = project(&dir, vec![
+            track("fx", TrackKind::Video, vec![item("halftone", 0, 5000, text("dots"))]),
+            track("gfx", TrackKind::Video, vec![g("g1", 0, 2000, 1.0), g("g2", 2000, 5000, 2.0)]),
+            track("v1", TrackKind::Video, vec![item("a", 0, 5000, video("cam", 0))]),
+        ]);
+        let z: Vec<_> = lint(&p, &dir).into_iter().filter(|f| f.message.starts_with("z-order")).collect();
+        assert_eq!(z.len(), 2, "one warning per pair: {z:?}");
+        assert!(z.iter().all(|f| f.severity == "warning" && f.item.as_deref() == Some("halftone")));
+        assert!(z[1].message.contains("g2") && z[1].message.contains("2.000–5.000s"), "{}", z[1].message);
+        assert_eq!(z[1].fix, "give halftone a zIndex above 2 to draw it on top, or remove g2's zIndex");
+        let range = Time::from_millis(3000)..Time::from_millis(4000);
+        assert_eq!(lint_in(&p, &dir, Some(&range), true, None).iter().filter(|f| f.message.starts_with("z-order")).count(), 1);
     }
 
     #[test]

@@ -93,6 +93,48 @@ pub(crate) fn layer_order((ta, a): (usize, &Item), (tb, b): (usize, &Item)) -> s
     })
 }
 
+/// `under` sits on a higher track than `over` yet draws beneath it, because `over` has the
+/// larger zIndex, during `span`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZInversion<'a> {
+    pub under: (&'a Track, &'a Item),
+    pub over: (&'a Track, &'a Item),
+    pub span: Range<Time>,
+}
+
+impl ZInversion<'_> {
+    pub fn message(&self) -> String {
+        let ((ut, u), (ot, o)) = (self.under, self.over);
+        format!(
+            "z-order: {} (track {}, zIndex {}) draws over {} (track {}, the higher track, zIndex {}) at {:.3}–{:.3}s; zIndex beats track order",
+            o.id, ot.id, o.z_index, u.id, ut.id, u.z_index, self.span.start.secs(), self.span.end.secs(),
+        )
+    }
+}
+
+/// Every pair of overlapping visual items whose zIndex reverses their track order, once per pair.
+pub fn z_inversions(p: &Project) -> Vec<ZInversion<'_>> {
+    let mut items: Vec<_> = p.tracks.iter().enumerate().filter(|(_, t)| visual_track(t))
+        .flat_map(|(ti, t)| t.items.iter().filter(|i| !i.hidden && i.bound_matte().is_none()).map(move |i| (ti, t, i)))
+        .collect();
+    items.sort_by_key(|(_, _, i)| i.start);
+    let mut out = Vec::new();
+    for (n, &(ta, tra, a)) in items.iter().enumerate() {
+        for &(tb, trb, b) in items[n + 1..].iter().take_while(|(_, _, b)| b.start < a.end) {
+            let (span, a, b) = (b.start..a.end.min(b.end), (ta, tra, a), (tb, trb, b));
+            // `top` is on the higher track (smaller index). Covering footage with zIndex-lifted
+            // b-roll is the usual cutaway, so only overlays (graphics, text, shaders...) count.
+            let (top, low) = if a.0 < b.0 { (a, b) } else { (b, a) };
+            if top.0 != low.0 && span.start < span.end && low.2.z_index > top.2.z_index
+                && !matches!(top.2.content, Content::Video { .. })
+            {
+                out.push(ZInversion { under: (top.1, top.2), over: (low.1, low.2), span });
+            }
+        }
+    }
+    out
+}
+
 fn shows_layer(track: &Track, item: &Item, t: Time) -> bool {
     shows(track, item, t) || (!item.hidden && t < item.start
         && crate::motion::incoming_preroll(item).is_some_and(|d| item.start - d <= t)
@@ -536,6 +578,29 @@ mod tests {
 
     fn masked_layer(p: &Project, at: i64) -> Option<(&str, Source<'_>)> {
         plan_at(p, Time::from_millis(at)).into_iter().find(|l| l.matte.is_some()).map(|l| (l.item.id.as_str(), l.source))
+    }
+
+    #[test]
+    fn zindex_inversions_are_reported_once_per_pair_and_skip_lifted_broll() {
+        let t = Time::from_millis;
+        let overlay = item("overlay", 0, 6000, caption("halftone"));
+        let camera = item("camera", 0, 6000, video("v"));
+        let g = |id: &str, s, e, z| Item { z_index: z, ..item(id, s, e, caption(id)) };
+        let mut p = project(vec![
+            track(TrackKind::Caption, false, vec![overlay]),
+            track(TrackKind::Video, false, vec![camera]),
+            track(TrackKind::Caption, false, vec![g("g1", 1000, 3000, 1.), g("g2", 2000, 8000, 2.), g("g0", 0, 6000, 0.)]),
+        ]);
+        for (track, id) in p.tracks.iter_mut().zip(["top", "cam", "gfx"]) {
+            track.id = id.into();
+        }
+        // The compositor agrees: g2 draws above the overlay on the top track.
+        let ids: Vec<_> = plan_at(&p, t(2500)).iter().map(|l| l.item.id.as_str()).collect();
+        assert_eq!(ids.last(), Some(&"g2"));
+        let got: Vec<_> = z_inversions(&p).iter().map(|z| (z.under.1.id.as_str(), z.over.1.id.as_str(), z.span.clone())).collect();
+        // The camera (lifted b-roll covering footage) and same-zIndex g0 do not count.
+        assert_eq!(got, [("overlay", "g1", t(1000)..t(3000)), ("overlay", "g2", t(2000)..t(6000))]);
+        assert!(z_inversions(&p)[0].message().contains("g1 (track gfx, zIndex 1) draws over overlay (track top"));
     }
 
     #[test]
