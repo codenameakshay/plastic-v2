@@ -118,6 +118,21 @@ fn kit(id: &str) -> &'static [(&'static str, &'static str)] {
                 include_str!("../../../recipes/match-cut/shaders/shaders.json"),
             ),
         ],
+        "reel.lyric-collage" => &[
+            ("STYLE.md", include_str!("../../../recipes/lyric-collage/STYLE.md")),
+            ("structure.json", include_str!("../../../recipes/lyric-collage/structure.json")),
+            ("templates/background.tsx", include_str!("../../../recipes/lyric-collage/templates/background.tsx")),
+            ("templates/lyrics.tsx", include_str!("../../../recipes/lyric-collage/templates/lyrics.tsx")),
+            ("templates/collage.tsx", include_str!("../../../recipes/lyric-collage/templates/collage.tsx")),
+            ("templates/paper-note.tsx", include_str!("../../../recipes/lyric-collage/templates/paper-note.tsx")),
+            ("templates/envelope-letter.tsx", include_str!("../../../recipes/lyric-collage/templates/envelope-letter.tsx")),
+        ],
+        "reel.founder-story" => &[
+            ("STYLE.md", include_str!("../../../recipes/founder-story/STYLE.md")),
+            ("structure.json", include_str!("../../../recipes/founder-story/structure.json")),
+            ("templates/captions.tsx", include_str!("../../../recipes/founder-story/templates/captions.tsx")),
+            ("templates/card.tsx", include_str!("../../../recipes/founder-story/templates/card.tsx")),
+        ],
         _ => &[],
     }
 }
@@ -490,14 +505,14 @@ mod tests {
 
     #[test]
     fn every_local_recipe_composes_a_prompt_and_installs_its_kit() {
-        assert_eq!(catalog().len(), 19);
+        assert_eq!(catalog().len(), 21);
         let listing = run(RecipesCmd::List).unwrap();
-        assert_eq!(listing["recipes"].as_array().unwrap().len(), 19);
+        assert_eq!(listing["recipes"].as_array().unwrap().len(), 21);
         let ids = catalog()
             .iter()
             .map(|r| &r.id)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(ids.len(), 19);
+        assert_eq!(ids.len(), 21);
         for recipe in catalog() {
             let root = crate::TempDir::new().unwrap();
             let path = project(&root.0);
@@ -538,6 +553,40 @@ mod tests {
                 assert_eq!(result["inputs"][key], format!("test={key}"));
             }
             assert_eq!(run_recipe(&recipe.id, &path, &args).unwrap(), result);
+        }
+    }
+
+    #[test]
+    fn reel_recipes_install_every_kit_file() {
+        for (id, inputs, files) in [
+            (
+                "reel.lyric-collage",
+                &["song=a.mp3", "lyrics=0.3 hello"][..],
+                &["STYLE.md", "structure.json", "templates/background.tsx", "templates/lyrics.tsx",
+                    "templates/collage.tsx", "templates/paper-note.tsx", "templates/envelope-letter.tsx"][..],
+            ),
+            (
+                "reel.founder-story",
+                &["script=hi", "product=clay"][..],
+                &["STYLE.md", "structure.json", "templates/captions.tsx", "templates/card.tsx"][..],
+            ),
+        ] {
+            let root = crate::TempDir::new().unwrap();
+            let path = project(&root.0);
+            let inputs = inputs.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+            run_recipe(id, &path, &inputs).unwrap();
+            assert_eq!(kit(id).iter().map(|(n, _)| *n).collect::<Vec<_>>(), files);
+            for file in files {
+                let text = fs::read_to_string(path.join("recipe").join(file)).unwrap();
+                assert!(!text.trim().is_empty(), "{id} {file}");
+                if file.ends_with(".tsx") {
+                    assert!(text.contains("export default function Graphic"), "{id} {file}");
+                }
+                if file.ends_with(".json") {
+                    serde_json::from_str::<Value>(&text).unwrap();
+                }
+                assert!(read(&path, &format!("recipe/{file}")).is_ok(), "{id} {file}");
+            }
         }
     }
 

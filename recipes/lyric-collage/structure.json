@@ -1,0 +1,45 @@
+{
+  "name": "Lyric collage reel",
+  "aspect": "1:1",
+  "frame": [1080, 1080],
+  "fps": 30,
+  "sourceDuration": 14.567,
+  "note": "Times are from the 14.567 s source. fraction = seconds / 14.567. Scale each beat to the new song's length and snap to its word onsets.",
+  "palette": {
+    "bg": ["#b33337", "#9f2d2e"],
+    "type": "#EFEAE5",
+    "handwriting": "#2b2723",
+    "paper": "#c9b99b",
+    "letter": "#f5ecde"
+  },
+  "beats": [
+    { "id": "title", "from": 0, "to": 2.93, "fromFraction": 0, "toFraction": 0.2, "template": ["lyrics.tsx", "collage.tsx"],
+      "events": [
+        { "at": 0.3, "what": "hero word letters rise, 0.1 s per letter" },
+        { "at": 1.28, "what": "small tilted word (-12 deg)" },
+        { "at": 2.05, "what": "last word, 0.07 s per letter" },
+        { "at": 1.5, "to": 2.4, "what": "push-in to 1.85x with a fast pan" }
+      ] },
+    { "id": "paper", "from": 2.9, "to": 7.25, "fromFraction": 0.2, "toFraction": 0.5, "template": ["paper-note.tsx"],
+      "events": [
+        { "at": 2.93, "what": "two envelopes fly in; torn paper wipes in from x = 0, covers the title by 3.33" },
+        { "at": 3.67, "to": 6.63, "what": "two handwritten lines, one window per word" },
+        { "at": 6.95, "to": 7.25, "what": "whip to the right with directional blur" }
+      ] },
+    { "id": "letter", "from": 6.5, "to": 10.48, "fromFraction": 0.45, "toFraction": 0.72, "template": ["envelope-letter.tsx"],
+      "events": [
+        { "at": 7.0, "to": 7.6, "what": "open envelope slides in from the right (whip)" },
+        { "at": 7.47, "to": 9.5, "what": "handwritten line with the pen nib" },
+        { "at": 8.1, "to": 9.25, "what": "smooth push-in, no stall" },
+        { "at": 10.15, "to": 10.48, "what": "zoom straight through the letter until cream fills the frame, then hard cut" }
+      ] },
+    { "id": "ending", "from": 10.48, "to": 14.567, "fromFraction": 0.72, "toFraction": 1, "template": ["lyrics.tsx", "collage.tsx"],
+      "events": [
+        { "at": 10.5, "to": 11.45, "what": "zoomed-out sofa scene pushes in to 1x" },
+        { "at": 11.87, "to": 12.2, "what": "person drops from the top with vertical motion blur" },
+        { "at": 12.9, "to": 14.17, "what": "clockwise rotation to 27 deg, ease-in-out" },
+        { "at": 14.13, "to": 14.45, "what": "words streak outward with blur" }
+      ] }
+  ],
+  "export": { "size": "1080x1080", "fps": 30, "bitrate": "8M", "codec": "h264" }
+}

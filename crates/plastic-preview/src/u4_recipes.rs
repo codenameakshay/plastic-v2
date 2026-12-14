@@ -123,6 +123,8 @@ fn recipe_thumbnail(id: &str) -> gpui::Div {
         "grade.softer-faded" => [0x4c535b, 0x82898c, 0xad9a93, 0xe2cec1],
         "grade.teal-and-orange" => [0x12323c, 0x327d82, 0xe28a5e, 0xffc995],
         "grade.warmer" => [0x3b2730, 0x885244, 0xc88b67, 0xeac5a3],
+        "reel.lyric-collage" => [0x7a1f22, 0xa32e2f, 0xefeae5, 0xd8c7a6],
+        "reel.founder-story" => [0x1d1d1d, 0x646800, 0xf9fc8e, 0xfcfc54],
         "scene.interior" => [0x322324, 0x62504b, 0xbd8656, 0xeac896],
         "scene.night-city" => [0x151737, 0x343557, 0x56648e, 0xd19976],
         "scene.outdoor-golden-hour" => [0x1d342b, 0x5d6840, 0xc5904e, 0xf9cb83],
@@ -197,6 +199,11 @@ fn details(recipe: &Value) -> Details<'_> {
             "MATCH-CUT.md", "structure.json", "templates/caption.jsx",
             "shaders/film.glsl", "shaders/shaders.json",
         ],
+        "reel.lyric-collage" => &[
+            "STYLE.md", "structure.json", "templates/background.tsx", "templates/lyrics.tsx",
+            "templates/collage.tsx", "templates/paper-note.tsx", "templates/envelope-letter.tsx",
+        ],
+        "reel.founder-story" => &["STYLE.md", "structure.json", "templates/captions.tsx", "templates/card.tsx"],
         id if id.starts_with("scene.") => &["scene.tsx"],
         _ => &[],
     };
@@ -839,7 +846,9 @@ fn u4_recipe_browser_filters_the_bundled_catalog() {
     assert_eq!(ids("  GOLDen hour  ", Kind::All), ["grade.golden-hour", "scene.outdoor-golden-hour"]);
     assert_eq!(ids("golden hour", Kind::Scene), ["scene.outdoor-golden-hour"]);
     assert_eq!(ids("day-for-night", Kind::Grade), ["grade.day-for-night"]);
-    assert_eq!(ids("", Kind::Edit), ["match-cut-sfx-edit"]);
+    assert_eq!(ids("", Kind::Edit), ["match-cut-sfx-edit", "reel.lyric-collage", "reel.founder-story"]);
+    assert_eq!(ids("reel", Kind::All), ["reel.lyric-collage", "reel.founder-story"]);
+    assert_eq!(ids("founder", Kind::Scene), Vec::<&str>::new());
     assert!(ids("unavailable recipe", Kind::All).is_empty());
 }
 
@@ -849,7 +858,7 @@ fn recipe_format_filters_distinguish_fixed_output_from_source_dependent_recipes(
     let fixed = matching("", Kind::All).filter(|recipe| FormatFilter::Fixed.accepts(recipe))
         .map(|recipe| field(recipe, "id")).collect::<Vec<_>>();
     assert_eq!(fixed, ["match-cut-sfx-edit"]);
-    assert_eq!(matching("", Kind::All).filter(|recipe| FormatFilter::Flexible.accepts(recipe)).count(), 18);
+    assert_eq!(matching("", Kind::All).filter(|recipe| FormatFilter::Flexible.accepts(recipe)).count(), 20);
     assert_eq!(FormatFilter::Fixed.label(FormatAxis::Length), "18.4 seconds");
     assert_eq!(FormatFilter::Fixed.label(FormatAxis::Aspect), "4:3");
 }
@@ -863,6 +872,18 @@ fn u4_recipe_details_show_inputs_and_included_files() {
     assert_eq!(details.files, ["MATCH-CUT.md", "structure.json", "templates/caption.jsx",
         "shaders/film.glsl", "shaders/shaders.json"]);
     assert!(details.instructions.contains("at least four supplied action clips"));
+}
+
+#[cfg(test)]
+#[test]
+fn u4_reel_recipes_list_their_kit_and_inputs() {
+    let entry = matching("reel.lyric-collage", Kind::Edit).next().unwrap();
+    let lyric = details(entry);
+    assert_eq!(lyric.inputs, ["song", "lyrics"]);
+    assert_eq!(lyric.files.len(), 7);
+    let entry = matching("reel.founder-story", Kind::Edit).next().unwrap();
+    assert_eq!(details(entry).inputs, ["script", "product"]);
+    assert_eq!(details(entry).files, ["STYLE.md", "structure.json", "templates/captions.tsx", "templates/card.tsx"]);
 }
 
 #[cfg(test)]
