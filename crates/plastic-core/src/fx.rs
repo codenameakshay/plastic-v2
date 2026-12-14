@@ -621,7 +621,7 @@ pub fn keyed(look: &Look, property: KeyProp, local: Time) -> f32 {
         KeyProp::Sharpen => fx.sharpen.map_or(0.0, |s| s.amount),
         KeyProp::GlowIntensity => fx.glow.as_ref().map_or(0.0, |g| g.intensity),
         KeyProp::ShadowOpacity => fx.drop_shadow.as_ref().map_or(0.0, |s| s.opacity),
-        _ => 0.0,
+        p => p.corner().and_then(|(i, j)| fx.corner_pin.map(|c| c.corners[i][j])).unwrap_or(0.0),
     } as f32;
     look.keyframes.iter().find(|t| t.property == property)
         .and_then(|t| crate::motion::keyframe_value(t, local)).unwrap_or(authored)
@@ -635,7 +635,7 @@ fn is_zero(v: &f64) -> bool { *v == 0.0 }
 
 fn is_pro_prop(property: KeyProp) -> bool {
     matches!(property, KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather | KeyProp::DirectionalBlur
-        | KeyProp::Sharpen | KeyProp::GlowIntensity | KeyProp::ShadowOpacity)
+        | KeyProp::Sharpen | KeyProp::GlowIntensity | KeyProp::ShadowOpacity) || property.corner().is_some()
 }
 
 fn look_of(content: &Content) -> Option<&Look> {

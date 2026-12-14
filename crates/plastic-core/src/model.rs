@@ -519,6 +519,37 @@ pub enum KeyProp {
     Sharpen,
     GlowIntensity,
     ShadowOpacity,
+    /// A `cornerPin` corner coordinate: top-left, top-right, bottom-right, bottom-left; x then y.
+    CornerTlX,
+    CornerTlY,
+    CornerTrX,
+    CornerTrY,
+    CornerBrX,
+    CornerBrY,
+    CornerBlX,
+    CornerBlY,
+}
+
+impl KeyProp {
+    /// The `cornerPin` corner index and axis a corner property drives.
+    pub fn corner(self) -> Option<(usize, usize)> {
+        Some(match self {
+            KeyProp::CornerTlX => (0, 0),
+            KeyProp::CornerTlY => (0, 1),
+            KeyProp::CornerTrX => (1, 0),
+            KeyProp::CornerTrY => (1, 1),
+            KeyProp::CornerBrX => (2, 0),
+            KeyProp::CornerBrY => (2, 1),
+            KeyProp::CornerBlX => (3, 0),
+            KeyProp::CornerBlY => (3, 1),
+            _ => return None,
+        })
+    }
+
+    pub const CORNERS: [KeyProp; 8] = [
+        KeyProp::CornerTlX, KeyProp::CornerTlY, KeyProp::CornerTrX, KeyProp::CornerTrY,
+        KeyProp::CornerBrX, KeyProp::CornerBrY, KeyProp::CornerBlX, KeyProp::CornerBlY,
+    ];
 }
 
 /// `time` is seconds from the item start.

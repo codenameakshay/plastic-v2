@@ -250,6 +250,23 @@ fn corner_pin_maps_the_centre_to_the_crossing_of_the_diagonals() {
 }
 
 #[test]
+fn corner_pin_corners_can_be_keyframed() {
+    let dir = Dir::new("pin-keys");
+    // A white picture pinned to a rectangle whose bottom-right corner slides from x = +30 to x = +10 (canvas px).
+    let s = 1080.0 / 64.0;
+    let corners = [[-30.0 * s, -30.0 * s], [30.0 * s, -30.0 * s], [30.0 * s, 30.0 * s], [-30.0 * s, 30.0 * s]];
+    let mut look = fx(json!({"cornerPin": {"corners": corners}}));
+    look.keyframes.push(keyframes(KeyProp::CornerBrX, &[(Time::ZERO, (30.0 * s) as f32), (Time::of_frame(2, 30), (10.0 * s) as f32)]));
+    let white = || img(64, 64, look.clone(), |_, _| [255; 3]);
+    let first = render(&dir.0, (64, 64), &[white()], 0);
+    let last = render(&dir.0, (64, 64), &[white()], 2);
+    // Frame 0 still fills the lower right; by frame 2 the corner has moved in and that area is empty.
+    assert_eq!(px(&first, 64, 58, 58), [255; 3], "{:?}", px(&first, 64, 58, 58));
+    assert_eq!(px(&last, 64, 58, 58), [0; 3], "{:?}", px(&last, 64, 58, 58));
+    assert_eq!(px(&last, 64, 12, 12), [255; 3]);
+}
+
+#[test]
 fn shadow_stroke_and_glow_draw_outside_the_layer_alpha() {
     let dir = Dir::new("style");
     // A white 20 px square centred at (32, 540): x 22..42, y 530..550.

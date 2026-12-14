@@ -696,6 +696,14 @@ const KEY_PROPS: &[(&str, &str)] = &[
     ("directionalBlur", "directional_blur"),
     ("glowIntensity", "glow_intensity"),
     ("shadowOpacity", "shadow_opacity"),
+    ("cornerTlX", "corner_tl_x"),
+    ("cornerTlY", "corner_tl_y"),
+    ("cornerTrX", "corner_tr_x"),
+    ("cornerTrY", "corner_tr_y"),
+    ("cornerBrX", "corner_br_x"),
+    ("cornerBrY", "corner_br_y"),
+    ("cornerBlX", "corner_bl_x"),
+    ("cornerBlY", "corner_bl_y"),
 ];
 const TRANSITIONS: [&str; 2] = ["transitionIn", "transitionOut"];
 const TRANSITION_FIELDS: [&str; 5] = ["presetId", "preset", "duration", "direction", "easing"];
@@ -3458,7 +3466,7 @@ mod tests {
             ease_in_out: true,
         }];
         look.keyframes.extend([KeyProp::MaskX, KeyProp::MaskY, KeyProp::MaskFeather, KeyProp::DirectionalBlur,
-            KeyProp::Sharpen, KeyProp::GlowIntensity, KeyProp::ShadowOpacity].map(|property| KeyframeTrack {
+            KeyProp::Sharpen, KeyProp::GlowIntensity, KeyProp::ShadowOpacity].into_iter().chain(KeyProp::CORNERS).map(|property| KeyframeTrack {
             property,
             keyframes: vec![Keyframe { time: Time::from_millis(250), value: 0.5 }],
             ease_in_out: false,
@@ -3682,10 +3690,10 @@ mod tests {
             "lensCorrection={{", "directionalBlur={{", "cornerPin={{", "dropShadow={{", "stroke={{", "glow={{", "motionBlur={{",
             "deflicker={{", "faceBlur={{", "pin={{", "\"rollingShutter\":0.8", "\"model\":\"perspective\"", "speedRamp={[",
             "speedInterpolation=\"flow\"", "\"presetId\":\"morph-cut\"", "pan={-0.3}", "eq={[", "deEsser={{", "duck={{",
-            "volumeKeyframes={[", "\"property\":\"maskFeather\"", "\"at\":3.2", "{\"time\":1.2,\"value\":0.25}"] {
+            "volumeKeyframes={[", "\"property\":\"maskFeather\"", "\"property\":\"cornerTlX\"", "\"property\":\"cornerBlY\"", "\"at\":3.2", "{\"time\":1.2,\"value\":0.25}"] {
             assert!(source.contains(attr), "{attr} missing from\n{source}");
         }
-        for stored in ["\"fx\"", "\"ramp\"", "\"interpolation\"", "mask_feather"] {
+        for stored in ["\"fx\"", "\"ramp\"", "\"interpolation\"", "mask_feather", "corner_tl_x"] {
             assert!(!source.contains(stored), "{stored} leaked into\n{source}");
         }
         assert_eq!(apply(Some(&p), &p, &source, Path::new("."), true).unwrap().project, p);

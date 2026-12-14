@@ -648,7 +648,9 @@ impl Preview {
             KeyProp::GaussianBlur => anim.blur,
             KeyProp::BorderRadius => anim.radius,
             KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather | KeyProp::DirectionalBlur | KeyProp::Sharpen
-            | KeyProp::GlowIntensity | KeyProp::ShadowOpacity => plastic_core::fx::keyed(look, property, (self.playhead() - item.start).max(Time::ZERO)),
+            | KeyProp::GlowIntensity | KeyProp::ShadowOpacity
+            | KeyProp::CornerTlX | KeyProp::CornerTlY | KeyProp::CornerTrX | KeyProp::CornerTrY
+            | KeyProp::CornerBrX | KeyProp::CornerBrY | KeyProp::CornerBlX | KeyProp::CornerBlY => plastic_core::fx::keyed(look, property, (self.playhead() - item.start).max(Time::ZERO)),
         };
         let time = (self.playhead() - item.start).clamp(Time::ZERO, item.end - item.start);
         let mut tracks = look.keyframes.clone();
