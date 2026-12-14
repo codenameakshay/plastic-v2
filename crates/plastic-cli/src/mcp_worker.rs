@@ -278,6 +278,9 @@ fn run_worker(
             let out = crate::mcp_tools::Input(&params["arguments"]).path("out")?;
             if let Some(out) = &out {
                 crate::media_inspect::check_matte_output(out, None, matte_project(&params["arguments"]).as_deref())?;
+                if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+                }
             }
             (None, out.map(OutputStage::new).transpose()?, None, None, None, None, None)
         }

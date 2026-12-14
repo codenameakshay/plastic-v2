@@ -85,14 +85,16 @@ impl Picture {
         if self.probe.duration <= 0.0 {
             return Ok(0.0);
         }
-        let fps = self
-            .probe
-            .video
-            .as_ref()
-            .context("media has no picture")?
-            .avg_fps;
-        if at + 1.0 / fps < self.probe.duration {
-            return Ok(at);
+        if !matches!(self.probe.kind, ProbeKind::Image) {
+            let fps = self
+                .probe
+                .video
+                .as_ref()
+                .context("media has no picture")?
+                .avg_fps;
+            if at + 1.0 / fps < self.probe.duration {
+                return Ok(at);
+            }
         }
         let index = probe::pts_index(file)?;
         ensure!(!index.is_empty(), "media has no frames");
@@ -353,7 +355,10 @@ pub fn levels(file: &Path, at: Option<f64>) -> Result<Value> {
 /// `x,y,w,h` from `--box`.
 pub fn parse_box(parts: &[u32], (fw, fh): (u32, u32)) -> Result<[u32; 4]> {
     let [x, y, w, h] = *parts else { bail!("--box needs x,y,width,height") };
-    ensure!(w > 0 && h > 0 && x.saturating_add(w) <= fw && y.saturating_add(h) <= fh, "--box {x},{y},{w},{h} is outside the {fw}x{fh} frame");
+    ensure!(
+        w > 0 && h > 0 && x.checked_add(w).is_some_and(|r| r <= fw) && y.checked_add(h).is_some_and(|b| b <= fh),
+        "--box {x},{y},{w},{h} is outside the {fw}x{fh} frame"
+    );
     Ok([x, y, w, h])
 }
 
@@ -367,13 +372,23 @@ pub fn parse_points(text: &str) -> Result<Vec<(u32, u32)>> {
 
 /// Bright-pixel bounds, mean colour and point colours of an RGBA frame. Alpha is composited on black.
 pub fn measure_pixels(rgba: &[u8], (fw, fh): (u32, u32), area: Option<[u32; 4]>, threshold: u8, points: &[(u32, u32)]) -> Result<Value> {
+    ensure!(fw > 0 && fh > 0, "frame dimensions must be positive");
+    let expected = (fw as usize)
+        .checked_mul(fh as usize)
+        .and_then(|n| n.checked_mul(4))
+        .unwrap_or(usize::MAX);
+    ensure!(rgba.len() == expected, "rgba buffer size {} does not match {fw}x{fh} frame", rgba.len());
+    let [bx, by, bw, bh] = area.unwrap_or([0, 0, fw, fh]);
+    ensure!(
+        bw > 0 && bh > 0 && bx.checked_add(bw).is_some_and(|r| r <= fw) && by.checked_add(bh).is_some_and(|b| b <= fh),
+        "--box {bx},{by},{bw},{bh} is outside the {fw}x{fh} frame"
+    );
     let hex = |p: &[u8]| {
         let a = u32::from(p[3]);
         let c = |v: u8| (u32::from(v) * a + 127) / 255;
         format!("#{:02x}{:02x}{:02x}", c(p[0]), c(p[1]), c(p[2]))
     };
-    let at = |x: u32, y: u32| &rgba[((y * fw + x) * 4) as usize..][..4];
-    let [bx, by, bw, bh] = area.unwrap_or([0, 0, fw, fh]);
+    let at = |x: u32, y: u32| &rgba[((y as usize) * (fw as usize) + (x as usize)) * 4..][..4];
     let (mut sum, mut min, mut max) = ([0u64; 3], (u32::MAX, u32::MAX), (0u32, 0u32));
     let mut bright = 0u64;
     for y in by..by + bh {
@@ -409,14 +424,17 @@ pub fn measure(file: &Path, at: f64, area: &[u32], threshold: u8, points: Option
     let size = (picture.width, picture.height);
     let area = if area.is_empty() { None } else { Some(parse_box(area, size)?) };
     let points = points.map(parse_points).transpose()?.unwrap_or_default();
+    for &(x, y) in &points {
+        ensure!(x < size.0 && y < size.1, "point {x},{y} is outside the {}x{} frame", size.0, size.1);
+    }
     let scratch = TempDir::new()?;
     let out = scratch.0.join("frame.rgba");
-    grab(file, Some(out.clone()), GrabOptions { at: Some(time), format: Some("rgba".into()), ..GrabOptions::default() })?;
+    let grabbed = grab(file, Some(out.clone()), GrabOptions { at: Some(time), format: Some("rgba".into()), ..GrabOptions::default() })?;
     let rgba = fs::read(out)?;
     ensure!(rgba.len() == (size.0 as usize) * (size.1 as usize) * 4, "decoded frame has an unexpected size");
     let mut report = measure_pixels(&rgba, size, area, threshold, &points)?;
     report["media"] = json!(file);
-    report["at"] = json!(time);
+    report["at"] = grabbed["at"].clone();
     Ok(report)
 }
 
@@ -452,7 +470,6 @@ pub fn sheet(
     for id in ids {
         let file = audio_tools::source_file(&p, project, id)?;
         let picture = Picture::open(&file)?;
-        let at = picture.single_time(&file, picture.probe.duration / 2.0)?;
         let frame = scratch.0.join(format!("{}.png", frames.len()));
         let mut filter = format!("scale={width}:-1:flags=area");
         if grid {
@@ -462,6 +479,7 @@ pub fn sheet(
         let seek: Vec<OsString> = if matches!(picture.probe.kind, ProbeKind::Image) {
             vec![]
         } else {
+            let at = picture.single_time(&file, picture.probe.duration / 2.0)?;
             vec!["-ss".into(), format!("{at:.9}").into()]
         };
         media_tools::ffmpeg(
@@ -619,22 +637,49 @@ fn inside_directory(path: &Path, root: &Path) -> bool {
     resolve_matte_parent(root).is_ok_and(|resolved_root| path.starts_with(resolved_root))
 }
 
-/// The project folder the command was given counts as the caller's own space, except its `.plastic` state.
-fn in_own_project(dir: &Path, out: &Path, project: Option<&Path>) -> Result<bool> {
-    let Some(root) = project.and_then(|p| p.canonicalize().ok()).filter(|root| dir.starts_with(root)) else {
+/// The project folder the command was given counts as the caller's own space, except its state and nested projects.
+fn in_own_project(dir: &Path, out: &Path, project: Option<&Path>, plastic_library: &Path) -> Result<bool> {
+    let Some(root) = project.and_then(|p| p.canonicalize().ok()) else {
         return Ok(false);
     };
-    ensure!(!dir.strip_prefix(&root).is_ok_and(|rest| rest.components().any(|c| c.as_os_str() == ".plastic")),
-        "matte output must not replace a cache file");
-    ensure!(dir != root || out.file_name().is_none_or(|name| name != "project.json"),
-        "matte output must not replace project.json");
+    if !root.join("project.json").symlink_metadata().is_ok_and(|m| m.is_file())
+        || inside_directory(plastic_library, &root)
+    {
+        return Ok(false);
+    }
+    let Ok(rest) = dir.strip_prefix(&root) else {
+        return Ok(false);
+    };
+    ensure!(
+        !rest.components().any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(".plastic")),
+        "matte output must not replace a cache file"
+    );
+    ensure!(
+        !dir.ancestors()
+            .take_while(|p| *p != root.as_path())
+            .any(|p| p.join("project.json").symlink_metadata().is_ok_and(|m| m.is_file())),
+        "matte output must not write inside another project"
+    );
+    if dir == root {
+        let name = out.file_name().context("matte output needs a filename")?.to_string_lossy();
+        ensure!(
+            !name.eq_ignore_ascii_case("project.json"),
+            "matte output must not replace project.json"
+        );
+        ensure!(
+            !name.starts_with('.')
+                && !name.eq_ignore_ascii_case("timeline.tsx")
+                && !name.eq_ignore_ascii_case("transcript.json"),
+            "matte output must not replace project state"
+        );
+    }
     Ok(true)
 }
 
 fn check_matte_output_in(out: &Path, source: Option<&Path>, plastic_library: &Path, project: Option<&Path>) -> Result<()> {
     let dir = resolve_matte_parent(output_parent(out))?;
-    if !in_own_project(&dir, out, project)? {
-        ensure_outside_library(&dir)?;
+    ensure_outside_library(&dir)?;
+    if !in_own_project(&dir, out, project, plastic_library)? {
         ensure!(!inside_directory(&dir, plastic_library),
             "matte must not write delivery files inside the Plastic library");
     }
@@ -1086,12 +1131,18 @@ mod tests {
         assert!(measure_pixels(&rgba, (8, 6), None, 250, &[]).unwrap()["bounds"].is_null());
         assert_eq!(parse_points("1,2; 3,4").unwrap(), vec![(1, 2), (3, 4)]);
         assert!(parse_box(&[5, 3, 4, 3], (8, 6)).is_err());
+        assert!(parse_box(&[u32::MAX, 0, 1, 1], (u32::MAX, 1)).is_err());
+        assert!(measure_pixels(&[], (0, 0), None, 24, &[]).is_err());
+        assert!(measure_pixels(&rgba[..4], (8, 6), None, 24, &[]).is_err());
+        assert!(measure_pixels(&rgba, (8, 6), Some([u32::MAX, 0, 1, 1]), 24, &[]).is_err());
+        assert!(measure_pixels(&rgba, (8, 6), Some([0, 0, 0, 1]), 24, &[]).is_err());
         let temp = TempDir::new().unwrap();
         let png = temp.0.join("m.png");
         crate::write_png(&png, 8, 6, &rgba).unwrap();
         let r = measure(&png, 0.0, &[], 24, Some("3,2")).unwrap();
         assert_eq!(r["bounds"], json!({ "x": 2, "y": 1, "width": 3, "height": 2 }));
         assert_eq!(r["points"][0]["color"], "#c86432");
+        assert!(measure(&png, 0.0, &[], 24, Some("8,0")).is_err());
     }
 
     #[test]
@@ -1151,13 +1202,40 @@ mod tests {
         let other = lib.join("b.plastic");
         fs::create_dir_all(&project).unwrap();
         fs::create_dir_all(&other).unwrap();
+        fs::write(project.join("project.json"), b"{}").unwrap();
+        fs::write(other.join("project.json"), b"{}").unwrap();
         let ok = |out: &Path, project: &Path| check_matte_output_in(out, Some(&source), &lib, Some(project));
         ok(&project.join("build/cut.png"), &project).unwrap();
         ok(&project.join("media/cut.png"), &project).unwrap();
+        ok(&project.join("cut.png"), &project).unwrap();
         assert!(ok(&other.join("build/cut.png"), &project).is_err(), "another project stays protected");
         assert!(ok(&lib.join("cut.png"), &project).is_err(), "library root stays protected");
+        assert!(ok(&other.join("build/cut.png"), &lib).is_err(), "library root cannot masquerade as project");
+        assert!(ok(&lib.join("cut.png"), &lib).is_err(), "library root cannot write into itself");
+
+        let [ref_parent, ref_name] = plastic_core::format_ids::LIBRARY_DIR;
+        let ref_project = temp.0.join(ref_parent).join(ref_name).join("demo.cardboard");
+        fs::create_dir_all(&ref_project).unwrap();
+        fs::write(ref_project.join("project.json"), b"{}").unwrap();
+        assert!(ok(&ref_project.join("cut.png"), &ref_project).is_err(), "reference editor library stays protected");
+
         assert!(ok(&project.join(".plastic/matte-media/x.png"), &project).is_err());
+        assert!(ok(&project.join(".PLASTIC/x.png"), &project).is_err());
+        assert!(ok(&project.join(".plastic"), &project).is_err());
         assert!(ok(&project.join("project.json"), &project).is_err());
+        assert!(ok(&project.join("PROJECT.JSON"), &project).is_err());
+        assert!(ok(&project.join("timeline.tsx"), &project).is_err());
+        assert!(ok(&project.join("transcript.json"), &project).is_err());
+        assert!(ok(&project.join(".project-transaction.json"), &project).is_err());
+
+        let nested = project.join("nested.plastic");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("project.json"), b"{}").unwrap();
+        assert!(ok(&nested.join("cut.png"), &project).is_err(), "nested project stays protected");
+
+        fs::write(lib.join("project.json"), b"{}").unwrap();
+        assert!(ok(&other.join("build/cut.png"), &lib).is_err(), "planted project.json in library must not bypass guard");
+        assert!(ok(&lib.join("cut.png"), &lib).is_err(), "planted project.json in library must not allow root write");
     }
 
     #[test]
@@ -1211,5 +1289,46 @@ mod tests {
         assert_eq!(report["width"], 64);
         assert_eq!(report["height"], 64);
         assert!(fs::read(&out).unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+
+    #[test]
+    fn measure_reports_snapped_video_timestamp_matching_grab() {
+        let temp = TempDir::new().unwrap();
+        let clip = temp.0.join("clip.mp4");
+        media_tools::ffmpeg([
+            Path::new("-v"), Path::new("error"),
+            Path::new("-f"), Path::new("lavfi"),
+            Path::new("-i"), Path::new("color=c=red:s=64x64:r=24:d=1"),
+            Path::new("-c:v"), Path::new("libx264"),
+            Path::new("-pix_fmt"), Path::new("yuv420p"),
+            Path::new("-y"), &clip,
+        ]).unwrap();
+
+        let grabbed = grab(
+            &clip,
+            Some(temp.0.join("frame.png")),
+            GrabOptions { at: Some(0.52), ..Default::default() },
+        ).unwrap();
+        let measured = measure(&clip, 0.52, &[], 24, None).unwrap();
+        assert_eq!(grabbed["at"], json!(0.5));
+        assert_eq!(measured["at"], grabbed["at"]);
+    }
+
+    #[test]
+    fn measure_and_levels_handle_single_frame_long_delay_gif() {
+        let temp = TempDir::new().unwrap();
+        let gif = temp.0.join("still.gif");
+        media_tools::ffmpeg([
+            Path::new("-v"), Path::new("error"),
+            Path::new("-f"), Path::new("lavfi"),
+            Path::new("-i"), Path::new("color=c=red:s=64x64:r=0.2"),
+            Path::new("-frames:v"), Path::new("1"),
+            Path::new("-y"), &gif,
+        ]).unwrap();
+
+        let measured = measure(&gif, 2.5, &[], 24, None).unwrap();
+        assert_eq!(measured["at"], json!(0.0));
+        let luma = levels(&gif, None).unwrap();
+        assert_eq!(luma["at"], json!(0.0));
     }
 }

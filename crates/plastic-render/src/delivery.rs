@@ -195,10 +195,28 @@ fn source_paths(current_dir: &Path, current_project: &Project, registry: &Path, 
 /// Media paths of a project.json this build cannot load, read without its schema.
 fn raw_media_paths(dir: &Path, bytes: &[u8]) -> Result<Vec<PathBuf>> {
     let value: serde_json::Value = serde_json::from_slice(bytes)?;
+    anyhow::ensure!(
+        value["format"].as_str() == Some(plastic_core::model::FORMAT),
+        "project.json is not a {} file",
+        plastic_core::model::FORMAT
+    );
     let media = value["project"]["media"].as_object().context("project.json has no media map")?;
-    Ok(media.values().filter_map(|m| m["path"].as_str()).filter(|p| !p.is_empty())
-        .map(|p| { let p = Path::new(p); if p.is_absolute() { p.to_owned() } else { dir.join(p) } })
-        .collect())
+    let mut paths = Vec::new();
+    for (id, entry) in media {
+        let path = entry
+            .as_object()
+            .and_then(|o| o.get("path"))
+            .and_then(serde_json::Value::as_str)
+            .with_context(|| format!("media entry {id:?} has no string path"))?;
+        if !path.is_empty() {
+            paths.push(if Path::new(path).is_absolute() {
+                PathBuf::from(path)
+            } else {
+                dir.join(path)
+            });
+        }
+    }
+    Ok(paths)
 }
 
 fn add_project_sources(dir: &Path, project: &Project, paths: &mut BTreeSet<PathBuf>) {
@@ -369,11 +387,43 @@ mod tests {
         fs::write(library.join("current.plastic/project.json"), serde_json::to_vec(&plastic_core::model::ProjectFile::new(current.clone()))?)?;
         let mut newer = serde_json::to_value(plastic_core::model::ProjectFile::new(project()))?;
         newer["project"]["media"]["clip"] = serde_json::json!({ "name": "clip", "path": "media/clip.mov", "type": "video", "width": 16, "height": 16, "duration": 1, "has_audio": false, "future_field": true });
+        newer["project"]["media"]["abs"] = serde_json::json!({ "name": "abs", "path": "/tmp/abs.mov", "type": "video", "width": 16, "height": 16, "duration": 1, "has_audio": false, "future_field": true });
         newer["project"]["media"]["gfx"] = serde_json::json!({ "name": "g", "path": "", "type": "code", "source": "", "width": 16, "height": 16, "assets": { "a": { "media": "clip", "matte": "m" } } });
         fs::write(library.join("newer.plastic/project.json"), serde_json::to_vec(&newer)?)?;
         assert!(Project::from_bytes(&fs::read(library.join("newer.plastic/project.json"))?).is_err(), "fixture must be unreadable by this build");
         let sources = DeliverySources::discover_with_roots(&library.join("current.plastic"), &current, root.join("registry"), library.clone())?;
         assert!(sources.paths().contains(&library.join("newer.plastic/media/clip.mov")), "{:?}", sources.paths());
+        assert!(sources.paths().contains(&PathBuf::from("/tmp/abs.mov")), "{:?}", sources.paths());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn raw_media_fallback_fails_closed_on_unknown_path_shape_or_format() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("plastic-delivery-newer-fail-closed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let library = root.join("library");
+        fs::create_dir_all(library.join("current.plastic"))?;
+        fs::create_dir_all(library.join("newer.plastic"))?;
+        let current = project();
+        save_project(&library.join("current.plastic"), &current)?;
+
+        let mut object_path = serde_json::to_value(plastic_core::model::ProjectFile::new(project()))?;
+        object_path["project"]["media"]["clip"] = serde_json::json!({ "name": "clip", "path": { "rel": "media/clip.mov" }, "type": "video" });
+        fs::write(library.join("newer.plastic/project.json"), serde_json::to_vec(&object_path)?)?;
+        assert!(DeliverySources::discover_with_roots(&library.join("current.plastic"), &current, root.join("registry"), library.clone()).is_err());
+
+        let mut renamed_path = serde_json::to_value(plastic_core::model::ProjectFile::new(project()))?;
+        renamed_path["project"]["media"]["clip"] = serde_json::json!({ "name": "clip", "uri": "media/clip.mov", "type": "video" });
+        fs::write(library.join("newer.plastic/project.json"), serde_json::to_vec(&renamed_path)?)?;
+        assert!(DeliverySources::discover_with_roots(&library.join("current.plastic"), &current, root.join("registry"), library.clone()).is_err());
+
+        let mut wrong_format = serde_json::to_value(plastic_core::model::ProjectFile::new(project()))?;
+        wrong_format["format"] = serde_json::json!("other-project");
+        wrong_format["project"]["media"]["clip"] = serde_json::json!({ "name": "clip", "path": "media/clip.mov", "type": "video", "future_field": true });
+        fs::write(library.join("newer.plastic/project.json"), serde_json::to_vec(&wrong_format)?)?;
+        assert!(DeliverySources::discover_with_roots(&library.join("current.plastic"), &current, root.join("registry"), library.clone()).is_err());
+
         fs::remove_dir_all(root)?;
         Ok(())
     }

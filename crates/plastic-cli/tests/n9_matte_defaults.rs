@@ -327,3 +327,57 @@ fn matte_and_cutout_take_a_bare_file_and_write_into_the_given_project() {
     assert_eq!(path(&cut), inside);
     assert!(inside.is_file());
 }
+
+#[test]
+fn mcp_matte_creates_own_project_subdirs_and_rejects_library_root_as_project() {
+    let f = Fixture::new();
+    let source = portrait(&f, "inputs/plate.png");
+    let inside = f.project.join("build/plate-cut.png");
+    let request = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "matte_media",
+            "arguments": {
+                "project": f.project,
+                "media": source,
+                "cutout": true,
+                "out": inside,
+            }
+        }
+    });
+    let output = passed(run(
+        f.command().arg("mcp").env("PLASTIC_MCP_TIMEOUT_SECS", "420"),
+        Some(&format!("{request}\n")),
+    ));
+    let reply = parse_json(&output);
+    let result = &reply["result"];
+    assert_eq!(result["isError"], false, "{reply}");
+    let report = parse_json(result["content"][0]["text"].as_str().unwrap());
+    assert_eq!(path(&report), inside);
+    assert!(inside.is_file());
+    assert_eq!(png_pixels(&fs::read(&inside).unwrap()).2.len(), 320 * 180 * 4);
+
+    let other = f.path("library/other.plastic");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("project.json"), b"{}").unwrap();
+    let blocked_dir = other.join("build");
+    let blocked_out = blocked_dir.join("plate-cut.png");
+    let denied = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "matte_media",
+            "arguments": {
+                "project": f.path("library"),
+                "media": source,
+                "cutout": true,
+                "out": blocked_out,
+            }
+        }
+    });
+    let output = passed(run(
+        f.command().arg("mcp").env("PLASTIC_MCP_TIMEOUT_SECS", "420"),
+        Some(&format!("{denied}\n")),
+    ));
+    let reply = parse_json(&output);
+    let result = &reply["result"];
+    assert_eq!(result["isError"], true, "{reply}");
+    assert!(!blocked_dir.exists(), "rejected MCP matte_media must not create directories in another project");
+}
