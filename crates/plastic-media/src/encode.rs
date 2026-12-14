@@ -85,6 +85,9 @@ pub struct EncoderConfig {
     pub codec: Codec,
     /// Frames arrive as BT.709 limited-range NV12 instead of RGBA, so ffmpeg converts nothing.
     pub nv12: bool,
+    /// HDR: frames arrive as BT.2020 HLG limited-range P010 (needs `nv12` and `Codec::Hevc`), and the
+    /// file is 10-bit HEVC Main10 tagged BT.2020 / arib-std-b67, like an iPhone HDR clip.
+    pub hlg: bool,
 }
 
 /// Writes frames to ffmpeg on its own thread, so rendering the next frame never waits for the pipe.
@@ -224,6 +227,7 @@ impl Encoder {
                 cfg.height
             );
         }
+        ensure!(!cfg.hlg || (cfg.nv12 && cfg.codec == Codec::Hevc), "HLG output needs YUV frames and the HEVC codec");
         static NEXT_PARTIAL: AtomicU64 = AtomicU64::new(0);
         let bitrate = cfg.bitrate_mbps;
         let maxrate = (bitrate * 3).div_ceil(2);
@@ -249,12 +253,14 @@ impl Encoder {
 
         let mut cmd = Command::new("ffmpeg");
         cmd.args([
-            "-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", if cfg.nv12 { "nv12" } else { "rgba" }, "-s",
+            "-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", if cfg.hlg { "p010le" } else if cfg.nv12 { "nv12" } else { "rgba" }, "-s",
         ])
         .arg(format!("{}x{}", cfg.width, cfg.height))
         .args(["-r"])
         .arg(cfg.fps.to_string());
-        if cfg.nv12 {
+        if cfg.hlg {
+            cmd.args(["-colorspace", "bt2020nc", "-color_range", "tv", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67"]);
+        } else if cfg.nv12 {
             // Untagged YUV makes ffmpeg insert a colour conversion that shifts every frame.
             cmd.args(["-colorspace", "bt709", "-color_range", "tv", "-color_primaries", "bt709", "-color_trc", "bt709"]);
         }
@@ -272,7 +278,7 @@ impl Encoder {
             Codec::H264 | Codec::H264Mov | Codec::H264Mkv | Codec::Hevc => "nv12",
             Codec::Vp9 => "yuv420p",
         };
-        if !(cfg.nv12 && pix_fmt == "nv12") {
+        if !cfg.hlg && !(cfg.nv12 && pix_fmt == "nv12") {
             cmd.arg("-vf").arg(format!(
                 "scale=out_color_matrix=bt709:out_range=tv,format={pix_fmt}"
             ));
@@ -290,6 +296,9 @@ impl Encoder {
                         cmd.args(["-c:v", hardware, "-profile:v", "high"]);
                     }
                 };
+            }
+            Codec::Hevc if cfg.hlg => {
+                cmd.args(["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-tag:v", "hvc1"]);
             }
             Codec::Hevc => {
                 cmd.args(["-c:v", "hevc_videotoolbox", "-tag:v", "hvc1"]);
@@ -312,15 +321,9 @@ impl Encoder {
                 .args(["-bufsize"])
                 .arg(format!("{bufsize}M"));
         }
+        let (primaries, trc, matrix) = if cfg.hlg { ("bt2020", "arib-std-b67", "bt2020nc") } else { ("bt709", "bt709", "bt709") };
         cmd.args(["-g"]).arg((2 * cfg.fps).to_string()).args([
-            "-color_primaries",
-            "bt709",
-            "-color_trc",
-            "bt709",
-            "-colorspace",
-            "bt709",
-            "-color_range",
-            "tv",
+            "-color_primaries", primaries, "-color_trc", trc, "-colorspace", matrix, "-color_range", "tv",
         ]);
         if cfg.audio.is_some() {
             match cfg.codec {
@@ -372,7 +375,7 @@ impl Encoder {
             stderr: Some(stderr),
             partial,
             out: cfg.out.clone(),
-            frame_len: cfg.width as usize * cfg.height as usize * if cfg.nv12 { 3 } else { 8 } / 2,
+            frame_len: cfg.width as usize * cfg.height as usize * if cfg.hlg { 6 } else if cfg.nv12 { 3 } else { 8 } / 2,
             frames: 0,
             done: false,
             cancel,
@@ -608,6 +611,7 @@ mod tests {
             codec: Codec::ProRes,
             out,
             nv12: false,
+            hlg: false,
         }
     }
 
@@ -647,6 +651,43 @@ mod tests {
     }
 
     #[test]
+    fn hlg_output_is_main10_tagged_like_an_iphone_hdr_clip() -> anyhow::Result<()> {
+        let dir = scratch("hlg")?;
+        let out = dir.join("hlg.mp4");
+        let cfg = EncoderConfig {
+            width: 64, height: 64, fps: 30, audio: None, bitrate_mbps: 4, codec: Codec::Hevc, out: out.clone(), nv12: true, hlg: true,
+        };
+        let mut enc = Encoder::spawn(&cfg)?;
+        // P010: luma code 721 (HLG reference white), neutral chroma 512, each code in the high 10 bits.
+        let frame: Vec<u8> = std::iter::repeat_n(721u16, 64 * 64).chain(std::iter::repeat_n(512u16, 64 * 32))
+            .flat_map(|c| (c << 6).to_le_bytes()).collect();
+        for _ in 0..10 {
+            enc.write_frame(&frame)?;
+        }
+        enc.finish()?;
+        let probe = Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-show_entries",
+                "stream=codec_name,profile,codec_tag_string,pix_fmt,color_range,color_space,color_transfer,color_primaries", "-of", "csv=p=0"])
+            .arg(&out).output()?;
+        assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(), "hevc,Main 10,hvc1,yuv420p10le,tv,bt2020nc,arib-std-b67,bt2020");
+        let y = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&out)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"]).output()?.stdout;
+        let luma = u16::from_le_bytes([y[2 * (32 * 64 + 32)], y[2 * (32 * 64 + 32) + 1]]);
+        assert!(luma.abs_diff(721) <= 2, "decoded luma {luma}");
+        Ok(())
+    }
+
+    #[test]
+    fn hlg_output_rejects_rgba_frames_and_other_codecs() {
+        for (nv12, codec) in [(false, Codec::Hevc), (true, Codec::H264)] {
+            let cfg = EncoderConfig {
+                width: 64, height: 64, fps: 30, audio: None, bitrate_mbps: 4, codec, out: std::env::temp_dir().join("never.mp4"), nv12, hlg: true,
+            };
+            assert!(Encoder::spawn(&cfg).is_err());
+        }
+    }
+
+    #[test]
     fn encodes_frames_and_audio() -> anyhow::Result<()> {
         let dir = scratch("encodes")?;
         let tone = dir.join("tone.wav");
@@ -679,6 +720,7 @@ mod tests {
             codec: Codec::H264,
             out: out.clone(),
             nv12: false,
+            hlg: false,
         };
         let mut enc = Encoder::spawn(&cfg)?;
         let partial = enc.partial.clone();
@@ -751,6 +793,7 @@ mod tests {
             codec: Codec::H264,
             out: dir.join("out.mp4"),
             nv12: false,
+            hlg: false,
         };
         let mut enc = Encoder::spawn(&cfg)?;
         assert!(enc.write_frame(&[0; 10]).is_err());
@@ -769,6 +812,7 @@ mod tests {
             codec: Codec::H264,
             out: dir.join("out.mp4"),
             nv12: true,
+            hlg: false,
         };
 
         let error = match Encoder::spawn(&cfg) {
@@ -796,6 +840,7 @@ mod tests {
             codec: Codec::H264,
             out: dir.join("out.mp4"),
             nv12: false,
+            hlg: false,
         };
         let mut enc = Encoder::spawn(&cfg)?;
         let partial = enc.partial.clone();
@@ -819,6 +864,7 @@ mod tests {
             codec: Codec::H264,
             out: out.clone(),
             nv12: false,
+            hlg: false,
         };
         let mut enc = Encoder::spawn(&cfg)?;
         let partial = enc.partial.clone();
@@ -985,6 +1031,7 @@ mod tests {
             codec: Codec::H264,
             out: out.clone(),
             nv12: false,
+            hlg: false,
         };
         let frame = vec![0; (WIDTH * HEIGHT * 4) as usize];
         let mut enc = Encoder::spawn(&cfg)?;
@@ -1018,6 +1065,7 @@ mod tests {
             codec: Codec::H264,
             out: dir.join("out.mp4"),
             nv12: false,
+            hlg: false,
         };
         let mut enc = Encoder::spawn(&cfg)?;
         enc.write_frame(&vec![0; (WIDTH * HEIGHT * 4) as usize])?;
@@ -1038,6 +1086,7 @@ mod tests {
             codec: Codec::H264,
             out: dir.join("out.mp4"),
             nv12: false,
+            hlg: false,
         };
         let first = Encoder::spawn(&cfg)?;
         let second = Encoder::spawn(&cfg)?;
@@ -1092,6 +1141,7 @@ mod tests {
             codec: Codec::Hevc,
             out: out.clone(),
             nv12: false,
+            hlg: false,
         };
         let mut enc = Encoder::spawn(&cfg)?;
         for k in 0..60u32 {
@@ -1120,6 +1170,7 @@ mod tests {
             codec: Codec::ProRes,
             out: out.clone(),
             nv12: false,
+            hlg: false,
         };
         let mut enc = Encoder::spawn(&cfg)?;
         for k in 0..30u32 {

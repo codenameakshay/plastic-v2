@@ -327,7 +327,13 @@ fn media_reference(
     if at.is_some_and(|t| t > 0.0 && t >= info.duration) {
         bail!("reference time is outside {}", path.display());
     }
+    let hlg = video.is_hlg();
     let (w, h) = scale_to_fit(video.width, video.height);
+    let (w, h) = if hlg {
+        ((w & !1).max(2), (h & !1).max(2))
+    } else {
+        (w, h)
+    };
     let times = if let Some(at) = at {
         vec![at]
     } else if info.duration > 0.1 {
@@ -344,6 +350,12 @@ fn media_reference(
         if time > 0.0 {
             cmd.args(["-ss", &time.to_string()]);
         }
+        let pix_fmt = if hlg { "nv12" } else { "rgba" };
+        let expected_len = if hlg {
+            w as usize * h as usize * 3 / 2
+        } else {
+            (w * h * 4) as usize
+        };
         let output = cmd
             .arg("-i")
             .arg(&path)
@@ -353,23 +365,97 @@ fn media_reference(
                 "-vf",
                 &format!("scale={w}:{h}"),
                 "-pix_fmt",
-                "rgba",
+                pix_fmt,
                 "-f",
                 "rawvideo",
                 "pipe:1",
             ])
             .output()
             .context("decode color match reference")?;
-        if !output.status.success() || output.stdout.len() != (w * h * 4) as usize {
+        if !output.status.success() || output.stdout.len() != expected_len {
             bail!(
                 "could not decode reference {} at {time}: {}",
                 path.display(),
                 String::from_utf8_lossy(&output.stderr).trim()
             );
         }
-        let mut frame = output.stdout;
-        premultiply(&mut frame);
+        let frame = if hlg {
+            plastic_media::matte::hlg_nv12_with_matte(&output.stdout, w, h, &[235], 1, 1, false)
+        } else {
+            let mut frame = output.stdout;
+            premultiply(&mut frame);
+            frame
+        };
         rgba.extend(frame);
     }
     Ok(rgba)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::export::{TemporaryPath, unique_sibling};
+    use plastic_core::model::{Canvas, Media};
+    use plastic_media::encode::{Codec, Encoder, EncoderConfig};
+
+    #[test]
+    fn media_reference_tone_maps_hlg_video() -> Result<()> {
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-color-match-hlg"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let out = dir.join("hlg.mp4");
+        let cfg = EncoderConfig {
+            width: 16,
+            height: 16,
+            fps: 30,
+            audio: None,
+            bitrate_mbps: 4,
+            codec: Codec::Hevc,
+            out: out.clone(),
+            nv12: true,
+            hlg: true,
+        };
+        let mut enc = Encoder::spawn(&cfg)?;
+        let frame: Vec<u8> = std::iter::repeat_n(721u16, 16 * 16)
+            .chain(std::iter::repeat_n(512u16, 16 * 8))
+            .flat_map(|c| (c << 6).to_le_bytes())
+            .collect();
+        for _ in 0..5 {
+            enc.write_frame(&frame)?;
+        }
+        enc.finish()?;
+        let project = Project {
+            id: "p".into(),
+            name: "p".into(),
+            canvas: Canvas { width: 16, height: 16, fps: 30, sample_rate: 48000 },
+            media: BTreeMap::from([(
+                "hlg".into(),
+                Media {
+                    name: "hlg".into(),
+                    path: "hlg.mp4".into(),
+                    kind: MediaKind::Video {
+                        width: 16,
+                        height: 16,
+                        duration: Time::of_frame(5, 30),
+                        has_audio: false,
+                    },
+                },
+            )]),
+            tracks: vec![],
+            provenance: None,
+            markers: Default::default(),
+        };
+        let rgba = media_reference(&project, &dir, "hlg", Some(0.0))?;
+        assert_eq!(rgba.len(), (SAMPLE_EDGE * SAMPLE_EDGE * 4) as usize);
+        let center = ((SAMPLE_EDGE / 2 * SAMPLE_EDGE + SAMPLE_EDGE / 2) * 4) as usize;
+        let px = &rgba[center..center + 4];
+        assert!(
+            px[0].abs_diff(164) <= 4
+                && px[1].abs_diff(164) <= 4
+                && px[2].abs_diff(164) <= 4
+                && px[3] == 255,
+            "expected tone-mapped HLG ref white near 164, got {px:?}"
+        );
+        Ok(())
+    }
 }

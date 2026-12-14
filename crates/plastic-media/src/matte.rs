@@ -259,7 +259,29 @@ fn parse_report(stderr: &str) -> Result<Matte> {
 /// Premultiplied RGBA of an NV12 frame (BT.709 video range, as the compositor converts it) with alpha from a matte's luma.
 /// The matte may be any size; it is sampled nearest-neighbour. `invert` keeps the background instead of the person.
 pub fn nv12_with_matte(nv12: &[u8], w: u32, h: u32, matte: &[u8], mw: u32, mh: u32, invert: bool) -> Vec<u8> {
-    let (w, h, mw, mh) = (w as usize, h as usize, mw as usize, mh as usize);
+    nv12_with_matte_rgb(nv12, (w, h), matte, (mw, mh), invert, |y, cb, cr| {
+        let yy = (f32::from(y) - 16.0) / 219.0;
+        let cb = (f32::from(cb) - 128.0) / 224.0;
+        let cr = (f32::from(cr) - 128.0) / 224.0;
+        [yy + 1.5748 * cr, yy - 0.1873 * cb - 0.4681 * cr, yy + 1.8556 * cb]
+    })
+}
+
+/// Premultiplied SDR-tonemapped RGBA of an 8-bit BT.2020 HLG NV12 frame with alpha from a matte's luma.
+/// Matches the SDR compositor's `hlg_to_working` tone map. `invert` keeps the background instead of the person.
+pub fn hlg_nv12_with_matte(nv12: &[u8], w: u32, h: u32, matte: &[u8], mw: u32, mh: u32, invert: bool) -> Vec<u8> {
+    nv12_with_matte_rgb(nv12, (w, h), matte, (mw, mh), invert, hlg_ycbcr_to_sdr_rgb)
+}
+
+fn nv12_with_matte_rgb(
+    nv12: &[u8],
+    size: (u32, u32),
+    matte: &[u8],
+    matte_size: (u32, u32),
+    invert: bool,
+    to_rgb: impl Fn(u8, u8, u8) -> [f32; 3],
+) -> Vec<u8> {
+    let (w, h, mw, mh) = (size.0 as usize, size.1 as usize, matte_size.0 as usize, matte_size.1 as usize);
     let uv = &nv12[w * h..];
     let mut out = vec![0u8; w * h * 4];
     for y in 0..h {
@@ -270,11 +292,8 @@ pub fn nv12_with_matte(nv12: &[u8], w: u32, h: u32, matte: &[u8], mw: u32, mh: u
             if invert {
                 a = 1.0 - a;
             }
-            let yy = (f32::from(nv12[y * w + x]) - 16.0) / 219.0;
             let ci = (y / 2) * w + (x / 2) * 2;
-            let cb = (f32::from(uv[ci]) - 128.0) / 224.0;
-            let cr = (f32::from(uv[ci + 1]) - 128.0) / 224.0;
-            let rgb = [yy + 1.5748 * cr, yy - 0.1873 * cb - 0.4681 * cr, yy + 1.8556 * cb];
+            let rgb = to_rgb(nv12[y * w + x], uv[ci], uv[ci + 1]);
             let o = (y * w + x) * 4;
             for (k, c) in rgb.into_iter().enumerate() {
                 out[o + k] = (c.clamp(0.0, 1.0) * a * 255.0).round() as u8;
@@ -283,6 +302,42 @@ pub fn nv12_with_matte(nv12: &[u8], w: u32, h: u32, matte: &[u8], mw: u32, mh: u
         }
     }
     out
+}
+
+fn hlg_ycbcr_to_sdr_rgb(y: u8, cb: u8, cr: u8) -> [f32; 3] {
+    const HLG_A: f32 = 0.17883277;
+    const HLG_B: f32 = 0.28466892;
+    const HLG_C: f32 = 0.559_910_7;
+    const REF_WHITE: f32 = 0.203;
+    const SDR_GAIN: f32 = 0.65;
+    const SDR_KNEE: f32 = 0.55;
+    const HLG_PEAK: f32 = 1.9427;
+
+    let y = (f32::from(y) * 4.0 - 64.0) / 876.0;
+    let cb = (f32::from(cb) * 4.0 - 512.0) / 896.0;
+    let cr = (f32::from(cr) * 4.0 - 512.0) / 896.0;
+    let e = [y + 1.4746 * cr, y - 0.16455 * cb - 0.57135 * cr, y + 1.8814 * cb];
+    let s = e.map(|c| {
+        let v = c.clamp(0.0, 1.0);
+        if v <= 0.5 { v * v / 3.0 } else { (((v - HLG_C) / HLG_A).exp() + HLG_B) / 12.0 }
+    });
+    let ys = 0.2627 * s[0] + 0.6780 * s[1] + 0.0593 * s[2];
+    let ootf = ys.max(1e-7).powf(0.2);
+    let d = [s[0] * ootf, s[1] * ootf, s[2] * ootf];
+    let r = 1.660491 * d[0] - 0.587641 * d[1] - 0.072850 * d[2];
+    let g = -0.124550 * d[0] + 1.132_9 * d[1] - 0.008349 * d[2];
+    let b = -0.018151 * d[0] - 0.100579 * d[1] + 1.118_73 * d[2];
+    let mut w_rgb = [r, g, b].map(|c| (c / REF_WHITE).max(0.0).powf(1.0 / 2.4) * SDR_GAIN);
+    let mx = w_rgb[0].max(w_rgb[1]).max(w_rgb[2]);
+    if mx > SDR_KNEE {
+        let x = mx - SDR_KNEE;
+        let f = (SDR_KNEE + x / (1.0 + x * (1.0 / (1.0 - SDR_KNEE) - 1.0 / (HLG_PEAK * SDR_GAIN - SDR_KNEE)))).min(1.0);
+        let scale = f / mx;
+        for c in &mut w_rgb {
+            *c *= scale;
+        }
+    }
+    w_rgb
 }
 
 #[cfg(test)]
@@ -500,6 +555,38 @@ fi
         let inv = nv12_with_matte(&nv12, 2, 2, &matte, 2, 2, true);
         assert_eq!(&inv[0..4], &[0, 0, 0, 0]);
         assert_eq!(&inv[4..8], &[255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn hlg_nv12_with_matte_tone_maps_like_sdr_compositor() {
+        let solid = |y: u8, cb: u8, cr: u8| [y, y, y, y, cb, cr];
+        let opaque = [235, 235, 235, 235];
+
+        let black = hlg_nv12_with_matte(&solid(16, 128, 128), 2, 2, &opaque, 2, 2, false);
+        assert_eq!(&black[0..4], &[0, 0, 0, 255]);
+
+        let ref_white = hlg_nv12_with_matte(&solid(180, 128, 128), 2, 2, &opaque, 2, 2, false);
+        for c in &ref_white[0..3] {
+            assert!(c.abs_diff(164) <= 2, "expected ~164, got {:?}", &ref_white[0..4]);
+        }
+        assert_eq!(ref_white[0], ref_white[1]);
+        assert_eq!(ref_white[1], ref_white[2]);
+        assert_eq!(ref_white[3], 255);
+        let bt709 = nv12_with_matte(&solid(180, 128, 128), 2, 2, &opaque, 2, 2, false);
+        assert!(bt709[0] > ref_white[0] + 20, "HLG ref white should differ from BT.709 ({} vs {})", ref_white[0], bt709[0]);
+
+        let peak = hlg_nv12_with_matte(&solid(235, 128, 128), 2, 2, &opaque, 2, 2, false);
+        assert!(peak[0] >= 250 && peak[0] == peak[1] && peak[1] == peak[2] && peak[3] == 255, "{:?}", &peak[0..4]);
+
+        let matte = [235, 16, 235, 16];
+        let inv = hlg_nv12_with_matte(&solid(180, 128, 128), 2, 2, &matte, 2, 2, true);
+        assert_eq!(&inv[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&inv[4..8], &ref_white[0..4]);
+
+        let red_rgb = hlg_ycbcr_to_sdr_rgb(74, 97, 240);
+        assert!(red_rgb.iter().all(|c| (0.0..=1.0).contains(c)), "{red_rgb:?}");
+        let red = hlg_nv12_with_matte(&solid(74, 97, 240), 2, 2, &opaque, 2, 2, false);
+        assert_eq!(&red[0..4], &[255, 0, 0, 255]);
     }
 
     #[test]

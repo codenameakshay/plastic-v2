@@ -31,6 +31,18 @@ pub struct VideoInfo {
     pub codec: String,
     pub time_base: (u32, u32),
     pub avg_fps: f64,
+    /// ffprobe `color_transfer`, e.g. `arib-std-b67` for HLG (iPhone HDR video).
+    pub transfer: Option<String>,
+    pub primaries: Option<String>,
+    pub color_space: Option<String>,
+}
+
+impl VideoInfo {
+    pub fn is_hlg(&self) -> bool {
+        self.transfer.as_deref() == Some("arib-std-b67")
+            && matches!(self.primaries.as_deref(), None | Some("bt2020" | "unknown"))
+            && matches!(self.color_space.as_deref(), None | Some("bt2020nc" | "unknown"))
+    }
 }
 
 pub struct AudioInfo {
@@ -119,6 +131,9 @@ pub fn probe(path: &Path) -> Result<Probe> {
                         num as f64 / den as f64
                     }
                 },
+                transfer: s["color_transfer"].as_str().map(str::to_string),
+                primaries: s["color_primaries"].as_str().map(str::to_string),
+                color_space: s["color_space"].as_str().map(str::to_string),
             })
         }
         None => None,
@@ -849,6 +864,29 @@ mod tests {
         let video = probe(&out).unwrap().video.unwrap();
         std::fs::remove_dir_all(src.parent().unwrap()).unwrap();
         assert_eq!((video.width, video.height), (180, 320));
+    }
+
+    #[test]
+    fn is_hlg_rejects_non_bt2020_primaries_and_matrix() {
+        let info = |transfer: Option<&str>, primaries: Option<&str>, color_space: Option<&str>| VideoInfo {
+            width: 1920,
+            height: 1080,
+            codec: "hevc".into(),
+            time_base: (1, 30),
+            avg_fps: 30.0,
+            transfer: transfer.map(str::to_string),
+            primaries: primaries.map(str::to_string),
+            color_space: color_space.map(str::to_string),
+        };
+        assert!(info(Some("arib-std-b67"), Some("bt2020"), Some("bt2020nc")).is_hlg());
+        assert!(info(Some("arib-std-b67"), None, None).is_hlg());
+        assert!(info(Some("arib-std-b67"), Some("unknown"), Some("unknown")).is_hlg());
+        assert!(info(Some("arib-std-b67"), Some("bt2020"), None).is_hlg());
+        assert!(info(Some("arib-std-b67"), None, Some("bt2020nc")).is_hlg());
+        assert!(!info(Some("arib-std-b67"), Some("bt709"), Some("bt2020nc")).is_hlg());
+        assert!(!info(Some("arib-std-b67"), Some("bt2020"), Some("bt709")).is_hlg());
+        assert!(!info(Some("arib-std-b67"), Some("bt709"), Some("bt709")).is_hlg());
+        assert!(!info(Some("bt709"), Some("bt2020"), Some("bt2020nc")).is_hlg());
     }
 
     #[test]

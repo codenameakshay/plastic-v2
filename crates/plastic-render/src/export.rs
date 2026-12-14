@@ -91,6 +91,11 @@ pub struct Frames {
 
 impl Frames {
     pub fn new(project: Arc<Project>, dir: &Path, width: u32, height: u32) -> Result<Frames> {
+        Self::with_hdr(project, dir, width, height, false)
+    }
+
+    pub fn with_hdr(project: Arc<Project>, dir: &Path, width: u32, height: u32, hdr: bool) -> Result<Frames> {
+        let gpu = if hdr { Compositor::new_hdr(width, height)? } else { Compositor::new(width, height)? };
         Ok(Frames {
             project_height: project.canvas.height,
             has_layout: plastic_core::layout::has_controls(&project),
@@ -98,7 +103,7 @@ impl Frames {
             stabilized_media: stabilized_media(&project),
             project,
             dir: dir.to_path_buf(),
-            gpu: Compositor::new(width, height)?,
+            gpu,
             videos: HashMap::new(),
             stabilize: HashMap::new(),
             retime: Default::default(),
@@ -169,7 +174,7 @@ impl Frames {
             let use_original = self.stabilized_media.contains(job.media);
             let proxies = self.editing_proxies && !self.exporting && !use_original;
             let proxy = self.review_proxies.get(job.media).filter(|_| !use_original);
-            job.fetch(&self.project, &self.dir, self.exporting, proxies, proxy)
+            job.fetch(&self.project, &self.dir, self.exporting, self.gpu.is_hdr(), proxies, proxy)
         };
         let results = std::thread::scope(|scope| {
             let Some((last, others)) = jobs.split_last_mut() else { return Vec::new() };
@@ -451,6 +456,9 @@ struct VideoFrame {
     height: u32,
     pts_time: i64,
     data: Nv12,
+    /// BT.2020 HLG YCbCr, in P010 when `p010` (HDR export).
+    hlg: bool,
+    p010: bool,
 }
 
 type VideoRequest<'a> = (&'a str, Time);
@@ -464,7 +472,7 @@ struct VideoJob<'a> {
 }
 
 impl<'a> VideoJob<'a> {
-    fn fetch(&mut self, project: &Project, dir: &Path, exporting: bool, proxies: bool, proxy: Option<&PathBuf>) -> Result<Vec<(VideoRequest<'a>, VideoFrame)>> {
+    fn fetch(&mut self, project: &Project, dir: &Path, exporting: bool, hdr: bool, proxies: bool, proxy: Option<&PathBuf>) -> Result<Vec<(VideoRequest<'a>, VideoFrame)>> {
         let src = match &mut self.source {
             Some(src) => src,
             None => {
@@ -477,6 +485,9 @@ impl<'a> VideoJob<'a> {
                 )?)
             }
         };
+        if hdr {
+            src.use_p010();
+        }
         self.times.iter().map(|&at| {
             let (index, data) = src.frame_at_with_index(at)?;
             Ok(((self.media, at), VideoFrame {
@@ -484,6 +495,8 @@ impl<'a> VideoJob<'a> {
                 height: src.height,
                 pts_time: src.index.time(index).0,
                 data,
+                hlg: src.hlg,
+                p010: src.p010,
             }))
         }).collect()
     }
@@ -501,6 +514,193 @@ pub(crate) fn video_path(project: &Project, dir: &Path, id: &str, proxies: bool)
         return Some(path);
     }
     plastic_media::proxy::conform_path(project, dir, id).or_else(|| project.media_path(dir, id))
+}
+
+fn export_video_path(
+    project: &Project,
+    dir: &Path,
+    id: &str,
+    stabilized: &HashSet<String>,
+    review_proxies: Option<&BTreeMap<String, PathBuf>>,
+) -> Option<PathBuf> {
+    review_proxies
+        .and_then(|r| r.get(id))
+        .filter(|_| !stabilized.contains(id))
+        .cloned()
+        .or_else(|| video_path(project, dir, id, false))
+}
+
+fn is_hlg_media(path: &Path) -> bool {
+    plastic_media::probe::probe(path)
+        .ok()
+        .and_then(|info| info.video)
+        .is_some_and(|v| v.is_hlg())
+}
+
+/// Whether a visible video clip on the timeline uses HLG media (the iPhone's HDR video).
+pub(crate) fn uses_hlg_video(
+    project: &Project,
+    dir: &Path,
+    review_proxies: Option<&BTreeMap<String, PathBuf>>,
+) -> bool {
+    let stabilized = stabilized_media(project);
+    let media: HashSet<&str> = project.tracks.iter().filter(|t| t.visible).flat_map(|t| &t.items)
+        .filter(|item| !item.hidden && item.bound_matte().is_none())
+        .filter_map(|item| match &item.content {
+            plastic_core::model::Content::Video { media, .. } => Some(media.as_str()),
+            _ => None,
+        })
+        .collect();
+    media.into_iter()
+        .filter_map(|id| export_video_path(project, dir, id, &stabilized, review_proxies))
+        .any(|path| is_hlg_media(&path))
+}
+
+fn require_no_masked_hlg_clips(
+    project: &Project,
+    dir: &Path,
+    range: &std::ops::Range<u64>,
+    phase: Time,
+    stabilized: &HashSet<String>,
+    review_proxies: Option<&BTreeMap<String, PathBuf>>,
+    cancel: &Cancel,
+) -> Result<()> {
+    use plastic_core::model::{Content, Track, TrackKind};
+    let visual = |t: &Track| {
+        t.visible && matches!(t.kind, TrackKind::Video | TrackKind::Caption | TrackKind::Layout)
+    };
+    let bound_targets: HashSet<&str> = project.tracks.iter().filter(|t| visual(t))
+        .flat_map(|t| &t.items)
+        .filter(|i| !i.hidden)
+        .filter_map(|i| i.bound_matte().map(|(b, _)| b.clip.as_str()))
+        .collect();
+    let has_behind_subject = project.tracks.iter().filter(|t| visual(t))
+        .flat_map(|t| &t.items)
+        .any(|i| !i.hidden && i.behind_subject());
+
+    let fps = project.canvas.fps;
+    let per_frame = plastic_core::time::FLICKS_PER_SEC / i64::from(fps);
+    let mut hlg_media: HashMap<&str, bool> = HashMap::new();
+    let mut source_ranges: HashMap<&str, [Option<(Time, Time)>; 2]> = HashMap::new();
+    let mut windows: Vec<(u64, u64)> = Vec::new();
+
+    for track in project.tracks.iter().filter(|t| visual(t)) {
+        for item in track.items.iter().filter(|i| !i.hidden && i.bound_matte().is_none()) {
+            let Content::Video { media, look, .. } = &item.content else { continue };
+            let has_matte = look.matte.is_some();
+            let has_source_mattes = look.source_mattes.is_some();
+            let has_bound = has_behind_subject && bound_targets.contains(item.id.as_str());
+            if !has_matte && !has_source_mattes && !has_bound {
+                continue;
+            }
+            let hlg = *hlg_media.entry(media.as_str()).or_insert_with(|| {
+                export_video_path(project, dir, media, stabilized, review_proxies)
+                    .is_some_and(|path| is_hlg_media(&path))
+            });
+            if !hlg {
+                continue;
+            }
+            let bg = look.source_mattes.as_ref()
+                .and_then(|m| m.background_removal.as_ref())
+                .map(plastic_core::matte::authored_range)
+                .transpose()?
+                .flatten();
+            let occ = if has_behind_subject {
+                look.source_mattes.as_ref()
+                    .and_then(|m| m.subject_occlusion.as_ref())
+                    .map(plastic_core::matte::authored_range)
+                    .transpose()?
+                    .flatten()
+            } else {
+                None
+            };
+            if !has_matte && !has_bound && bg.is_none() && occ.is_none() {
+                continue;
+            }
+            if bg.is_some() || occ.is_some() {
+                source_ranges.insert(item.id.as_str(), [bg, occ]);
+            }
+            let prev = track.items.iter()
+                .filter(|o| o.id != item.id && o.bound_matte().is_none() && (o.start, o.end) < (item.start, item.end))
+                .max_by_key(|o| (o.start, o.end));
+            let start_time = item.start - motion::preroll(prev, item).unwrap_or(Time::ZERO);
+            if item.end < phase {
+                continue;
+            }
+            let k_start = Time(start_time.0.saturating_sub(phase.0)).frame_ceil(fps).max(range.start);
+            let k_end = (((item.end.0 - phase.0) / per_frame) as u64).saturating_add(1).min(range.end);
+            if k_start < k_end {
+                windows.push((k_start, k_end));
+            }
+        }
+    }
+    if windows.is_empty() {
+        return Ok(());
+    }
+    windows.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (a, b) in windows {
+        if let Some((_, last_b)) = merged.last_mut().filter(|(_, last_b)| a <= *last_b) {
+            *last_b = (*last_b).max(b);
+        } else {
+            merged.push((a, b));
+        }
+    }
+    for (a, b) in merged {
+        for k in a..b {
+            cancel.check()?;
+            let t = Time::of_frame(k, fps) + phase;
+            let mut plan = plan_at(project, t);
+            if !source_ranges.is_empty() {
+                let mut active: HashMap<&str, [Option<usize>; 2]> = HashMap::new();
+                for layer in &plan {
+                    if let Source::Video { at, .. } = layer.source
+                        && let Some(&[bg, occ]) = source_ranges.get(layer.item.id.as_str())
+                    {
+                        let mask = [
+                            bg.and_then(|(lo, hi)| (at >= lo && at <= hi).then_some(0)),
+                            occ.and_then(|(lo, hi)| (at >= lo && at <= hi).then_some(1)),
+                        ];
+                        if mask[0].is_some() || mask[1].is_some() {
+                            active.insert(layer.item.id.as_str(), mask);
+                        }
+                    }
+                }
+                if !active.is_empty() {
+                    plan = plastic_core::plan::plan_with_source_masks(project, t, |id| {
+                        active.get(id).copied().unwrap_or_default()
+                    });
+                }
+            }
+            for layer in &plan {
+                if let Source::Video { media, .. } = layer.source
+                    && (layer.source_mask.is_some() || layer.matte.is_some())
+                    && hlg_media.get(media).copied().unwrap_or(false)
+                {
+                    bail!(
+                        "clip {}: masks and cutouts on HDR video are not supported in an HDR export yet; export as H.264 for SDR",
+                        layer.item.id
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn matte_luma<'a>(data: &'a [u8], w: u32, h: u32, p010: bool) -> std::borrow::Cow<'a, [u8]> {
+    if !p010 {
+        return std::borrow::Cow::Borrowed(data);
+    }
+    let pixels = w as usize * h as usize;
+    std::borrow::Cow::Owned(
+        data.as_chunks::<2>()
+            .0
+            .iter()
+            .take(pixels)
+            .map(|&b| (u16::from_le_bytes(b) >> 8) as u8)
+            .collect(),
+    )
 }
 
 fn open_video_source(path: &Path, exporting: bool, preview_at: Option<Time>) -> Result<VideoSource> {
@@ -756,7 +956,7 @@ impl Frames {
             let media_fx = |px: Owned, key: String, version: u64, mut look: Look, stabilize: Option<plastic_media::stabilize::Sample>| {
                 let clip_rect = layout.as_ref().and_then(|frame| {
                     let rect = frame.slot(layer.track_id).map(|slot| {
-                        let (Owned::Rgba(w, h, _) | Owned::Nv12(w, h, _)) = &px;
+                        let (Owned::Rgba(w, h, _) | Owned::Nv12(w, h, _) | Owned::Hlg(w, h, _, _)) = &px;
                         let source = match layer.source {
                             Source::Code { media, .. } if preview_code => match &project.media[media].kind {
                                 MediaKind::Code { width, height, .. } => (*width, *height),
@@ -801,13 +1001,16 @@ impl Frames {
                     let source_uv = base.stabilize.map(|settings| stabilized(&mut self.stabilize, &self.dir, &project, media, settings, *at)).transpose()?;
                     let clip = crate::fx::retime::Clip { project: &project, dir: &self.dir, item, local: layer.local, at: *at, exporting: self.exporting };
                     let retimed = self.retime.fetch(&clip, self.videos.get_mut(*media))?;
-                    let VideoFrame { width: w, height: h, pts_time: i, data } = &video_frames[&(*media, *at)];
-                    let (w, h, i, data) = match &retimed {
-                        Some(f) => (f.width, f.height, &f.version, &f.data),
-                        None => (*w, *h, i, data),
+                    let VideoFrame { width: w, height: h, pts_time: i, data, hlg, p010 } = &video_frames[&(*media, *at)];
+                    let (w, h, i, data, hlg, p010) = match &retimed {
+                        Some(f) => (f.width, f.height, &f.version, &f.data, f.hlg, f.p010),
+                        None => (*w, *h, i, data, *hlg, *p010),
                     };
+                    // ponytail: masks and cutouts produce 8-bit SDR RGBA on the CPU, so HDR exports disallow them on HLG clips.
+                    ensure!(!(self.gpu.is_hdr() && hlg) || (layer.source_mask.is_none() && layer.matte.is_none()),
+                        "clip {}: masks and cutouts on HDR video are not supported in an HDR export yet; export as H.264 for SDR", item.id);
                     if let Some(mask) = layer.source_mask.map(|index| &masks.pixels[index]) {
-                        let px = crate::source_mattes::mask_nv12(data, w, h, mask);
+                        let px = crate::source_mattes::mask_nv12(data, w, h, mask, hlg);
                         subjects.push(pending.len());
                         let mut version = std::collections::hash_map::DefaultHasher::new();
                         (i, mask.version).hash(&mut version);
@@ -817,10 +1020,15 @@ impl Frames {
                     match layer.matte {
                         // A cutout: alpha comes from the person matte at the same source time.
                         Some(m) => {
-                            let VideoFrame { width: mw, height: mh, pts_time: mi, data: mdata } =
+                            let VideoFrame { width: mw, height: mh, pts_time: mi, data: mdata, p010: mp010, .. } =
                                 &video_frames[&(m.media.as_str(), matte_time(*at, m.first)?)];
                             let (mw, mh) = (*mw, *mh);
-                            let px = plastic_media::matte::nv12_with_matte(data, w, h, mdata, mw, mh, m.invert);
+                            let mluma = matte_luma(mdata, mw, mh, *mp010);
+                            let px = if hlg {
+                                plastic_media::matte::hlg_nv12_with_matte(data, w, h, &mluma, mw, mh, m.invert)
+                            } else {
+                                plastic_media::matte::nv12_with_matte(data, w, h, &mluma, mw, mh, m.invert)
+                            };
                             if !m.invert {
                                 subjects.push(pending.len());
                             }
@@ -829,6 +1037,7 @@ impl Frames {
                             (&m.media, m.invert, i, mi).hash(&mut version);
                             pending.push(media_fx(Owned::Rgba(w, h, Arc::new(px)), format!("vm:{media}:{n}"), version.finish(), look, source_uv));
                         }
+                        None if hlg => pending.push(media_fx(Owned::Hlg(w, h, data.clone(), p010), format!("v:{media}:{n}"), *i as u64, look, source_uv)),
                         None => pending.push(media_fx(Owned::Nv12(w, h, data.clone()), format!("v:{media}:{n}"), *i as u64, look, source_uv)),
                     }
                 }
@@ -839,8 +1048,9 @@ impl Frames {
                         let masked = crate::source_mattes::mask_rgba(&px, w, h, &mask.data, mask.width, mask.height);
                         pending.push(media_fx(Owned::Rgba(w, h, Arc::new(masked)), format!("authored:{media}:{n}"), mask.version, look, None));
                     } else if let Some(m) = layer.matte {
-                        let VideoFrame { width: mw, height: mh, data, .. } = &video_frames[&(m.media.as_str(), Time::ZERO)];
-                        let masked = crate::source_mattes::mask_rgba(&px, w, h, data, *mw, *mh);
+                        let VideoFrame { width: mw, height: mh, data, p010: mp010, .. } = &video_frames[&(m.media.as_str(), Time::ZERO)];
+                        let mluma = matte_luma(data, *mw, *mh, *mp010);
+                        let masked = crate::source_mattes::mask_rgba(&px, w, h, &mluma, *mw, *mh);
                         pending.push(media_fx(Owned::Rgba(w, h, Arc::new(masked)), format!("im:{media}:{}", m.media), 0, look, None));
                     } else {
                         pending.push(media_fx(Owned::Rgba(w, h, px), format!("i:{media}"), 0, look, None));
@@ -1023,6 +1233,7 @@ impl Frames {
                 version: p.version,
                 pixels: match &p.px {
                     Owned::Nv12(w, h, d) => Pixels::Nv12 { width: *w, height: *h, data: d },
+                    Owned::Hlg(w, h, d, p010) => Pixels::Hlg { width: *w, height: *h, data: d, p010: *p010 },
                     Owned::Rgba(w, h, d) => Pixels::Rgba { width: *w, height: *h, data: d },
                 },
                 look: &p.look,
@@ -1130,6 +1341,8 @@ impl Pending {
 
 enum Owned {
     Nv12(u32, u32, Arc<Vec<u8>>),
+    /// BT.2020 HLG YCbCr; P010 when the flag is set.
+    Hlg(u32, u32, Arc<Vec<u8>>, bool),
     Rgba(u32, u32, Arc<Vec<u8>>),
 }
 
@@ -1603,8 +1816,12 @@ pub(crate) fn video_asset_frames(clip: &CodeClip, at: Time, sources: &mut HashMa
         }
         let src = sources.get_mut(&asset.path).context("video source")?;
         let nv12 = src.frame_at(Time((media_secs * plastic_core::time::FLICKS_PER_SEC as f64).round() as i64))?;
-        // A 1x1 opaque matte makes `nv12_with_matte` the plain BT.709 video-range conversion.
-        let rgba = plastic_media::matte::nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false);
+        // A 1x1 opaque matte converts NV12 to premultiplied SDR RGBA (tone-mapping HLG sources).
+        let rgba = if src.hlg {
+            plastic_media::matte::hlg_nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
+        } else {
+            plastic_media::matte::nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
+        };
         let png_path = unique_sibling(near, "video.png");
         let file = std::fs::File::create_new(&png_path).with_context(|| format!("create {}", png_path.display()))?;
         guards.push(TemporaryPath { path: png_path.clone(), directory: false });
@@ -1919,11 +2136,20 @@ fn render_file(
     if prefer_nv12 {
         ensure!(w.is_multiple_of(2) && h.is_multiple_of(2), "NV12 output needs even canvas dimensions");
     }
+    // HEVC of a project with HLG (iPhone HDR) video stays HDR: 10-bit BT.2020 HLG, like the source.
+    let mut hlg = prefer_nv12 && opts.codec == Codec::Hevc && uses_hlg_video(p, dir, review_proxies);
+    let mut frames = Frames::with_hdr(Arc::new(p.clone()), dir, w, h, hlg)?;
+    if hlg && !frames.gpu.supports_nv12_output() {
+        hlg = false;
+        frames.gpu = Compositor::new(w, h)?;
+    }
+    if hlg {
+        require_no_masked_hlg_clips(p, dir, &range, phase, &frames.stabilized_media, review_proxies, &opts.cancel)?;
+    }
     let tmp = unique_sibling(&opts.out, "tmp");
     std::fs::create_dir(&tmp)?;
     let _cleanup = TemporaryPath { path: tmp.clone(), directory: true };
     let media_out = tmp.join("rendered-video");
-    let mut frames = Frames::new(Arc::new(p.clone()), dir, w, h)?;
     #[cfg(test)]
     if let Some(cache) = code_cache {
         frames.code_cache = cache;
@@ -1988,7 +2214,7 @@ fn render_file(
     };
     let encoder_config = || EncoderConfig {
         width: w, height: h, fps, audio: Some(wav.clone()), bitrate_mbps: opts.bitrate_mbps,
-        out: media_out.clone(), codec: opts.codec, nv12,
+        out: media_out.clone(), codec: opts.codec, nv12, hlg,
     };
     let mastering_codec = MasteringCodec::for_video(raster.format, opts.codec);
     let (code_frames_rendered, audio_peak, audio_over_unity, audio_gain_db) = if overlap && !plan.jobs.is_empty()
@@ -4248,6 +4474,270 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         assert!(report_gain > ceiling - before.true_peak_dbtp, "target gain was unexpectedly constrained: {report_gain}");
         assert!(report.true_peak_dbtp <= ceiling, "limiter missed ceiling: {report:?}");
         assert!((report.integrated_lufs - target).abs() <= 0.5, "unexpected measured loudness: {report:?}");
+        Ok(())
+    }
+
+    fn write_hlg_video(path: &Path, width: u32, height: u32, fps: u32, frame_count: usize, y_code: u16) -> Result<()> {
+        let cfg = EncoderConfig {
+            width, height, fps, audio: None, bitrate_mbps: 4,
+            codec: Codec::Hevc, out: path.to_path_buf(), nv12: true, hlg: true,
+        };
+        let mut enc = Encoder::spawn(&cfg)?;
+        let y_count = width as usize * height as usize;
+        let frame: Vec<u8> = std::iter::repeat_n(y_code, y_count)
+            .chain(std::iter::repeat_n(512u16, y_count / 2))
+            .flat_map(|c| (c << 6).to_le_bytes())
+            .collect();
+        for _ in 0..frame_count {
+            enc.write_frame(&frame)?;
+        }
+        enc.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn uses_hlg_video_skips_inactive_bound_matte_and_uses_review_proxy() -> Result<()> {
+        use plastic_core::model::{Content, MatteBinding, MatteRef};
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-uses-hlg"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let hlg = dir.join("hlg.mp4");
+        let sdr = dir.join("sdr.mp4");
+        write_hlg_video(&hlg, 16, 16, 30, 5, 721)?;
+        write_solid_video(&sdr, "gray");
+
+        let mut project = video_project(&hlg);
+        project.tracks[0].items[0].id = "clip".into();
+        project.tracks[0].items[0].hidden = true;
+        let mut cutout = project.tracks[0].clone();
+        cutout.id = "cutout".into();
+        cutout.items[0].id = "clip--cutout".into();
+        cutout.items[0].hidden = false;
+        if let Content::Video { look, .. } = &mut cutout.items[0].content {
+            look.matte = Some(MatteRef { media: "video".into(), first: Time::ZERO, invert: false });
+            look.matte_binding = Some(MatteBinding { clip: "clip".into(), from: Time::ZERO, to: Time::from_millis(1000) });
+        }
+        project.tracks.insert(0, cutout);
+        assert!(!uses_hlg_video(&project, &dir, None));
+
+        project.tracks[1].items[0].hidden = false;
+        assert!(uses_hlg_video(&project, &dir, None));
+        let sdr_proxy = BTreeMap::from([("video".into(), sdr.clone())]);
+        assert!(!uses_hlg_video(&project, &dir, Some(&sdr_proxy)));
+
+        project.media.get_mut("video").unwrap().path = sdr;
+        assert!(!uses_hlg_video(&project, &dir, None));
+        let hlg_proxy = BTreeMap::from([("video".into(), hlg)]);
+        assert!(uses_hlg_video(&project, &dir, Some(&hlg_proxy)));
+        Ok(())
+    }
+
+    #[test]
+    fn video_asset_frames_tone_maps_hlg_video() -> Result<()> {
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-video-asset-hlg"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let hlg = dir.join("hlg.mp4");
+        write_hlg_video(&hlg, 16, 16, 30, 5, 721)?;
+        let clip = CodeClip {
+            source: "",
+            width: 16,
+            height: 16,
+            assets: BTreeMap::from([(
+                "v".into(),
+                AssetImage {
+                    path: hlg,
+                    width: 16,
+                    height: 16,
+                    video: Some(VideoAsset { duration: 5.0 / 30.0, offset: 0.0, looping: false }),
+                },
+            )]),
+        };
+        let near = dir.join("frame.png");
+        let mut sources = HashMap::new();
+        let (frames, _guards) = video_asset_frames(&clip, Time::ZERO, &mut sources, &near, true)?;
+        let (w, h, rgba) = decode_png_premultiplied(&frames["v"])?;
+        assert_eq!((w, h), (16, 16));
+        let px = &rgba[(8 * 16 + 8) * 4..(8 * 16 + 8) * 4 + 4];
+        assert!(
+            px[0].abs_diff(164) <= 4 && px[1].abs_diff(164) <= 4 && px[2].abs_diff(164) <= 4 && px[3] == 255,
+            "expected tone-mapped HLG video asset near 164, got {px:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hdr_export_preflights_masked_hlg_clip_before_encoding() -> Result<()> {
+        use plastic_core::model::{Content, Item, MatteRef, Media};
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-hdr-preflight"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let sdr = dir.join("sdr.mp4");
+        let hlg = dir.join("hlg.mp4");
+        let matte = dir.join("matte.mp4");
+        write_solid_video(&sdr, "red");
+        write_hlg_video(&hlg, 16, 16, 60, 10, 721)?;
+        write_solid_video(&matte, "white");
+
+        let mut project = video_project(&sdr);
+        project.media.insert("hlg".into(), Media {
+            name: "hlg".into(),
+            path: hlg,
+            kind: MediaKind::Video { width: 16, height: 16, duration: Time::of_frame(10, 60), has_audio: false },
+        });
+        project.media.insert("matte".into(), Media {
+            name: "matte".into(),
+            path: matte,
+            kind: MediaKind::Video { width: 16, height: 16, duration: Time::from_millis(1000), has_audio: false },
+        });
+        project.tracks[0].items[0].id = "sdr-clip".into();
+        project.tracks[0].items[0].end = Time::of_frame(10, 60);
+        let hlg_look = Look { matte: Some(MatteRef { media: "matte".into(), first: Time::ZERO, invert: false }), ..Default::default() };
+        project.tracks[0].items.push(Item {
+            id: "masked-hlg".into(),
+            name: "masked-hlg".into(),
+            start: Time::of_frame(10, 60),
+            end: Time::of_frame(20, 60),
+            content: Content::Video { audio_source: None, media: "hlg".into(), src_in: Time::ZERO, audio: None, look: hlg_look, speed: Default::default() },
+            unsupported: BTreeMap::new(),
+            hidden: false,
+            z_index: 0.0,
+        });
+        let opts = ExportOptions {
+            out: dir.join("out.mp4"), frames: None, bitrate_mbps: 4, repo_root: PathBuf::new(),
+            code_workers: 1, cancel: Cancel::new(), codec: Codec::Hevc, size: None, fps: None,
+        };
+        let mut stages = Vec::new();
+        let err = export(&project, &dir, &opts, &mut |stage, _, _| stages.push(stage.to_owned())).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("masked-hlg"), "{msg}");
+        assert!(msg.contains("masks and cutouts on HDR video"), "{msg}");
+        assert!(!stages.iter().any(|s| s == "video" || s == "audio" || s == "code"), "unexpected stages before preflight failure: {stages:?}");
+        assert!(!opts.out.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn sdr_frames_tone_map_matted_hlg_clip_to_match_unmatted_hlg() -> Result<()> {
+        use plastic_core::model::{Content, MatteRef, Media};
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-sdr-matted-hlg"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let hlg = dir.join("hlg.mp4");
+        let matte = dir.join("matte.mp4");
+        write_hlg_video(&hlg, 16, 16, 30, 5, 721)?;
+        write_solid_video(&matte, "white");
+
+        let mut unmatted = video_project(&hlg);
+        unmatted.canvas.fps = 30;
+        unmatted.tracks[0].items[0].end = Time::of_frame(5, 30);
+        let mut plain_frames = Frames::new(Arc::new(unmatted.clone()), &dir, 16, 16)?;
+        let plain = plain_frames.render(0)?.to_vec();
+
+        let mut matted = unmatted;
+        matted.media.insert("matte".into(), Media {
+            name: "matte".into(),
+            path: matte,
+            kind: MediaKind::Video { width: 16, height: 16, duration: Time::from_millis(1000), has_audio: false },
+        });
+        if let Content::Video { look, .. } = &mut matted.tracks[0].items[0].content {
+            look.matte = Some(MatteRef { media: "matte".into(), first: Time::ZERO, invert: false });
+        }
+        let mut matted_frames = Frames::new(Arc::new(matted), &dir, 16, 16)?;
+        let cutout = matted_frames.render(0)?.to_vec();
+
+        let center = (8 * 16 + 8) * 4;
+        assert!(plain[center].abs_diff(164) <= 4, "plain: {:?}", &plain[center..center + 4]);
+        assert!(
+            plain[center..center + 4].iter().zip(&cutout[center..center + 4]).all(|(a, b)| a.abs_diff(*b) <= 2),
+            "plain {:?} vs cutout {:?}", &plain[center..center + 4], &cutout[center..center + 4]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hdr_frames_handle_hlg_video_bound_as_matte_on_sdr_clip() -> Result<()> {
+        use plastic_core::model::{Content, MatteRef, Media};
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-hdr-hlg-matte-on-sdr"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let sdr = dir.join("sdr.mp4");
+        let hlg_matte = dir.join("hlg_matte.mp4");
+        write_solid_video(&sdr, "white");
+        write_hlg_video(&hlg_matte, 16, 16, 30, 5, 940)?;
+
+        let mut project = video_project(&sdr);
+        project.canvas.fps = 30;
+        project.tracks[0].items[0].end = Time::of_frame(5, 30);
+        project.media.insert("matte".into(), Media {
+            name: "matte".into(),
+            path: hlg_matte,
+            kind: MediaKind::Video { width: 16, height: 16, duration: Time::of_frame(5, 30), has_audio: false },
+        });
+        if let Content::Video { look, .. } = &mut project.tracks[0].items[0].content {
+            look.matte = Some(MatteRef { media: "matte".into(), first: Time::ZERO, invert: false });
+        }
+        let mut frames = Frames::with_hdr(Arc::new(project), &dir, 16, 16, true)?;
+        frames.gpu.output_nv12(false)?;
+        let p010 = frames.render(0)?;
+        assert_eq!(p010.len(), 16 * 16 * 3);
+        let y_codes: Vec<u16> = p010[..16 * 16 * 2]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| u16::from_le_bytes(b) >> 6)
+            .collect();
+        assert!(
+            y_codes.iter().all(|&y| y.abs_diff(721) <= 5),
+            "expected uniform HDR reference white (721) across all pixels, got {:?}", &y_codes[..16]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hdr_export_of_hlg_clip_writes_main10_hlg_mp4() -> Result<()> {
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-hdr-export-e2e"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let src = dir.join("in_hlg.mp4");
+        write_hlg_video(&src, 64, 64, 30, 5, 860)?;
+
+        let mut project = video_project(&src);
+        project.canvas.width = 64;
+        project.canvas.height = 64;
+        project.canvas.fps = 30;
+        project.media.get_mut("video").unwrap().kind = MediaKind::Video {
+            width: 64, height: 64, duration: Time::of_frame(5, 30), has_audio: false,
+        };
+        project.tracks[0].items[0].end = Time::of_frame(5, 30);
+
+        let out = dir.join("out.mp4");
+        let opts = ExportOptions {
+            out: out.clone(), frames: None, bitrate_mbps: 4, repo_root: PathBuf::new(),
+            code_workers: 1, cancel: Cancel::new(), codec: Codec::Hevc, size: None, fps: None,
+        };
+        let stats = export(&project, &dir, &opts, &mut |_, _, _| {})?;
+        assert_eq!(stats.frames, 5);
+
+        let probe = Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-show_entries",
+                "stream=codec_name,profile,codec_tag_string,pix_fmt,color_range,color_space,color_transfer,color_primaries",
+                "-of", "csv=p=0"])
+            .arg(&out)
+            .output()?;
+        assert!(probe.status.success(), "{}", String::from_utf8_lossy(&probe.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&probe.stdout).trim(),
+            "hevc,Main 10,hvc1,yuv420p10le,tv,bt2020nc,arib-std-b67,bt2020"
+        );
+        let decoded = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-i"]).arg(&out)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-"])
+            .output()?;
+        assert!(decoded.status.success(), "{}", String::from_utf8_lossy(&decoded.stderr));
+        let idx = 2 * (32 * 64 + 32);
+        let luma = u16::from_le_bytes([decoded.stdout[idx], decoded.stdout[idx + 1]]);
+        assert!(luma.abs_diff(860) <= 3, "decoded luma {luma}");
         Ok(())
     }
 }

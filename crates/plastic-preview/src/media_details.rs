@@ -1,7 +1,7 @@
 use gpui::RenderImage;
 use plastic_core::model::{Content, Item};
 use plastic_core::time::Time;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -125,8 +125,9 @@ impl DetailDisk {
                 let Some(name) = name.to_str() else { continue };
                 let Some((key, suffix)) = name.split_at_checked(12) else { continue };
                 if key.bytes().all(|b| b.is_ascii_hexdigit())
-                    && (matches!(suffix, ".png" | ".json" | ".peaks.json")
-                        || suffix.strip_prefix('-').and_then(|s| s.strip_suffix(".png"))
+                    && (matches!(suffix, ".png" | "-hlg.png" | ".json" | ".peaks.json")
+                        || suffix.strip_prefix('-')
+                            .and_then(|s| s.strip_suffix("-hlg.png").or_else(|| s.strip_suffix(".png")))
                             .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())))
                 {
                     disk.record(entry.path());
@@ -279,8 +280,9 @@ impl Filmstrips {
         let (output, results) = mpsc::channel();
         let worker = std::thread::spawn(move || {
             let mut disk = DetailDisk::new(root, 64 * 1024 * 1024);
+            let mut hlg_sizes = HashMap::new();
             while let Ok((key, path)) = queue.recv() {
-                let (image, cancelled) = film_frame(&mut disk, &worker, &key, path);
+                let (image, cancelled) = film_frame(&mut disk, &worker, &mut hlg_sizes, &key, path);
                 if output.send((key, image, cancelled)).is_err() {
                     break;
                 }
@@ -374,43 +376,161 @@ impl Filmstrips {
     }
 }
 
+pub(crate) fn probe_hlg_size(path: &Path) -> Option<(u32, u32)> {
+    if !path.is_file() {
+        return None;
+    }
+    let video = plastic_media::probe::probe(path).ok()?.video?;
+    (video.is_hlg() && video.width > 0 && video.height > 0).then_some((video.width, video.height))
+}
+
+pub(crate) fn extract_thumbnail_png(
+    decoder: &Decoder,
+    path: &Path,
+    seek_millis: Option<u64>,
+    max_w: u32,
+    max_h: u32,
+    crop: bool,
+    hlg_size: Option<(u32, u32)>,
+) -> (Option<Vec<u8>>, bool) {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-nostdin", "-v", "error", "-threads", "1"]);
+    if let Some(millis) = seek_millis {
+        cmd.arg("-ss").arg(format!("{}.{:03}", millis / 1000, millis % 1000));
+    }
+    cmd.arg("-i").arg(path);
+    if let Some((vw, vh)) = hlg_size {
+        if vw == 0 || vh == 0 || max_w < 2 || max_h < 2 {
+            return (None, false);
+        }
+        let (tw, th, filter) = if crop {
+            let (tw, th) = (max_w & !1, max_h & !1);
+            (
+                tw,
+                th,
+                format!("scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1"),
+            )
+        } else {
+            let (w, h) = if u64::from(vw) * u64::from(max_h) >= u64::from(max_w) * u64::from(vh) {
+                (max_w, (u64::from(vh) * u64::from(max_w) / u64::from(vw)) as u32)
+            } else {
+                ((u64::from(vw) * u64::from(max_h) / u64::from(vh)) as u32, max_h)
+            };
+            let (tw, th) = ((w & !1).max(2), (h & !1).max(2));
+            (tw, th, format!("scale={tw}:{th}"))
+        };
+        cmd.args([
+            "-an",
+            "-frames:v",
+            "1",
+            "-filter_threads",
+            "1",
+            "-vf",
+            &filter,
+            "-pix_fmt",
+            "nv12",
+            "-threads",
+            "1",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ]);
+        let expected = tw as usize * th as usize * 3 / 2;
+        let (nv12, cancelled) = decoder.run(&mut cmd, |mut stdout| {
+            let mut bytes = Vec::with_capacity(expected);
+            stdout.read_to_end(&mut bytes)?;
+            Ok(bytes)
+        });
+        let Some(nv12) = nv12.filter(|bytes| bytes.len() == expected) else {
+            return (None, cancelled);
+        };
+        let rgba = plastic_media::matte::hlg_nv12_with_matte(&nv12, tw, th, &[235], 1, 1, false);
+        let mut png = Vec::new();
+        let ok = image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut png),
+            &rgba,
+            tw,
+            th,
+            image::ExtendedColorType::Rgba8,
+        )
+        .is_ok();
+        return (ok.then_some(png), cancelled);
+    }
+    let filter = if crop {
+        format!("scale={max_w}:{max_h}:force_original_aspect_ratio=increase,crop={max_w}:{max_h},setsar=1")
+    } else {
+        format!("scale={max_w}:{max_h}:force_original_aspect_ratio=decrease")
+    };
+    cmd.args([
+        "-an",
+        "-frames:v",
+        "1",
+        "-filter_threads",
+        "1",
+        "-vf",
+        &filter,
+        "-c:v",
+        "png",
+        "-threads",
+        "1",
+        "-f",
+        "image2pipe",
+        "pipe:1",
+    ]);
+    decoder.run(&mut cmd, |mut stdout| {
+        let mut bytes = Vec::new();
+        if crop {
+            stdout.take(256 * 1024).read_to_end(&mut bytes)?;
+        } else {
+            stdout.read_to_end(&mut bytes)?;
+        }
+        Ok(bytes)
+    })
+}
+
+type HlgSizeCache = HashMap<PathBuf, (String, Option<(u32, u32)>)>;
+
 fn film_frame(
     disk: &mut DetailDisk,
     decoder: &Decoder,
+    hlg_sizes: &mut HlgSizeCache,
     key: &FilmKey,
     path: PathBuf,
 ) -> (Option<Arc<RenderImage>>, bool) {
-    let png = disk.root.join(format!("{}-{}.png", key.fingerprint, key.millis));
+    if decoder.blocked() {
+        return (None, true);
+    }
+    let cached = hlg_sizes
+        .get(&path)
+        .and_then(|(fingerprint, size)| (fingerprint == &key.fingerprint).then_some(*size));
+    let hlg_size = match cached {
+        Some(size) => size,
+        None if path.is_file() => {
+            let size = probe_hlg_size(&path);
+            hlg_sizes.insert(path.clone(), (key.fingerprint.clone(), size));
+            size
+        }
+        None => None,
+    };
+    let png = disk.root.join(if hlg_size.is_some() {
+        format!("{}-{}-hlg.png", key.fingerprint, key.millis)
+    } else {
+        format!("{}-{}.png", key.fingerprint, key.millis)
+    });
     if let Some(bytes) = read_cache(&png, 64 * 1024)
         && let Some(image) = render_png(&bytes)
     {
         return (Some(image), false);
     }
-    let (bytes, cancelled) = decoder.run(Command::new("ffmpeg")
-        .args(["-nostdin", "-v", "error", "-threads", "1", "-ss"])
-        .arg(format!("{}.{:03}", key.millis / 1000, key.millis % 1000))
-        .arg("-i")
-        .arg(path)
-        .args([
-            "-an",
-            "-filter_threads",
-            "1",
-            "-vf",
-            "scale=96:54:force_original_aspect_ratio=decrease",
-            "-frames:v",
-            "1",
-            "-c:v",
-            "png",
-            "-threads",
-            "1",
-            "-f",
-            "image2pipe",
-            "pipe:1",
-        ]), |mut stdout| {
-            let mut bytes = Vec::new();
-            stdout.read_to_end(&mut bytes)?;
-            Ok(bytes)
-        });
+    let (bytes, cancelled) = extract_thumbnail_png(
+        decoder,
+        &path,
+        Some(key.millis.max(0) as u64),
+        96,
+        54,
+        false,
+        hlg_size,
+    );
     let Some(bytes) = bytes else { return (None, cancelled) };
     let image = render_png(&bytes);
     if image.is_some() && std::fs::create_dir_all(&disk.root).is_ok() {
@@ -736,5 +856,49 @@ mod tests {
         assert_eq!(wave.between(0., 0.02), 0.5);
         assert_eq!(wave.between(0.18, 0.22), 0.);
         assert_eq!(wave.between(0.32, 0.34), 0.75);
+    }
+
+    #[test]
+    fn hlg_thumbnail_is_tone_mapped_not_raw_ffmpeg() {
+        let dir = test_dir("hlg-thumb");
+        let clip = dir.join("hlg.mp4");
+        let cfg = plastic_media::encode::EncoderConfig {
+            width: 64,
+            height: 64,
+            fps: 30,
+            audio: None,
+            bitrate_mbps: 4,
+            codec: plastic_media::encode::Codec::Hevc,
+            out: clip.clone(),
+            nv12: true,
+            hlg: true,
+        };
+        let mut enc = plastic_media::encode::Encoder::spawn(&cfg).unwrap();
+        let frame: Vec<u8> = std::iter::repeat_n(721u16, 64 * 64)
+            .chain(std::iter::repeat_n(512u16, 64 * 32))
+            .flat_map(|c| (c << 6).to_le_bytes())
+            .collect();
+        for _ in 0..10 {
+            enc.write_frame(&frame).unwrap();
+        }
+        enc.finish().unwrap();
+
+        let hlg_size = probe_hlg_size(&clip);
+        let (png, cancelled) = extract_thumbnail_png(&Decoder::default(), &clip, None, 128, 72, false, hlg_size);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(hlg_size, Some((64, 64)));
+        assert!(!cancelled);
+        let png = png.expect("hlg thumbnail png");
+        let decoded = image::ImageReader::with_format(std::io::Cursor::new(&png), image::ImageFormat::Png)
+            .decode()
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(decoded.dimensions(), (72, 72));
+        let pixel = decoded.get_pixel(36, 36).0;
+        for channel in &pixel[..3] {
+            assert!(channel.abs_diff(164) <= 4, "expected tone-mapped HLG white ~164, got {pixel:?}");
+        }
+        assert_eq!(pixel[3], 255);
     }
 }

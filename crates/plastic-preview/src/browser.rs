@@ -388,7 +388,7 @@ fn cut_thumbnail(key: &CutThumbKey) -> Result<Arc<RenderImage>> {
     let mut compositor = Compositor::new(SIZE.0, SIZE.1)?;
     let rgba = compositor.render(&[DrawLayer {
         key: "cut-endpoint", version: 0, fit: true, nudge_y: 0., alpha: 1.,
-        pixels: Pixels::Nv12 { width: source.width, height: source.height, data: &frame },
+        pixels: Pixels::video(source.width, source.height, &frame, source.hlg),
         look: &Default::default(), fx: Default::default(),
     }])?;
     let image = image::RgbaImage::from_raw(SIZE.0, SIZE.1, to_bgra(rgba))
@@ -432,28 +432,40 @@ impl MediaCache {
             while let Ok(AssetJob { id, key, path, visual, audible, peaks_per_asset }) = jobs.recv() {
                 if worker.blocked() { break; }
                 let _ = std::fs::create_dir_all(&cache);
-                let png = cache.join(format!("{key}.png"));
                 let mut cancelled = worker.blocked();
-                let mut thumbnail = visual.then(|| read_cache(&png, 64 * 1024))
-                    .flatten().and_then(|bytes| render_png(&bytes));
-                if visual && thumbnail.is_none() && !cancelled {
-                    let temp = cache.join(format!("{key}.{}.tmp.png", std::process::id()));
-                    let (result, stopped) = worker.run(
-                        std::process::Command::new("ffmpeg")
-                            .args(["-nostdin", "-v", "error", "-threads", "1", "-i"])
-                            .arg(&path)
-                            .args(["-frames:v", "1", "-filter_threads", "1", "-vf",
-                                "scale=128:72:force_original_aspect_ratio=decrease",
-                                "-threads", "1", "-y"])
-                            .arg(&temp),
-                        |mut stdout| std::io::copy(&mut stdout, &mut std::io::sink()),
-                    );
-                    cancelled = stopped;
-                    if result.is_some() && std::fs::rename(&temp, &png).is_ok() {
-                        thumbnail = read_cache(&png, 64 * 1024).and_then(|bytes| render_png(&bytes));
-                        disk.record(png);
-                    } else {
-                        let _ = std::fs::remove_file(temp);
+                let mut thumbnail = None;
+                if visual {
+                    let hlg_png = cache.join(format!("{key}-hlg.png"));
+                    thumbnail = read_cache(&hlg_png, 64 * 1024).and_then(|bytes| render_png(&bytes));
+                    if thumbnail.is_none() && !cancelled {
+                        let hlg_size = crate::media_details::probe_hlg_size(&path);
+                        let png = if hlg_size.is_some() {
+                            hlg_png
+                        } else {
+                            cache.join(format!("{key}.png"))
+                        };
+                        if hlg_size.is_none() {
+                            thumbnail = read_cache(&png, 64 * 1024).and_then(|bytes| render_png(&bytes));
+                        }
+                        if thumbnail.is_none() && !worker.blocked() {
+                            let (bytes, stopped) = crate::media_details::extract_thumbnail_png(
+                                &worker, &path, None, 128, 72, false, hlg_size,
+                            );
+                            cancelled = stopped;
+                            if let Some(bytes) = bytes {
+                                thumbnail = render_png(&bytes);
+                                if thumbnail.is_some() {
+                                    let temp = cache.join(format!("{key}.{}.tmp.png", std::process::id()));
+                                    if std::fs::write(&temp, &bytes).and_then(|()| std::fs::rename(&temp, &png)).is_ok() {
+                                        disk.record(png);
+                                    } else {
+                                        let _ = std::fs::remove_file(temp);
+                                    }
+                                }
+                            }
+                        } else if thumbnail.is_none() {
+                            cancelled = true;
+                        }
                     }
                 }
                 let levels_file = cache.join(format!("{key}.peaks.json"));

@@ -6,12 +6,28 @@ use std::collections::{HashMap, HashSet};
 pub enum Pixels<'a> {
     Nv12 { width: u32, height: u32, data: &'a [u8] },
     Rgba { width: u32, height: u32, data: &'a [u8] },
+    /// BT.2020 HLG YCbCr (iPhone HDR video): 8-bit NV12, or P010 (16-bit samples) when `p010`.
+    Hlg { width: u32, height: u32, data: &'a [u8], p010: bool },
 }
 
-impl Pixels<'_> {
+impl<'a> Pixels<'a> {
+    /// A decoded 8-bit video frame: BT.2020 HLG when its source is HLG, else BT.709 NV12.
+    pub fn video(width: u32, height: u32, data: &'a [u8], hlg: bool) -> Pixels<'a> {
+        if hlg { Pixels::Hlg { width, height, data, p010: false } } else { Pixels::Nv12 { width, height, data } }
+    }
+
+    fn kind(&self) -> SlotKind {
+        match self {
+            Pixels::Rgba { .. } => SlotKind::Rgba,
+            Pixels::Nv12 { .. } => SlotKind::Nv12,
+            Pixels::Hlg { p010: false, .. } => SlotKind::Hlg8,
+            Pixels::Hlg { p010: true, .. } => SlotKind::P010,
+        }
+    }
+
     fn size(&self) -> (u32, u32) {
         match self {
-            Pixels::Nv12 { width, height, .. } | Pixels::Rgba { width, height, .. } => (*width, *height),
+            Pixels::Nv12 { width, height, .. } | Pixels::Rgba { width, height, .. } | Pixels::Hlg { width, height, .. } => (*width, *height),
         }
     }
 
@@ -25,6 +41,10 @@ impl Pixels<'_> {
             Pixels::Nv12 { data, .. } => {
                 ensure!(w.is_multiple_of(2) && h.is_multiple_of(2), "NV12 dimensions must be even");
                 (*data, area * 3 / 2)
+            }
+            Pixels::Hlg { data, p010, .. } => {
+                ensure!(w.is_multiple_of(2) && h.is_multiple_of(2), "NV12 dimensions must be even");
+                (*data, area * 3 / 2 * if *p010 { 2 } else { 1 })
             }
         };
         ensure!(data.len() as u64 >= required, "pixel buffer has {} bytes; requires {required}", data.len());
@@ -154,10 +174,18 @@ fn texture_bytes(w: u32, h: u32, bpp: u64, levels: u32) -> u64 {
     (0..levels).map(|level| u64::from((w >> level).max(1)) * u64::from((h >> level).max(1)) * bpp).sum()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SlotKind {
+    Rgba,
+    Nv12,
+    Hlg8,
+    P010,
+}
+
 struct Slot {
     version: u64,
     size: (u32, u32),
-    nv12: bool,
+    kind: SlotKind,
     mipped: bool,
     a: wgpu::Texture,
     b: wgpu::Texture,
@@ -167,8 +195,11 @@ struct Slot {
 impl Slot {
     fn bytes(&self) -> u64 {
         let payload = |tex: &wgpu::Texture, bpp: u64| texture_bytes(tex.width(), tex.height(), bpp, tex.mip_level_count());
-        if self.nv12 { payload(&self.a, 1) + payload(&self.b, 2) }
-        else { payload(&self.a, 4) + 2 }
+        match self.kind {
+            SlotKind::P010 => payload(&self.a, 2) + payload(&self.b, 4),
+            SlotKind::Nv12 | SlotKind::Hlg8 => payload(&self.a, 1) + payload(&self.b, 2),
+            SlotKind::Rgba => payload(&self.a, 4) + 2,
+        }
     }
 }
 
@@ -180,7 +211,8 @@ pub struct Compositor {
     /// Same shader with blending off, for blend modes that read the backdrop copy.
     replace: wgpu::RenderPipeline,
     mip_layout: wgpu::BindGroupLayout,
-    mip_pipelines: [wgpu::RenderPipeline; 3],
+    /// R8, Rg8, Rgba8, then R16 and Rg16 in an HDR compositor.
+    mip_pipelines: Vec<wgpu::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     backdrop: wgpu::Texture,
     luts: HashMap<u64, wgpu::Texture>,
@@ -205,6 +237,8 @@ pub struct Compositor {
     pub height: u32,
     pixels: Vec<u8>,
     nv12: Option<Nv12Out>,
+    /// HDR (HLG) compositor: an Rgba16Float canvas whose values may exceed 1.0, and P010 output.
+    hdr: bool,
     /// Read back straight (unpremultiplied) alpha instead of flattening onto black.
     pub(crate) straight_alpha: bool,
 }
@@ -230,24 +264,59 @@ impl Compositor {
     }
 
     pub fn new(width: u32, height: u32) -> Result<Compositor> {
+        Self::with_range(width, height, false)
+    }
+
+    /// An HDR compositor for HLG export: composites in Rgba16Float with headroom above reference white,
+    /// decodes `Pixels::Hlg` with P010 precision, and only supports `output_nv12` (which writes P010).
+    pub fn new_hdr(width: u32, height: u32) -> Result<Compositor> {
+        Self::with_range(width, height, true)
+    }
+
+    pub(crate) fn is_hdr(&self) -> bool {
+        self.hdr
+    }
+
+    fn with_range(width: u32, height: u32, hdr: bool) -> Result<Compositor> {
         ensure!(width > 0 && height > 0, "canvas dimensions must be positive");
+        let canvas_format = if hdr { wgpu::TextureFormat::Rgba16Float } else { wgpu::TextureFormat::Rgba8Unorm };
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))
         .context("no GPU adapter")?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).context("request GPU device")?;
+        let required_features = if hdr {
+            ensure!(
+                hdr_formats_supported(
+                    adapter.features(),
+                    adapter.get_texture_format_features(wgpu::TextureFormat::R16Unorm),
+                    adapter.get_texture_format_features(wgpu::TextureFormat::Rg16Unorm),
+                    adapter.get_texture_format_features(wgpu::TextureFormat::Rgba16Float),
+                ),
+                "this GPU cannot render 16-bit video textures, so HDR export is unavailable"
+            );
+            wgpu::Features::TEXTURE_FORMAT_16BIT_NORM | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+        } else {
+            wgpu::Features::empty()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features, ..Default::default() })).context("request GPU device")?;
         let limits = device.limits();
         let max_dimension = limits.max_texture_dimension_2d;
         ensure!(width <= max_dimension && height <= max_dimension,
             "canvas dimensions {width}x{height} exceed GPU texture limit {max_dimension}");
-        let readback_len = u64::from(padded_row(width)) * u64::from(height);
-        ensure!(readback_len <= limits.max_buffer_size,
-            "canvas readback requires {readback_len} bytes; GPU buffer limit is {}", limits.max_buffer_size);
+        let readback_len = if hdr {
+            4
+        } else {
+            let len = u64::from(padded_row(width)) * u64::from(height);
+            ensure!(len <= limits.max_buffer_size,
+                "canvas readback requires {len} bytes; GPU buffer limit is {}", limits.max_buffer_size);
+            len
+        };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("composite"),
-            source: wgpu::ShaderSource::Wgsl(format!("{}{}", include_str!("shader.wgsl"), crate::fx::wgsl()).into()),
+            source: wgpu::ShaderSource::Wgsl(format!("const HDR: bool = {hdr};\nconst HEADROOM: f32 = {};\n{}{}",
+                if hdr { "4.0" } else { "1.0" }, include_str!("shader.wgsl"), crate::fx::wgsl()).into()),
         });
         let tex_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -310,7 +379,7 @@ impl Compositor {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let make_pipeline = |entry, blend: Option<wgpu::BlendState>| {
+        let make_pipeline = |entry, blend: Option<wgpu::BlendState>, format| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("composite"),
                 layout: Some(&pl),
@@ -318,7 +387,7 @@ impl Compositor {
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
-                    targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
                     compilation_options: Default::default(),
                 }),
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
@@ -328,9 +397,9 @@ impl Compositor {
                 cache: None,
             })
         };
-        let pipeline = make_pipeline("fs", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
-        let replace = make_pipeline("fs", None);
-        let matte_layer = make_pipeline("matte_fs", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
+        let pipeline = make_pipeline("fs", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), canvas_format);
+        let replace = make_pipeline("fs", None, canvas_format);
+        let matte_layer = make_pipeline("matte_fs", Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), wgpu::TextureFormat::Rgba8Unorm);
         let mip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mipmap"),
             entries: &[tex_entry(1), wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None }],
@@ -348,12 +417,16 @@ impl Compositor {
                 @fragment fn fs(v:Out)->@location(0) vec4<f32> { return textureSampleLevel(tex,samp,v.uv,0.0); }".into()),
         });
         let mip_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&mip_layout)], immediate_size: 0 });
-        let mip_pipelines = [wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm, wgpu::TextureFormat::Rgba8Unorm].map(|format| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mut mip_formats = vec![wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm, wgpu::TextureFormat::Rgba8Unorm];
+        if hdr {
+            mip_formats.extend([wgpu::TextureFormat::R16Unorm, wgpu::TextureFormat::Rg16Unorm]);
+        }
+        let mip_pipelines = mip_formats.into_iter().map(|format| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("mipmap"), layout: Some(&mip_pl),
             vertex: wgpu::VertexState { module: &mip_shader, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
             fragment: Some(wgpu::FragmentState { module: &mip_shader, entry_point: Some("fs"), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })], compilation_options: Default::default() }),
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() }, depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
-        }));
+        })).collect();
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -368,7 +441,7 @@ impl Compositor {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: canvas_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
@@ -378,7 +451,7 @@ impl Compositor {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: canvas_format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
@@ -409,7 +482,7 @@ impl Compositor {
         let flip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[tex2d(0, false)] });
         let effects_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[tex2d(0, true), samp_entry(1), ubo(2)] });
         let shader_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &crate::pass::SHADER_LAYOUT });
-        let fullscreen = |layout: &wgpu::BindGroupLayout, fs: &wgpu::ShaderModule| {
+        let fullscreen = |layout: &wgpu::BindGroupLayout, fs: &wgpu::ShaderModule, format| {
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(layout)], immediate_size: 0 });
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("pass"),
@@ -418,7 +491,7 @@ impl Compositor {
                 fragment: Some(wgpu::FragmentState {
                     module: fs,
                     entry_point: None,
-                    targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
                     compilation_options: Default::default(),
                 }),
                 primitive: Default::default(),
@@ -429,11 +502,18 @@ impl Compositor {
             })
         };
         let flip_fs = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("flip"), source: wgpu::ShaderSource::Wgsl(crate::pass::FLIP_FS.into()) });
-        let flip = fullscreen(&flip_layout, &flip_fs);
+        let flip = fullscreen(&flip_layout, &flip_fs, canvas_format);
         let matte_fs = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("matte-flip"), source: wgpu::ShaderSource::Wgsl(crate::pass::MATTE_FLIP_FS.into()) });
-        let matte_flip = fullscreen(&flip_layout, &matte_fs);
-        let effects_fs = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("effects"), source: wgpu::ShaderSource::Wgsl(crate::pass::EFFECTS_FS.into()) });
-        let effects = fullscreen(&effects_layout, &effects_fs);
+        let matte_flip = fullscreen(&flip_layout, &matte_fs, wgpu::TextureFormat::Rgba8Unorm);
+        let effects_fs = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("effects"),
+            source: wgpu::ShaderSource::Wgsl(format!(
+                "const HDR: bool = {hdr};\nconst HEADROOM: f32 = {};\n{}",
+                if hdr { "4.0" } else { "1.0" },
+                crate::pass::EFFECTS_FS,
+            ).into()),
+        });
+        let effects = fullscreen(&effects_layout, &effects_fs, canvas_format);
         let no_matte = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("no-matte"),
             size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
@@ -479,8 +559,9 @@ impl Compositor {
             tick: 0,
             width,
             height,
-            pixels: vec![0; (u64::from(width) * u64::from(height) * 4) as usize],
+            pixels: if hdr { Vec::new() } else { vec![0; (u64::from(width) * u64::from(height) * 4) as usize] },
             nv12: None,
+            hdr,
             straight_alpha: false,
         })
     }
@@ -488,23 +569,30 @@ impl Compositor {
     /// From now on `render` returns BT.709 limited-range NV12 (`width * height * 3 / 2` bytes) instead of RGBA.
     /// With `deferred`, each `render` returns the frame before it (empty the first time) and `flush`
     /// returns the last one, so the GPU works on one frame while the caller prepares the next.
+    /// An HDR compositor returns BT.2020 HLG limited-range P010 instead (`width * height * 3` bytes).
     pub fn output_nv12(&mut self, deferred: bool) -> Result<()> {
         ensure!(self.width.is_multiple_of(2) && self.height.is_multiple_of(2), "NV12 output needs even canvas dimensions");
-        ensure!(self.supports_nv12_output(), "NV12 output exceeds GPU texture limit");
+        let limits = self.device.limits();
+        ensure!(
+            self.width <= limits.max_texture_dimension_2d && u64::from(self.height) * 3 / 2 <= u64::from(limits.max_texture_dimension_2d),
+            "NV12 output exceeds GPU texture limit"
+        );
+        ensure!(self.supports_nv12_output(), "NV12 output exceeds GPU buffer limit");
         let size = wgpu::Extent3d { width: self.width, height: self.height * 3 / 2, depth_or_array_layers: 1 };
+        let (format, source) = if self.hdr { (wgpu::TextureFormat::R16Unorm, crate::pass::P010_FS) } else { (wgpu::TextureFormat::R8Unorm, crate::pass::NV12_FS) };
         let planes = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("nv12"), size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
         });
-        let fs = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("nv12"), source: wgpu::ShaderSource::Wgsl(crate::pass::NV12_FS.into()) });
+        let fs = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("nv12"), source: wgpu::ShaderSource::Wgsl(source.into()) });
         let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&self.flip_layout)], immediate_size: 0 });
         let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("nv12"), layout: Some(&layout),
             vertex: wgpu::VertexState { module: &self.pass_vs, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &fs, entry_point: None,
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
                 compilation_options: Default::default(),
             }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
@@ -514,16 +602,22 @@ impl Compositor {
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.target.create_view(&Default::default())) }],
         });
         let readback = [(); 2].map(|()| self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("nv12-readback"), size: u64::from(nv12_row(self.width)) * u64::from(size.height),
+            label: Some("nv12-readback"), size: nv12_readback_bytes(self.width, self.height, self.sample_bytes()),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false,
         }));
-        self.pixels = vec![0; (self.width * size.height) as usize];
+        self.pixels = vec![0; (u64::from(self.width) * u64::from(self.sample_bytes()) * u64::from(size.height)) as usize];
         self.nv12 = Some(Nv12Out { pipeline, group, view: planes.create_view(&Default::default()), planes, readback, frames: 0, pending: None, deferred });
         Ok(())
     }
 
+    /// Bytes per YUV output sample: 2 for P010 (HDR), 1 for NV12.
+    fn sample_bytes(&self) -> u32 {
+        if self.hdr { 2 } else { 1 }
+    }
+
     pub(crate) fn supports_nv12_output(&self) -> bool {
-        nv12_output_fits(self.width, self.height, self.device.limits().max_texture_dimension_2d)
+        let limits = self.device.limits();
+        nv12_output_fits(self.width, self.height, self.sample_bytes(), limits.max_texture_dimension_2d, limits.max_buffer_size)
     }
 
     /// The last frame of a deferred NV12 output, or an empty slice when none is waiting.
@@ -540,9 +634,10 @@ impl Compositor {
         let slice = out.readback[buffer].slice(..);
         {
             let mapped = slice.get_mapped_range().map_err(|e| anyhow::anyhow!("map readback: {e:?}"))?;
-            let row = nv12_row(self.width) as usize;
-            for (y, dst) in self.pixels.chunks_exact_mut(self.width as usize).enumerate() {
-                dst.copy_from_slice(&mapped[y * row..y * row + self.width as usize]);
+            let tight = (self.width * self.sample_bytes()) as usize;
+            let row = nv12_row(tight as u32) as usize;
+            for (y, dst) in self.pixels.chunks_exact_mut(tight).enumerate() {
+                dst.copy_from_slice(&mapped[y * row..y * row + tight]);
             }
         }
         out.readback[buffer].unmap();
@@ -594,46 +689,61 @@ impl Compositor {
     fn upload(&mut self, layer: &DrawLayer) {
         self.tick += 1;
         let (w, h) = layer.pixels.size();
-        let nv12 = matches!(layer.pixels, Pixels::Nv12 { .. });
+        let kind = layer.pixels.kind();
         let mipped = layer.fx.blur > 0.0 || layer.fx.pro.is_some_and(crate::fx::Prepared::needs_mips);
         if let Some(s) = self.slots.get_mut(layer.key) {
             s.used = self.tick;
-            if s.version == layer.version && s.size == (w, h) && s.nv12 == nv12 && s.mipped == mipped {
+            if s.version == layer.version && s.size == (w, h) && s.kind == kind && s.mipped == mipped {
                 return;
             }
         }
-        let fresh = !self.slots.get(layer.key).is_some_and(|s| s.size == (w, h) && s.nv12 == nv12 && s.mipped == mipped);
+        let fresh = !self.slots.get(layer.key).is_some_and(|s| s.size == (w, h) && s.kind == kind && s.mipped == mipped);
         if fresh {
             self.slots.remove(layer.key);
             let levels = |w: u32, h: u32| if mipped { w.max(h).ilog2() + 1 } else { 1 };
-            let bytes = if nv12 {
-                texture_bytes(w, h, 1, levels(w, h)) + texture_bytes(w / 2, h / 2, 2, levels(w / 2, h / 2))
-            } else {
-                texture_bytes(w, h, 4, levels(w, h)) + 2
+            let bytes = match kind {
+                SlotKind::P010 => texture_bytes(w, h, 2, levels(w, h)) + texture_bytes(w / 2, h / 2, 4, levels(w / 2, h / 2)),
+                SlotKind::Nv12 | SlotKind::Hlg8 => texture_bytes(w, h, 1, levels(w, h)) + texture_bytes(w / 2, h / 2, 2, levels(w / 2, h / 2)),
+                SlotKind::Rgba => texture_bytes(w, h, 4, levels(w, h)) + 2,
             };
             while self.slots.len() >= MAX_SLOTS || self.slots.values().map(Slot::bytes).sum::<u64>() + bytes > MAX_TEXTURE_BYTES {
                 let Some(old) = self.slots.iter().min_by_key(|(_, s)| s.used).map(|(k, _)| k.clone()) else { break; };
                 self.slots.remove(&old);
             }
-            let (a, b) = if nv12 {
-                (self.texture(w, h, wgpu::TextureFormat::R8Unorm, mipped), self.texture(w / 2, h / 2, wgpu::TextureFormat::Rg8Unorm, mipped))
-            } else {
-                (self.texture(w, h, wgpu::TextureFormat::Rgba8Unorm, mipped), self.texture(1, 1, wgpu::TextureFormat::Rg8Unorm, false))
+            let (a, b) = match kind {
+                SlotKind::P010 => (self.texture(w, h, wgpu::TextureFormat::R16Unorm, mipped), self.texture(w / 2, h / 2, wgpu::TextureFormat::Rg16Unorm, mipped)),
+                SlotKind::Nv12 | SlotKind::Hlg8 => (self.texture(w, h, wgpu::TextureFormat::R8Unorm, mipped), self.texture(w / 2, h / 2, wgpu::TextureFormat::Rg8Unorm, mipped)),
+                SlotKind::Rgba => (self.texture(w, h, wgpu::TextureFormat::Rgba8Unorm, mipped), self.texture(1, 1, wgpu::TextureFormat::Rg8Unorm, false)),
             };
-            self.slots.insert(layer.key.to_string(), Slot { version: layer.version, size: (w, h), nv12, mipped, a, b, used: self.tick });
+            self.slots.insert(layer.key.to_string(), Slot { version: layer.version, size: (w, h), kind, mipped, a, b, used: self.tick });
         }
         let slot = &self.slots[layer.key];
         match layer.pixels {
             Pixels::Nv12 { data, .. } => {
-                let y = (w * h) as usize;
+                let y = (u64::from(w) * u64::from(h)) as usize;
                 self.write(&slot.a, &data[..y], w, h, 1);
                 self.write(&slot.b, &data[y..], w / 2, h / 2, 2);
+            }
+            Pixels::Hlg { data, p010, .. } => {
+                let k = if p010 { 2 } else { 1 };
+                let y = (u64::from(w) * u64::from(h) * u64::from(k)) as usize;
+                self.write(&slot.a, &data[..y], w, h, k);
+                self.write(&slot.b, &data[y..], w / 2, h / 2, 2 * k);
             }
             Pixels::Rgba { data, .. } => self.write(&slot.a, data, w, h, 4),
         }
         if mipped {
-            self.mipmaps(&slot.a, if nv12 { 0 } else { 2 });
-            if nv12 { self.mipmaps(&slot.b, 1); }
+            match kind {
+                SlotKind::P010 => {
+                    self.mipmaps(&slot.a, 3);
+                    self.mipmaps(&slot.b, 4);
+                }
+                SlotKind::Nv12 | SlotKind::Hlg8 => {
+                    self.mipmaps(&slot.a, 0);
+                    self.mipmaps(&slot.b, 1);
+                }
+                SlotKind::Rgba => self.mipmaps(&slot.a, 2),
+            }
         }
         if let Some(s) = self.slots.get_mut(layer.key) {
             s.version = layer.version;
@@ -700,7 +810,7 @@ impl Compositor {
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some(crate::pass::SHADER_ENTRY),
-                targets: &[Some(wgpu::ColorTargetState { format: crate::pass::SHADER_TARGET, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: self.target.format(), blend: None, write_mask: wgpu::ColorWrites::ALL })],
                 compilation_options: Default::default(),
             }),
             primitive: Default::default(),
@@ -746,7 +856,12 @@ impl Compositor {
             flip_x: if t.flip_x { 1.0 } else { 0.0 },
             radius: layer.look.radius_px,
             opacity: layer.look.opacity * layer.alpha,
-            nv12: if matches!(layer.pixels, Pixels::Nv12 { .. }) { 1.0 } else { 0.0 },
+            nv12: match layer.pixels {
+                Pixels::Rgba { .. } => 0.0,
+                Pixels::Nv12 { .. } => 1.0,
+                Pixels::Hlg { p010: false, .. } => 2.0,
+                Pixels::Hlg { p010: true, .. } => 3.0,
+            },
             blend: blend_id(layer.fx.blend),
             s0: [sl.exposure, sl.gamma, sl.brightness, sl.contrast],
             s1: [sl.highlights, sl.shadows, sl.temperature, sl.tint],
@@ -769,7 +884,13 @@ impl Compositor {
 
     /// Subject indices refer to the same transformed layers that draw on the canvas.
     pub(crate) fn render_with_subjects(&mut self, layers: &[DrawLayer], subjects: &[usize]) -> Result<&[u8]> {
+        ensure!(!self.hdr || self.nv12.is_some(), "an HDR compositor only renders P010 (output_nv12)");
         for layer in layers {
+            ensure!(
+                self.hdr || !matches!(layer.pixels, Pixels::Hlg { p010: true, .. }),
+                "layer {}: P010 pixels require an HDR compositor",
+                layer.key
+            );
             layer.pixels.validate(self.device.limits().max_texture_dimension_2d)
                 .map_err(|error| anyhow::anyhow!("layer {}: {error}", layer.key))?;
             if let Some(crate::pass::Post::Shader(sp)) = &layer.fx.post
@@ -834,7 +955,8 @@ impl Compositor {
                         self.lut_texture(key, data)?;
                     }
                 }
-                if bound.contains(l.key) && self.slots.get(l.key).is_some_and(|s| s.version != l.version) {
+                let kind = l.pixels.kind();
+                if bound.contains(l.key) && self.slots.get(l.key).is_some_and(|s| s.version != l.version || s.kind != kind) {
                     // Earlier bind groups must keep the texture contents for their own version.
                     self.slots.remove(l.key);
                 }
@@ -1014,6 +1136,7 @@ impl Compositor {
             drop(pass);
             start = end;
         }
+        let sample_bytes = self.sample_bytes();
         if let Some(out) = &mut self.nv12 {
             {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(attach(&out.view, wgpu::LoadOp::Clear(wgpu::Color::BLACK)))], ..Default::default() });
@@ -1021,7 +1144,7 @@ impl Compositor {
                 pass.set_bind_group(0, &out.group, &[]);
                 pass.draw(0..3, 0..1);
             }
-            let (row, rows) = (nv12_row(self.width), self.height * 3 / 2);
+            let (row, rows) = (nv12_row(self.width * sample_bytes), self.height * 3 / 2);
             let buffer = out.frames % 2;
             out.frames += 1;
             enc.copy_texture_to_buffer(
@@ -1075,6 +1198,24 @@ impl Compositor {
     }
 }
 
+fn hdr_formats_supported(
+    features: wgpu::Features,
+    r16: wgpu::TextureFormatFeatures,
+    rg16: wgpu::TextureFormatFeatures,
+    rgba16f: wgpu::TextureFormatFeatures,
+) -> bool {
+    let required = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+    let base = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    let with_src = base | wgpu::TextureUsages::COPY_SRC;
+    features.contains(required)
+        && r16.allowed_usages.contains(with_src)
+        && r16.flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE)
+        && rg16.allowed_usages.contains(base)
+        && rg16.flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE)
+        && rgba16f.allowed_usages.contains(with_src)
+        && rgba16f.flags.contains(wgpu::TextureFormatFeatureFlags::FILTERABLE | wgpu::TextureFormatFeatureFlags::BLENDABLE)
+}
+
 fn attach(view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPassColorAttachment<'_> {
     wgpu::RenderPassColorAttachment { view, resolve_target: None, depth_slice: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } }
 }
@@ -1083,11 +1224,18 @@ fn nv12_row(width: u32) -> u32 {
     width.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT
 }
 
-fn nv12_output_fits(width: u32, height: u32, max_dimension: u32) -> bool {
+fn nv12_readback_bytes(width: u32, height: u32, sample_bytes: u32) -> u64 {
+    let align = u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let row_bytes = (u64::from(width) * u64::from(sample_bytes)).div_ceil(align) * align;
+    row_bytes.saturating_mul(u64::from(height) * 3 / 2)
+}
+
+fn nv12_output_fits(width: u32, height: u32, sample_bytes: u32, max_dimension: u32, max_buffer_size: u64) -> bool {
     width.is_multiple_of(2)
         && height.is_multiple_of(2)
         && width <= max_dimension
         && u64::from(height) * 3 / 2 <= u64::from(max_dimension)
+        && nv12_readback_bytes(width, height, sample_bytes) <= max_buffer_size
 }
 
 fn padded_row(width: u32) -> u32 {
@@ -1990,5 +2138,398 @@ void main() {
         }
         let screen = || DrawLayer { key: "blend-base", version: 0, pixels: Pixels::Rgba { width: 8, height: 8, data: &base }, look: &look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx { blend: BlendMode::Screen, ..Default::default() } };
         assert!(near(px(gpu.render(&[screen(), screen(), screen()]).unwrap(), 8, 4, 4), [223, 223, 223, 255], 1));
+    }
+
+    /// P010 bytes for a frame whose 10-bit luma codes are `y` (row-major) and whose chroma is one (Cb, Cr) per 2x2 block.
+    fn p010(y: &[u16], chroma: &[(u16, u16)]) -> Vec<u8> {
+        y.iter().copied().chain(chroma.iter().flat_map(|&(cb, cr)| [cb, cr])).flat_map(|c| (c << 6).to_le_bytes()).collect()
+    }
+
+    /// 10-bit codes out of P010 bytes.
+    fn codes(bytes: &[u8]) -> Vec<u16> {
+        bytes.as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b) >> 6).collect()
+    }
+
+    fn close(got: &[u16], want: &[u16], tolerance: u16) -> bool {
+        got.len() == want.len() && got.iter().zip(want).all(|(g, w)| g.abs_diff(*w) <= tolerance)
+    }
+
+    #[test]
+    fn hdr_output_puts_graphics_white_on_hlg_reference_white() {
+        let mut gpu = Compositor::new_hdr(4, 2).unwrap();
+        gpu.output_nv12(false).unwrap();
+        let mut image = solid(4, 2, [255, 255, 255, 255]);
+        for row in [0, 16] {
+            image[row + 8..row + 16].copy_from_slice(&[128, 128, 128, 255, 128, 128, 128, 255]);
+        }
+        let look = Look::default();
+        let layer = DrawLayer { key: "g", version: 0, pixels: Pixels::Rgba { width: 4, height: 2, data: &image }, look: &look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default() };
+        // BT.2408: SDR white is HDR reference white (203 nits), HLG 75% = code 721; sRGB 128 lands on 456.
+        let got = codes(gpu.render(&[layer]).unwrap());
+        assert!(close(&got, &[721, 721, 456, 456, 721, 721, 456, 456, 512, 512, 512, 512], 1), "{got:?}");
+    }
+
+    #[test]
+    fn hdr_output_passes_hlg_video_through_including_highlights() {
+        let mut gpu = Compositor::new_hdr(4, 2).unwrap();
+        gpu.output_nv12(false).unwrap();
+        let look = Look::default();
+        let neutral = plastic_core::color::Sliders::default();
+        // One chroma for the whole frame, so bilinear chroma upsampling cannot mix blocks. Code 860 is above
+        // reference white (721) and survives identity sliders, which run inside the headroom wrapper. The dark
+        // saturated orange is legal BT.2020 HLG but outside the BT.709 gamut in the working space; ungraded,
+        // it comes back unclipped (a grade clips to BT.709, a known limit).
+        let bright = [300, 300, 860, 860, 300, 300, 860, 860];
+        for (y, cb, cr, graded) in [(bright, 512, 512, true), (bright, 490, 540, true), ([300; 8], 400, 640, false)] {
+            let frame = p010(&y, &[(cb, cr), (cb, cr)]);
+            let sliders = graded.then_some(&neutral);
+            let layer = DrawLayer { key: "v", version: u64::from(cb) * 1024 + u64::from(y[2]), pixels: Pixels::Hlg { width: 4, height: 2, data: &frame, p010: true }, look: &look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx { sliders, ..Default::default() } };
+            let got = codes(gpu.render(&[layer]).unwrap());
+            assert!(close(&got[..8], &y, 1), "luma {got:?}");
+            assert!(close(&got[8..], &[cb, cr, cb, cr], 2), "chroma {got:?}");
+        }
+    }
+
+    #[test]
+    fn sdr_compositor_tone_maps_hlg_video_instead_of_reading_it_as_bt709() {
+        let mut gpu = Compositor::new(6, 2).unwrap();
+        // 8-bit HLG: black, reference white (HLG 75%, code 721 / 4), peak (code 940 / 4).
+        let mut frame: Vec<u8> = [16, 16, 180, 180, 235, 235].repeat(2);
+        frame.extend([128; 6]);
+        let look = Look::default();
+        let layer = DrawLayer { key: "h", version: 0, pixels: Pixels::Hlg { width: 6, height: 2, data: &frame, p010: false }, look: &look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default() };
+        let out = gpu.render(&[layer]).unwrap().to_vec();
+        let [black, white, peak] = [0, 2, 4].map(|x| px(&out, 6, x, 0));
+        assert_eq!(black, [0, 0, 0, 255]);
+        // Apple-like placement: reference white about 164 (read as BT.709 it would be 190), the peak just under 255.
+        assert!(near(white, [164, 164, 164, 255], 3), "{white:?}");
+        assert!(peak[0] >= 250 && peak[0] == peak[1] && peak[1] == peak[2], "{peak:?}");
+    }
+
+    #[test]
+    fn hdr_compositor_refuses_rgba_readback() {
+        let mut gpu = Compositor::new_hdr(2, 2).unwrap();
+        let white = solid(2, 2, [255, 255, 255, 255]);
+        let look = Look::default();
+        let layer = DrawLayer { key: "w", version: 0, pixels: Pixels::Rgba { width: 2, height: 2, data: &white }, look: &look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default() };
+        assert!(gpu.render(&[layer]).is_err());
+    }
+
+    #[test]
+    fn hdr_format_check_requires_16bit_filter_render_and_rgba16f_blend() {
+        let features = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+        let full_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST;
+        let r16 = wgpu::TextureFormatFeatures { allowed_usages: full_usage, flags: wgpu::TextureFormatFeatureFlags::FILTERABLE };
+        let rg16 = wgpu::TextureFormatFeatures {
+            allowed_usages: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            flags: wgpu::TextureFormatFeatureFlags::FILTERABLE,
+        };
+        let rgba16f = wgpu::TextureFormatFeatures {
+            allowed_usages: full_usage,
+            flags: wgpu::TextureFormatFeatureFlags::FILTERABLE | wgpu::TextureFormatFeatureFlags::BLENDABLE,
+        };
+        assert!(hdr_formats_supported(features, r16, rg16, rgba16f));
+        assert!(!hdr_formats_supported(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM, r16, rg16, rgba16f));
+        assert!(!hdr_formats_supported(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES, r16, rg16, rgba16f));
+
+        let no_render = |mut f: wgpu::TextureFormatFeatures| { f.allowed_usages.remove(wgpu::TextureUsages::RENDER_ATTACHMENT); f };
+        let no_filter = |mut f: wgpu::TextureFormatFeatures| { f.flags.remove(wgpu::TextureFormatFeatureFlags::FILTERABLE); f };
+        let no_blend = |mut f: wgpu::TextureFormatFeatures| { f.flags.remove(wgpu::TextureFormatFeatureFlags::BLENDABLE); f };
+        let no_copy_src = |mut f: wgpu::TextureFormatFeatures| { f.allowed_usages.remove(wgpu::TextureUsages::COPY_SRC); f };
+
+        assert!(!hdr_formats_supported(features, no_render(r16), rg16, rgba16f));
+        assert!(!hdr_formats_supported(features, no_filter(r16), rg16, rgba16f));
+        assert!(!hdr_formats_supported(features, no_copy_src(r16), rg16, rgba16f));
+        assert!(!hdr_formats_supported(features, r16, no_render(rg16), rgba16f));
+        assert!(!hdr_formats_supported(features, r16, no_filter(rg16), rgba16f));
+        assert!(!hdr_formats_supported(features, r16, rg16, no_render(rgba16f)));
+        assert!(!hdr_formats_supported(features, r16, rg16, no_filter(rgba16f)));
+        assert!(!hdr_formats_supported(features, r16, rg16, no_blend(rgba16f)));
+        assert!(!hdr_formats_supported(features, r16, rg16, no_copy_src(rgba16f)));
+    }
+
+    #[test]
+    fn sdr_compositor_rejects_p010_pixels() {
+        let mut gpu = Compositor::new(4, 2).unwrap();
+        let frame = p010(&[721; 8], &[(512, 512), (512, 512)]);
+        let look = Look::default();
+        for blur in [0.0, 1.0] {
+            let layer = DrawLayer {
+                key: "p010",
+                version: 0,
+                pixels: Pixels::Hlg { width: 4, height: 2, data: &frame, p010: true },
+                look: &look,
+                fit: true,
+                nudge_y: 0.0,
+                alpha: 1.0,
+                fx: LayerFx { blur, ..Default::default() },
+            };
+            let err = gpu.render(&[layer]).unwrap_err().to_string();
+            assert!(err.contains("P010 pixels require an HDR compositor"), "{err}");
+        }
+    }
+
+    #[test]
+    fn hdr_compositor_refuses_rgba_readback_without_mutating_cache() {
+        let mut gpu = Compositor::new_hdr(4, 2).unwrap();
+        let white = solid(4, 2, [255, 255, 255, 255]);
+        let look = Look::default();
+        let layer = DrawLayer {
+            key: "w",
+            version: 0,
+            pixels: Pixels::Rgba { width: 4, height: 2, data: &white },
+            look: &look,
+            fit: true,
+            nudge_y: 0.0,
+            alpha: 1.0,
+            fx: LayerFx { blur: 1.0, ..Default::default() },
+        };
+        assert!(gpu.render(&[layer]).is_err());
+        assert!(gpu.slots.is_empty());
+        assert_eq!(gpu.tick, 0);
+    }
+
+    #[test]
+    fn slot_cache_distinguishes_nv12_from_8bit_hlg() {
+        let mut gpu = Compositor::new(4, 2).unwrap();
+        let mut black = vec![16u8; 8];
+        black.extend([128u8; 4]);
+        let mut hlg_white = vec![180u8; 8];
+        hlg_white.extend([128u8; 4]);
+        let look = Look::default();
+        let first = DrawLayer {
+            key: "v",
+            version: 0,
+            pixels: Pixels::Nv12 { width: 4, height: 2, data: &black },
+            look: &look,
+            fit: true,
+            nudge_y: 0.0,
+            alpha: 1.0,
+            fx: LayerFx::default(),
+        };
+        assert_eq!(px(gpu.render(&[first]).unwrap(), 4, 2, 1), [0, 0, 0, 255]);
+        let second = DrawLayer {
+            key: "v",
+            version: 0,
+            pixels: Pixels::Hlg { width: 4, height: 2, data: &hlg_white, p010: false },
+            look: &look,
+            fit: true,
+            nudge_y: 0.0,
+            alpha: 1.0,
+            fx: LayerFx::default(),
+        };
+        let got = px(gpu.render(&[second]).unwrap(), 4, 2, 1);
+        assert!(near(got, [164, 164, 164, 255], 3), "{got:?}");
+    }
+
+    #[test]
+    fn nv12_output_fits_enforces_buffer_size_limit() {
+        let rgba_narrow = u64::from(padded_row(2)) * 1000;
+        let nv12_narrow = nv12_readback_bytes(2, 1000, 1);
+        assert!(nv12_narrow > rgba_narrow);
+        assert!(!nv12_output_fits(2, 1000, 1, 4096, rgba_narrow));
+        assert!(!nv12_output_fits(2, 1000, 1, 4096, nv12_narrow - 1));
+        assert!(nv12_output_fits(2, 1000, 1, 4096, nv12_narrow));
+
+        let nv12_512 = nv12_readback_bytes(512, 512, 1);
+        let p010_512 = nv12_readback_bytes(512, 512, 2);
+        assert!(p010_512 > nv12_512);
+        assert!(nv12_output_fits(512, 512, 1, 4096, nv12_512));
+        assert!(!nv12_output_fits(512, 512, 2, 4096, nv12_512));
+        assert!(!nv12_output_fits(512, 512, 2, 4096, p010_512 - 1));
+        assert!(nv12_output_fits(512, 512, 2, 4096, p010_512));
+    }
+
+    #[test]
+    fn hdr_output_preserves_highlights_through_blur_sharpen_effects_and_deferred_flush() {
+        let mut gpu = Compositor::new_hdr(8, 8).unwrap();
+        gpu.output_nv12(true).unwrap();
+        let frame = p010(&[860; 64], &[(512, 512); 16]);
+        let plain = Look::default();
+        let mut sharpen_look = Look::default();
+        sharpen_look.fx.sharpen = Some(plastic_core::fx::Sharpen { amount: 0.5, radius: 1.0 });
+        let project: plastic_core::model::Project = serde_json::from_value(serde_json::json!({
+            "id": "p", "name": "p", "media": {}, "tracks": [],
+            "canvas": {"width": 8, "height": 8, "fps": 30, "sample_rate": 48000}
+        })).unwrap();
+        let item = serde_json::from_value(serde_json::json!({
+            "id": "i", "name": "i", "start": 0, "end": "1s", "type": "image", "media": "m", "look": plain
+        })).unwrap();
+        let sharpen = crate::fx::prepare(&crate::fx::Layer {
+            project: &project,
+            item: &item,
+            look: &sharpen_look,
+            local: plastic_core::time::Time::ZERO,
+            canvas: (8, 8),
+        }).unwrap();
+        let dummy = [0u8; 4];
+        let effects = crate::pass::Effects { vignette: Some((0.01, 0.5, 0.4)), ..Default::default() };
+        let layers = [
+            DrawLayer {
+                key: "hl",
+                version: 0,
+                pixels: Pixels::Hlg { width: 8, height: 8, data: &frame, p010: true },
+                look: &sharpen_look,
+                fit: true,
+                nudge_y: 0.0,
+                alpha: 1.0,
+                fx: LayerFx { blur: 1.0, pro: Some(&sharpen), ..Default::default() },
+            },
+            post_layer(&dummy, &plain, crate::pass::Post::Effects(effects)),
+        ];
+        assert!(gpu.render(&layers).unwrap().is_empty());
+        let got = codes(gpu.flush().unwrap());
+        assert_eq!(got.len(), 64 + 32);
+        let center_y = got[4 * 8 + 4];
+        assert!(center_y.abs_diff(860) <= 2, "center highlight {center_y} (got {got:?})");
+        assert!(got[..64].iter().all(|&y| y > 840 && y.abs_diff(860) <= 6), "luma {got:?}");
+        assert!(got[64..].iter().all(|&c| c.abs_diff(512) <= 2), "chroma {got:?}");
+        assert!(gpu.flush().unwrap().is_empty());
+    }
+
+    #[test]
+    fn hdr_blend_modes_keep_highlights_finite_and_uninverted() {
+        let mut gpu = Compositor::new_hdr(4, 2).unwrap();
+        gpu.output_nv12(false).unwrap();
+        let highlight = p010(&[860; 8], &[(512, 512); 2]);
+        let black = solid(4, 2, [0, 0, 0, 255]);
+        let look = Look::default();
+        for mode in [BlendMode::Screen, BlendMode::Overlay, BlendMode::ColorDodge, BlendMode::ColorBurn] {
+            let base = || DrawLayer {
+                key: "base",
+                version: 0,
+                pixels: Pixels::Hlg { width: 4, height: 2, data: &highlight, p010: true },
+                look: &look,
+                fit: true,
+                nudge_y: 0.0,
+                alpha: 1.0,
+                fx: LayerFx::default(),
+            };
+            let over_highlight = DrawLayer {
+                key: "top-hl",
+                version: 0,
+                pixels: Pixels::Hlg { width: 4, height: 2, data: &highlight, p010: true },
+                look: &look,
+                fit: true,
+                nudge_y: 0.0,
+                alpha: 1.0,
+                fx: LayerFx { blend: mode, ..Default::default() },
+            };
+            let got = codes(gpu.render(&[base(), over_highlight]).unwrap());
+            assert!(close(&got[..8], &[860; 8], 5), "{mode:?} over highlight: {got:?}");
+            assert!(close(&got[8..], &[512; 4], 2), "{mode:?} over highlight chroma: {got:?}");
+
+            let over_black = DrawLayer {
+                key: "top-black",
+                version: 0,
+                pixels: Pixels::Rgba { width: 4, height: 2, data: &black },
+                look: &look,
+                fit: true,
+                nudge_y: 0.0,
+                alpha: 1.0,
+                fx: LayerFx { blend: mode, ..Default::default() },
+            };
+            let got = codes(gpu.render(&[base(), over_black]).unwrap());
+            assert!(close(&got[..8], &[860; 8], 5), "{mode:?} black over highlight: {got:?}");
+            assert!(close(&got[8..], &[512; 4], 2), "{mode:?} black over highlight chroma: {got:?}");
+        }
+    }
+
+    #[test]
+    fn p010_output_clamps_out_of_hlg_scene_cube_saturated_colors() {
+        let mut gpu = Compositor::new_hdr(4, 2).unwrap();
+        gpu.output_nv12(false).unwrap();
+        let base_p010 = p010(&[940, 940, 456, 456, 940, 940, 456, 456], &[(512, 512), (512, 512)]);
+        let mut tint = solid(4, 2, [255, 255, 255, 255]);
+        for row in [0, 16] {
+            tint[row..row + 8].copy_from_slice(&[0, 0, 255, 255, 0, 0, 255, 255]);
+        }
+        let look = Look::default();
+        let layers = [
+            DrawLayer {
+                key: "base",
+                version: 0,
+                pixels: Pixels::Hlg { width: 4, height: 2, data: &base_p010, p010: true },
+                look: &look,
+                fit: true,
+                nudge_y: 0.0,
+                alpha: 1.0,
+                fx: LayerFx::default(),
+            },
+            DrawLayer {
+                key: "tint",
+                version: 0,
+                pixels: Pixels::Rgba { width: 4, height: 2, data: &tint },
+                look: &look,
+                fit: true,
+                nudge_y: 0.0,
+                alpha: 1.0,
+                fx: LayerFx { blend: BlendMode::Multiply, ..Default::default() },
+            },
+        ];
+        let got = codes(gpu.render(&layers).unwrap());
+        let y = (f32::from(got[0]) - 64.0) / 876.0;
+        let cb = (f32::from(got[8]) - 512.0) / 896.0;
+        let cr = (f32::from(got[9]) - 512.0) / 896.0;
+        let e = [y + 1.4746 * cr, y - 0.16455 * cb - 0.57135 * cr, y + 1.8814 * cb];
+        assert!(e.iter().all(|&c| (-0.005..=1.005).contains(&c)), "decoded HLG out of [0, 1]: {e:?} from {got:?}");
+        assert!(close(&[got[0], got[1], got[4], got[5]], &[319; 4], 2), "clamped blue luma: {got:?}");
+        assert!(close(&[got[2], got[3], got[6], got[7]], &[456; 4], 1), "neighbor grey luma: {got:?}");
+        assert!(close(&got[10..12], &[512, 512], 1), "neighbor grey chroma: {got:?}");
+    }
+
+    #[test]
+    fn sdr_hlg_tone_map_caps_saturated_bt2020_highlights_for_color_burn() {
+        let mut gpu = Compositor::new(4, 2).unwrap();
+        let (er, eg, eb) = (1.0_f32, 0.625_f32, 0.0_f32);
+        let y = 0.2627 * er + 0.6780 * eg + 0.0593 * eb;
+        let cb = (eb - y) / 1.8814;
+        let cr = (er - y) / 1.4746;
+        let y8 = ((64.0 + 876.0 * y) / 4.0).round() as u8;
+        let cb8 = ((512.0 + 896.0 * cb) / 4.0).round() as u8;
+        let cr8 = ((512.0 + 896.0 * cr) / 4.0).round() as u8;
+        let mut hlg = vec![y8; 8];
+        hlg.extend([cb8, cr8, cb8, cr8]);
+        let black = solid(4, 2, [0, 0, 0, 255]);
+        let look = Look::default();
+        let base = DrawLayer {
+            key: "black",
+            version: 0,
+            pixels: Pixels::Rgba { width: 4, height: 2, data: &black },
+            look: &look,
+            fit: true,
+            nudge_y: 0.0,
+            alpha: 1.0,
+            fx: LayerFx::default(),
+        };
+        let burn = DrawLayer {
+            key: "hlg-burn",
+            version: 0,
+            pixels: Pixels::Hlg { width: 4, height: 2, data: &hlg, p010: false },
+            look: &look,
+            fit: true,
+            nudge_y: 0.0,
+            alpha: 1.0,
+            fx: LayerFx { blend: BlendMode::ColorBurn, ..Default::default() },
+        };
+        let got = px(gpu.render(&[base, burn]).unwrap(), 4, 2, 1);
+        assert_eq!(got[0], 0, "capped SDR HLG ColorBurn over black must stay 0: {got:?}");
+
+        let half = Look { opacity: 0.5, ..Default::default() };
+        let capped = DrawLayer {
+            key: "hlg-half",
+            version: 0,
+            pixels: Pixels::Hlg { width: 4, height: 2, data: &hlg, p010: false },
+            look: &half,
+            fit: true,
+            nudge_y: 0.0,
+            alpha: 1.0,
+            fx: LayerFx::default(),
+        };
+        let got = px(gpu.render(&[capped]).unwrap(), 4, 2, 1);
+        assert!(near(got, [128, 27, 0, 255], 1), "capped SDR HLG at half opacity must not exceed 128: {got:?}");
     }
 }

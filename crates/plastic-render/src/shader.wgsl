@@ -10,6 +10,7 @@ struct Layer {
     flip_x: f32,
     radius: f32,
     opacity: f32,
+    // 0 RGBA, 1 NV12 BT.709, 2 NV12 BT.2020 HLG (8-bit), 3 P010 BT.2020 HLG.
     nv12: f32,
     // 0 normal, 1 multiply, 2 screen, 3 overlay, 4 darken, 5 lighten, 6 color-dodge, 7 color-burn.
     blend: f32,
@@ -102,8 +103,62 @@ fn stabilized_uv(lens_uv: vec2<f32>) -> vec2<f32> {
     return sample_uv;
 }
 
+// Working space: BT.709 primaries, 2.4 gamma, 1.0 = HDR reference white (203 nits), so graphics and SDR
+// media need no conversion. Only HLG video goes above 1.0 (its 1000-nit peak is about 1.94), and only in an
+// HDR compositor (`HDR`, prepended by gpu.rs); an SDR compositor tone-maps HLG video into 0..1.
+const HLG_A: f32 = 0.17883277;
+const HLG_B: f32 = 0.28466892;
+const HLG_C: f32 = 0.55991073;
+const REF_WHITE: f32 = 0.203;
+// SDR compositors place HLG video like Apple's HDR-to-SDR conversion (avconvert, Photos): video at 0.65 in
+// working gamma, a smooth shoulder from 0.55, and the 1000-nit peak (1.9427 before the gain) on 1.0.
+const SDR_GAIN: f32 = 0.65;
+const SDR_KNEE: f32 = 0.55;
+const HLG_PEAK: f32 = 1.9427;
+
+fn hlg_scene(e: f32) -> f32 {
+    let v = clamp(e, 0.0, 1.0);
+    return select((exp((v - HLG_C) / HLG_A) + HLG_B) / 12.0, v * v / 3.0, v <= 0.5);
+}
+
+fn spow(v: vec3<f32>, p: f32) -> vec3<f32> {
+    return sign(v) * pow(abs(v), vec3<f32>(p));
+}
+
+/// BT.2020 HLG R'G'B' to working RGB: inverse OETF, OOTF (gamma 1.2, 1000 nits), BT.2020 to BT.709,
+/// reference white to 1.0, 2.4 gamma. SDR compositors then scale by SDR_GAIN and apply a smooth shoulder
+/// from SDR_KNEE so the HLG peak lands on 1.0 instead of clipping.
+fn hlg_to_working(e: vec3<f32>) -> vec3<f32> {
+    let s = vec3<f32>(hlg_scene(e.r), hlg_scene(e.g), hlg_scene(e.b));
+    let ys = dot(s, vec3<f32>(0.2627, 0.6780, 0.0593));
+    let d = s * pow(max(ys, 1e-7), 0.2);
+    let m = mat3x3<f32>(
+        vec3<f32>(1.660491, -0.587641, -0.072850),
+        vec3<f32>(-0.124550, 1.132900, -0.008349),
+        vec3<f32>(-0.018151, -0.100579, 1.118730),
+    );
+    var w = spow((d * m) / REF_WHITE, 1.0 / 2.4);
+    if (!HDR) {
+        w = max(w, vec3<f32>(0.0)) * SDR_GAIN;
+        let mx = max(w.r, max(w.g, w.b));
+        if (mx > SDR_KNEE) {
+            let x = mx - SDR_KNEE;
+            let f = min(1.0, SDR_KNEE + x / (1.0 + x * (1.0 / (1.0 - SDR_KNEE) - 1.0 / (HLG_PEAK * SDR_GAIN - SDR_KNEE))));
+            w = w * (f / mx);
+        }
+    }
+    return w;
+}
+
 fn source_lod(uv: vec2<f32>, lod: f32) -> vec4<f32> {
     let sample_uv = stabilized_uv(fx_lens(uv));
+    if (L.nv12 > 1.5) {
+        // 10-bit codes: an 8-bit sample times 4, or a P010 sample (10 bits in the high bits of 16).
+        let k = select(1020.0, 65535.0 / 64.0, L.nv12 > 2.5);
+        let y = (textureSampleLevel(tex_a, samp, sample_uv, lod).r * k - 64.0) / 876.0;
+        let c = (textureSampleLevel(tex_b, samp, sample_uv, lod).rg * k - vec2<f32>(512.0)) / 896.0;
+        return vec4<f32>(hlg_to_working(vec3<f32>(y + 1.4746 * c.y, y - 0.16455 * c.x - 0.57135 * c.y, y + 1.8814 * c.x)), 1.0);
+    }
     if (L.nv12 > 0.5) {
         let y = (textureSampleLevel(tex_a, samp, sample_uv, lod).r * 255.0 - 16.0) / 219.0;
         let cbcr = (textureSampleLevel(tex_b, samp, sample_uv, lod).rg * 255.0 - vec2<f32>(128.0)) / 224.0;
@@ -153,6 +208,21 @@ fn sliders(c0: vec3<f32>) -> vec3<f32> {
 }
 
 fn blend_channel(mode: i32, b: f32, l: f32) -> f32 {
+    if (HDR) {
+        let s = max(1.0, max(b, l));
+        let b0 = max(b, 0.0) / s;
+        let l0 = max(l, 0.0) / s;
+        switch mode {
+            case 1: { return select(b * l, 0.0, b < 0.0 && l < 0.0); }
+            case 2: { return s * (1.0 - (1.0 - b0) * (1.0 - l0)); }
+            case 3: { return s * select(1.0 - 2.0 * (1.0 - b0) * (1.0 - l0), 2.0 * b0 * l0, b0 < 0.5); }
+            case 4: { return min(b, l); }
+            case 5: { return max(b, l); }
+            case 6: { return s * min(b0 / max(1e-5, 1.0 - l0), 1.0); }
+            case 7: { return s * (1.0 - min((1.0 - b0) / max(l0, 1e-5), 1.0)); }
+            default: { return l; }
+        }
+    }
     switch mode {
         case 1: { return b * l; }
         case 2: { return 1.0 - (1.0 - b) * (1.0 - l); }
@@ -268,7 +338,7 @@ fn transition(c: vec4<f32>, coord: vec2<f32>) -> vec4<f32> {
         rgb *= mix(1.0, scan, 0.28 * burst);
         rgb = mix(rgb, vec3<f32>(dot(rgb, vec3<f32>(0.299, 0.587, 0.114))), strobe * 0.25);
         let a = max(sr.a, max(sg.a, sb.a));
-        return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * a, a);
+        return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(HEADROOM)) * a, a);
     }
     return c;
 }
@@ -331,7 +401,9 @@ fn shade(v: VOut) -> vec4<f32> {
     var rgb = select(vec3<f32>(0.0), c.rgb / c.a, c.a > 0.0);
     rgb = fx_input(rgb);
     let keyed = fx_key(rgb);
-    rgb = fx_deflicker(keyed.rgb);
+    // HDR highlights above reference white get the grade reference white gets, keeping their ratio.
+    let head = select(1.0, max(1.0, max(keyed.r, max(keyed.g, keyed.b))), HDR);
+    rgb = fx_deflicker(keyed.rgb / head);
     if (L.s2.z > 0.5) {
         rgb = sliders(rgb);
     }
@@ -340,7 +412,7 @@ fn shade(v: VOut) -> vec4<f32> {
         let coord = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (n - 1.0) / n + vec3<f32>(0.5 / n);
         rgb = mix(rgb, textureSampleLevel(lut, samp, coord, 0.0).rgb, L.s4.x);
     }
-    rgb = fx_secondary(rgb, v.uv);
+    rgb = fx_secondary(rgb, v.uv) * head;
     let a = layer_alpha(v.local, c.a) * fx_mask(v.uv, v.local) * keyed.a;
     let styled = fx_style(vec4<f32>(rgb * a, a), v.uv);
     let mode = i32(L.blend + 0.5);

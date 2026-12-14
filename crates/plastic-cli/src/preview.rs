@@ -24,7 +24,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Bump when anything that changes segment pixels without changing the plan (encoder settings, scaling) changes.
-const FORMAT: &str = "preview-v7";
+const FORMAT: &str = "preview-v8";
 const FPS: u32 = 30;
 const SEGMENT_FRAMES: u64 = 2 * FPS as u64;
 const LINES: u32 = 720;

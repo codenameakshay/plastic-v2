@@ -203,6 +203,46 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 }
 "#;
 
+/// Writes the HDR canvas (working space: BT.709 primaries, 2.4 gamma, 1.0 = 203-nit reference white) as
+/// P010 into an R16 target of height `h + h / 2`: BT.2020 HLG limited-range 10-bit luma rows, then rows of
+/// interleaved Cb and Cr, each the mean of its 2x2 block. Each value is `code * 64 / 65535`, so the R16
+/// bytes are exact P010 samples. Reference white lands on HLG 75% (code 721).
+pub const P010_FS: &str = r#"
+@group(0) @binding(0) var src: texture_2d<f32>;
+fn hlg_oetf(s: f32) -> f32 {
+    return select(0.17883277 * log(max(12.0 * s - 0.28466892, 1e-6)) + 0.55991073, sqrt(3.0 * max(s, 0.0)), s <= 1.0 / 12.0);
+}
+fn hlg(p: vec2<i32>) -> vec3<f32> {
+    let w = textureLoad(src, p, 0).rgb;
+    let lin = sign(w) * pow(abs(w), vec3<f32>(2.4)) * 0.203;
+    let m = mat3x3<f32>(
+        vec3<f32>(0.627404, 0.329283, 0.043313),
+        vec3<f32>(0.069097, 0.919540, 0.011362),
+        vec3<f32>(0.016391, 0.088013, 0.895595),
+    );
+    let d = clamp(lin * m, vec3<f32>(0.0), vec3<f32>(1.0));
+    let yd = dot(d, vec3<f32>(0.2627, 0.6780, 0.0593));
+    let s0 = d * pow(max(yd, 1e-7), -1.0 / 6.0);
+    let s = s0 / max(1.0, max(s0.r, max(s0.g, s0.b)));
+    return clamp(vec3<f32>(hlg_oetf(s.r), hlg_oetf(s.g), hlg_oetf(s.b)), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+fn luma(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.2627, 0.6780, 0.0593)); }
+fn code(v: f32, lo: f32, hi: f32) -> vec4<f32> { return vec4<f32>(clamp(round(v), lo, hi) * 64.0 / 65535.0, 0.0, 0.0, 1.0); }
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let size = vec2<i32>(textureDimensions(src));
+    let x = i32(pos.x);
+    let y = i32(pos.y);
+    if (y < size.y) {
+        return code(64.0 + 876.0 * luma(hlg(vec2<i32>(x, y))), 64.0, 940.0);
+    }
+    let b = vec2<i32>(x - (x & 1), (y - size.y) * 2);
+    let c = (hlg(b) + hlg(b + vec2<i32>(1, 0)) + hlg(b + vec2<i32>(0, 1)) + hlg(b + vec2<i32>(1, 1))) * 0.25;
+    let chroma = select((c.b - luma(c)) / 1.8814, (c.r - luma(c)) / 1.4746, (x & 1) == 1);
+    return code(512.0 + 896.0 * chroma, 64.0, 960.0);
+}
+"#;
+
 /// Convert a composited subject plane to the opaque grayscale GL matte texture.
 pub const MATTE_FLIP_FS: &str = r#"
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -337,7 +377,7 @@ fn fs(@builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>) -> @locatio
     if (e.paper.x > 0.0 && e.cuts.x > 0.0) {
         rgb = paper_cut(rgb, uv, size);
     }
-    rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    rgb = clamp(rgb, vec3<f32>(select(0.0, -HEADROOM, HDR)), vec3<f32>(HEADROOM));
     return vec4<f32>(rgb * c.a, c.a);
 }
 "#;

@@ -44,6 +44,9 @@ pub struct Frame {
     pub height: u32,
     pub version: i64,
     pub data: Nv12,
+    /// The frame is BT.2020 HLG YCbCr (P010 when `p010`), like its source.
+    pub hlg: bool,
+    pub p010: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,7 +90,7 @@ impl Retime {
         }
         let Some(video) = video else { return Ok(None) };
         let pair = video.frame_pair(clip.at)?;
-        Ok(Some(Frame { width: video.width, height: video.height, version: clip.at.0, data: pair.blend() }))
+        Ok(Some(Frame { width: video.width, height: video.height, version: clip.at.0, data: pair.blend(), hlg: video.hlg, p010: video.p010 }))
     }
 
     fn intermediate(&mut self, clip: &Clip<'_>, kind: Kind) -> Result<Option<Frame>> {
@@ -116,7 +119,8 @@ impl Retime {
         let (index, data) = source.frame_at_with_index((clip.item.start + clip.local - first).max(Time::ZERO))?;
         let mut version = std::collections::hash_map::DefaultHasher::new();
         (&plan.target, index).hash(&mut version);
-        Ok(Some(Frame { width: source.width, height: source.height, version: version.finish() as i64, data }))
+        // ponytail: flow and morph intermediates stay 8-bit, so retimed HLG clips carry 8-bit BT.2020 HLG (`source.hlg` is true, `source.p010` is false).
+        Ok(Some(Frame { width: source.width, height: source.height, version: version.finish() as i64, data, hlg: source.hlg, p010: source.p010 }))
     }
 }
 
