@@ -312,3 +312,79 @@ test("capture fails when the server times out before sending a response", { time
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("capture fails when a redirect target times out before sending a response", { timeout: 30_000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "plastic-capture-"));
+  const pending = new Set();
+  const server = createServer((req, res) => {
+    if (req.url === "/hang") {
+      pending.add(res);
+      res.on("close", () => pending.delete(res));
+      return;
+    }
+    res.writeHead(302, { Location: "/hang" });
+    res.end();
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const out = path.join(dir, "redirect-hang.png");
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const error = await run(process.execPath, [script, url, out, "--width", "96", "--height", "80", "--scale", "1"], {
+      timeout: 5000,
+      env: { ...process.env, PLASTIC_CAPTURE_GOTO_TIMEOUT_MS: "500" },
+    }).then(() => null, (e) => e);
+    assert.ok(error, "capture of a redirect to a silent server must fail");
+    assert.notEqual(error.code, 0);
+    assert.equal(error.stdout, "");
+    assert.match(error.stderr, /timed out before sending a response/);
+    await assert.rejects(readFile(out), { code: "ENOENT" });
+  } finally {
+    for (const res of pending) res.destroy();
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("capture records the final status across HTTP redirects", { timeout: 110_000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "plastic-capture-"));
+  const server = createServer((req, res) => {
+    if (req.url === "/to-ok") {
+      res.writeHead(302, { Location: "/ok" });
+      res.end();
+      return;
+    }
+    if (req.url === "/ok") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end("<!doctype html><title>Redirected OK</title><h1>OK</h1>");
+      return;
+    }
+    if (req.url === "/to-missing") {
+      res.writeHead(302, { Location: "/missing" });
+      res.end();
+      return;
+    }
+    res.writeHead(404, { "Content-Type": "text/html" });
+    res.end("<!doctype html><title>Missing</title><h1>404 Not Found</h1>");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const okOut = path.join(dir, "ok.png");
+    const { stdout } = await run(process.execPath, [script, `${base}/to-ok`, okOut, "--width", "96", "--height", "80", "--scale", "1"], { timeout: 100_000 });
+    assert.equal(JSON.parse(stdout).status, 200);
+    await readFile(okOut);
+    const missingOut = path.join(dir, "missing.png");
+    const error = await run(process.execPath, [script, `${base}/to-missing`, missingOut, "--width", "96", "--height", "80", "--scale", "1", "--fail-on-http-error"], { timeout: 100_000 })
+      .then(() => null, (e) => e);
+    assert.ok(error, "capture of a redirect to 404 must fail with --fail-on-http-error");
+    assert.equal(error.code, 4);
+    assert.equal(error.stdout, "");
+    assert.match(error.stderr, /\/missing returned HTTP 404 Not Found; nothing was captured/);
+    await assert.rejects(readFile(missingOut), { code: "ENOENT" });
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

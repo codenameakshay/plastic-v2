@@ -225,11 +225,12 @@ try {
   if (theme === "force-dark") {
     await session.send("Emulation.setAutoDarkModeOverride", { enabled: true });
   }
+  const redirectStatuses = new Set([301, 302, 303, 307, 308]);
   let lastMainResponse = null;
   page.on("response", (res) => {
-    if (res.frame() === page.mainFrame() && res.request().isNavigationRequest()) {
-      lastMainResponse = res;
-    }
+    if (res.frame() !== page.mainFrame() || !res.request().isNavigationRequest()) return;
+    if (redirectStatuses.has(res.status()) && Boolean(res.headers()["location"])) return;
+    lastMainResponse = res;
   });
   let gotoTimedOut = false;
   const response = await page.goto(url, { waitUntil: "networkidle", timeout: gotoTimeout }).catch((e) => {
