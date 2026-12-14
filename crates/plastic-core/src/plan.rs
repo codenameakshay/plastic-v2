@@ -114,8 +114,30 @@ impl ZInversion<'_> {
 
 /// Every pair of overlapping visual items whose zIndex reverses their track order, once per pair.
 pub fn z_inversions(p: &Project) -> Vec<ZInversion<'_>> {
-    let mut items: Vec<_> = p.tracks.iter().enumerate().filter(|(_, t)| visual_track(t))
-        .flat_map(|(ti, t)| t.items.iter().filter(|i| !i.hidden && i.bound_matte().is_none()).map(move |i| (ti, t, i)))
+    let mut items: Vec<_> = p
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| visual_track(t) || (t.visible && t.kind == TrackKind::Adjustment))
+        .flat_map(|(ti, t)| {
+            t.items
+                .iter()
+                .filter(move |i| {
+                    !i.hidden
+                        && i.bound_matte().is_none()
+                        && if t.kind == TrackKind::Adjustment {
+                            matches!(&i.content, Content::Adjustment { effects, .. } if !effects.is_empty())
+                        } else {
+                            !matches!(
+                                i.content,
+                                Content::Audio { .. }
+                                    | Content::LayoutSwitch { .. }
+                                    | Content::LayoutZoom { .. }
+                            )
+                        }
+                })
+                .map(move |i| (ti, t, i))
+        })
         .collect();
     items.sort_by_key(|(_, _, i)| i.start);
     let mut out = Vec::new();
@@ -601,6 +623,56 @@ mod tests {
         // The camera (lifted b-roll covering footage) and same-zIndex g0 do not count.
         assert_eq!(got, [("overlay", "g1", t(1000)..t(3000)), ("overlay", "g2", t(2000)..t(6000))]);
         assert!(z_inversions(&p)[0].message().contains("g1 (track gfx, zIndex 1) draws over overlay (track top"));
+    }
+
+    #[test]
+    fn zindex_inversions_ignore_layout_controls() {
+        let switch = item("sw", 0, 3000, Content::LayoutSwitch {
+            preset: crate::layout::Preset::SplitHorizontal,
+            slots: vec![],
+        });
+        let zoom = item("zm", 0, 3000, Content::LayoutZoom {
+            zoom: crate::layout::Zoom::default(),
+        });
+        let mut graphic = item("g", 0, 3000, caption("g"));
+        graphic.z_index = 1.;
+        let mut p = project(vec![
+            track(TrackKind::Layout, false, vec![switch, zoom]),
+            track(TrackKind::Caption, false, vec![graphic]),
+        ]);
+        for (track, id) in p.tracks.iter_mut().zip(["layout", "gfx"]) {
+            track.id = id.into();
+        }
+        assert!(z_inversions(&p).is_empty());
+    }
+
+    #[test]
+    fn zindex_inversions_include_effect_adjustments_and_skip_grade_only_adjustments() {
+        let t = Time::from_millis;
+        let fx = item("fx", 0, 3000, Content::Adjustment {
+            grade: Box::default(),
+            effects: vec![serde_json::json!({"type": "halftone"})],
+        });
+        let grade_only = item("grade", 0, 3000, Content::Adjustment {
+            grade: Box::new(ColorWork { preset: Some(("warm".into(), 1.0)), ..Default::default() }),
+            effects: vec![],
+        });
+        let mut graphic = item("g", 500, 2500, caption("g"));
+        graphic.z_index = 1.;
+        let mut p = project(vec![
+            track(TrackKind::Adjustment, false, vec![fx, grade_only]),
+            track(TrackKind::Caption, false, vec![graphic]),
+        ]);
+        for (track, id) in p.tracks.iter_mut().zip(["adj", "gfx"]) {
+            track.id = id.into();
+        }
+        let ids: Vec<_> = plan_at(&p, t(1000)).iter().map(|l| l.item.id.as_str()).collect();
+        assert_eq!(ids, ["fx", "g"]);
+        let got: Vec<_> = z_inversions(&p)
+            .iter()
+            .map(|z| (z.under.1.id.as_str(), z.over.1.id.as_str(), z.span.clone()))
+            .collect();
+        assert_eq!(got, [("fx", "g", t(500)..t(2500))]);
     }
 
     #[test]
