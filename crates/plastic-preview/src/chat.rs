@@ -1238,6 +1238,19 @@ impl Preview {
         Ok(())
     }
 
+    /// The window's chat panel. On first use it shows the project's latest saved conversation,
+    /// so a reopened editor and `app chat` continue the same chat the user sees.
+    pub(crate) fn chat_or_latest(&mut self, cx: &mut Context<Self>) -> &mut Chat {
+        if self.chat.is_none() {
+            let mut chat = Chat::new(cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true));
+            if chat.conversation.continue_latest(&self.dir) {
+                chat.jump_to_latest();
+            }
+            self.chat = Some(chat);
+        }
+        self.chat.as_mut().expect("chat was just created")
+    }
+
     pub fn toggle_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.prompt.is_some() || self.inline.is_some() || self.export_dialog {
             return;
@@ -1249,7 +1262,7 @@ impl Preview {
         if !open {
             window.focus(&self.focus);
         } else {
-            let chat = self.chat.get_or_insert_with(|| Chat::new(cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true)));
+            let chat = self.chat_or_latest(cx);
             chat.refresh_providers();
             window.focus(&chat.focus);
         }

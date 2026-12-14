@@ -148,7 +148,8 @@ impl Preview {
         anyhow::ensure!(self.prompt.is_none() && !self.close_prompt.visible() && !self.export_dialog,
             "Resolve the open editor dialog first.");
         let playhead = self.playhead().secs();
-        let chat = self.chat.get_or_insert_with(|| Chat::new(cx.focus_handle().tab_stop(true), cx.focus_handle().tab_stop(true)));
+        self.chat_or_latest(cx);
+        let chat = self.chat.as_mut().expect("chat_or_latest created the chat");
         anyhow::ensure!(chat.background.is_none() && !chat.close_window,
             "Chat is busy. Reopen the background conversation or wait for it to finish.");
         chat.refresh_providers();
