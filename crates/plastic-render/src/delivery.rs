@@ -178,10 +178,26 @@ fn source_paths(current_dir: &Path, current_project: &Project, registry: &Path, 
     add_project_sources(current_dir, current_project, &mut paths);
     for dir in projects {
         let bytes = fs::read(dir.join("project.json")).with_context(|| format!("read project media list from {}", dir.display()))?;
-        let project = Project::from_bytes(&bytes).with_context(|| format!("parse project media list from {}", dir.display()))?;
-        add_project_sources(&dir, &project, &mut paths);
+        match Project::from_bytes(&bytes) {
+            Ok(project) => add_project_sources(&dir, &project, &mut paths),
+            // Another project saved by a newer Plastic may have fields this build doesn't know.
+            // Still protect its media, read leniently, instead of failing this export.
+            Err(_) if dir != current_dir => add_raw_media_paths(&dir, &bytes, &mut paths)
+                .with_context(|| format!("parse project media list from {}", dir.display()))?,
+            Err(error) => return Err(error).with_context(|| format!("parse project media list from {}", dir.display())),
+        }
     }
     Ok(paths.into_iter().collect())
+}
+
+fn add_raw_media_paths(dir: &Path, bytes: &[u8], paths: &mut BTreeSet<PathBuf>) -> Result<()> {
+    let value: serde_json::Value = serde_json::from_slice(bytes)?;
+    let media = value["project"]["media"].as_object().context("project.json has no media map")?;
+    for path in media.values().filter_map(|m| m["path"].as_str()).filter(|p| !p.is_empty()) {
+        let path = Path::new(path);
+        paths.insert(if path.is_absolute() { path.to_owned() } else { dir.join(path) });
+    }
+    Ok(())
 }
 
 fn add_project_sources(dir: &Path, project: &Project, paths: &mut BTreeSet<PathBuf>) {
@@ -249,6 +265,22 @@ mod tests {
     use plastic_core::model::{Canvas, Item, Media, MediaKind, Track, TrackKind};
     use plastic_core::time::Time;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_library_project_from_a_newer_plastic_still_protects_its_media() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("plastic-delivery-newer-{}", std::process::id()));
+        let (current, newer) = (root.join("a.plastic"), root.join("b.plastic"));
+        for dir in [&current, &newer] { fs::create_dir_all(dir)?; }
+        save_project(&current, &project())?;
+        let mut raw = serde_json::to_value(plastic_core::model::ProjectFile::new(project()))?;
+        raw["project"]["media"] = serde_json::json!({"clip": {"name": "clip", "path": "media/clip.mp4", "kind": {"type": "future"}, "unknownField": true}});
+        fs::write(newer.join("project.json"), serde_json::to_vec(&raw)?)?;
+        assert!(Project::from_bytes(&fs::read(newer.join("project.json"))?).is_err(), "the fixture must not parse");
+        let paths = source_paths(&current, &project(), &root.join("no-registry"), &root)?;
+        assert!(paths.contains(&newer.join("media/clip.mp4")), "{paths:?}");
+        fs::remove_dir_all(&root)?;
+        Ok(())
+    }
 
     #[test]
     fn a_millisecond_rounded_end_matches_the_export_frame_count() {
