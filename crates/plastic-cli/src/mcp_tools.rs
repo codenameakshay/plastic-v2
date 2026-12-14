@@ -219,6 +219,17 @@ pub fn list() -> Vec<Value> {
             &["media"],
         ),
         project(
+            "measure_frame",
+            "Measure one source frame in pixels. Returns the frame size, the bounding box of pixels brighter than the luma threshold inside the box (or the whole frame), the box's mean colour as hex, and the hex colour at each point. Use it to find a picture's exact edges on a black canvas or to read colours.",
+            json!({
+                "media": media, "at": number("Source second, default 0."),
+                "box": string("Only measure inside this pixel box: x,y,width,height."),
+                "threshold": integer("Luma 0-255 a pixel must exceed, default 24."),
+                "points": string("Pixels to read colours at: x,y;x,y.")
+            }),
+            &["media"],
+        ),
+        project(
             "filmstrip",
             "Return a contact sheet of a source video. Result text lists each tile's source second in reading order. Choose a count, an interval, or exact times.",
             json!({
@@ -1088,6 +1099,16 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 min: a.num("minDuration")?.unwrap_or(0.35) as f32,
             },
         },
+        "measure_frame" => {
+            let area = match a.text("box")? {
+                Some(t) => t.split(',').map(|n| n.trim().parse::<u32>().context("box is x,y,width,height")).collect::<Result<Vec<_>>>()?,
+                None => vec![],
+            };
+            let threshold = a.u32("threshold")?.map(|t| u8::try_from(t).context("threshold is 0 to 255")).transpose()?.unwrap_or(24);
+            let file = agent_cli::project_media(project()?, Some(&media()?))?;
+            let report = crate::media_inspect::measure(&file, a.num("at")?.unwrap_or(0.0), &area, threshold, a.text("points")?.as_deref())?;
+            return Ok(mcp::text(&report));
+        }
         "grab_frame" => {
             return image_tool("frame.png", |out| {
                 source(MediaCmd::Grab {

@@ -1013,6 +1013,8 @@ enum MediaCmd {
         #[arg(long, default_value_t = 440)]
         tile_width: u32,
     },
+    /// Measure one frame: bounds of pixels brighter than a threshold, mean colour, and colours at points.
+    Measure(media_inspect::MeasureArgs),
     /// Report luma deciles of a still or video frame.
     Levels {
         #[arg(value_parser = library::resolve_project)]
@@ -3043,6 +3045,10 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             MediaCmd::Grab { file, media, out, options } => {
                 let file = agent_cli::project_media(file, media.as_deref())?;
                 media_inspect::grab(&file, out, options)
+            }
+            MediaCmd::Measure(m) => {
+                let file = agent_cli::project_media(m.file, m.media.as_deref())?;
+                media_inspect::measure(&file, m.at, &m.area, m.threshold, m.points.as_deref())
             }
             MediaCmd::Sheet { project, media, grid, columns, tile_width, out } =>
                 media_inspect::sheet(&project, &media, grid, columns, tile_width, &out),

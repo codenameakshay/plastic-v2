@@ -65,6 +65,7 @@ plastic media probe ./demo.plastic interview
 plastic media grab ./demo.plastic interview --at 99 --out last.png
 plastic media filmstrip ./demo.plastic interview --at 2.5,0.5,1.5 --columns 2 --tile-width 80 --out strip.png
 plastic media levels ./demo.plastic interview --at 2.5
+plastic media measure ./demo.plastic interview --at 2.5 --box 0,0,1920,1080 --threshold 24 --points "960,540;10,10"
 plastic media scenes ./demo.plastic interview --threshold 0.3
 ```
 
@@ -75,6 +76,19 @@ defaults to PNG. For a clip shorter than 99 seconds, the `grab` example saves
 its last frame. Filmstrip tiles use the order in `--at`, left to right and
 then top to bottom. `levels` reports luma deciles from 0 to 1 at `--at`, or
 the middle of the source by default.
+
+## Measure pixels in a frame
+
+`measure` decodes one source frame at native size and reports JSON: the frame
+`width` and `height`; `bounds` (x, y, width, height) of the pixels whose luma
+is above `--threshold` (0-255, default 24) inside `--box x,y,width,height`
+(default the whole frame), or `null` if none; the box's `mean_color` as hex; and
+the hex `color` at each `--points "x,y;x,y"` pixel. Use it to find the exact
+edges of a picture on a black canvas, or to read a colour from a reference frame.
+Over MCP it is `measure_frame` with `media`, `at`, `box` (`"x,y,w,h"`),
+`threshold` and `points` (`"x,y;x,y"`). Quote `--points`, because `;` ends a
+shell command. For a rounded picture, the box is its outer bounds. Dark edges
+below the threshold fall outside it, so lower `--threshold` to include them.
 
 ## Reuse scene cuts
 

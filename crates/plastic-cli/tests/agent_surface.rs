@@ -1657,6 +1657,14 @@ fn grab_outputs_raw_ranges_exact_crops_and_encoded_quality() {
     json_cli(s.cli().args(["media", "grab", "./edit.plastic", "source", "--at", "1.25",
         "--width", "24", "--out", "frame.png"]));
     mcp_image_matches(&s, "grab_frame", json!({"project":"./edit.plastic","media":"source","at":1.25,"width":24}), "frame.png");
+    let measured = json_cli(s.cli().args(["media", "measure", "./edit.plastic", "source", "--at", "0.5", "--points", "0,0", "--box", "0,0,4,4"]));
+    assert_eq!(measured["bounds"]["width"], 4, "{measured}");
+    assert!(measured["mean_color"].as_str().unwrap().starts_with('#'), "{measured}");
+    let reply = mcp_script(&mut s.cli(), &[request(1, "measure_frame", json!({"project":"./edit.plastic","media":"source","at":0.5,"points":"0,0","box":"0,0,4,4"}))]);
+    assert_eq!(reply[0]["result"]["isError"], false, "{}", reply[0]);
+    let via_mcp: Value = serde_json::from_str(reply[0]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(via_mcp["mean_color"], measured["mean_color"]);
+    assert_eq!(via_mcp["points"], measured["points"]);
     let count = json_cli(s.cli().args(["media", "grab", "colors.mp4", "--fps", "4", "--count", "3",
         "--format", "gray", "--width", "6", "--out", "gray.raw"]));
     assert_eq!(count["count"], 3);

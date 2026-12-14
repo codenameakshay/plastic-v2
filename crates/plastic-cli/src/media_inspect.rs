@@ -39,6 +39,23 @@ pub struct GrabOptions {
     pub quality: Option<f64>,
 }
 
+#[derive(Args)]
+pub struct MeasureArgs {
+    pub file: PathBuf,
+    pub media: Option<String>,
+    #[arg(long, default_value_t = 0.0)]
+    pub at: f64,
+    /// Only measure inside this pixel box: x,y,width,height.
+    #[arg(long = "box", value_delimiter = ',', value_name = "X,Y,WIDTH,HEIGHT")]
+    pub area: Vec<u32>,
+    /// Luma (0-255) a pixel must exceed to count as part of the picture.
+    #[arg(long, default_value_t = 24)]
+    pub threshold: u8,
+    /// Report the colour at these pixels: "x,y;x,y".
+    #[arg(long)]
+    pub points: Option<String>,
+}
+
 struct Picture {
     probe: Probe,
     width: u32,
@@ -331,6 +348,76 @@ pub fn levels(file: &Path, at: Option<f64>) -> Result<Value> {
         })
         .collect();
     Ok(json!({ "media": file, "at": time, "deciles": deciles }))
+}
+
+/// `x,y,w,h` from `--box`.
+pub fn parse_box(parts: &[u32], (fw, fh): (u32, u32)) -> Result<[u32; 4]> {
+    let [x, y, w, h] = *parts else { bail!("--box needs x,y,width,height") };
+    ensure!(w > 0 && h > 0 && x.saturating_add(w) <= fw && y.saturating_add(h) <= fh, "--box {x},{y},{w},{h} is outside the {fw}x{fh} frame");
+    Ok([x, y, w, h])
+}
+
+/// `x,y;x,y` from `--points`.
+pub fn parse_points(text: &str) -> Result<Vec<(u32, u32)>> {
+    text.split(';').filter(|p| !p.trim().is_empty()).map(|p| {
+        let (x, y) = p.split_once(',').with_context(|| format!("point {p:?} needs x,y"))?;
+        Ok((x.trim().parse().with_context(|| format!("point {p:?}: bad x"))?, y.trim().parse().with_context(|| format!("point {p:?}: bad y"))?))
+    }).collect()
+}
+
+/// Bright-pixel bounds, mean colour and point colours of an RGBA frame. Alpha is composited on black.
+pub fn measure_pixels(rgba: &[u8], (fw, fh): (u32, u32), area: Option<[u32; 4]>, threshold: u8, points: &[(u32, u32)]) -> Result<Value> {
+    let hex = |p: &[u8]| {
+        let a = u32::from(p[3]);
+        let c = |v: u8| (u32::from(v) * a + 127) / 255;
+        format!("#{:02x}{:02x}{:02x}", c(p[0]), c(p[1]), c(p[2]))
+    };
+    let at = |x: u32, y: u32| &rgba[((y * fw + x) * 4) as usize..][..4];
+    let [bx, by, bw, bh] = area.unwrap_or([0, 0, fw, fh]);
+    let (mut sum, mut min, mut max) = ([0u64; 3], (u32::MAX, u32::MAX), (0u32, 0u32));
+    let mut bright = 0u64;
+    for y in by..by + bh {
+        for x in bx..bx + bw {
+            let p = at(x, y);
+            let a = u64::from(p[3]);
+            let rgb = [0, 1, 2].map(|i| (u64::from(p[i]) * a + 127) / 255);
+            for i in 0..3 { sum[i] += rgb[i]; }
+            let luma = (2126 * rgb[0] + 7152 * rgb[1] + 722 * rgb[2]) / 10_000;
+            if luma > u64::from(threshold) {
+                bright += 1;
+                (min, max) = ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)));
+            }
+        }
+    }
+    let n = u64::from(bw) * u64::from(bh);
+    let mean = format!("#{:02x}{:02x}{:02x}", (sum[0] + n / 2) / n, (sum[1] + n / 2) / n, (sum[2] + n / 2) / n);
+    let bounds = (bright > 0).then(|| json!({ "x": min.0, "y": min.1, "width": max.0 - min.0 + 1, "height": max.1 - min.1 + 1 }));
+    let colors = points.iter().map(|&(x, y)| {
+        ensure!(x < fw && y < fh, "point {x},{y} is outside the {fw}x{fh} frame");
+        Ok(json!({ "x": x, "y": y, "color": hex(at(x, y)) }))
+    }).collect::<Result<Vec<_>>>()?;
+    Ok(json!({
+        "width": fw, "height": fh, "box": { "x": bx, "y": by, "width": bw, "height": bh }, "threshold": threshold,
+        "bounds": bounds, "bright_pixels": bright, "mean_color": mean, "points": colors,
+    }))
+}
+
+/// Decode one native-size frame and measure it: `plastic media measure`.
+pub fn measure(file: &Path, at: f64, area: &[u32], threshold: u8, points: Option<&str>) -> Result<Value> {
+    let picture = Picture::open(file)?;
+    let time = picture.single_time(file, at)?;
+    let size = (picture.width, picture.height);
+    let area = if area.is_empty() { None } else { Some(parse_box(area, size)?) };
+    let points = points.map(parse_points).transpose()?.unwrap_or_default();
+    let scratch = TempDir::new()?;
+    let out = scratch.0.join("frame.rgba");
+    grab(file, Some(out.clone()), GrabOptions { at: Some(time), format: Some("rgba".into()), ..GrabOptions::default() })?;
+    let rgba = fs::read(out)?;
+    ensure!(rgba.len() == (size.0 as usize) * (size.1 as usize) * 4, "decoded frame has an unexpected size");
+    let mut report = measure_pixels(&rgba, size, area, threshold, &points)?;
+    report["media"] = json!(file);
+    report["at"] = json!(time);
+    Ok(report)
 }
 
 pub fn sheet(
@@ -935,6 +1022,28 @@ pub fn transcript_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measure_pixels_finds_the_bright_box_and_colours() {
+        // 8x6 black frame with a 3x2 red-ish block at (2,1).
+        let mut rgba = [0, 0, 0, 255].repeat(48);
+        for y in 1..3 { for x in 2..5 { rgba[(y * 8 + x) * 4..][..4].copy_from_slice(&[200, 100, 50, 255]); } }
+        let r = measure_pixels(&rgba, (8, 6), None, 24, &[(3, 2), (0, 0)]).unwrap();
+        assert_eq!(r["bounds"], json!({ "x": 2, "y": 1, "width": 3, "height": 2 }));
+        assert_eq!(r["points"][0]["color"], "#c86432");
+        assert_eq!(r["points"][1]["color"], "#000000");
+        let inside = measure_pixels(&rgba, (8, 6), Some([2, 1, 3, 2]), 24, &[]).unwrap();
+        assert_eq!(inside["mean_color"], "#c86432");
+        assert!(measure_pixels(&rgba, (8, 6), None, 250, &[]).unwrap()["bounds"].is_null());
+        assert_eq!(parse_points("1,2; 3,4").unwrap(), vec![(1, 2), (3, 4)]);
+        assert!(parse_box(&[5, 3, 4, 3], (8, 6)).is_err());
+        let temp = TempDir::new().unwrap();
+        let png = temp.0.join("m.png");
+        crate::write_png(&png, 8, 6, &rgba).unwrap();
+        let r = measure(&png, 0.0, &[], 24, Some("3,2")).unwrap();
+        assert_eq!(r["bounds"], json!({ "x": 2, "y": 1, "width": 3, "height": 2 }));
+        assert_eq!(r["points"][0]["color"], "#c86432");
+    }
 
     #[test]
     fn matte_output_rejects_protected_directories_without_creating_them() {
