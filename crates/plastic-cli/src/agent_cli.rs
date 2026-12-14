@@ -1528,7 +1528,10 @@ mod canvas_tests {
         assert_eq!(Project::load(&dir).unwrap().canvas.width, 720);
         assert!(!plastic_core::history::list(&dir).unwrap().is_empty());
         assert!(canvas(None, None, Some(0)).is_err());
-        assert_eq!(Project::load(&dir).unwrap().canvas.fps, 30);
+        assert_eq!(Project::load(&dir).unwrap().canvas.fps, 30);        // Undoing the canvas edit restores the frame rate with the size.
+        let restored = plastic_core::history::undo_timeline(&dir, None, |_, _| Ok(())).unwrap();
+        assert_eq!((restored.canvas.width, restored.canvas.fps), (1080, 24));
+        assert_eq!(Project::load(&dir).unwrap().canvas.fps, 24);
     }
 }
 
