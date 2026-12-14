@@ -15,6 +15,17 @@ under `recipe/` in the project. Another run with the same inputs
 preserves existing outputs. If you need a different recipe or inputs,
 use a different project.
 
+`reel.creator-tutorial` turns talking-head footage into a tutorial reel in one
+edit style (a rounded old-TV window, kinetic type, app screens). Its inputs
+are `footage`, `topic`, `app` and `cta`. It installs `STYLE.md`,
+`structure.json`, `templates/tv-frame.glsl` and four code-graphic templates:
+
+```sh
+plastic recipes run reel.creator-tutorial --project ./demo.plastic \
+  --input footage=host1,host2 --input topic=transcribe \
+  --input app="Your App" --input cta=STEP
+```
+
 MCP tools:
 
 - `list_recipes`: return the local catalog and required inputs.

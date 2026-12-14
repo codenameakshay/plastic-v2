@@ -127,6 +127,21 @@ pub(super) fn build(recipe: &Recipe, grade: Option<&Value>, root: &Path) -> Resu
             project.tracks.push(track("Scene", TrackKind::Video, vec![item("scene", 0., SECONDS as f64,
                 Content::Code { media: "scene-graphic".into(), src_in: Time::ZERO, look: Look::default() })]));
             Look::default()
+        } else if recipe.id == "reel.creator-tutorial" {
+            // Top track first: the style's own captions and kinetic titles, drawn with their demo settings over the sample.
+            for (index, file) in ["templates/captions.tsx", "templates/kinetic.tsx"].into_iter().enumerate() {
+                let media = format!("reel-{index}");
+                ops::add_media(&mut project, &media, Media {
+                    name: file.into(), path: Default::default(),
+                    kind: MediaKind::Code {
+                        source: asset(&recipe.id, file)?.into(), width: WIDTH, height: HEIGHT,
+                        assets: Default::default(),
+                    },
+                })?;
+                project.tracks.push(track(&media, TrackKind::Video, vec![item(&media, 0., SECONDS as f64,
+                    Content::Code { media: media.clone(), src_in: Time::ZERO, look: Look::default() })]));
+            }
+            Look::default()
         } else {
             bail!("No preview starter for {}", recipe.id);
         };
