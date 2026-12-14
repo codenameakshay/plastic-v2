@@ -567,6 +567,9 @@ enum CodeCmd {
         /// Frames to render, evenly spaced (at least 6).
         #[arg(long, default_value_t = 6)]
         frames: usize,
+        /// Render these exact times instead (comma-separated seconds, each within --duration).
+        #[arg(long, value_delimiter = ',', conflicts_with = "frames")]
+        at: Vec<f64>,
         /// Contact sheet (.jpg or .png).
         #[arg(long)]
         sheet: Option<PathBuf>,
@@ -3426,8 +3429,8 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 last_full_run: ledger.last_full_run.as_deref(),
             },
         ),
-        Cmd::Code { cmd: CodeCmd::Check { file, duration, width, height, frames, sheet, out, assets, no_render } } =>
-            code_check::check(&file, duration, (width, height), (!no_render).then_some((frames, sheet.as_deref(), out.as_deref())), &assets),
+        Cmd::Code { cmd: CodeCmd::Check { file, duration, width, height, frames, at, sheet, out, assets, no_render } } =>
+            code_check::check(&file, duration, (width, height), (!no_render).then_some((frames, &at, sheet.as_deref(), out.as_deref())), &assets),
         Cmd::Transcript { cmd: TranscriptCmd::Export { project, format, out, words } } => {
             let p = Project::load(&project)?;
             let cues = export_text::cues(&spoken_words(&p, &project)?, words)?;

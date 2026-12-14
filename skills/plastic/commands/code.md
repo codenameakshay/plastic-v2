@@ -31,7 +31,7 @@ plastic graphic ./edit.plastic tag.tsx --at 0.5 --duration 2
 plastic look ./edit.plastic --at 0.25,0.5,1.5 --out review
 ```
 
-The sheet shows six sampled frames. The first command fails if the source fails to draw or if it paints nothing at the sampled times. The second command places the graphic on the top Graphics track. The third command shows the footage before the graphic, at its start, and after it fades in.
+The sheet shows six evenly spaced frames. To see exact moments instead, pass `--at 4,7.1,8.1,12.8` (comma-separated seconds, each within `--duration`; it cannot be combined with `--frames`). Example: `plastic code check tag.tsx --width 1080 --height 1920 --duration 72.83 --at 4,7.1 --sheet s.png`. The first command fails if the source fails to draw or if it paints nothing at the sampled times. The second command places the graphic on the top Graphics track. The third command shows the footage before the graphic, at its start, and after it fades in.
 
 ## Frame inputs and output
 

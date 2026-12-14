@@ -104,14 +104,29 @@ fn code_check_writes_a_sheet_and_fails_on_lint() {
     let (ok, bad, sheet) = (d.join("ok.tsx"), d.join("bad.tsx"), d.join("sheet.jpg"));
     std::fs::write(&ok, "export default function Graphic({ time, width, height }) { return <div style={{ width, height, background: `hsl(${time * 60}, 80%, 50%)` }} />; }").unwrap();
     std::fs::write(&bad, "export default function Graphic(_input) { return <div>{Math.random()}</div>; }").unwrap();
-    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: ok, duration: 2.0, width: 160, height: 90, frames: 6, sheet: Some(sheet.clone()), out: None, assets: vec![], no_render: false } }).unwrap();
+    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: ok, duration: 2.0, width: 160, height: 90, frames: 6, at: vec![], sheet: Some(sheet.clone()), out: None, assets: vec![], no_render: false } }).unwrap();
     assert_eq!(report["ok"], true, "{report}");
     assert_eq!(report["frames"].as_array().unwrap().len(), 6);
     assert!(std::fs::metadata(&sheet).unwrap().len() > 0);
-    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: bad, duration: 2.0, width: 160, height: 90, frames: 6, sheet: Some(d.join("bad.jpg")), out: None, assets: vec![], no_render: false } }).unwrap();
+    let report = run(Cmd::Code { cmd: CodeCmd::Check { file: bad, duration: 2.0, width: 160, height: 90, frames: 6, at: vec![], sheet: Some(d.join("bad.jpg")), out: None, assets: vec![], no_render: false } }).unwrap();
     assert_eq!(report["ok"], false);
     assert!(report["findings"][0].as_str().unwrap().starts_with("[nondeterministic-random]"), "{report}");
     assert!(!d.join("bad.jpg").exists());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn code_check_at_renders_exact_times_and_rejects_bad_ones() {
+    let d = dir("codeat");
+    let ok = d.join("ok.tsx");
+    std::fs::write(&ok, "export default function Graphic({ time, width, height }) { return <div style={{ width, height, background: `hsl(${time * 60}, 80%, 50%)` }} />; }").unwrap();
+    let check = |at: Vec<f64>| run(Cmd::Code { cmd: CodeCmd::Check { file: ok.clone(), duration: 2.0, width: 160, height: 90, frames: 6, at, sheet: Some(d.join("s.png")), out: None, assets: vec![], no_render: false } });
+    let report = check(vec![0.5, 1.0, 1.9]).unwrap();
+    let times: Vec<f64> = report["frames"].as_array().unwrap().iter().map(|f| f["at"].as_f64().unwrap()).collect();
+    assert_eq!(times.len(), 3, "{report}");
+    assert!((times[0] - 0.5).abs() < 0.04 && (times[1] - 1.0).abs() < 0.04 && (times[2] - 1.9).abs() < 0.04, "{times:?}");
+    assert!(check(vec![2.5]).unwrap_err().to_string().contains("outside"));
+    assert!(Cli::try_parse_from(["plastic", "code", "check", "g.tsx", "--at", "1,2", "--frames", "6"]).is_err());
     std::fs::remove_dir_all(&d).unwrap();
 }
 

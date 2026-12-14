@@ -38,12 +38,15 @@ fn scratch_project(source: String, (width, height): (u32, u32), duration: f64, a
     })
 }
 
-pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usize, Option<&Path>, Option<&Path>)>, asset_args: &[String]) -> Result<serde_json::Value> {
+pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usize, &[f64], Option<&Path>, Option<&Path>)>, asset_args: &[String]) -> Result<serde_json::Value> {
     if !duration.is_finite() || duration <= 0.0 {
         bail!("--duration must be a positive number of seconds");
     }
-    if samples.is_some_and(|(frames, _, _)| frames < 6) {
+    if samples.is_some_and(|(frames, at, _, _)| at.is_empty() && frames < 6) {
         bail!("--frames must be at least 6");
+    }
+    if let Some(t) = samples.iter().flat_map(|s| s.1).find(|t| !t.is_finite() || **t < 0.0 || **t > duration) {
+        bail!("--at {t} is outside the {duration}s duration");
     }
     if size.0 == 0 || size.1 == 0 {
         bail!("--width and --height must be positive");
@@ -58,7 +61,7 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
     let mut p = scratch_project(source, size, duration, asset_args)?;
     let dir = crate::TempDir::new()?;
     let cancel = plastic_media::cancel::Cancel::new();
-    let Some((frames, sheet, out)) = samples else {
+    let Some((frames, at, sheet, out)) = samples else {
         let renderer = Frames::new(std::sync::Arc::new(p), &dir.0, size.0, size.1)?;
         let mut checker = plastic_media::code::CodeRenderer::spawn_for_check(&crate::repo_root(), &cancel, &dir.0)?;
         let retries = checker.open_for_check(&renderer.code_clip("graphic")?)?;
@@ -73,8 +76,12 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
 
     // Pack the sparse source samples into one batch to keep a warm renderer.
     // Each one-frame item still reads the graphic at its original source time.
-    let count = frames as u64;
-    let samples: Vec<_> = (0..count).map(|i| i * (total - 1) / (count - 1)).collect();
+    let samples: Vec<u64> = if at.is_empty() {
+        (0..frames as u64).map(|i| i * (total - 1) / (frames as u64 - 1)).collect()
+    } else {
+        at.iter().map(|t| ((t * f64::from(FPS)).round() as u64).min(total - 1)).collect()
+    };
+    let count = samples.len() as u64;
     let graphic = p.tracks[0].items.pop().context("missing check graphic")?;
     p.tracks[0].items = samples.iter().enumerate().map(|(i, &source)| {
         let mut item = graphic.clone();
