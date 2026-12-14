@@ -1155,7 +1155,7 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
             let ephemeral = out.is_none();
             let args = agent_cli::MatteArgs {
                 project: project()?,
-                media: media()?,
+                media: Some(media()?),
                 from: a.num("from")?,
                 to: a.num("to")?,
                 out,

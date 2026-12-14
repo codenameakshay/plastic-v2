@@ -491,12 +491,36 @@ pub fn sheet(
     )
 }
 
+/// A bare file has no project, so its matte cache lives in a throwaway project that is deleted afterwards.
+fn scratch_project_for(args: &mut crate::agent_cli::MatteArgs) -> Result<Option<TempDir>> {
+    if args.media.is_some() {
+        return Ok(None);
+    }
+    let file = PathBuf::from(crate::shellexpand_home(&args.project.to_string_lossy()));
+    ensure!(file.is_file(), "give a project and media, or the path to an image or video file");
+    let scratch = TempDir::new()?;
+    let dir = scratch.0.join("scratch.plastic");
+    let track = |name: &str, kind| plastic_core::model::Track {
+        id: name.into(), name: name.into(), kind, visible: true, muted: false, items: vec![],
+        locked: false, solo: false, unsupported: Default::default(),
+    };
+    Project {
+        id: "scratch".into(), name: "scratch".into(),
+        canvas: plastic_core::model::Canvas { width: 1920, height: 1080, fps: 30, sample_rate: 48_000 },
+        media: Default::default(), markers: Default::default(), provenance: None,
+        tracks: vec![track("Video", plastic_core::model::TrackKind::Video)],
+    }.save_new(&dir)?;
+    args.media = Some(file.to_string_lossy().into_owned());
+    args.project = dir;
+    Ok(Some(scratch))
+}
+
 fn matte_source(args: &mut crate::agent_cli::MatteArgs) -> Result<(PathBuf, Option<String>)> {
     args.project = crate::library::resolve_arg(&crate::shellexpand_home(&args.project.to_string_lossy()))?
         .canonicalize()?;
     ensure_outside_library(&args.project)?;
     let project = Project::load(&args.project)?;
-    let source = audio_tools::resolve_source(&project, &args.project, &args.media)?;
+    let source = audio_tools::resolve_source(&project, &args.project, args.media.as_deref().context("missing media")?)?;
     let name = source.id.map(|id| project.media[id].name.clone());
     Ok((source.path, name))
 }
@@ -662,7 +686,7 @@ fn legacy_matte(mut args: crate::agent_cli::MatteArgs, source: &Path, cutout: bo
     with_matte_output(out, if cutout { "cutout.png" } else { "matte.mkv" }, source, Some(&project), |staged| {
         media_tools::state_dir(&args.project, "matte-media", true)?;
         // Bind the legacy generator to the same source checked at publication.
-        args.media = source.canonicalize()?.to_str().context("matte source path is not UTF-8")?.into();
+        args.media = Some(source.canonicalize()?.to_str().context("matte source path is not UTF-8")?.into());
         args.out = Some(staged);
         crate::agent_cli::matte(args, cutout)
     })
@@ -673,6 +697,7 @@ pub fn cutout(args: crate::agent_cli::MatteArgs) -> Result<Value> {
 }
 
 fn cutout_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Result<Value> {
+    let _scratch = scratch_project_for(&mut args)?;
     let (source, name) = matte_source(&mut args)?;
     let kind = crate::probe_media_kind(&source)?;
     // MCP callers can also extract a single cutout at a video timestamp.
@@ -699,6 +724,7 @@ pub fn matte_for_mcp(args: crate::agent_cli::MatteArgs, cutout: bool) -> Result<
 }
 
 fn matte_with_defaults(mut args: crate::agent_cli::MatteArgs, cli: bool) -> Result<Value> {
+    let _scratch = scratch_project_for(&mut args)?;
     let (source, name) = matte_source(&mut args)?;
     let kind = crate::probe_media_kind(&source)?;
     let project_delivery = cli && args.out.is_none() && name.is_some();

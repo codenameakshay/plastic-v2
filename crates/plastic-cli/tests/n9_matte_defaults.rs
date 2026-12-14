@@ -308,3 +308,22 @@ fn mcp_retains_the_mp4_without_writing_to_the_working_directory() {
     assert!(!f.path("take.01-matte.mp4").exists());
     assert_eq!(f.source(), before);
 }
+
+#[test]
+fn matte_and_cutout_take_a_bare_file_and_write_into_the_given_project() {
+    let f = Fixture::new();
+    let source = portrait(&f, "inputs/plate.png");
+    // No project argument: the first argument is the file.
+    let cut = f.json(&["media", "cutout", source.to_str().unwrap(), "--out", f.path("bare-cut.png").to_str().unwrap()]);
+    assert_eq!(path(&cut), f.path("bare-cut.png"));
+    assert!(png_pixels(&fs::read(f.path("bare-cut.png")).unwrap()).2.len() == 320 * 180 * 4);
+    let matte = f.json(&["media", "matte", source.to_str().unwrap(), "--out", f.path("bare-matte.png").to_str().unwrap()]);
+    assert_eq!(path(&matte), f.path("bare-matte.png"));
+    // A bare name that is not a file still needs MEDIA.
+    assert!(!f.output(&["media", "matte", "$project"], None).status.success());
+    // The project folder given to the command may hold its own deliveries.
+    let inside = f.project.join("build/plate-cut.png");
+    let cut = f.json(&["media", "cutout", "$project", source.to_str().unwrap(), "--out", inside.to_str().unwrap()]);
+    assert_eq!(path(&cut), inside);
+    assert!(inside.is_file());
+}

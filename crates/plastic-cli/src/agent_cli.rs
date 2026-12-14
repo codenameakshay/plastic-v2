@@ -1225,8 +1225,9 @@ pub fn look_frame(path: &Path, canvas: Canvas, width: Option<u32>, rgba: &[u8]) 
 #[derive(Args)]
 pub struct MatteArgs {
     #[arg(value_parser = library::resolve_project)]
+    /// A project, or an image or video file when MEDIA is left out.
     pub project: PathBuf,
-    pub media: String,
+    pub media: Option<String>,
     #[arg(long)]
     pub from: Option<f64>,
     #[arg(long)]
@@ -1248,7 +1249,7 @@ pub fn matte(a: MatteArgs, cutout: bool) -> Result<Value> {
     use plastic_media::matte::{MatteMode, make_matte_with_mode, make_still_matte};
     use sha2::{Digest, Sha256};
 
-    let file = project_media(a.project.clone(), Some(&a.media))?;
+    let file = project_media(a.project.clone(), a.media.as_deref())?;
     let still = matches!(crate::probe_media_kind(&file)?, MediaKind::Image { .. });
     let from = a.from.unwrap_or(0.0);
     if still {
@@ -1423,7 +1424,7 @@ mod matte_writer_tests {
 
         let error = matte(MatteArgs {
             project: project.clone(),
-            media: media.to_string_lossy().into_owned(),
+            media: Some(media.to_string_lossy().into_owned()),
             from: None,
             to: None,
             out: None,
