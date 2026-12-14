@@ -264,10 +264,21 @@ fn apply_to(p: &mut Project, op: &Op) -> Result<Option<String>> {
             let mut set = set.clone();
             if json.get("look").is_some()
                 && let Some(o) = set.as_object_mut()
-                && let Some(t) = o.remove("transform")
-                && let Some(look) = o.entry("look").or_insert_with(|| serde_json::json!({})).as_object_mut()
+                && o.contains_key("transform")
             {
-                look.entry("transform").or_insert(t);
+                if o.get("look")
+                    .and_then(serde_json::Value::as_object)
+                    .and_then(|l| l.get("transform"))
+                    .is_some()
+                {
+                    bail!("patch cannot specify both transform and look.transform");
+                }
+                if o.get("look").is_none_or(serde_json::Value::is_object)
+                    && let Some(t) = o.remove("transform")
+                    && let Some(look) = o.entry("look").or_insert_with(|| serde_json::json!({})).as_object_mut()
+                {
+                    look.insert("transform".into(), t);
+                }
             }
             merge(&mut json, &set);
             let new: Item = serde_json::from_value(json).with_context(|| format!("patch does not fit item {item}"))?;
@@ -1359,6 +1370,35 @@ mod tests {
         apply(&mut p, &Op::Patch { item: id, set: serde_json::json!({"transform": {"x": 40.0, "scale": 2.0}, "look": {"opacity": 0.5}}) }).unwrap();
         let Content::Video { look, .. } = &p.tracks[0].items[0].content else { panic!() };
         assert_eq!((look.transform.x, look.transform.scale, look.transform.y, look.opacity), (40.0, 2.0, 0.0, 0.5));
+    }
+
+    #[test]
+    fn patch_rejects_conflicting_transform_and_non_object_look() {
+        let mut p = project();
+        let id = p.tracks[0].items[0].id.clone();
+        let before = p.clone();
+        let err = apply(
+            &mut p,
+            &Op::Patch {
+                item: id.clone(),
+                set: serde_json::json!({"transform": {"x": 40.0}, "look": {"transform": {"y": 20.0}}}),
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("both transform and look.transform"), "{err}");
+        assert_eq!(p, before);
+
+        assert!(
+            apply(
+                &mut p,
+                &Op::Patch {
+                    item: id,
+                    set: serde_json::json!({"transform": {"x": 40.0}, "look": null}),
+                },
+            )
+            .is_err()
+        );
+        assert_eq!(p, before);
     }
 
     #[test]

@@ -87,6 +87,7 @@ pub fn changed_draws(before: Option<&Project>, after: &Project) -> Vec<DrawCheck
         .map(|(track, item, media, src_in)| (item.id.as_str(), (track, item, media, src_in)))
         .collect();
     let unchanged_media: HashSet<_> = before
+        .filter(|b| b.canvas.fps == after.canvas.fps)
         .into_iter()
         .flat_map(|before| {
             after.media.iter().filter_map(move |(id, media)| {
@@ -239,15 +240,15 @@ fn probe(
 ) -> Result<()> {
     let run = |renderer: &mut CodeRenderer,
                order: &mut dyn Iterator<Item = usize>,
-               compare: &mut dyn FnMut(usize, Vec<u8>) -> Result<()>|
-     -> Result<()> {
+               compare: &mut dyn FnMut(usize, Vec<u8>) -> Result<bool>|
+     -> Result<bool> {
         renderer
             .open_for_check(clip)
             .with_context(|| sample_label(check.samples[0]))?;
         let mut sources = HashMap::new();
         for index in order {
             let at = check.samples[index];
-            (|| {
+            let keep_going = (|| {
                 cancel.check()?;
                 let _discard_frame = TemporaryPath {
                     path: out.into(),
@@ -263,50 +264,42 @@ fn probe(
                 compare(index, pixels)
             })()
             .with_context(|| sample_label(at))?;
+            if !keep_going {
+                return Ok(false);
+            }
         }
         // A graphic that is transparent at every sample is not an error: a short flash can fall between samples.
-        Ok(())
+        Ok(true)
     };
     let n = check.samples.len();
-    let mut first = Vec::with_capacity(n);
-    run(renderer, &mut (0..n), &mut |_, pixels| {
-        if order == DrawOrder::ForwardAndReverse {
-            first.push(pixels);
-        }
-        Ok(())
-    })?;
     if order == DrawOrder::Forward {
+        run(renderer, &mut (0..n), &mut |_, _| Ok(true))?;
         return Ok(());
     }
-    let mut reverse = (0..n).rev().chain((n == 1).then_some(0));
-    let mut mismatched = Vec::new();
-    run(renderer, &mut reverse, &mut |index, pixels| {
-        if !same_draw(&first[index], &pixels) {
-            mismatched.push((index, pixels));
-        }
-        Ok(())
-    })?;
-    // Chromium's image decode cache evicts mip levels once several images or a video frame fill it, and a
-    // level rebuilt from another parent shifts pixels (flaky, and the root cause is inside Chromium).
-    // Redraw each mismatch once on a fresh page with only that sample: that draw has no history, so
-    // it decides which of the two earlier draws was the odd one out.
-    for (index, reverse_pixels) in mismatched {
-        let mut cold = Vec::new();
-        run(renderer, &mut std::iter::once(index), &mut |_, pixels| {
-            cold = pixels;
-            Ok(())
+    let forward_and_reverse = |renderer: &mut CodeRenderer, retry_on_mismatch: bool| -> Result<bool> {
+        let mut first = Vec::with_capacity(n);
+        run(renderer, &mut (0..n), &mut |_, pixels| {
+            first.push(pixels);
+            Ok(true)
         })?;
-        ensure!(
-            cold_confirms(&first[index], &reverse_pixels, &cold),
-            "nondeterministic-render: pixels changed when sampled out of order"
-        );
+        let mut reverse = (0..n).rev().chain((n == 1).then_some(0));
+        run(renderer, &mut reverse, &mut |index, pixels| {
+            if same_draw(&first[index], &pixels) {
+                return Ok(true);
+            }
+            ensure!(
+                retry_on_mismatch,
+                "nondeterministic-render: pixels changed when sampled out of order"
+            );
+            Ok(false)
+        })
+    };
+    if !forward_and_reverse(renderer, !clip.assets.is_empty())? {
+        // Chromium's image decode cache can occasionally evict a mip level on asset-heavy clips;
+        // retry the full forward-and-reverse check once on fresh pages before failing.
+        forward_and_reverse(renderer, false)?;
     }
     Ok(())
-}
-
-/// A cold redraw that equals either earlier draw shows the other one was disturbed by draw history.
-fn cold_confirms(first: &[u8], reverse: &[u8], cold: &[u8]) -> bool {
-    same_draw(first, cold) || same_draw(reverse, cold)
 }
 
 fn same_draw(a: &[u8], b: &[u8]) -> bool {
@@ -335,11 +328,148 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cold_redraw_decides_which_draw_was_disturbed() {
-        let (a, b) = ([10u8; 4000], [90u8; 4000]);
-        assert!(cold_confirms(&a, &b, &a));
-        assert!(cold_confirms(&a, &b, &b));
-        assert!(!cold_confirms(&a, &b, &[50u8; 4000]));
+    fn fps_change_rechecks_unused_and_single_frame_graphics() {
+        use plastic_core::model::{Canvas, Look, Media, TrackKind};
+        use std::collections::BTreeMap;
+
+        let code = || Media {
+            name: "G".into(),
+            path: Default::default(),
+            kind: MediaKind::Code {
+                source: "export default ({ fps }) => <div>{fps}</div>".into(),
+                width: 64,
+                height: 64,
+                assets: BTreeMap::new(),
+            },
+        };
+        let p30 = Project {
+            id: "p".into(),
+            name: "P".into(),
+            canvas: Canvas { width: 64, height: 64, fps: 30, sample_rate: 48_000 },
+            media: BTreeMap::from([("used".into(), code()), ("unused".into(), code())]),
+            tracks: vec![Track {
+                id: "t".into(),
+                name: "T".into(),
+                kind: TrackKind::Video,
+                visible: true,
+                muted: false,
+                locked: false,
+                solo: false,
+                unsupported: BTreeMap::new(),
+                items: vec![Item {
+                    id: "one-frame".into(),
+                    name: "One Frame".into(),
+                    start: Time::ZERO,
+                    end: Time::from_millis(10),
+                    content: Content::Code { media: "used".into(), src_in: Time::ZERO, look: Look::default() },
+                    hidden: false,
+                    z_index: 0.0,
+                    unsupported: BTreeMap::new(),
+                }],
+            }],
+            markers: Vec::new(),
+            provenance: None,
+        };
+        let mut p24 = p30.clone();
+        p24.canvas.fps = 24;
+
+        assert_eq!(samples(&p30.tracks[0], &p30.tracks[0].items[0], Time::ZERO, 30), vec![Time::ZERO]);
+        assert_eq!(samples(&p24.tracks[0], &p24.tracks[0].items[0], Time::ZERO, 24), vec![Time::ZERO]);
+        assert!(changed_draws(Some(&p30), &p30).is_empty());
+
+        let checks = changed_draws(Some(&p30), &p24);
+        let ids: Vec<_> = checks.iter().map(|c| (c.item.as_deref(), c.media.as_str())).collect();
+        assert_eq!(ids, vec![(Some("one-frame"), "used"), (None, "unused")]);
+    }
+
+    #[test]
+    fn probe_rejects_stateful_draws_and_retries_transient_asset_flakes() -> Result<()> {
+        use plastic_media::code::AssetImage;
+        use std::collections::BTreeMap;
+
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-code-check-probe"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+
+        let write_png = |path: &Path, rgba: [u8; 4]| -> Result<()> {
+            let file = std::fs::File::create(path)?;
+            let mut enc = png::Encoder::new(file, 1, 1);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()?.write_image_data(&rgba)?;
+            Ok(())
+        };
+        let red = dir.join("red.png");
+        let blue = dir.join("blue.png");
+        let opens = dir.join("opens.txt");
+        write_png(&red, [255, 0, 0, 255])?;
+        write_png(&blue, [0, 0, 255, 255])?;
+
+        let scripts = dir.join("tools/code-render");
+        std::fs::create_dir_all(&scripts)?;
+        std::fs::write(
+            scripts.join("render.mjs"),
+            format!(
+                r#"
+import {{ copyFileSync, writeFileSync }} from "node:fs";
+import {{ createInterface }} from "node:readline";
+const red = {};
+const blue = {};
+const opensFile = {};
+console.log('{{"ok":true,"ready":true}}');
+let prev = "", opens = 0, draws = 0;
+for await (const line of createInterface({{ input: process.stdin }})) {{
+  const req = JSON.parse(line);
+  if (req.op === "open") {{
+    if (req.source !== prev) {{ prev = req.source; opens = 0; }}
+    opens += 1;
+    draws = 0;
+    writeFileSync(opensFile, String(opens));
+  }} else if (req.op === "frame") {{
+    const alt = prev.startsWith("stateful") ? draws > 0 : opens === 2 && draws === 0;
+    copyFileSync(alt ? blue : red, req.out);
+    draws += 1;
+  }}
+  console.log('{{"ok":true}}');
+}}
+"#,
+                serde_json::json!(red),
+                serde_json::json!(blue),
+                serde_json::json!(opens),
+            ),
+        )?;
+
+        let cancel = Cancel::new();
+        let mut renderer = CodeRenderer::spawn_for_check(&dir, &cancel, &dir)?;
+        let out = dir.join("frame.png");
+        let check = DrawCheck {
+            item: Some("item".into()),
+            media: "g".into(),
+            samples: vec![Time::ZERO, Time::from_millis(1000)],
+        };
+        let asset = || BTreeMap::from([(
+            "img".into(),
+            AssetImage { path: red.clone(), width: 1, height: 1, video: None },
+        )]);
+
+        for (source, assets, want_ok, want_opens) in [
+            ("stateful-plain", BTreeMap::new(), false, "2"),
+            ("stateful-asset", asset(), false, "4"),
+            ("flake-asset", asset(), true, "4"),
+            ("flake-plain", BTreeMap::new(), false, "2"),
+        ] {
+            let clip = CodeClip { source, width: 1, height: 1, fps: 30, assets };
+            let result = probe(&mut renderer, &clip, &check, &out, DrawOrder::ForwardAndReverse, &cancel);
+            assert_eq!(std::fs::read_to_string(&opens)?, want_opens, "{source}");
+            if want_ok {
+                result?;
+            } else {
+                let err = format!("{:#}", result.unwrap_err());
+                assert!(err.contains("draw failed at 1.000000s (graphic time)"), "{source}: {err}");
+                assert!(err.contains("nondeterministic-render: pixels changed when sampled out of order"), "{source}: {err}");
+            }
+        }
+        Ok(())
     }
 
     #[test]

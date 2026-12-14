@@ -1633,12 +1633,14 @@ impl Decode<'_> {
         };
         // Seconds written as `439/24` rounded to 6 decimals land a few flicks past the frame, so the item would
         // still draw there. Snap to the frame when within a microsecond.
-        let snap = |t: Time| t.snap_to_frame(self.project.canvas.fps, FLICKS_PER_SEC / 1_000_000);
-        let start = snap(serde_json::from_value(flicks(a.get("start").context("start is required")?)?)?);
-        let end = snap(serde_json::from_value(flicks(a.get("end").context("end is required")?)?)?);
-        if start < Time::ZERO || end <= start {
+        let raw_start: Time = serde_json::from_value(flicks(a.get("start").context("start is required")?)?)?;
+        let raw_end: Time = serde_json::from_value(flicks(a.get("end").context("end is required")?)?)?;
+        if raw_start < Time::ZERO || raw_end <= raw_start {
             bail!("start/end must form a positive, nonnegative span");
         }
+        let snap = |t: Time| t.snap_to_frame(self.project.canvas.fps, FLICKS_PER_SEC / 1_000_000);
+        let (snapped_start, snapped_end) = (snap(raw_start), snap(raw_end));
+        let (start, end) = if snapped_start < snapped_end { (snapped_start, snapped_end) } else { (raw_start, raw_end) };
         let src_in: Time = serde_json::from_value(flicks(a.get("in").unwrap_or(&json!(0)))?)?;
         let src_out = a.get("out").map(flicks).transpose()?;
         let pending = a.get("pending") == Some(&json!(true));
@@ -4828,6 +4830,28 @@ mod tests {
         let frame = Time::of_frame(439, 24);
         assert_eq!((items[0].end, items[1].start), (frame, frame));
         assert_eq!(items[2].end, Time::try_from_secs(19.0004).unwrap(), "0.4 ms is intent, not rounding noise");
+    }
+
+    #[test]
+    fn tsx_sub_microsecond_item_roundtrips_without_collapsing() {
+        let mut p = titles();
+        p.canvas.fps = 24;
+        p.tracks[0].items.truncate(1);
+        p.tracks[0].items[0].start = Time::ZERO;
+        p.tracks[0].items[0].end = Time(500);
+        assert!(p.problems().is_empty(), "{:?}", p.problems());
+        let applied = apply(Some(&p), &p, print(&p, "r"), Path::new("."), true).unwrap();
+        assert_eq!(applied.project, p);
+        assert!(applied.ops.is_empty());
+    }
+
+    #[test]
+    fn tsx_negative_start_within_a_microsecond_of_zero_is_rejected() {
+        let mut p = titles();
+        p.canvas.fps = 24;
+        let source = r#"<timeline aspect="16:9"><track id="t" name="T"><text id="a" start={-0.0000005} end={1} textContent="A"/></track></timeline>"#;
+        let err = apply(None, &p, source, Path::new("."), true).unwrap_err();
+        assert!(err.to_string().contains("start/end must form a positive, nonnegative span"), "{err}");
     }
 
     #[test]

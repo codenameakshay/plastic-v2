@@ -389,10 +389,16 @@ fn directional_blur_on_a_matted_clip_follows_the_cutout_not_the_source_rectangle
     // Horizontal blur of 12 px: the red box may spread to about x = 36 and x = 92, never further.
     let blurred = matted_over_blue(&dir.0, json!({"directionalBlur": {"amount": 12, "angle": 0}}));
     assert!(px(&blurred, 128, 64, 528)[0] > 200, "centre of the cutout is red: {:?}", px(&blurred, 128, 64, 528));
-    for (x, y) in [(4, 528), (30, 528), (100, 528), (124, 528), (64, 100), (64, 1000), (4, 4), (124, 1076)] {
+    for (x, y) in [(44, 528), (84, 528)] {
+        assert!(px(&blurred, 128, x, y)[0] > 50, "({x}, {y}) is inside the horizontal blur and must pick up red: {:?}", px(&blurred, 128, x, y));
+    }
+    for (x, y) in [(4, 528), (30, 528), (100, 528), (124, 528), (64, 426), (64, 100), (64, 1000), (4, 4), (124, 1076)] {
         assert!(is_blue(px(&blurred, 128, x, y)), "({x}, {y}) is outside the matte's blur and must stay background: {:?}", px(&blurred, 128, x, y));
     }
     // Without the blur the cutout is the same box.
     let sharp = matted_over_blue(&dir.0, json!({}));
-    assert!(is_blue(px(&sharp, 128, 30, 528)) && px(&sharp, 128, 64, 528)[0] > 200);
+    for (x, y) in [(30, 528), (44, 528), (84, 528)] {
+        assert!(is_blue(px(&sharp, 128, x, y)), "sharp ({x}, {y}) must stay background: {:?}", px(&sharp, 128, x, y));
+    }
+    assert!(px(&sharp, 128, 64, 528)[0] > 200);
 }

@@ -307,7 +307,6 @@ impl CodeRenderer {
     fn open_request(&mut self, clip: &CodeClip, preview_key: Option<&str>, check: bool) -> Result<u64> {
         self.cancel.check()?;
         validate_image_assets(clip)?;
-        self.fps = clip.fps;
         let mut assets = serde_json::Map::new();
         for (name, asset) in &clip.assets {
             let path = asset
@@ -333,7 +332,9 @@ impl CodeRenderer {
         if check {
             request["check"] = json!(true);
         }
-        Ok(self.request(request)?["retries"].as_u64().unwrap_or(0))
+        let reply = self.request(request)?;
+        self.fps = clip.fps;
+        Ok(reply["retries"].as_u64().unwrap_or(0))
     }
 
     pub fn frame(&mut self, time_secs: f64, out: &Path) -> Result<()> {
@@ -371,8 +372,15 @@ impl CodeRenderer {
             assets.insert(name.clone(), json!(path));
         }
         // The integer frame comes from the same time, rounded here so a graphic never compares floats against it.
-        let frame = (time_secs * f64::from(self.fps)).round();
-        let mut request = json!({ "op": "frame", "time": time_secs, "frame": frame, "fps": self.fps, "out": out_str, "assets": assets });
+        let raw_frame = (time_secs * f64::from(self.fps)).round();
+        anyhow::ensure!(raw_frame.is_finite(), "code frame index is not finite");
+        let frame = if raw_frame == 0.0 { 0.0 } else { raw_frame };
+        let frame_json = if frame.abs() <= (1i64 << 53) as f64 {
+            json!(frame as i64)
+        } else {
+            json!(frame)
+        };
+        let mut request = json!({ "op": "frame", "time": time_secs, "frame": frame_json, "fps": self.fps, "out": out_str, "assets": assets });
         if check {
             request["check"] = json!(true);
         }
@@ -1430,9 +1438,9 @@ process.exit(1);
     fn module_initialization_errors_preserve_the_previous_clip() -> Result<()> {
         let dir = unique_dir("module-error")?;
         let mut renderer = CodeRenderer::spawn(&repo_root(), &Cancel::new())?;
-        let source = "export default function Graphic(_input) { return <div style={{width:10,height:10,background:'rgb(0,255,0)'}} />; }";
+        let source = "export default function Graphic({ fps, frame }) { const color = fps === 24 && frame === 10 ? 'rgb(0,255,0)' : 'rgb(255,0,0)'; return <div style={{width:10,height:10,background:color}} />; }";
         renderer.open(&CodeClip {
-            fps: 30,
+            fps: 24,
             source,
             width: 32,
             height: 32,
@@ -1441,7 +1449,7 @@ process.exit(1);
         let source = "throw new Error('module initialization failed'); export default function Graphic(_input) { return null; }";
         let error = renderer
             .open(&CodeClip {
-                fps: 30,
+                fps: 60,
                 source,
                 width: 32,
                 height: 32,
@@ -1450,9 +1458,68 @@ process.exit(1);
             .expect_err("broken modules must fail to open");
         assert!(format!("{error:#}").contains("module scope holds only imports"), "{error:#}");
         let out = dir.join("previous.png");
-        renderer.frame(0.0, &out)?;
+        renderer.frame(10.0 / 24.0, &out)?;
         let pixels = rgba_pixels(&out, 32, 32)?;
         assert_eq!(pixel(&pixels, 32, 5, 5), [0, 255, 0, 255]);
+        Ok(())
+    }
+
+    #[test]
+    fn frame_request_serializes_negative_zero_as_zero_and_rejects_overflow() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("frame-number")?);
+        let scripts = dir.0.join("tools/code-render");
+        fs::create_dir_all(&scripts)?;
+        let log = dir.0.join("requests.jsonl");
+        fs::write(
+            scripts.join("render.mjs"),
+            format!(
+                r#"
+import {{ appendFileSync }} from "node:fs";
+import {{ createInterface }} from "node:readline";
+console.log('{{"ok":true,"ready":true}}');
+for await (const line of createInterface({{ input: process.stdin }})) {{
+  appendFileSync({}, line + "\n");
+  console.log('{{"ok":true}}');
+}}
+"#,
+                json!(log)
+            ),
+        )?;
+        let mut renderer = CodeRenderer::spawn(&dir.0, &Cancel::new())?;
+        renderer.open(&CodeClip {
+            fps: 30,
+            source: "export default () => null",
+            width: 32,
+            height: 24,
+            assets: BTreeMap::new(),
+        })?;
+        renderer.frame(-0.0, &dir.0.join("neg-zero.png"))?;
+        let overflow = renderer
+            .frame(1e308, &dir.0.join("overflow.png"))
+            .expect_err("overflowing frame index must error");
+        assert!(format!("{overflow:#}").contains("not finite"), "{overflow:#}");
+        drop(renderer);
+
+        let lines: Vec<String> = fs::read_to_string(&log)?.lines().map(str::to_owned).collect();
+        assert_eq!(lines.len(), 2, "only open and -0.0 frame should be sent: {lines:?}");
+        assert!(
+            lines[1].contains("\"frame\":0,") || lines[1].contains("\"frame\":0}"),
+            "frame must serialize as integer 0: {}",
+            lines[1]
+        );
+        assert!(
+            !lines[1].contains("\"frame\":-0"),
+            "frame must not serialize as -0.0: {}",
+            lines[1]
+        );
+        let frame_req: Value = serde_json::from_str(&lines[1])?;
+        assert_eq!(frame_req["frame"].as_i64(), Some(0));
         Ok(())
     }
 
