@@ -69,3 +69,17 @@ Captions (one `captions.tsx` clip, or native text items), Cards (one clip per ca
 
 Copy a template into the project, edit the `CONFIG` object at the top of the function only, add it with `plastic graphic` or `apply_timeline`, and run `plastic code check <file> --width 1080 --height 1920 --sheet <png>` on every edit.
 Native text items (`<text>` with `fontFamily="Helvetica Neue"`, weight 700, `shadowBlur=10`) are an equal choice for captions; use one or the other, not both.
+
+## Known traps (from the judges)
+
+- Captions that run early or late. Lock each chunk to the voice onset (the ElevenLabs word time).
+- A frozen still held for more than about 0.3 s. Judges count it as a slideshow.
+- Glow on text. The style has none, only the faint shadow.
+- A yellow caption on a bright spot disappears. Move the shot or the caption.
+- Insets placed over the face, or too small. A 22%-wide product inset was marked down; aim for 35–55%.
+- Dead silence in the pauses, or a music bed that drops out between words.
+- TTS misreading the brand name. Spell it phonetically for the voice only.
+- A dark strip at a whip-pan's midpoint, from too little scale or too long a slide.
+- The wrong person for the role: elderly, a child, black-and-white, or an object-only shot.
+- Missing a caption the style shows, or adding one it skips.
+- Exporting at the default bitrate.

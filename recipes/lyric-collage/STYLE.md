@@ -73,3 +73,15 @@ Each template is a self-contained `.tsx` graphic. Copy it into the project, edit
 | `templates/envelope-letter.tsx` | Open envelope, written line with a pen, zoom through the letter. |
 
 Handwritten lines must be Latin script (transliterate Hindi, as the original does). For another script, pick a script font with `plastic fonts search` and set `slant` to 0 on `WriteOn` if it is not cursive.
+
+## Known traps (from the judges)
+
+- Glow or bloom on text or stars. The style is flat.
+- An all-direction blur toggled on and off for camera moves. Use `MotionBlur` along the move instead.
+- A cut-out in the wrong pose or scale for its role, such as a standing person where the scene needs one lounging. Keep one person-to-prop scale.
+- Flat vector props (envelopes, pen, flowers) where the style uses photographic cut-outs, and a pink fade into the final cut.
+- Upright, heavy script with the letters spaced apart, or a clip wipe in place of `WriteOn`.
+- A 4000 px wrapped scene in 64 `MotionBlur` samples, which costs up to 2 minutes a frame. Wrap frame-sized layers and use 16–24 samples.
+- Reveals and pans 3–9 frames late after a big cut. Check the frames around every cut.
+- A missing letter in a lyric word. Check every word against the lyrics.
+- Dropped layers that flash in the export. Look at the flash frames after export.
