@@ -1623,9 +1623,11 @@ impl Decode<'_> {
                 .to_string(),
             None => fresh(&mut self.used, "item"),
         };
-        let start: Time =
-            serde_json::from_value(flicks(a.get("start").context("start is required")?)?)?;
-        let end: Time = serde_json::from_value(flicks(a.get("end").context("end is required")?)?)?;
+        // Seconds written as `439/24` rounded to 6 decimals land a few flicks past the frame, so the item would
+        // still draw there. Snap to the frame when within a microsecond.
+        let snap = |t: Time| t.snap_to_frame(self.project.canvas.fps, FLICKS_PER_SEC / 1_000_000);
+        let start = snap(serde_json::from_value(flicks(a.get("start").context("start is required")?)?)?);
+        let end = snap(serde_json::from_value(flicks(a.get("end").context("end is required")?)?)?);
         if start < Time::ZERO || end <= start {
             bail!("start/end must form a positive, nonnegative span");
         }
@@ -4807,6 +4809,17 @@ mod tests {
         .unwrap();
         assert!(applied.conflicts.iter().any(|c| c == "track titles"));
         assert!(applied.project.tracks.is_empty());
+    }
+
+    #[test]
+    fn tsx_item_times_within_a_microsecond_of_a_frame_snap_to_it() {
+        let mut p = titles();
+        p.canvas.fps = 24;
+        let source = r#"<timeline aspect="16:9"><track id="t" name="T"><text id="a" start={0} end={18.291667} textContent="A"/><text id="b" start={18.291667} end={19.0} textContent="B"/><text id="c" start={19.0} end={19.0004} textContent="C"/></track></timeline>"#;
+        let items = apply(None, &p, source, Path::new("."), true).unwrap().project.tracks[0].items.clone();
+        let frame = Time::of_frame(439, 24);
+        assert_eq!((items[0].end, items[1].start), (frame, frame));
+        assert_eq!(items[2].end, Time::try_from_secs(19.0004).unwrap(), "0.4 ms is intent, not rounding noise");
     }
 
     #[test]
