@@ -9,6 +9,8 @@ Use this guide when the user gives you a finished video (a reel, an ad, a title 
 3. Measure the layout at the key frames: position, scale and rotation of each element, the text size, and where the text overlaps the subject.
 4. Describe each layer's role: subject cut-out, prop, background, texture, type. You will find a stock substitute for each one.
 
+`filmstrip`, `grab_frame` and `look --against` decode the exact frame at each time, even for VP9 or H.264 files with few keyframes. Each filmstrip tile shows its time in the corner. If two sheets seem to disagree, check which tile you are reading before you suspect the decoder. You do not need a proxy or a reference track to get exact frames.
+
 ## Match the pictures
 
 - Search [stock](../commands/stock.md) for each layer with concrete words for pose, clothing, material and angle ("man reclining on sofa in puffer jacket", "aged envelope red wax seal"). Look at the sheet and pick by silhouette and colour, not by topic. Try two or three phrasings for the main subject.
