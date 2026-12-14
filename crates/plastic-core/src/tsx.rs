@@ -316,6 +316,16 @@ impl Parser<'_> {
         if self.rest().starts_with(['\'', '"']) {
             return Ok(Value::String(self.string(false)?));
         }
+        if self.rest().starts_with('`') {
+            // A template literal without substitutions is a plain string (agents write code sources this way).
+            let start = self.at;
+            let text = self.string(false)?;
+            let raw = &self.text[start..self.at];
+            if raw.match_indices("${").any(|(i, _)| !raw[..i].ends_with('\\')) {
+                return self.err("template literal substitutions (${...}) are not allowed here; escape them as \\${ or use a double-quoted string");
+            }
+            return Ok(Value::String(text));
+        }
         if self.eat("[") {
             let mut values = Vec::new();
             self.space()?;
@@ -385,8 +395,9 @@ impl Parser<'_> {
         if let Ok(value @ Value::Number(_)) = serde_json::from_str(number) {
             return Ok(value);
         }
-        let n: f64 = number.parse().with_context(|| {
-            format!("line {}: expected a literal, not an expression", self.line)
+        let n: f64 = number.parse().map_err(|_| {
+            let found: String = self.rest().chars().take(24).collect();
+            anyhow::anyhow!("line {}: expected a literal (string, number, array or object), not an expression: found `{found}`", self.line)
         })?;
         serde_json::Number::from_f64(n)
             .map(Value::Number)
@@ -4258,6 +4269,20 @@ mod tests {
             a.project.tracks[0].items[0].unsupported["future"],
             json!({"single":"ok","nested":[true,false,null,-1,2.5]})
         );
+    }
+    #[test]
+    fn tsx_template_literals_without_substitutions_are_strings() {
+        let p = empty();
+        let source = "export default (<timeline><track><text start={0} end={1} textContent={`two\nlines`} future={{code:`a \\${b} \\` c`}}/></track></timeline>);";
+        let a = apply(None, &p, source, Path::new("."), true).unwrap();
+        assert_eq!(text(&a.project.tracks[0].items[0]), "two\nlines");
+        assert_eq!(a.project.tracks[0].items[0].unsupported["future"], json!({"code": "a ${b} ` c"}));
+        let source = "export default (<timeline><track><text start={0} end={1} textContent={`a ${b}`}/></track></timeline>);";
+        let error = apply(None, &p, source, Path::new("."), true).unwrap_err().to_string();
+        assert!(error.contains("template literal substitutions"), "{error}");
+        let source = "export default (<timeline><track><text start={0} end={1} future={{x: width * 2}}/></track></timeline>);";
+        let error = apply(None, &p, source, Path::new("."), true).unwrap_err().to_string();
+        assert!(error.contains("found `width * 2}}"), "{error}");
     }
     #[test]
     fn tsx_eval_map_adds_five_titles_from_stdin_and_file() {
