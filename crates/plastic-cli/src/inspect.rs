@@ -37,7 +37,7 @@ pub struct Stats {
 // Only the classic preset is measured, at its own size.
 const CLASSIC_CAPTION_PX: f64 = 40.0;
 const CAPTION_EM_WIDTH: f64 = 0.55;
-const LABEL_BAND: u32 = 32;
+pub(crate) const LABEL_BAND: u32 = 32;
 const MAX_RANGE_TIMES: f64 = 100_000.0;
 
 /// A foreign bundle is recognised by its project.json `format`, not by its folder name.
@@ -84,6 +84,17 @@ pub fn lint_in(p: &Project, dir: &Path, range: Option<&Range<Time>>, no_retakes:
     text_findings(p, range, &mut out);
     music_coverage(p, range, &mut out);
     occluded_broll(p, dir, range, &mut out);
+    for z in plastic_core::plan::z_inversions(p).iter().filter(|z| intersect(z.span.clone(), range).is_some()) {
+        let ((_, under), (_, over)) = (z.under, z.over);
+        let fix = if under.z_index < 0.0 && over.z_index <= 0.0 {
+            format!("remove {}'s negative zIndex or set it above {} to draw it on top", under.id, over.z_index)
+        } else if under.z_index < 0.0 {
+            format!("give {} a zIndex above {} to draw it on top", under.id, over.z_index)
+        } else {
+            format!("give {} a zIndex above {} to draw it on top, or remove {}'s zIndex", under.id, over.z_index, over.id)
+        };
+        out.push(finding("warning", Some(&under.id), z.message(), fix));
+    }
     black_gaps_in(p, range, &mut out);
     out.extend(crate::joins::track_gaps::findings(p, range, export_fps));
     out.extend(crate::joins::fragment_findings(p, dir, range, no_retakes));
@@ -722,8 +733,18 @@ pub fn compare(a: &[u8], b: &[u8]) -> Result<(f64, f64)> {
     Ok((mad, psnr))
 }
 
-/// Tiles PNG files into one contact sheet (jpg or png by extension) with `columns` columns, each tile `tile_width` wide; labels are drawn under tiles with ffmpeg drawtext when available, else omitted.
+/// Tiles image files into one contact sheet (png, jpg, or bmp by extension) with `columns` columns, each tile `tile_width` wide; labels are drawn under tiles with ffmpeg drawtext when available, else burned into the top-left corner of each tile in Rust.
 pub fn contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, out: &Path) -> Result<()> {
+    sheet(frames, labels, columns, tile_width, out, true)
+}
+
+/// Like [`contact_sheet`], but always burns labels into the tile corners, so the sheet's size and layout
+/// do not depend on whether this ffmpeg has drawtext.
+pub fn burned_contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, out: &Path) -> Result<()> {
+    sheet(frames, labels, columns, tile_width, out, false)
+}
+
+fn sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, out: &Path, drawtext: bool) -> Result<()> {
     if frames.is_empty() {
         bail!("contact sheet needs at least one frame");
     }
@@ -734,22 +755,190 @@ pub fn contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile
         bail!("{} labels for {} frames", labels.len(), frames.len());
     }
     let jpeg = match out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
-        Some("png") => false,
+        Some("png" | "bmp") => false,
         Some("jpg" | "jpeg") => true,
-        _ => bail!("contact sheet must be written as .png or .jpg: {}", out.display()),
+        _ => bail!("contact sheet must be written as .png, .jpg, or .bmp: {}", out.display()),
     };
-    let (w0, h0) = png_size(&frames[0])?;
+    let (w0, h0) = frame_size(&frames[0])?;
     // Round up: ffmpeg's aspect-preserving scale rounds to the nearest pixel, so a floored box can be one
     // pixel shorter than a portrait tile (480 x 853.3 for 9:16) and the pad step then refuses it.
     let tile_height = u32::try_from((u64::from(tile_width) * u64::from(h0)).div_ceil(u64::from(w0.max(1))).max(1)).context("tile height overflows")?;
     let columns = columns.min(frames.len());
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    }
 
-    // A labelled run that ffmpeg rejects (for example, no usable font) falls back to an unlabelled sheet.
-    // The unlabelled run reports the real error if the frames themselves are at fault.
-    if !labels.is_empty() && drawtext_available()? && run_sheet(frames, Some(labels), columns, tile_width, tile_height, out, jpeg).is_ok() {
-        return Ok(());
+    // Without drawtext (or when it fails, for example with no usable font) the labels are burned into
+    // copies of the frames in Rust, so a tile always carries its label.
+    if !labels.is_empty() {
+        if drawtext && drawtext_available()? && run_sheet(frames, Some(labels), columns, tile_width, tile_height, out, jpeg).is_ok() {
+            return Ok(());
+        }
+        return run_burned_sheet(frames, labels, columns, tile_width, tile_height, out, jpeg);
     }
     run_sheet(frames, None, columns, tile_width, tile_height, out, jpeg)
+}
+
+fn run_burned_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, tile_height: u32, out: &Path, jpeg: bool) -> Result<()> {
+    let scratch = unique_scratch_dir()?;
+    let result = (|| {
+        let burned = frames
+            .iter()
+            .zip(labels)
+            .enumerate()
+            .map(|(i, (frame, label))| {
+                let dst = scratch.join(format!("burned-{i}.png"));
+                let decoded = scratch.join(format!("decoded-{i}.png"));
+                burn_label(frame, label, tile_width, &dst, &decoded)?;
+                Ok(dst)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        run_sheet(&burned, None, columns, tile_width, tile_height, out, jpeg)
+    })();
+    let _ = std::fs::remove_dir_all(&scratch);
+    result
+}
+
+/// 5x7 glyph rows (bit 4 is the left column). Letters share one shape for both cases; unknown characters are a box.
+fn glyph(c: char) -> [u8; 7] {
+    match c.to_ascii_uppercase() {
+        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
+        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
+        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
+        'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
+        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
+        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01111],
+        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        'J' => [0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100],
+        'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
+        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
+        'M' => [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
+        'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
+        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
+        'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
+        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
+        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
+        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
+        'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
+        'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
+        'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
+        'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
+        ' ' => [0; 7],
+        '.' => [0, 0, 0, 0, 0, 0b01100, 0b01100],
+        ':' => [0, 0b01100, 0b01100, 0, 0b01100, 0b01100, 0],
+        '-' => [0, 0, 0, 0b11111, 0, 0, 0],
+        '_' => [0, 0, 0, 0, 0, 0, 0b11111],
+        '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
+        '?' => [0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100],
+        _ => [0b11111, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11111],
+    }
+}
+
+fn is_png(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut magic = [0u8; 8];
+    file.read_exact(&mut magic).is_ok() && magic == *b"\x89PNG\r\n\x1a\n"
+}
+
+fn read_tile_rgba(src: &Path, decoded: &Path) -> Result<(u32, u32, Vec<u8>)> {
+    if is_png(src)
+        && let Ok(rgba) = read_rgba(src)
+    {
+        return Ok(rgba);
+    }
+    let output = Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-i"])
+        .arg(src)
+        .args(["-frames:v", "1", "-update", "1", "-y"])
+        .arg(decoded)
+        .output()
+        .context("run ffmpeg")?;
+    if !output.status.success() {
+        bail!("ffmpeg could not decode {}: {}", src.display(), String::from_utf8_lossy(&output.stderr).trim());
+    }
+    read_rgba(decoded)
+}
+
+pub(crate) fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
+    let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut dec = png::Decoder::new(BufReader::new(file));
+    dec.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = dec.read_info().with_context(|| format!("read PNG header {}", path.display()))?;
+    let mut buf = vec![0; reader.output_buffer_size().context("PNG too large")?];
+    let info = reader.next_frame(&mut buf).with_context(|| format!("decode {}", path.display()))?;
+    let data = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => data.to_vec(),
+        png::ColorType::Rgb => data.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        png::ColorType::GrayscaleAlpha => data.chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        other => bail!("unsupported PNG colour type {other:?} in {}", path.display()),
+    };
+    Ok((info.width, info.height, rgba))
+}
+
+/// Writes a copy of `src` as a PNG with `label` in white on a semi-opaque black box in the top-left corner.
+/// The text is about 1/14 of the tile height (at least 7 px) once the frame is scaled to `tile_width`.
+fn burn_label(src: &Path, label: &str, tile_width: u32, dst: &Path, decoded: &Path) -> Result<()> {
+    let (w, h, mut px) = read_tile_rgba(src, decoded)?;
+    let k = f64::from(w) / f64::from(tile_width);
+    let tile_height = (f64::from(tile_width) * f64::from(h) / f64::from(w.max(1))).ceil();
+    let text_height = (tile_height / 14.0).max(7.0);
+    let s = ((text_height / 7.0 * k).round() as u32).max(1);
+    let (w, h) = (w as usize, h as usize);
+    let s = s as usize;
+    let chars: Vec<char> = label.chars().collect();
+    // Only as many characters as fit across the frame (each is 5 cells wide plus 1 gap, with a 1-cell margin each side).
+    let fit = (w.saturating_sub(s) / (6 * s)).min(chars.len());
+    if fit == 0 {
+        return crate::write_png(dst, w as u32, h as u32, &px);
+    }
+    let box_w = (fit * 6 * s + s).min(w);
+    let box_h = (9 * s).min(h);
+    for y in 0..box_h {
+        for x in 0..box_w {
+            let p = &mut px[(y * w + x) * 4..][..4];
+            let a = u32::from(p[3]);
+            for c in &mut p[..3] {
+                *c = (u32::from(*c) * a * 3 / (255 * 10)) as u8;
+            }
+            p[3] = 255;
+        }
+    }
+    for (i, &c) in chars.iter().take(fit).enumerate() {
+        for (row, bits) in glyph(c).into_iter().enumerate() {
+            for col in 0..5 {
+                if bits >> (4 - col) & 1 == 0 {
+                    continue;
+                }
+                for dy in 0..s {
+                    for dx in 0..s {
+                        let (x, y) = (s + (i * 6 + col) * s + dx, s + row * s + dy);
+                        if x < w && y < h {
+                            px[(y * w + x) * 4..][..4].copy_from_slice(&[255, 255, 255, 255]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    crate::write_png(dst, w as u32, h as u32, &px)
 }
 
 /// Times from a "--range A,B --every S" request: A, A+S, ... < B, plus B itself when it is inside the project. At least one time.
@@ -1226,6 +1415,20 @@ fn coverage<'a>(p: &'a Project, window: &DrawWindow<'_>, track: &str, t: Time, c
     }
 }
 
+fn frame_size(path: &Path) -> Result<(u32, u32)> {
+    if is_png(path) {
+        return png_size(path);
+    }
+    let video = plastic_media::probe::probe(path)
+        .with_context(|| format!("probe frame {}", path.display()))?
+        .video
+        .with_context(|| format!("frame has no picture: {}", path.display()))?;
+    if video.width == 0 || video.height == 0 {
+        bail!("frame has no dimensions: {}", path.display());
+    }
+    Ok((video.width, video.height))
+}
+
 fn png_size(path: &Path) -> Result<(u32, u32)> {
     let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let reader = png::Decoder::new(BufReader::new(file)).read_info().with_context(|| format!("read PNG header {}", path.display()))?;
@@ -1233,7 +1436,7 @@ fn png_size(path: &Path) -> Result<(u32, u32)> {
     Ok((info.width, info.height))
 }
 
-fn drawtext_available() -> Result<bool> {
+pub(crate) fn drawtext_available() -> Result<bool> {
     let output = Command::new("ffmpeg")
         .args(["-nostdin", "-hide_banner", "-v", "error", "-filters"])
         .output()
@@ -1294,7 +1497,8 @@ fn run_sheet(frames: &[PathBuf], labels: Option<&[String]>, columns: usize, tile
             let x = (i % columns) as u32 * tile_width;
             let y = (i / columns) as u32 * cell_height;
             let next = format!("[o{i}]");
-            parts.push(format!("{current}[t{i}]overlay={x}:{y}{next}"));
+            // Composite in RGB: the black canvas is 4:2:0, which would smear tile colours.
+            parts.push(format!("{current}[t{i}]overlay={x}:{y}:format=rgb{next}"));
             current = next;
         }
 
@@ -1669,6 +1873,25 @@ mod tests {
     }
 
     #[test]
+    fn lint_warns_when_zindex_hides_a_higher_track_overlay() {
+        let dir = test_dir("z-order");
+        let _scratch = crate::TempDir(dir.clone());
+        let g = |id: &str, s, e, z| Item { z_index: z, ..item(id, s, e, text(id)) };
+        let p = project(&dir, vec![
+            track("fx", TrackKind::Video, vec![item("halftone", 0, 5000, text("dots"))]),
+            track("gfx", TrackKind::Video, vec![g("g1", 0, 2000, 1.0), g("g2", 2000, 5000, 2.0)]),
+            track("v1", TrackKind::Video, vec![item("a", 0, 5000, video("cam", 0))]),
+        ]);
+        let z: Vec<_> = lint(&p, &dir).into_iter().filter(|f| f.message.starts_with("z-order")).collect();
+        assert_eq!(z.len(), 2, "one warning per pair: {z:?}");
+        assert!(z.iter().all(|f| f.severity == "warning" && f.item.as_deref() == Some("halftone")));
+        assert!(z[1].message.contains("g2") && z[1].message.contains("2.000–5.000s"), "{}", z[1].message);
+        assert_eq!(z[1].fix, "give halftone a zIndex above 2 to draw it on top, or remove g2's zIndex");
+        let range = Time::from_millis(3000)..Time::from_millis(4000);
+        assert_eq!(lint_in(&p, &dir, Some(&range), true, None).iter().filter(|f| f.message.starts_with("z-order")).count(), 1);
+    }
+
+    #[test]
     fn lint_finds_nothing_in_a_clean_project() {
         let dir = test_dir("clean");
         let still = Item { z_index: 1.0, ..item("s", 0, 5000, image("still")) };
@@ -1755,5 +1978,121 @@ mod tests {
         // Tiles are 320 x 180 (the 160x90 frames scaled to the tile width), so 2 columns x 2 rows.
         assert_eq!(png_size(&out).unwrap(), (640, 360));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn contact_sheet_burns_labels_into_tile_corners() {
+        let dir = std::env::temp_dir().join(format!("plastic-burned-sheet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let frames: Vec<_> = (0..2)
+            .map(|i| {
+                let path = dir.join(format!("f{i}.png"));
+                crate::write_png(&path, 320, 180, &vec![200; 320 * 180 * 4]).unwrap();
+                path
+            })
+            .collect();
+        let plain = dir.join("plain.png");
+        let labelled = dir.join("labelled.png");
+        contact_sheet(&frames, &[], 2, 320, &plain).unwrap();
+        contact_sheet(&frames, &["1.00s".into(), "2.50s".into()], 2, 320, &labelled).unwrap();
+        let (_, _, a) = read_rgba(&plain).unwrap();
+        let (sw, sh, b) = read_rgba(&labelled).unwrap();
+        // A drawtext sheet adds a label band under the tiles; a burned one keeps the plain size.
+        assert!(sw == 640 && (sh == 180 || sh == 180 + LABEL_BAND));
+        for tile in 0..2usize {
+            let differs = (0..20usize).any(|y| (0..60usize).any(|x| {
+                let (xx, yy) = (tile * 320 + x, y);
+                a[(yy * 640 + xx) * 4..][..3] != b[(yy * sw as usize + xx) * 4..][..3]
+            }));
+            // With drawtext the label sits in the band instead, so only check corners when it is missing.
+            assert!(differs || drawtext_available().unwrap(), "tile {tile} has no label in its corner");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn contact_sheet_writes_bmp_and_creates_missing_parent_dirs() {
+        let dir = test_dir("sheet-bmp-nested");
+        let _scratch = crate::TempDir(dir.clone());
+        let frame = dir.join("f0.png");
+        crate::write_png(&frame, 160, 90, &vec![180; 160 * 90 * 4]).unwrap();
+
+        let bmp = dir.join("legacy.bmp");
+        contact_sheet(std::slice::from_ref(&frame), &["0.00s".into()], 1, 80, &bmp).unwrap();
+        let bytes = std::fs::read(&bmp).unwrap();
+        assert_eq!(&bytes[..2], b"BM");
+        assert_eq!(i32::from_le_bytes(bytes[18..22].try_into().unwrap()), 80);
+
+        let nested = dir.join("work/sub/sheet.png");
+        assert!(!dir.join("work").exists());
+        contact_sheet(&[frame], &[], 1, 80, &nested).unwrap();
+        assert_eq!(png_size(&nested).unwrap(), (80, 45));
+    }
+
+    #[test]
+    fn contact_sheet_labels_jpeg_input_tiles() {
+        let dir = test_dir("sheet-jpg-tile");
+        let _scratch = crate::TempDir(dir.clone());
+        let jpg = dir.join("tile.jpg");
+        let output = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=160x90:d=1", "-frames:v", "1", "-y"])
+            .arg(&jpg)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+        let sheet = dir.join("sheet.png");
+        contact_sheet(std::slice::from_ref(&jpg), &["ref 1.00s ?".into()], 1, 160, &sheet).unwrap();
+        let (w, h) = png_size(&sheet).unwrap();
+        assert!(w == 160 && (h == 90 || h == 90 + LABEL_BAND), "unexpected size {w}x{h}");
+
+        let burned = dir.join("burned.png");
+        run_burned_sheet(&[jpg], &["ref 1.00s ?".into()], 1, 160, 90, &burned, false).unwrap();
+        let (bw, bh, px) = read_rgba(&burned).unwrap();
+        assert_eq!((bw, bh), (160, 90));
+        assert!(px.chunks(4).any(|p| p[0] > 240) && px.chunks(4).any(|p| p[0] < 60), "label was not burned");
+        assert_ne!(glyph('?'), glyph('\u{fffd}'), "'?' should have its own glyph");
+    }
+
+    #[test]
+    fn burn_label_composites_transparent_pixels_over_black() {
+        let dir = test_dir("burn-label-alpha");
+        let _scratch = crate::TempDir(dir.clone());
+        let (w, h) = (64, 36);
+        let decoded = dir.join("decoded.png");
+
+        let transparent = dir.join("transparent.png");
+        let transparent_out = dir.join("transparent-out.png");
+        crate::write_png(&transparent, w, h, &[255, 255, 255, 0].repeat((w * h) as usize)).unwrap();
+        burn_label(&transparent, "1.0s", w, &transparent_out, &decoded).unwrap();
+        let (_, _, px) = read_rgba(&transparent_out).unwrap();
+        assert_eq!(&px[..4], &[0, 0, 0, 255]);
+        assert!(px.as_chunks::<4>().0.contains(&[255, 255, 255, 255]));
+
+        let opaque = dir.join("opaque.png");
+        let opaque_out = dir.join("opaque-out.png");
+        crate::write_png(&opaque, w, h, &[255, 255, 255, 255].repeat((w * h) as usize)).unwrap();
+        burn_label(&opaque, "1.0s", w, &opaque_out, &decoded).unwrap();
+        let (_, _, px) = read_rgba(&opaque_out).unwrap();
+        assert_eq!(&px[..4], &[76, 76, 76, 255]);
+    }
+
+    #[test]
+    fn lint_z_order_fix_for_negative_under_zindex_does_not_remove_over_zindex() {
+        let dir = test_dir("z-order-neg");
+        let _scratch = crate::TempDir(dir.clone());
+        let g = |id: &str, s, e, z| Item { z_index: z, ..item(id, s, e, text(id)) };
+        let p = project(&dir, vec![
+            track("fx", TrackKind::Video, vec![g("halftone", 0, 4000, -1.0)]),
+            track("gfx", TrackKind::Video, vec![g("g0", 0, 2000, 0.0), g("g2", 2000, 4000, 2.0)]),
+        ]);
+        let z: Vec<_> = lint(&p, &dir).into_iter().filter(|f| f.message.starts_with("z-order")).collect();
+        assert_eq!(z.len(), 2, "{z:?}");
+        assert!(z[0].message.contains("g0"), "{}", z[0].message);
+        assert_eq!(z[0].fix, "remove halftone's negative zIndex or set it above 0 to draw it on top");
+        assert!(!z[0].fix.contains("remove g0's zIndex"));
+        assert!(z[1].message.contains("g2"), "{}", z[1].message);
+        assert_eq!(z[1].fix, "give halftone a zIndex above 2 to draw it on top");
+        assert!(!z[1].fix.contains("remove g2's zIndex"));
     }
 }

@@ -59,11 +59,31 @@ Without `--wait`, the command returns the turn ID and any running tools after th
 
 Read the current turn or the latest app chat report with `plastic app chat status ./demo.plastic`. Each entry in `running_tools` has a name and `elapsed_seconds`. If a tool reports progress, the entry also has progress text or counts. Match the turn ID if you started the turn from the CLI or MCP.
 
+### Answer a question from Chat
+
+The Chat agent can stop and ask a question. While it waits, `status` reports `"status": "awaiting_answer"` and a `pending_question` object. `--wait` also returns this report as soon as the question appears; it does not wait for the timeout.
+
+```json
+{"status": "awaiting_answer", "turn_id": "42", "agent": "claude", "running_tools": [],
+ "pending_question": {"id": "claude:ask-export", "questions": [{"header": "Export", "question": "Where is the round 2 export file?",
+   "multiSelect": false, "isOther": true,
+   "options": [{"label": "Desktop", "description": "The usual export folder"},
+               {"label": "Downloads", "description": "Where the browser saved it"}]}]}}
+```
+
+Answer it with `--answer`:
+
+```sh
+plastic app chat ./demo.plastic --answer Downloads --wait
+```
+
+If the text matches an option label, the answer selects that option. Case does not matter. Other text is sent as a free-text answer, the same as **Other…** in the panel. This works only if `isOther` is `true`. If the question has more than one part, give `--answer` once for each part, in order. A plain prompt does not answer the question: Chat stays busy until you answer or stop the turn. With `--wait`, the command returns the final report, or the next question if the agent asks another one. If no question is waiting, `--answer` fails with "Chat is not waiting for an answer."
+
 To stop the active turn, use the Stop button or run `plastic app chat --stop ./demo.plastic`. The editor stays open and keeps the edits already applied. Chat still offers Undo for those edits if no later change blocks it. The stop command can return `stopping` before the turn exits. Use `status` to read the final report.
 
 If the provider fails during a turn, the report has `status: "error"`. If Chat refuses the prompt, the command returns an error. The wait defaults to 300 seconds after delivery. If the wait times out, the editor keeps running the turn and shows its progress in Chat. Do not submit the prompt again just because the wait timed out.
 
-MCP uses the same command with `wait` set to `true` by default. Set `wait` to `false` to return the turn ID without waiting for the reply. The optional `timeout` is in seconds. Use `cmd: "chat_status"` to read progress or `cmd: "chat_stop"` to stop the active turn.
+MCP uses the same command with `wait` set to `true` by default. Set `wait` to `false` to return the turn ID without waiting for the reply. The optional `timeout` is in seconds. Use `cmd: "chat_status"` to read progress or `cmd: "chat_stop"` to stop the active turn. Use `cmd: "chat_answer"` with `answers` (one string for each question part) to answer a pending question.
 
 ```json mcp
 {"name":"app_command","arguments":{"cmd":"chat","project":"./demo.plastic","prompt":"Move the opening title one second later","agent":"claude","timeout":120}}

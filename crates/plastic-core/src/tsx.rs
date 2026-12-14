@@ -256,6 +256,13 @@ impl Parser<'_> {
             if c == quote {
                 break;
             }
+            if c == '\r' && !jsx && quote == '`' {
+                if !self.eat("\n") {
+                    self.line += 1;
+                }
+                result.push('\n');
+                continue;
+            }
             if c != '\\' || jsx {
                 result.push(c);
                 continue;
@@ -272,6 +279,11 @@ impl Parser<'_> {
                 'v' => result.push('\u{b}'),
                 '0' => result.push('\0'),
                 '\n' => {}
+                '\r' => {
+                    if !self.eat("\n") {
+                        self.line += 1;
+                    }
+                }
                 'u' | 'x' => {
                     let brace = e == 'u' && self.eat("{");
                     let mut hex = String::new();
@@ -315,6 +327,19 @@ impl Parser<'_> {
         self.space()?;
         if self.rest().starts_with(['\'', '"']) {
             return Ok(Value::String(self.string(false)?));
+        }
+        if self.rest().starts_with('`') {
+            // A template literal without substitutions is a plain string (agents write code sources this way).
+            let start = self.at;
+            let text = self.string(false)?;
+            let raw = &self.text[start..self.at];
+            if raw
+                .match_indices("${")
+                .any(|(i, _)| raw[..i].bytes().rev().take_while(|&b| b == b'\\').count().is_multiple_of(2))
+            {
+                return self.err("template literal substitutions (${...}) are not allowed here; escape them as \\${ or use a double-quoted string");
+            }
+            return Ok(Value::String(text));
         }
         if self.eat("[") {
             let mut values = Vec::new();
@@ -385,8 +410,9 @@ impl Parser<'_> {
         if let Ok(value @ Value::Number(_)) = serde_json::from_str(number) {
             return Ok(value);
         }
-        let n: f64 = number.parse().with_context(|| {
-            format!("line {}: expected a literal, not an expression", self.line)
+        let n: f64 = number.parse().map_err(|_| {
+            let found: String = self.text[start..].chars().take(24).collect();
+            anyhow::anyhow!("line {}: expected a literal (string, number, array or object), not an expression: found `{found}`", self.line)
         })?;
         serde_json::Number::from_f64(n)
             .map(Value::Number)
@@ -1355,12 +1381,12 @@ pub fn shader_from_preset_doc(text: &str) -> Result<ShaderItem> {
     anyhow::ensure!(composition.get("source").is_some(), "preset must contain inline shader source");
     Ok(shader_props(Path::new("."), composition)?.0)
 }
-/// Plain media id when the asset has no offset or loop, else `{ src, in?, loop? }`.
+/// Plain media id when the asset has no offset, loop or matte, else `{ src, in?, loop?, matte? }`.
 fn assets_out(assets: &BTreeMap<String, AssetRef>) -> Value {
     let map: Map<String, Value> = assets
         .iter()
         .map(|(name, a)| {
-            let value = if a.offset() == 0.0 && !a.looping() {
+            let value = if a.offset() == 0.0 && !a.looping() && !a.matte() {
                 json!(a.media())
             } else {
                 let mut o = Map::new();
@@ -1370,6 +1396,9 @@ fn assets_out(assets: &BTreeMap<String, AssetRef>) -> Value {
                 }
                 if a.looping() {
                     o.insert("loop".into(), json!(true));
+                }
+                if a.matte() {
+                    o.insert("matte".into(), json!(true));
                 }
                 Value::Object(o)
             };
@@ -1452,13 +1481,42 @@ impl Decode<'_> {
             if !path.is_file() {
                 bail!("media path does not exist: {}", path.display());
             }
-            if let Some((id, _)) = self.project.media.iter().find(|(_, m)| {
-                resolve_path(self.dir, &m.path.to_string_lossy())
-                    .ok()
-                    .as_ref()
-                    == Some(&path)
+            if let Some(id) = self.project.media.iter().find_map(|(id, m)| {
+                (resolve_path(self.dir, &m.path.to_string_lossy()).ok().as_ref() == Some(&path))
+                    .then(|| id.clone())
             }) {
-                return Ok(id.clone());
+                if self.ingest.contains(&path)
+                    && let Some(media) = self.project.media.get_mut(&id)
+                {
+                    let (width, height) = (self.project.canvas.width, self.project.canvas.height);
+                    let upgrade = match (&mut media.kind, tag) {
+                        (MediaKind::Image { .. }, "clip") => Some(MediaKind::Video {
+                            width,
+                            height,
+                            duration: end,
+                            has_audio: true,
+                        }),
+                        (MediaKind::Image { .. }, "audio") => {
+                            Some(MediaKind::Audio { duration: end })
+                        }
+                        (MediaKind::Audio { duration }, "clip") => Some(MediaKind::Video {
+                            width,
+                            height,
+                            duration: (*duration).max(end),
+                            has_audio: true,
+                        }),
+                        (MediaKind::Video { duration, .. }, "clip" | "audio")
+                        | (MediaKind::Audio { duration }, "audio") => {
+                            *duration = (*duration).max(end);
+                            None
+                        }
+                        _ => None,
+                    };
+                    if let Some(kind) = upgrade {
+                        media.kind = kind;
+                    }
+                }
+                return Ok(id);
             }
             if !self.ingest.contains(&path) {
                 self.ingest.push(path.clone());
@@ -1552,14 +1610,16 @@ impl Decode<'_> {
                     .as_str()
                     .or_else(|| value.get("src").and_then(Value::as_str))
                     .or_else(|| value.get("mediaItemId").and_then(Value::as_str))
-                    .context("code asset needs a media reference")?;
+                    .or_else(|| value.get("media").and_then(Value::as_str))
+                    .with_context(|| format!("code asset {name} needs a media id: write `{name}: \"<media id>\"` or `{name}: {{src: \"<media id>\", in: 0, loop: false}}`"))?;
                 let offset = value.get("in").map_or(Ok(0.0), |v| v.as_f64().context("code asset `in` must be a number"))?;
                 if !offset.is_finite() || offset < 0.0 {
                     bail!("code asset {name}: `in` must be a non-negative number of seconds");
                 }
                 let looping = value.get("loop").map_or(Ok(false), |v| v.as_bool().context("code asset `loop` must be a boolean"))?;
+                let matte = value.get("matte").map_or(Ok(false), |v| v.as_bool().context("code asset `matte` must be a boolean"))?;
                 let media = self.media_ref(src, "image", Time::ZERO)?;
-                assets.insert(name.clone(), AssetRef::new(media, offset, looping));
+                assets.insert(name.clone(), AssetRef::new(media, offset, looping).with_matte(matte));
             }
         }
         let dim = |key: &str, default: u32| -> Result<u32> {
@@ -3289,6 +3349,11 @@ pub fn apply_with_grade_match(
             });
         }
     }
+    diagnostics.extend(crate::plan::z_inversions(&result).iter().map(|z| Diagnostic {
+        severity: "warning",
+        line: lines.get(&z.under.1.id).copied().unwrap_or(1),
+        message: z.message(),
+    }));
     if diagnostics.iter().any(|d| d.severity == "error") {
         return Err(SourceError { diagnostics }.into());
     }
@@ -4105,6 +4170,17 @@ mod tests {
         assert_eq!(apply(None, &blank, &source, Path::new("."), true).unwrap().project, p);
     }
     #[test]
+    fn tsx_roundtrip_matted_asset() {
+        let mut p = all_kinds();
+        let MediaKind::Code { assets, .. } = &mut p.media.get_mut("c").unwrap().kind else { panic!() };
+        assets.insert("walker".into(), AssetRef::new("v", 0.0, false).with_matte(true));
+        let source = print(&p, "r");
+        let applied = apply(Some(&p), &p, &source, Path::new("."), true).unwrap();
+        let MediaKind::Code { assets, .. } = &applied.project.media["c"].kind else { panic!() };
+        assert!(assets["walker"].matte(), "{source}");
+        assert_eq!(applied.project, p);
+    }
+    #[test]
     #[ignore = "local 42.5-minute project; run with --include-ignored"]
     fn tsx_roundtrip_mah4() {
         if !Path::new(MAH4).join("project.json").exists() {
@@ -4242,6 +4318,18 @@ mod tests {
         assert_eq!(p, original);
     }
     #[test]
+    fn zindex_that_hides_a_higher_track_overlay_warns_on_its_line() {
+        let source = r#"<timeline>
+          <track><text id="halftone" start={0} end={6} textContent="H"/></track>
+          <track><text id="g1" start={0} end={3} zIndex={1} textContent="1"/><text id="g2" start={3} end={6} zIndex={2} textContent="2"/></track>
+        </timeline>"#;
+        let a = apply(None, &empty(), source, Path::new("."), true).unwrap();
+        let z: Vec<_> = a.diagnostics.iter().filter(|d| d.message.starts_with("z-order")).collect();
+        assert_eq!(z.len(), 2, "{:?}", a.diagnostics);
+        assert!(z.iter().all(|d| d.severity == "warning" && d.line == 2));
+        assert!(z[0].message.contains("g1") && z[0].message.contains("halftone") && z[0].message.contains("0.000–3.000s"), "{}", z[0].message);
+    }
+    #[test]
     fn tsx_escapes_comments_entities_and_literal_forms() {
         let p = empty();
         let source = r#"// comment
@@ -4258,6 +4346,132 @@ mod tests {
             a.project.tracks[0].items[0].unsupported["future"],
             json!({"single":"ok","nested":[true,false,null,-1,2.5]})
         );
+    }
+    #[test]
+    fn tsx_code_asset_error_names_the_keys_it_reads() {
+        let source = r#"export default (<timeline><track><code start={0} end={1} codeComposition={{source: "export default () => null", width: 8, height: 8, assets: {walker: {clip: "x"}}}} /></track></timeline>);"#;
+        let error = format!("{:#}", apply(None, &empty(), source, Path::new("."), true).unwrap_err());
+        assert!(error.contains("code asset walker needs a media id") && error.contains("src:"), "{error}");
+    }
+    #[test]
+    fn tsx_template_literals_without_substitutions_are_strings() {
+        let p = empty();
+        let source = "export default (<timeline><track><text start={0} end={1} textContent={`two\nlines`} future={{code:`a \\${b} \\` c`}}/></track></timeline>);";
+        let a = apply(None, &p, source, Path::new("."), true).unwrap();
+        assert_eq!(text(&a.project.tracks[0].items[0]), "two\nlines");
+        assert_eq!(a.project.tracks[0].items[0].unsupported["future"], json!({"code": "a ${b} ` c"}));
+        let source = "export default (<timeline><track><text start={0} end={1} textContent={`a ${b}`}/></track></timeline>);";
+        let error = apply(None, &p, source, Path::new("."), true).unwrap_err().to_string();
+        assert!(error.contains("template literal substitutions"), "{error}");
+        let source = "export default (<timeline><track><text start={0} end={1} future={{x: width * 2}}/></track></timeline>);";
+        let error = apply(None, &p, source, Path::new("."), true).unwrap_err().to_string();
+        assert!(error.contains("found `width * 2}}"), "{error}");
+    }
+    #[test]
+    fn tsx_template_literal_backslash_parity_before_interpolation() {
+        let p = empty();
+        let rejected = r#"export default (<timeline><track><text start={0} end={1} textContent={`a\\${x}`}/></track></timeline>);"#;
+        let error = apply(None, &p, rejected, Path::new("."), true).unwrap_err().to_string();
+        assert!(error.contains("template literal substitutions"), "{error}");
+        let accepted = r#"export default (<timeline><track><text start={0} end={1} textContent={`a\\\${x}`}/></track></timeline>);"#;
+        let applied = apply(None, &p, accepted, Path::new("."), true).unwrap();
+        assert_eq!(text(&applied.project.tracks[0].items[0]), r"a\${x}");
+    }
+    #[test]
+    fn tsx_template_literal_crlf_normalization_and_line_continuations() {
+        let source = "<timeline>\r\n<track><text start={0} end={1} textContent={`a\r\nb\\\r\nc`}/>\r\n<text id=\"after\" start={1} end={2} textContent={\"x\\\r\ny\"}/></track></timeline>";
+        let tree = parse(source).unwrap();
+        assert_eq!(tree.root.children[0].children[1].line, 5);
+        let applied = apply(None, &empty(), tree, Path::new("."), true).unwrap();
+        assert_eq!(text(&applied.project.tracks[0].items[0]), "a\nbc");
+        assert_eq!(text(&applied.project.tracks[0].items[1]), "xy");
+
+        let bare_cr = "<timeline>\n<track><text start={0} end={1} textContent={`a\rb\\\rc`}/>\n<text id=\"after\" start={1} end={2} textContent=\"ok\"/></track></timeline>";
+        let tree = parse(bare_cr).unwrap();
+        assert_eq!(tree.root.children[0].children[1].line, 5);
+        let applied = apply(None, &empty(), tree, Path::new("."), true).unwrap();
+        assert_eq!(text(&applied.project.tracks[0].items[0]), "a\nbc");
+    }
+    #[test]
+    fn tsx_expression_fallback_reports_full_unparsed_snippet() {
+        let p = empty();
+        for (expr, expected) in [
+            ("end - 1", "found `end - 1}"),
+            ("1+2", "found `1+2}"),
+            ("-width", "found `-width}"),
+        ] {
+            let source = format!(
+                "export default (<timeline><track><text start={{{expr}}} end={{4}} textContent=\"x\"/></track></timeline>);"
+            );
+            let error = apply(None, &p, source, Path::new("."), true).unwrap_err().to_string();
+            assert!(error.contains(expected), "expr={expr}, error={error}");
+        }
+    }
+    #[test]
+    fn tsx_code_asset_media_key_resolves_offset_and_loop() {
+        let mut p = empty();
+        p.media.insert(
+            "v1".into(),
+            Media {
+                name: "clip.mp4".into(),
+                path: PathBuf::from("/media/clip.mp4"),
+                kind: MediaKind::Video {
+                    width: 1920,
+                    height: 1080,
+                    duration: Time::from_millis(10_000),
+                    has_audio: true,
+                },
+            },
+        );
+        let source = r#"export default (<timeline><track><code id="g" start={0} end={2} codeComposition={{source: "export default () => null", width: 8, height: 8, assets: {walker: {media: "v1", in: 1.5, loop: true}}}} /></track></timeline>);"#;
+        let a = apply(None, &p, source, Path::new("."), true).unwrap();
+        let media_id = a.project.tracks[0].items[0].content.media().unwrap();
+        let MediaKind::Code { assets, .. } = &a.project.media[media_id].kind else {
+            panic!("expected code media");
+        };
+        assert_eq!(assets.get("walker"), Some(&AssetRef::new("v1", 1.5, true)));
+        assert_eq!(a.project.problems(), Vec::<String>::new());
+    }
+    #[test]
+    fn tsx_provisional_code_asset_upgrades_when_lower_track_clips_same_new_file() {
+        let dir = std::env::temp_dir().join(fresh(&mut BTreeSet::new(), "plastic-tsx-code-clip"));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("new.mp4");
+        std::fs::write(&file, b"provisional").unwrap();
+        let source = r#"export default (<timeline>
+          <track id="gfx"><code id="g" start={0} end={2} codeComposition={{source: "export default () => null", width: 8, height: 8, assets: {bg: {media: "./new.mp4"}}}} /></track>
+          <track id="vid"><clip id="c1" start={0} end={2} src="./new.mp4" /><clip id="c2" start={2} end={6} src="./new.mp4" /></track>
+        </timeline>);"#;
+        let a = apply(None, &empty(), source, &dir, true).unwrap();
+        assert_eq!(a.project.problems(), Vec::<String>::new());
+        assert_eq!(a.ingest, [std::fs::canonicalize(&file).unwrap()]);
+        let clip_media = a.project.tracks[1].items[0].content.media().unwrap();
+        assert_eq!(a.project.tracks[1].items[1].content.media(), Some(clip_media));
+        assert!(matches!(
+            a.project.media[clip_media].kind,
+            MediaKind::Video { duration, has_audio: true, .. } if duration == Time::from_millis(6000)
+        ));
+        assert!(!a.diagnostics.iter().any(|d| d.message.contains("source-overrun")));
+
+        let mut probed = empty();
+        probed.media.insert(
+            "existing-img".into(),
+            Media {
+                name: "new.mp4".into(),
+                path: std::fs::canonicalize(&file).unwrap(),
+                kind: MediaKind::Image { width: 32, height: 32 },
+            },
+        );
+        let err = apply(
+            None,
+            &probed,
+            r#"<timeline><track><clip id="c1" start={0} end={2} src="./new.mp4"/></track></timeline>"#,
+            &dir,
+            true,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("wrong media kind"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test]
     fn tsx_eval_map_adds_five_titles_from_stdin_and_file() {

@@ -182,6 +182,15 @@ fn source_check_is_current(snapshot: &Project, current: &Project, id: &str, acce
         })
 }
 
+/// One inspector asset button: 0 nudges the in point back a frame, 1 forward, 2 toggles loop.
+fn asset_control(asset: &AssetRef, action: usize, fps: f64) -> AssetRef {
+    let (offset, looping) = match action {
+        2 => (asset.offset(), !asset.looping()),
+        _ => ((asset.offset() + if action == 0 { -1. } else { 1. } / fps).max(0.), asset.looping()),
+    };
+    AssetRef::new(asset.media(), offset, looping).with_matte(asset.matte())
+}
+
 fn graphic_on_locked_track(project: &Project, id: &str) -> bool {
     project
         .tracks
@@ -1159,22 +1168,8 @@ impl Preview {
                                             .bg(rgb(t::RAISED))
                                             .child(label)
                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                let value = AssetRef::new(
-                                                    asset.media(),
-                                                    if action == 2 {
-                                                        asset.offset()
-                                                    } else {
-                                                        (asset.offset()
-                                                            + if action == 0 { -1. } else { 1. }
-                                                                / this.fps as f64)
-                                                            .max(0.)
-                                                    },
-                                                    if action == 2 {
-                                                        !asset.looping()
-                                                    } else {
-                                                        asset.looping()
-                                                    },
-                                                );
+                                                let value =
+                                                    asset_control(&asset, action, this.fps as f64);
                                                 this.update_asset(&id, &name, Some(value));
                                                 cx.notify();
                                             })),
@@ -1197,6 +1192,17 @@ impl Preview {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn asset_controls_keep_matte() {
+        let asset = AssetRef::new("clip", 1.0, false).with_matte(true);
+        for action in 0..3 {
+            assert!(asset_control(&asset, action, 30.).matte(), "action {action} dropped matte");
+        }
+        let looped = asset_control(&asset, 2, 30.);
+        assert!(looped.looping() && looped.offset() == 1.0);
+        assert!((asset_control(&asset, 1, 30.).offset() - (1.0 + 1. / 30.)).abs() < 1e-9);
+    }
 
     fn caption() -> Item {
         serde_json::from_value(json!({"id":"c","name":"Caption","start":0,"end":"3s","type":"caption","text":"one two three","style":{"preset":"word-pop","position":"center","highlight":"#ff0000","segments":[{"text":"one two three","start":0,"end":"3s","words":[{"text":"one","start":0,"end":"1s"},{"text":"two","start":"1s","end":"2s"},{"text":"three","start":"2s","end":"3s"}]}]},"words":[{"text":"one","start":0,"end":"1s"},{"text":"two","start":"1s","end":"2s"},{"text":"three","start":"2s","end":"3s"}]})).unwrap()
