@@ -914,8 +914,9 @@ fn burn_label(src: &Path, label: &str, tile_width: u32, dst: &Path, decoded: &Pa
     for y in 0..box_h {
         for x in 0..box_w {
             let p = &mut px[(y * w + x) * 4..][..4];
+            let a = u32::from(p[3]);
             for c in &mut p[..3] {
-                *c = (u16::from(*c) * 3 / 10) as u8;
+                *c = (u32::from(*c) * a * 3 / (255 * 10)) as u8;
             }
             p[3] = 255;
         }
@@ -2051,6 +2052,29 @@ mod tests {
         assert_eq!((bw, bh), (160, 90));
         assert!(px.chunks(4).any(|p| p[0] > 240) && px.chunks(4).any(|p| p[0] < 60), "label was not burned");
         assert_ne!(glyph('?'), glyph('\u{fffd}'), "'?' should have its own glyph");
+    }
+
+    #[test]
+    fn burn_label_composites_transparent_pixels_over_black() {
+        let dir = test_dir("burn-label-alpha");
+        let _scratch = crate::TempDir(dir.clone());
+        let (w, h) = (64, 36);
+        let decoded = dir.join("decoded.png");
+
+        let transparent = dir.join("transparent.png");
+        let transparent_out = dir.join("transparent-out.png");
+        crate::write_png(&transparent, w, h, &[255, 255, 255, 0].repeat((w * h) as usize)).unwrap();
+        burn_label(&transparent, "1.0s", w, &transparent_out, &decoded).unwrap();
+        let (_, _, px) = read_rgba(&transparent_out).unwrap();
+        assert_eq!(&px[..4], &[0, 0, 0, 255]);
+        assert!(px.as_chunks::<4>().0.contains(&[255, 255, 255, 255]));
+
+        let opaque = dir.join("opaque.png");
+        let opaque_out = dir.join("opaque-out.png");
+        crate::write_png(&opaque, w, h, &[255, 255, 255, 255].repeat((w * h) as usize)).unwrap();
+        burn_label(&opaque, "1.0s", w, &opaque_out, &decoded).unwrap();
+        let (_, _, px) = read_rgba(&opaque_out).unwrap();
+        assert_eq!(&px[..4], &[76, 76, 76, 255]);
     }
 
     #[test]
