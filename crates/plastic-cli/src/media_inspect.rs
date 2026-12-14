@@ -371,11 +371,13 @@ pub fn sheet(
         if grid {
             filter.push_str(",drawgrid=w=iw/10:h=ih/10:t=1:c=white@0.45,drawgrid=w=iw/2:h=ih/2:t=2:c=white@0.85");
         }
-        media_tools::ffmpeg([
-            OsString::from("-v"),
-            "error".into(),
-            "-ss".into(),
-            format!("{at:.9}").into(),
+        // Input seeking, even to 0 s, skips a photo's only frame.
+        let seek: &[OsString] = &if picture.probe.kind == probe::ProbeKind::Image {
+            vec![]
+        } else {
+            vec!["-ss".into(), format!("{at:.9}").into()]
+        };
+        media_tools::ffmpeg([OsString::from("-v"), "error".into()].iter().chain(seek).cloned().chain([
             "-i".into(),
             file.clone().into(),
             "-an".into(),
@@ -388,7 +390,7 @@ pub fn sheet(
             "-update".into(),
             "1".into(),
             frame.clone().into(),
-        ])?;
+        ]))?;
         labels.push(
             file.file_name()
                 .unwrap_or_default()

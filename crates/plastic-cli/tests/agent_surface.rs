@@ -1724,6 +1724,12 @@ fn media_sheet_levels_and_filmstrip_use_source_pixels_and_tile_width() {
     let width = |path| png::Decoder::new(BufReader::new(fs::File::open(s.path(path)).unwrap()))
         .read_info().unwrap().info().width;
     assert_eq!(width("grid.png"), 120);
+    // A busy JPEG probes as a 0.04 s image2 stream, like most stock photos.
+    passed(Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64",
+        "-frames:v", "1"]).arg(s.path("photo.jpeg")).output().unwrap());
+    json_cli(s.cli().args(["media", "add", "./edit.plastic", "photo.jpeg"]));
+    let photo = json_cli(s.cli().args(["media", "sheet", "./edit.plastic", "photo", "--tile-width", "60", "--out", "photo.png"]));
+    assert_eq!(photo["media"], json!(["photo.jpeg"]));
     let strip = json_cli(s.cli().args(["media", "filmstrip", "./edit.plastic", "white",
         "--count", "2", "--tile-width", "42", "--out", "strip.png"]));
     assert_eq!(strip["times"], json!([0.25, 0.75]));
