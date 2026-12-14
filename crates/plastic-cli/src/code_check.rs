@@ -100,11 +100,10 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), samples: Option<(usiz
         let path = frames_dir.join(format!("frame-{at:.3}.png"));
         crate::write_png(&path, size.0, size.1, &rgba)?;
         report.push(json!({ "at": at, "painted": rgba != blank, "frame": path }));
-        // The sheet shows transparent areas as a grey checkerboard.
-        let tile = dir.0.join(format!("tile-{i}.png"));
-        crate::write_png(&tile, size.0, size.1, &over_checkerboard(&rgba, size.0))?;
-        tiles.push(tile);
-        labels.push(format!("{at:.2}s"));
+        if let Some((tile, label)) = sheet_tile(sheet, &dir.0, i, at, size, &rgba)? {
+            tiles.push(tile);
+            labels.push(label);
+        }
     }
     if let Some(sheet) = sheet {
         crate::inspect::contact_sheet(&tiles, &labels, 3, 480, sheet)?;
@@ -125,6 +124,16 @@ fn over_checkerboard(rgba: &[u8], width: u32) -> Vec<u8> {
     }).collect()
 }
 
+fn sheet_tile(sheet: Option<&Path>, dir: &Path, index: usize, at: f64, size: (u32, u32), rgba: &[u8]) -> Result<Option<(PathBuf, String)>> {
+    if sheet.is_none() {
+        return Ok(None);
+    }
+    // The sheet shows transparent areas as a grey checkerboard.
+    let tile = dir.join(format!("tile-{index}.png"));
+    crate::write_png(&tile, size.0, size.1, &over_checkerboard(rgba, size.0))?;
+    Ok(Some((tile, format!("{at:.2}s"))))
+}
+
 #[cfg(test)]
 #[test]
 fn transparent_pixels_show_the_checkerboard_and_opaque_ones_stay() {
@@ -134,4 +143,19 @@ fn transparent_pixels_show_the_checkerboard_and_opaque_ones_stay() {
     assert_eq!(&out[..4], &[204, 204, 204, 255]);
     assert_eq!(&out[4..8], &[102, 102, 102, 255], "a dark overlay stays visible over the light squares");
     assert_eq!(&out[8..12], &[255, 0, 0, 255]);
+}
+
+#[cfg(test)]
+#[test]
+fn sheet_tile_skips_compositing_and_writing_when_no_sheet_requested() {
+    let dir = crate::TempDir::new().unwrap();
+    let rgba = [0u8; 4 * 4 * 4];
+    assert!(sheet_tile(None, &dir.0, 0, 0.5, (4, 4), &rgba).unwrap().is_none());
+    assert!(!dir.0.join("tile-0.png").exists());
+
+    let sheet = dir.0.join("sheet.png");
+    let (tile, label) = sheet_tile(Some(sheet.as_path()), &dir.0, 0, 0.5, (4, 4), &rgba).unwrap().unwrap();
+    assert_eq!(tile, dir.0.join("tile-0.png"));
+    assert_eq!(label, "0.50s");
+    assert!(tile.is_file());
 }

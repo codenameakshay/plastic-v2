@@ -472,6 +472,9 @@ impl ProgressLog {
 /// still stalls in one phase.
 fn code_share(code_frames: u64, output_frames: Option<u64>) -> f64 {
     const CODE_FRAME_COST: f64 = 10.0;
+    if code_frames == 0 {
+        return 5.0;
+    }
     let Some(output) = output_frames else { return 5.0 };
     let code = code_frames as f64 * CODE_FRAME_COST;
     (100.0 * code / (code + output as f64)).clamp(5.0, 90.0)
@@ -611,5 +614,12 @@ mod tests {
         percent(&mut old, json!({ "event": "export.code_prerender.progress", "done": 1, "total": 1, "elapsed_seconds": 1.0 }));
         assert_eq!(old["progress"], 5);
         assert_eq!(percent(&mut old, json!({ "stage": "audio", "done": 1, "of": 1 })), 15);
+    }
+
+    #[test]
+    fn code_share_handles_zero_code_and_output_frames_without_nan() {
+        let share = code_share(0, Some(0));
+        assert!(share.is_finite());
+        assert_eq!(share, 5.0);
     }
 }
