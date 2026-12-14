@@ -1096,15 +1096,11 @@ pub fn filmstrip(file: &Path, count: Option<usize>, every: Option<f64>, at: Vec<
         for (i, t) in times.iter().enumerate() {
             grab(file, *t, &tmp.join(format!("f{i:03}.png")), width)?;
         }
-        let rows = count.div_ceil(cols);
         let ext = out.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
         let part = partial_sibling(out, &ext);
-        let mut args: Vec<std::ffi::OsString> = vec!["-v".into(), "error".into(), "-i".into(), tmp.join("f%03d.png").into(), "-vf".into(), format!("tile={cols}x{rows}").into(), "-frames:v".into(), "1".into()];
-        if ext != "png" {
-            args.extend(["-q:v".into(), "2".into()]);
-        }
-        args.extend(["-update".into(), "1".into(), "-y".into(), part.clone().into()]);
-        let made = ffmpeg(args).context("tile filmstrip").and_then(|_| std::fs::rename(&part, out).with_context(|| format!("write {}", out.display())));
+        let frames: Vec<PathBuf> = (0..count).map(|i| tmp.join(format!("f{i:03}.png"))).collect();
+        let labels: Vec<String> = times.iter().map(|t| format!("{t:.2}s")).collect();
+        let made = crate::inspect::contact_sheet(&frames, &labels, cols, width, &part).context("tile filmstrip").and_then(|()| std::fs::rename(&part, out).with_context(|| format!("write {}", out.display())));
         if made.is_err() {
             let _ = std::fs::remove_file(&part);
         }
@@ -1236,6 +1232,8 @@ mod tests {
         assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
         assert!(times[0] > 0.0 && times[5] < 3.0, "{times:?}");
         assert_eq!(dims(&out), (960, 90));
+        let (_, _, plain) = crate::inspect::read_rgba(&out).unwrap();
+        assert!(plain.chunks(4).any(|p| p[..3] != plain[..3]), "sheet is not blank");
         let wide = dir.join("wide.png");
         assert_eq!(filmstrip(&clip, Some(8), None, vec![], None, &wide, 160).unwrap().len(), 8);
         assert_eq!(dims(&wide), (960, 180));

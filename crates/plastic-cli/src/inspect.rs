@@ -722,7 +722,7 @@ pub fn compare(a: &[u8], b: &[u8]) -> Result<(f64, f64)> {
     Ok((mad, psnr))
 }
 
-/// Tiles PNG files into one contact sheet (jpg or png by extension) with `columns` columns, each tile `tile_width` wide; labels are drawn under tiles with ffmpeg drawtext when available, else omitted.
+/// Tiles PNG files into one contact sheet (jpg or png by extension) with `columns` columns, each tile `tile_width` wide; labels are drawn under tiles with ffmpeg drawtext when available, else burned into the top-left corner of each tile in Rust.
 pub fn contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, out: &Path) -> Result<()> {
     if frames.is_empty() {
         bail!("contact sheet needs at least one frame");
@@ -744,12 +744,148 @@ pub fn contact_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile
     let tile_height = u32::try_from((u64::from(tile_width) * u64::from(h0)).div_ceil(u64::from(w0.max(1))).max(1)).context("tile height overflows")?;
     let columns = columns.min(frames.len());
 
-    // A labelled run that ffmpeg rejects (for example, no usable font) falls back to an unlabelled sheet.
-    // The unlabelled run reports the real error if the frames themselves are at fault.
-    if !labels.is_empty() && drawtext_available()? && run_sheet(frames, Some(labels), columns, tile_width, tile_height, out, jpeg).is_ok() {
-        return Ok(());
+    // Without drawtext (or when it fails, for example with no usable font) the labels are burned into
+    // copies of the frames in Rust, so a tile always carries its label.
+    if !labels.is_empty() {
+        if drawtext_available()? && run_sheet(frames, Some(labels), columns, tile_width, tile_height, out, jpeg).is_ok() {
+            return Ok(());
+        }
+        return run_burned_sheet(frames, labels, columns, tile_width, tile_height, out, jpeg);
     }
     run_sheet(frames, None, columns, tile_width, tile_height, out, jpeg)
+}
+
+fn run_burned_sheet(frames: &[PathBuf], labels: &[String], columns: usize, tile_width: u32, tile_height: u32, out: &Path, jpeg: bool) -> Result<()> {
+    let scratch = unique_scratch_dir()?;
+    let result = (|| {
+        let burned = frames
+            .iter()
+            .zip(labels)
+            .enumerate()
+            .map(|(i, (frame, label))| {
+                let dst = scratch.join(format!("burned-{i}.png"));
+                burn_label(frame, label, tile_width, &dst)?;
+                Ok(dst)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        run_sheet(&burned, None, columns, tile_width, tile_height, out, jpeg)
+    })();
+    let _ = std::fs::remove_dir_all(&scratch);
+    result
+}
+
+/// 5x7 glyph rows (bit 4 is the left column). Letters share one shape for both cases; unknown characters are a box.
+fn glyph(c: char) -> [u8; 7] {
+    match c.to_ascii_uppercase() {
+        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
+        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
+        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
+        'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
+        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
+        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01111],
+        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        'J' => [0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100],
+        'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
+        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
+        'M' => [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
+        'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
+        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
+        'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
+        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
+        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
+        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
+        'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
+        'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
+        'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
+        'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
+        ' ' => [0; 7],
+        '.' => [0, 0, 0, 0, 0, 0b01100, 0b01100],
+        ':' => [0, 0b01100, 0b01100, 0, 0b01100, 0b01100, 0],
+        '-' => [0, 0, 0, 0b11111, 0, 0, 0],
+        '_' => [0, 0, 0, 0, 0, 0, 0b11111],
+        '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
+        _ => [0b11111, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11111],
+    }
+}
+
+pub(crate) fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
+    let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut dec = png::Decoder::new(BufReader::new(file));
+    dec.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = dec.read_info().with_context(|| format!("read PNG header {}", path.display()))?;
+    let mut buf = vec![0; reader.output_buffer_size().context("PNG too large")?];
+    let info = reader.next_frame(&mut buf).with_context(|| format!("decode {}", path.display()))?;
+    let data = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => data.to_vec(),
+        png::ColorType::Rgb => data.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        png::ColorType::GrayscaleAlpha => data.chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        other => bail!("unsupported PNG colour type {other:?} in {}", path.display()),
+    };
+    Ok((info.width, info.height, rgba))
+}
+
+/// Writes a copy of the PNG `src` with `label` in white on a semi-opaque black box in the top-left corner.
+/// The text is about 1/14 of the tile height (at least 7 px) once the frame is scaled to `tile_width`.
+fn burn_label(src: &Path, label: &str, tile_width: u32, dst: &Path) -> Result<()> {
+    let (w, h, mut px) = read_rgba(src)?;
+    let k = f64::from(w) / f64::from(tile_width);
+    let tile_height = (f64::from(tile_width) * f64::from(h) / f64::from(w.max(1))).ceil();
+    let text_height = (tile_height / 14.0).max(7.0);
+    let s = ((text_height / 7.0 * k).round() as u32).max(1);
+    let (w, h) = (w as usize, h as usize);
+    let s = s as usize;
+    let chars: Vec<char> = label.chars().collect();
+    // Only as many characters as fit across the frame (each is 5 cells wide plus 1 gap, with a 1-cell margin each side).
+    let fit = (w.saturating_sub(s) / (6 * s)).min(chars.len());
+    if fit == 0 {
+        return crate::write_png(dst, w as u32, h as u32, &px);
+    }
+    let box_w = (fit * 6 * s + s).min(w);
+    let box_h = (9 * s).min(h);
+    for y in 0..box_h {
+        for x in 0..box_w {
+            let p = &mut px[(y * w + x) * 4..][..4];
+            for c in &mut p[..3] {
+                *c = (u16::from(*c) * 3 / 10) as u8;
+            }
+            p[3] = 255;
+        }
+    }
+    for (i, &c) in chars.iter().take(fit).enumerate() {
+        for (row, bits) in glyph(c).into_iter().enumerate() {
+            for col in 0..5 {
+                if bits >> (4 - col) & 1 == 0 {
+                    continue;
+                }
+                for dy in 0..s {
+                    for dx in 0..s {
+                        let (x, y) = (s + (i * 6 + col) * s + dx, s + row * s + dy);
+                        if x < w && y < h {
+                            px[(y * w + x) * 4..][..4].copy_from_slice(&[255, 255, 255, 255]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    crate::write_png(dst, w as u32, h as u32, &px)
 }
 
 /// Times from a "--range A,B --every S" request: A, A+S, ... < B, plus B itself when it is inside the project. At least one time.
@@ -1233,7 +1369,7 @@ fn png_size(path: &Path) -> Result<(u32, u32)> {
     Ok((info.width, info.height))
 }
 
-fn drawtext_available() -> Result<bool> {
+pub(crate) fn drawtext_available() -> Result<bool> {
     let output = Command::new("ffmpeg")
         .args(["-nostdin", "-hide_banner", "-v", "error", "-filters"])
         .output()
@@ -1754,6 +1890,36 @@ mod tests {
         contact_sheet(&frames, &[], 2, 320, &out).unwrap();
         // Tiles are 320 x 180 (the 160x90 frames scaled to the tile width), so 2 columns x 2 rows.
         assert_eq!(png_size(&out).unwrap(), (640, 360));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn contact_sheet_burns_labels_into_tile_corners() {
+        let dir = std::env::temp_dir().join(format!("plastic-burned-sheet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let frames: Vec<_> = (0..2)
+            .map(|i| {
+                let path = dir.join(format!("f{i}.png"));
+                crate::write_png(&path, 320, 180, &vec![200; 320 * 180 * 4]).unwrap();
+                path
+            })
+            .collect();
+        let plain = dir.join("plain.png");
+        let labelled = dir.join("labelled.png");
+        contact_sheet(&frames, &[], 2, 320, &plain).unwrap();
+        contact_sheet(&frames, &["1.00s".into(), "2.50s".into()], 2, 320, &labelled).unwrap();
+        let (_, _, a) = read_rgba(&plain).unwrap();
+        let (sw, sh, b) = read_rgba(&labelled).unwrap();
+        // A drawtext sheet adds a label band under the tiles; a burned one keeps the plain size.
+        assert!(sw == 640 && (sh == 180 || sh == 180 + LABEL_BAND));
+        for tile in 0..2usize {
+            let differs = (0..20usize).any(|y| (0..60usize).any(|x| {
+                let (xx, yy) = (tile * 320 + x, y);
+                a[(yy * 640 + xx) * 4..][..3] != b[(yy * sw as usize + xx) * 4..][..3]
+            }));
+            // With drawtext the label sits in the band instead, so only check corners when it is missing.
+            assert!(differs || drawtext_available().unwrap(), "tile {tile} has no label in its corner");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
