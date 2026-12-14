@@ -105,6 +105,7 @@ impl Drop for DrawRequest<'_> {
 }
 
 /// A project media file a graphic draws: an image, or a video whose frame is supplied per `frame` call.
+#[derive(Clone)]
 pub struct AssetImage {
     pub path: PathBuf,
     pub width: u32,
@@ -114,12 +115,14 @@ pub struct AssetImage {
     pub matte: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct VideoAsset {
     pub duration: f64,
     pub offset: f64,
     pub looping: bool,
 }
 
+#[derive(Clone)]
 pub struct CodeClip<'a> {
     pub source: &'a str,
     pub width: u32,
@@ -729,6 +732,12 @@ fn renderer_key_for(repo_root: &Path, entry: &str, fonts_fingerprint: &str) -> R
         hash_bytes(&mut hasher, relative.as_bytes());
         hash_file(&mut hasher, &repo_root.join(relative))?;
     }
+    let matte_script = "tools/matte/matte.swift";
+    let matte_path = repo_root.join(matte_script);
+    if matte_path.is_file() {
+        hash_bytes(&mut hasher, matte_script.as_bytes());
+        hash_file(&mut hasher, &matte_path)?;
+    }
     let output = Command::new("node")
         .arg(repo_root.join(resolver))
         .arg("--resolve")
@@ -1238,6 +1247,98 @@ setInterval(() => {{}}, 1000);
         }
         fs::write(browser, b"browser version two")?;
         assert_ne!(before, renderer_key(&dir)?);
+        Ok(())
+    }
+
+    #[test]
+    fn clip_key_changes_when_asset_matte_toggles() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("asset-matte")?);
+        let image = dir.0.join("person.png");
+        let video = dir.0.join("person.mp4");
+        fs::write(&image, b"image bytes")?;
+        fs::write(&video, b"video bytes")?;
+
+        let key = |path: &Path, video: Option<VideoAsset>, matte: bool| -> Result<String> {
+            clip_key(&CodeClip {
+                source: "export default () => null",
+                width: 320,
+                height: 180,
+                assets: BTreeMap::from([(
+                    "subject".into(),
+                    AssetImage { path: path.to_path_buf(), width: 320, height: 180, video, matte },
+                )]),
+            })
+        };
+
+        assert_ne!(key(&image, None, false)?, key(&image, None, true)?);
+        let video_asset = Some(VideoAsset { duration: 2.0, offset: 0.0, looping: false });
+        assert_ne!(key(&video, video_asset, false)?, key(&video, video_asset, true)?);
+        Ok(())
+    }
+
+    #[test]
+    fn renderer_key_changes_when_matte_script_changes() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("renderer-matte")?);
+        let files = [
+            "tools/code-render/render.mjs",
+            "tools/code-render/preview.mjs",
+            "tools/format-ids.mjs",
+            "tools/code-render/capture.mjs",
+            "tools/code-render/image-mips.mjs",
+            "tools/code-render/user-fonts.mjs",
+            "tools/code-render/package-lock.json",
+            "tools/code-render/lint.mjs",
+            "tools/code-render/runtime/core.js",
+            "tools/code-render/runtime/r3f.jsx",
+            "tools/code-render/runtime/lottie.jsx",
+            "tools/code-render/runtime/p5.jsx",
+            "tools/code-render/motion/index.jsx",
+            "tools/code-render/motion/blur.mjs",
+            "tools/code-render/motion/write-on.mjs",
+            "tools/code-render/motion/scene.jsx",
+            "tools/code-render/motion/shapes.mjs",
+            "tools/code-render/motion/animations.mjs",
+            "tools/code-render/motion/easing.mjs",
+            "tools/code-render/motion/timeline.mjs",
+            "assets/fonts/InterVariable.woff2",
+        ];
+        for relative in files {
+            let file = dir.0.join(relative);
+            fs::create_dir_all(file.parent().unwrap())?;
+            fs::write(file, b"initial")?;
+        }
+        let browser = dir.0.join("fake-browser");
+        fs::write(&browser, b"browser")?;
+        fs::write(dir.0.join("tools/code-render/browser.mjs"), format!("console.log({});", json!(browser)))?;
+
+        let without_export = renderer_key_with_fonts(&dir.0, false, "")?;
+        let without_preview = renderer_key_with_fonts(&dir.0, true, "")?;
+
+        let matte = dir.0.join("tools/matte/matte.swift");
+        fs::create_dir_all(matte.parent().unwrap())?;
+        fs::write(&matte, b"matte v1")?;
+        let v1_export = renderer_key_with_fonts(&dir.0, false, "")?;
+        let v1_preview = renderer_key_with_fonts(&dir.0, true, "")?;
+        assert_ne!(without_export, v1_export);
+        assert_ne!(without_preview, v1_preview);
+
+        fs::write(&matte, b"matte v2")?;
+        let v2_export = renderer_key_with_fonts(&dir.0, false, "")?;
+        let v2_preview = renderer_key_with_fonts(&dir.0, true, "")?;
+        assert_ne!(v1_export, v2_export);
+        assert_ne!(v1_preview, v2_preview);
         Ok(())
     }
 
