@@ -1,4 +1,5 @@
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::io::{BufReader, ErrorKind, Read};
 use std::path::Path;
@@ -201,6 +202,431 @@ fn missing(path: &Path, what: &str, stderr: &str) -> anyhow::Error {
 fn stderr_tail(stderr: &str) -> String {
     let lines: Vec<&str> = stderr.lines().collect();
     lines[lines.len().saturating_sub(12)..].join("\n")
+}
+
+/// Result of in-memory loudness measurement / mastering.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MasterResult {
+    pub integrated_lufs: f64,
+    pub true_peak_dbtp: f64,
+    pub range_lu: f64,
+    pub gain_db: f64,
+}
+
+#[derive(Clone, Copy)]
+struct KWeightBiquad {
+    b0: f64,
+    b1: f64,
+    b2: f64,
+    a1: f64,
+    a2: f64,
+    z1: f64,
+    z2: f64,
+}
+
+impl KWeightBiquad {
+    #[inline]
+    fn run(&mut self, x: f64) -> f64 {
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+
+    /// ITU-R BS.1770-4 Stage 1 (high-shelf pre-filter) and Stage 2 (RLB high-pass).
+    /// Exact reference constants at 48 kHz; bilinear-transformed for other sample rates.
+    fn stages(sample_rate: u32) -> (Self, Self) {
+        if sample_rate == 48_000 {
+            let s1 = Self {
+                b0: 1.53512485958697,
+                b1: -2.69169618940638,
+                b2: 1.19839281085285,
+                a1: -1.69065929318241,
+                a2: 0.73248077421585,
+                z1: 0.0,
+                z2: 0.0,
+            };
+            let s2 = Self {
+                b0: 1.0,
+                b1: -2.0,
+                b2: 1.0,
+                a1: -1.99004745483398,
+                a2: 0.99007225036621,
+                z1: 0.0,
+                z2: 0.0,
+            };
+            return (s1, s2);
+        }
+        let fs = f64::from(sample_rate.max(8_000));
+        // Stage 1: +3.999843853973347 dB high shelf at fc = 1681.974450955533 Hz, Q = 0.7071752369554196
+        let db = 3.999843853973347_f64;
+        let f0 = 1681.974450955533_f64;
+        let q = 0.7071752369554196_f64;
+        let k = (std::f64::consts::PI * f0 / fs).tan();
+        let vh = 10.0_f64.powf(db / 20.0);
+        let vb = vh.powf(0.4996667741545416);
+        let a0 = 1.0 + k / q + k * k;
+        let s1 = Self {
+            b0: (vh + vb * k / q + k * k) / a0,
+            b1: 2.0 * (k * k - vh) / a0,
+            b2: (vh - vb * k / q + k * k) / a0,
+            a1: 2.0 * (k * k - 1.0) / a0,
+            a2: (1.0 - k / q + k * k) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        };
+        // Stage 2: 2nd-order Butterworth high-pass at fc = 38.13547087602444 Hz, Q = 0.5003270373238773
+        let f0 = 38.13547087602444_f64;
+        let q = 0.5003270373238773_f64;
+        let k = (std::f64::consts::PI * f0 / fs).tan();
+        let a0 = 1.0 + k / q + k * k;
+        let s2 = Self {
+            b0: 1.0 / a0,
+            b1: -2.0 / a0,
+            b2: 1.0 / a0,
+            a1: 2.0 * (k * k - 1.0) / a0,
+            a2: (1.0 - k / q + k * k) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        };
+        (s1, s2)
+    }
+}
+
+#[inline]
+fn catmull_rom_4x_peak(y0: f64, y1: f64, y2: f64, y3: f64) -> f64 {
+    let a = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3;
+    let b = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+    let d = -0.5 * y0 + 0.5 * y2;
+    let p25 = (((a * 0.25 + b) * 0.25 + d) * 0.25 + y1).abs();
+    let p50 = (((a * 0.50 + b) * 0.50 + d) * 0.50 + y1).abs();
+    let p75 = (((a * 0.75 + b) * 0.75 + d) * 0.75 + y1).abs();
+    p25.max(p50).max(p75)
+}
+
+/// Measures ITU-R BS.1770-4 gated integrated loudness (LUFS), loudness range (LRA),
+/// and 4x Catmull-Rom oversampled true peak (dBTP) directly on interleaved stereo PCM.
+pub fn measure_lufs_and_peak(interleaved_stereo: &[f32], sample_rate: u32) -> (f64, f64, f64) {
+    let n_frames = interleaved_stereo.len() / 2;
+    if n_frames == 0 {
+        return (f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0);
+    }
+
+    let (s1_init, s2_init) = KWeightBiquad::stages(sample_rate);
+    let mut s1 = [s1_init, s1_init];
+    let mut s2 = [s2_init, s2_init];
+
+    let step = ((sample_rate as usize) / 10).max(1); // 100 ms step; 400 ms block = 4 steps
+    let n_steps = n_frames / step;
+    let mut step_e = vec![0.0_f64; n_steps];
+    for (st, slot) in step_e.iter_mut().enumerate() {
+        let base = st * step * 2;
+        let slice = &interleaved_stereo[base..base + step * 2];
+        let mut sum = 0.0_f64;
+        for pair in slice.chunks_exact(2) {
+            let l = s2[0].run(s1[0].run(f64::from(pair[0])));
+            let r = s2[1].run(s1[1].run(f64::from(pair[1])));
+            sum += l * l + r * r;
+        }
+        *slot = sum / (4 * step) as f64;
+    }
+
+    // 4x oversampled true peak across parallel chunks
+    let max_tp = interleaved_stereo
+        .par_chunks(2 * 65_536)
+        .enumerate()
+        .map(|(chunk_idx, chunk)| {
+            let frames = chunk.len() / 2;
+            let mut local_max = 0.0_f64;
+            let start_frame = chunk_idx * 65_536;
+            for i in 0..frames {
+                let g = start_frame + i;
+                let pk0 = f64::from(chunk[2 * i]).abs().max(f64::from(chunk[2 * i + 1]).abs());
+                if pk0 > local_max {
+                    local_max = pk0;
+                }
+                if g >= 1 && g + 2 < n_frames {
+                    for c in 0..2 {
+                        let y0 = f64::from(interleaved_stereo[2 * (g - 1) + c]);
+                        let y1 = f64::from(interleaved_stereo[2 * g + c]);
+                        let y2 = f64::from(interleaved_stereo[2 * (g + 1) + c]);
+                        let y3 = f64::from(interleaved_stereo[2 * (g + 2) + c]);
+                        let p = catmull_rom_4x_peak(y0, y1, y2, y3);
+                        if p > local_max {
+                            local_max = p;
+                        }
+                    }
+                }
+            }
+            local_max
+        })
+        .reduce(|| 0.0_f64, f64::max);
+
+    let true_peak_dbtp = if max_tp > 0.0 {
+        20.0 * max_tp.log10()
+    } else {
+        f64::NEG_INFINITY
+    };
+
+    if n_steps < 4 {
+        // Short clip (<400ms): ungated mean-square fallback
+        let mut s1 = [s1_init, s1_init];
+        let mut s2 = [s2_init, s2_init];
+        let mut sum = 0.0_f64;
+        for pair in interleaved_stereo.chunks_exact(2) {
+            let l = s2[0].run(s1[0].run(f64::from(pair[0])));
+            let r = s2[1].run(s1[1].run(f64::from(pair[1])));
+            sum += l * l + r * r;
+        }
+        let z = sum / n_frames as f64;
+        let lufs = if z > 0.0 { -0.691 + 10.0 * z.log10() } else { f64::NEG_INFINITY };
+        return (lufs, true_peak_dbtp, 0.0);
+    }
+
+    let n_blocks = n_steps - 3;
+    let abs_thresh = 10.0_f64.powf((-70.0 + 0.691) / 10.0);
+    let mut blk_z = Vec::with_capacity(n_blocks);
+    let mut sum_abs = 0.0_f64;
+    let mut cnt_abs = 0usize;
+    for b in 0..n_blocks {
+        let z = step_e[b] + step_e[b + 1] + step_e[b + 2] + step_e[b + 3];
+        blk_z.push(z);
+        if z > abs_thresh {
+            sum_abs += z;
+            cnt_abs += 1;
+        }
+    }
+    if cnt_abs == 0 {
+        return (f64::NEG_INFINITY, true_peak_dbtp, 0.0);
+    }
+    let rel_thresh = (sum_abs / cnt_abs as f64) * 0.1; // -10 LU
+    let mut sum_rel = 0.0_f64;
+    let mut cnt_rel = 0usize;
+    for &z in &blk_z {
+        if z > abs_thresh && z > rel_thresh {
+            sum_rel += z;
+            cnt_rel += 1;
+        }
+    }
+    let integrated_lufs = if cnt_rel > 0 {
+        -0.691 + 10.0 * (sum_rel / cnt_rel as f64).log10()
+    } else {
+        f64::NEG_INFINITY
+    };
+
+    // Short-term (3 s = 30 steps) LRA (10th to 95th percentile above -20 LU relative gate)
+    let range_lu = if n_steps >= 30 {
+        let n_st = n_steps - 29;
+        let mut st_z = Vec::with_capacity(n_st);
+        let mut win: f64 = step_e[..30].iter().sum();
+        for s in 0..n_st {
+            // step_e is scaled by 1/(4*step); 3s mean-square = sum(30 steps) * 4 / 30
+            let z = win * (4.0 / 30.0);
+            if z > abs_thresh {
+                st_z.push(z);
+            }
+            if s + 30 < n_steps {
+                win += step_e[s + 30] - step_e[s];
+            }
+        }
+        if st_z.len() >= 2 {
+            let mean_st: f64 = st_z.iter().sum::<f64>() / st_z.len() as f64;
+            let lra_thresh = mean_st * 0.01; // -20 LU
+            let mut gated: Vec<f64> = st_z
+                .into_iter()
+                .filter(|&z| z > lra_thresh)
+                .map(|z| -0.691 + 10.0 * z.log10())
+                .collect();
+            if gated.len() >= 2 {
+                gated.sort_by(f64::total_cmp);
+                let lo = gated[(gated.len() - 1) * 10 / 100];
+                let hi = gated[(gated.len() - 1) * 95 / 100];
+                (hi - lo).max(0.0)
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+
+    (integrated_lufs, true_peak_dbtp, range_lu)
+}
+
+/// Applies `gain_db` and an optional 4x Catmull-Rom oversampled lookahead/release true-peak
+/// limiter (2 ms attack lookahead, 40 ms release) in place on interleaved stereo PCM.
+pub fn apply_gain_and_true_peak_limiter(
+    interleaved_stereo: &mut [f32],
+    sample_rate: u32,
+    gain_db: f64,
+    ceiling_dbtp: Option<f64>,
+) {
+    let n_frames = interleaved_stereo.len() / 2;
+    if n_frames == 0 {
+        return;
+    }
+    let gain_lin = 10.0_f64.powf(gain_db / 20.0) as f32;
+    if (gain_lin - 1.0).abs() > 1e-7 {
+        interleaved_stereo.par_chunks_mut(131_072).for_each(|chunk| {
+            for s in chunk {
+                *s *= gain_lin;
+            }
+        });
+    }
+    let Some(ceiling_dbtp) = ceiling_dbtp else {
+        return;
+    };
+    let ceiling_lin = 10.0_f64.powf(ceiling_dbtp / 20.0).max(0.0625);
+
+    // Bit-exact chunked 4x oversampled lookahead/release limiter (~256 KiB instead of 152 MiB!).
+    let lookahead = ((f64::from(sample_rate) * 0.002).round() as usize).max(1);
+    let att_step = 1.0 / lookahead as f64;
+    let rel_coeff = (-1.0 / (0.040 * f64::from(sample_rate.max(1)))).exp();
+    const LIMIT_CHUNK: usize = 65_536;
+    let mut env = vec![1.0_f32; LIMIT_CHUNK + lookahead];
+    let mut g_rel = 1.0_f32;
+
+    let mut chunk_start = 0usize;
+    while chunk_start < n_frames {
+        let chunk_end = (chunk_start + LIMIT_CHUNK).min(n_frames);
+        let ext_end = (chunk_end + lookahead).min(n_frames);
+        let ext_len = ext_end - chunk_start;
+        let active_len = chunk_end - chunk_start;
+
+        {
+            let pcm_ref: &[f32] = interleaved_stereo;
+            env[..ext_len]
+                .par_chunks_mut(8_192)
+                .enumerate()
+                .for_each(|(ci, env_chunk)| {
+                    let base = chunk_start + ci * 8_192;
+                    for (i, slot) in env_chunk.iter_mut().enumerate() {
+                        let g = base + i;
+                        let mut pk = f64::from(pcm_ref[2 * g])
+                            .abs()
+                            .max(f64::from(pcm_ref[2 * g + 1]).abs());
+                        if g >= 1 && g + 2 < n_frames {
+                            for c in 0..2 {
+                                let y0 = f64::from(pcm_ref[2 * (g - 1) + c]);
+                                let y1 = f64::from(pcm_ref[2 * g + c]);
+                                let y2 = f64::from(pcm_ref[2 * (g + 1) + c]);
+                                let y3 = f64::from(pcm_ref[2 * (g + 2) + c]);
+                                let p = catmull_rom_4x_peak(y0, y1, y2, y3);
+                                if p > pk {
+                                    pk = p;
+                                }
+                            }
+                        }
+                        *slot = if pk > ceiling_lin {
+                            (ceiling_lin / pk) as f32
+                        } else {
+                            1.0_f32
+                        };
+                    }
+                });
+        }
+
+        // Backward 2ms lookahead ramp from `ext_end` down to `chunk_start`.
+        let mut g_att = 1.0_f32;
+        for slot in env[..ext_len].iter_mut().rev() {
+            let e = *slot;
+            if e < g_att {
+                g_att = e;
+            } else {
+                g_att = (f64::from(g_att) + att_step).min(1.0) as f32;
+                if e < g_att {
+                    g_att = e;
+                }
+            }
+            *slot = g_att;
+        }
+
+        // Forward 40ms release envelope applied strictly to `[chunk_start..chunk_end]`, carrying `g_rel`.
+        for i in 0..active_len {
+            let e = env[i];
+            if e < g_rel {
+                g_rel = e;
+            } else {
+                g_rel = (1.0 - (1.0 - f64::from(g_rel)) * rel_coeff) as f32;
+                if e < g_rel {
+                    g_rel = e;
+                }
+            }
+            let idx = chunk_start + i;
+            interleaved_stereo[2 * idx] *= g_rel;
+            interleaved_stereo[2 * idx + 1] *= g_rel;
+        }
+        chunk_start = chunk_end;
+    }
+}
+
+/// Masters interleaved stereo PCM in memory to hit `target_lufs` (within ~0.1 LU) and stay
+/// safely below `limiter_ceiling_dbtp` (applying 0.5 dB AAC inter-sample headroom).
+pub fn master_pcm_in_memory(
+    interleaved_stereo: &mut [f32],
+    sample_rate: u32,
+    target_lufs: Option<f64>,
+    limiter_ceiling_dbtp: Option<f64>,
+) -> Result<MasterResult> {
+    if let Some(target) = target_lufs {
+        ensure!(
+            target.is_finite() && (-36.0..=0.0).contains(&target),
+            "target loudness must be between -36 and 0 LUFS"
+        );
+    }
+    if let Some(ceiling) = limiter_ceiling_dbtp {
+        ensure!(
+            ceiling.is_finite() && (-20.0..=0.0).contains(&ceiling),
+            "limiter ceiling must be between -20 and 0 dBTP"
+        );
+    }
+
+    let (init_lufs, init_tp, init_lra) = measure_lufs_and_peak(interleaved_stereo, sample_rate);
+    if !init_tp.is_finite() || (target_lufs.is_none() && limiter_ceiling_dbtp.is_none()) {
+        return Ok(MasterResult {
+            integrated_lufs: init_lufs,
+            true_peak_dbtp: init_tp,
+            range_lu: init_lra,
+            gain_db: 0.0,
+        });
+    }
+
+    // Reserve 0.5 dB headroom under the target ceiling so lossy AAC inter-sample peaks stay <= ceiling.
+    let internal_ceiling = limiter_ceiling_dbtp.map(|c| c - 0.5);
+    let mut total_gain_db = target_lufs
+        .filter(|_| init_lufs.is_finite())
+        .map_or(0.0, |target| target - init_lufs);
+
+    apply_gain_and_true_peak_limiter(
+        interleaved_stereo,
+        sample_rate,
+        total_gain_db,
+        internal_ceiling,
+    );
+    let (mut lufs, mut tp, mut lra) = measure_lufs_and_peak(interleaved_stereo, sample_rate);
+
+    // Optional convergence trim pass when heavy limiting pulled LUFS slightly below target
+    if let Some(target) = target_lufs
+        && lufs.is_finite()
+        && (target - lufs).abs() > 0.15
+    {
+        let trim = (target - lufs).clamp(-6.0, 6.0);
+        apply_gain_and_true_peak_limiter(interleaved_stereo, sample_rate, trim, internal_ceiling);
+        total_gain_db += trim;
+        let m = measure_lufs_and_peak(interleaved_stereo, sample_rate);
+        lufs = m.0;
+        tp = m.1;
+        lra = m.2;
+    }
+
+    Ok(MasterResult {
+        integrated_lufs: lufs,
+        true_peak_dbtp: tp,
+        range_lu: lra,
+        gain_db: total_gain_db,
+    })
 }
 
 #[cfg(test)]
@@ -429,5 +855,29 @@ printf '[Parsed_volumedetect_1] mean_volume: -25.1 dB\n[Parsed_volumedetect_1] m
         assert!(peaks[2].0 > -0.02 && peaks[2].1 < 0.02, "{peaks:?}");
         assert_eq!(peaks[3], (0.0, 0.0));
         assert!(waveform_peaks(&t, None, 0).is_err());
+    }
+
+    #[test]
+    fn in_memory_lufs_and_limiter_match_ffmpeg_ebur128() {
+        let dir = scratch();
+        let t = dir.0.join("tone_mem.wav");
+        ffmpeg(&[
+            "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=3",
+            "-af", "volume=-20dB", "-ac", "2", "-c:a", "pcm_f32le",
+            t.to_str().unwrap(),
+        ]);
+        let ff = loudness(&t, None).unwrap();
+        let mut pcm: Vec<f32> = hound::WavReader::open(&t)
+            .unwrap()
+            .samples::<f32>()
+            .map(|s| s.unwrap())
+            .collect();
+        let (lufs, tp, _) = measure_lufs_and_peak(&pcm, 48_000);
+        assert!((lufs - ff.integrated_lufs).abs() <= 0.15, "mem={lufs} ff={}", ff.integrated_lufs);
+        assert!((tp - ff.true_peak_dbtp).abs() <= 0.25, "mem_tp={tp} ff_tp={}", ff.true_peak_dbtp);
+
+        let mastered = master_pcm_in_memory(&mut pcm, 48_000, Some(-14.0), Some(-1.5)).unwrap();
+        assert!((mastered.integrated_lufs - (-14.0)).abs() <= 0.15, "{mastered:?}");
+        assert!(mastered.true_peak_dbtp <= -1.9, "{mastered:?}");
     }
 }

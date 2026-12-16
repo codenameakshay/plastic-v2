@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -6,12 +6,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use crate::cancel::{Cancel, Cancelled};
 use anyhow::{Context, Result, bail};
 use plastic_core::time::Time;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod browser_scratch;
@@ -585,6 +586,49 @@ pub fn clip_key(clip: &CodeClip) -> Result<String> {
 }
 
 fn hash_file(hasher: &mut blake3::Hasher, path: &Path) -> Result<()> {
+    #[derive(Hash, PartialEq, Eq)]
+    struct FileHashKey {
+        canonical: PathBuf,
+        dev: u64,
+        ino: u64,
+        len: u64,
+        mtime_ns: u128,
+        ctime_sec: i64,
+        ctime_nsec: i64,
+    }
+    static CACHE: OnceLock<Mutex<HashMap<FileHashKey, [u8; 32]>>> = OnceLock::new();
+    const CACHE_MIN_BYTES: u64 = 256 * 1024;
+
+    let meta = fs::metadata(path)
+        .with_context(|| format!("stat {} for cache identity", path.display()))?;
+    let len = meta.len();
+    let cache_key = if len >= CACHE_MIN_BYTES {
+        let mtime_ns = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        #[cfg(unix)]
+        let (dev, ino, ctime_sec, ctime_nsec) = {
+            use std::os::unix::fs::MetadataExt;
+            (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+        };
+        #[cfg(not(unix))]
+        let (dev, ino, ctime_sec, ctime_nsec) = (0, 0, 0, 0);
+        let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        Some(FileHashKey { canonical, dev, ino, len, mtime_ns, ctime_sec, ctime_nsec })
+    } else {
+        None
+    };
+
+    if let Some(key) = &cache_key {
+        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Some(digest) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(key).copied() {
+            hasher.update(&digest);
+            return Ok(());
+        }
+    }
+
     let mut file = fs::File::open(path)
         .with_context(|| format!("open {} for cache identity", path.display()))?;
     let mut file_hasher = blake3::Hasher::new();
@@ -598,8 +642,436 @@ fn hash_file(hasher: &mut blake3::Hasher, path: &Path) -> Result<()> {
         }
         file_hasher.update(&bytes[..count]);
     }
-    hasher.update(file_hasher.finalize().as_bytes());
+    let digest = *file_hasher.finalize().as_bytes();
+    if let Some(key) = cache_key {
+        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, digest);
+    }
+    hasher.update(&digest);
     Ok(())
+}
+
+/// Validates a PNG file's 8-byte signature and 24-byte IHDR chunk (including CRC-32)
+/// and returns `(width, height)` without decoding zlib pixel data.
+pub fn png_dimensions(path: &Path) -> Result<(u32, u32)> {
+    const PNG_SIG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+    let mut file = fs::File::open(path)
+        .with_context(|| format!("open PNG header {}", path.display()))?;
+    let mut header = [0u8; 33];
+    file.read_exact(&mut header)
+        .with_context(|| format!("read PNG IHDR {}", path.display()))?;
+    if header[..8] != PNG_SIG {
+        bail!("{}: invalid PNG signature", path.display());
+    }
+    let ihdr_len = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+    if ihdr_len != 13 || &header[12..16] != b"IHDR" {
+        bail!("{}: missing or invalid PNG IHDR chunk", path.display());
+    }
+    let expected_crc = u32::from_be_bytes([header[29], header[30], header[31], header[32]]);
+    let actual_crc = crc32_ieee(&header[12..29]);
+    if actual_crc != expected_crc {
+        bail!("{}: PNG IHDR CRC mismatch", path.display());
+    }
+    let width = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
+    let height = u32::from_be_bytes([header[20], header[21], header[22], header[23]]);
+    if width == 0 || height == 0 {
+        bail!("{}: zero PNG dimensions ({width}x{height})", path.display());
+    }
+    Ok((width, height))
+}
+
+fn crc32_ieee(bytes: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// Asset descriptor for `run_fast_code_export`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FastAssetSpec {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub is_video: bool,
+    #[serde(default)]
+    pub duration: f64,
+}
+
+impl From<&AssetImage> for FastAssetSpec {
+    fn from(asset: &AssetImage) -> Self {
+        Self {
+            path: asset.path.clone(),
+            width: asset.width,
+            height: asset.height,
+            is_video: asset.video.is_some(),
+            duration: asset.video.as_ref().map_or(0.0, |v| v.duration),
+        }
+    }
+}
+
+/// One unique code clip in a `FastCodeExportRequest`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FastClipSpec {
+    pub id: String,
+    pub source: String,
+    pub assets: BTreeMap<String, FastAssetSpec>,
+}
+
+/// One timeline frame sample referencing `clips[clip_idx]` at `time_secs`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FastFrameJob {
+    pub timeline_frame: u64,
+    pub clip_idx: usize,
+    pub time_secs: f64,
+}
+
+/// Input batch request for `run_fast_code_export` / `run_fast_code_export_streaming`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FastCodeExportRequest {
+    pub width: u32,
+    pub height: u32,
+    pub clips: Vec<FastClipSpec>,
+    pub jobs: Vec<FastFrameJob>,
+    #[serde(default)]
+    pub segments: Vec<[u64; 2]>,
+}
+
+/// Hoisted video-asset placement composited directly on the GPU without Chromium PNG roundtrips.
+///
+/// - `box_rect`: `[x, y, w, h]` clipping container in canvas pixels.
+/// - `img_rect`: `[x, y, w, h]` unclipped video image in canvas pixels (`box.x + imgL`, `box.y + imgT`, `imgW`, `imgH`).
+/// - `lut_17`: optional `[R, G, B]` 17-entry sRGB `feComponentTransfer` table LUT.
+/// - `z_order`: unified ascending paint order shared with `AtlasLayerDraw.z_order`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct VideoHole {
+    pub asset_name: String,
+    pub box_rect: [f32; 4],
+    pub img_rect: [f32; 4],
+    pub border_radius: f32,
+    pub flip_x: bool,
+    pub lut_17: Option<[[f32; 17]; 3]>,
+    pub opacity: f32,
+    pub z_order: u32,
+    /// Optional analytic inset ring `[r, g, b, a, width_px]` hoisted from CSS `box-shadow: inset 0 0 0 W color`.
+    #[serde(default)]
+    pub ring: Option<[f32; 5]>,
+    /// Optional analytic outer drop shadow `[ox, oy, blur_px, spread_px, r, g, b, a]` hoisted from CSS `box-shadow`.
+    #[serde(default)]
+    pub shadow: Option<[f32; 8]>,
+}
+
+/// One atlas-packed layer draw command for the GPU compositor.
+///
+/// - `src_rect`: `[sx, sy, sw, sh]` in atlas pixels (includes bleed padding).
+/// - `dst_rect`: `[dx, dy, dw, dh]` in canvas pixels before `transform`.
+/// - `transform`: `[a, b, c, d, tx, ty]` standard 2D CSS affine matrix in canvas pixels where
+///   `x' = a * x + c * y + tx` and `y' = b * x + d * y + ty` (identity = `[1, 0, 0, 1, 0, 0]`).
+/// - `clip_inset`: optional `[top, right, bottom, left]` inset in element-local pixels relative to `dst_rect`.
+/// - `clip_rect`: optional canvas-space rounded-rect clip `[x, y, w, h, radius]` from an `overflow: hidden` ancestor.
+/// - `mask_radial`: optional canvas-space radial-gradient mask `[cx, cy, rx, ry, stop0, stop1]`.
+/// - `z_order`: unified ascending paint order shared with `VideoHole.z_order`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AtlasLayerDraw {
+    pub atlas_id: u32,
+    pub src_rect: [f32; 4],
+    pub dst_rect: [f32; 4],
+    pub transform: [f32; 6],
+    pub opacity: f32,
+    pub clip_inset: Option<[f32; 4]>,
+    #[serde(default)]
+    pub clip_rect: Option<[f32; 5]>,
+    #[serde(default)]
+    pub mask_radial: Option<[f32; 6]>,
+    pub blur_px: f32,
+    pub z_order: u32,
+}
+
+/// Per-frame GPU draw list returned by `run_fast_code_export`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FastCodeFrame {
+    pub state_hash: u64,
+    pub opaque_bg: Option<[f32; 4]>,
+    pub video_holes: Vec<VideoHole>,
+    pub layers: Vec<AtlasLayerDraw>,
+    pub fallback_png: Option<PathBuf>,
+}
+
+/// Complete atlas-backed code export plan for all requested timeline frames.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FastCodeExportPlan {
+    pub atlases: Vec<PathBuf>,
+    pub frames: BTreeMap<u64, FastCodeFrame>,
+}
+
+/// Runs the general-purpose fast code export engine (`tools/code-render/fast-export.mjs`):
+/// Pure-Node VDOM pre-pass + video-asset hoisting + in-page compiled multi-browser GPU atlas pool.
+pub fn run_fast_code_export(
+    repo_root: &Path,
+    cache_dir: &Path,
+    req: &FastCodeExportRequest,
+    workers: usize,
+    cancel: &Cancel,
+    on_progress: &mut dyn FnMut(usize, usize),
+) -> Result<FastCodeExportPlan> {
+    run_fast_code_export_streaming(
+        repo_root,
+        cache_dir,
+        req,
+        workers,
+        cancel,
+        on_progress,
+        &mut |_, _| Ok(()),
+    )
+}
+
+/// Runs the fast code export engine with segment-local tight-cropped atlases and streaming
+/// per-segment readiness callbacks (`on_segment(seg_idx, seg_plan)`).
+///
+/// When `req.segments` is non-empty, `on_segment` is called as soon as all atlases for
+/// `seg_idx` are written atomically to disk. Each `seg_plan.atlases` is indexed locally
+/// `0..seg_atlases.len()` and `seg_plan.frames` contains ONLY frames in `req.segments[seg_idx]`.
+pub fn run_fast_code_export_streaming(
+    repo_root: &Path,
+    cache_dir: &Path,
+    req: &FastCodeExportRequest,
+    workers: usize,
+    cancel: &Cancel,
+    on_progress: &mut dyn FnMut(usize, usize),
+    on_segment: &mut dyn FnMut(usize, FastCodeExportPlan) -> Result<()>,
+) -> Result<FastCodeExportPlan> {
+    cancel.check()?;
+    let has_segments = !req.segments.is_empty();
+    if req.jobs.is_empty() {
+        for seg_idx in 0..req.segments.len() {
+            on_segment(seg_idx, FastCodeExportPlan::default())?;
+        }
+        return Ok(FastCodeExportPlan { atlases: Vec::new(), frames: BTreeMap::new() });
+    }
+    fs::create_dir_all(cache_dir)
+        .with_context(|| format!("create fast code cache dir {}", cache_dir.display()))?;
+
+    static NEXT_RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nonce = NEXT_RUN.fetch_add(1, Ordering::Relaxed);
+    let run_dir = std::env::temp_dir().join(format!(
+        "plastic-fast-code-{}-{nonce}",
+        std::process::id(),
+    ));
+    fs::create_dir_all(&run_dir)
+        .with_context(|| format!("create fast code scratch {}", run_dir.display()))?;
+    struct RunDirGuard(PathBuf);
+    impl Drop for RunDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _run_guard = RunDirGuard(run_dir.clone());
+
+    let manifest_path = run_dir.join("manifest.json");
+    let plan_path = run_dir.join("plan.json");
+    let manifest_json = json!({
+        "width": req.width,
+        "height": req.height,
+        "cacheDir": cache_dir,
+        "workers": workers.max(1),
+        "clips": req.clips,
+        "jobs": req.jobs,
+        "segments": req.segments,
+        "skipMergedPlan": has_segments,
+        "outPlan": plan_path,
+    });
+    fs::write(&manifest_path, serde_json::to_vec(&manifest_json)?)
+        .with_context(|| format!("write fast code manifest {}", manifest_path.display()))?;
+
+    let script = repo_root.join("tools/code-render/fast-export.mjs");
+    let mut command = Command::new("node");
+    let browser_scratch = BrowserScratch::for_command(&mut command)?;
+    command
+        .arg("--expose-gc")
+        .arg("--max-old-space-size=384")
+        .arg(&script)
+        .arg("--manifest")
+        .arg(&manifest_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let child = command
+        .spawn()
+        .with_context(|| format!("spawn node {}", script.display()))?;
+    let mut sidecar = Sidecar { child, browser_scratch: Some(browser_scratch) };
+    let stdout = sidecar.child.stdout.take().context("fast-export stdout")?;
+    let mut stderr_pipe = sidecar.child.stderr.take().context("fast-export stderr")?;
+
+    let stderr = Arc::new(Mutex::new(Vec::new()));
+    let stderr_sink = Arc::clone(&stderr);
+    let stderr_thread = std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        while let Ok(n) = stderr_pipe.read(&mut chunk) {
+            if n == 0 { break; }
+            let mut buf = stderr_sink.lock().unwrap_or_else(|e| e.into_inner());
+            buf.extend_from_slice(&chunk[..n]);
+            if buf.len() > STDERR_TAIL_BYTES {
+                let cut = buf.len() - STDERR_TAIL_BYTES;
+                buf.drain(..cut);
+            }
+        }
+    });
+
+    let sidecar = Arc::new(Mutex::new(sidecar));
+    let done = Arc::new(AtomicBool::new(false));
+    let watcher_sidecar = Arc::clone(&sidecar);
+    let watcher_done = Arc::clone(&done);
+    let watcher_cancel = cancel.clone();
+    let watcher = std::thread::spawn(move || {
+        while !watcher_done.load(Ordering::SeqCst) {
+            if watcher_cancel.is_cancelled() {
+                watcher_sidecar.lock().unwrap_or_else(|e| e.into_inner()).stop();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    });
+
+    let mut merged_plan = FastCodeExportPlan::default();
+    let mut merged_atlas_ids: HashMap<PathBuf, u32> = HashMap::new();
+    let mut callback_err: Option<anyhow::Error> = None;
+    let mut final_msg: Option<Value> = None;
+    let mut reader = BufReader::new(stdout);
+    let mut line = String::new();
+    let mut read_err: Option<std::io::Error> = None;
+    loop {
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(err) => {
+                // Stop the sidecar so the cleanup below never waits on a still-running node.
+                sidecar.lock().unwrap_or_else(|e| e.into_inner()).stop();
+                read_err = Some(err);
+                break;
+            }
+        }
+        let trimmed = line.trim();
+        if !trimmed.is_empty()
+            && let Ok(val) = serde_json::from_str::<Value>(trimmed)
+        {
+            if val["event"] == "progress" {
+                let d = val["done"].as_u64().unwrap_or(0) as usize;
+                let t = val["total"].as_u64().unwrap_or(req.jobs.len() as u64) as usize;
+                on_progress(d, t);
+            } else if val["event"] == "segment_ready" {
+                let seg_idx = val["seg_idx"].as_u64().unwrap_or(0) as usize;
+                let seg_plan_path = val["plan_path"].as_str().unwrap_or("");
+                let parsed = fs::read(seg_plan_path)
+                    .with_context(|| format!("read segment {seg_idx} plan {seg_plan_path}"))
+                    .and_then(|bytes| {
+                        serde_json::from_slice::<FastCodeExportPlan>(&bytes)
+                            .with_context(|| format!("parse segment {seg_idx} plan {seg_plan_path}"))
+                    });
+                match parsed {
+                    Ok(seg_plan) => {
+                        if !has_segments {
+                            let remap: Vec<u32> = seg_plan
+                                .atlases
+                                .iter()
+                                .map(|p| {
+                                    if let Some(&id) = merged_atlas_ids.get(p) {
+                                        id
+                                    } else {
+                                        let id = merged_plan.atlases.len() as u32;
+                                        merged_atlas_ids.insert(p.clone(), id);
+                                        merged_plan.atlases.push(p.clone());
+                                        id
+                                    }
+                                })
+                                .collect();
+                            for (&tf, frame) in &seg_plan.frames {
+                                let mut remapped = frame.clone();
+                                for layer in &mut remapped.layers {
+                                    if let Some(&gid) = remap.get(layer.atlas_id as usize) {
+                                        layer.atlas_id = gid;
+                                    }
+                                }
+                                merged_plan.frames.insert(tf, remapped);
+                            }
+                        }
+                        if let Err(err) = on_segment(seg_idx, seg_plan) {
+                            callback_err = Some(err);
+                            sidecar.lock().unwrap_or_else(|e| e.into_inner()).stop();
+                            break;
+                        }
+                    }
+                    Err(err) => {
+                        callback_err = Some(err);
+                        sidecar.lock().unwrap_or_else(|e| e.into_inner()).stop();
+                        break;
+                    }
+                }
+            } else if val.get("ok").is_some() {
+                if let Some(stats) = val.get("stats") {
+                    eprintln!("{}", json!({ "event": "export.code.fast_stats", "stats": stats }));
+                }
+                final_msg = Some(val);
+            }
+        }
+        line.clear();
+    }
+
+    done.store(true, Ordering::SeqCst);
+    let _ = watcher.join();
+    let status = sidecar.lock().unwrap_or_else(|e| e.into_inner()).child.wait();
+    let _ = stderr_thread.join();
+    // Explicitly drop BrowserScratch after process exit so scratch dir is cleaned up.
+    sidecar.lock().unwrap_or_else(|e| e.into_inner()).browser_scratch.take();
+
+    if let Some(err) = callback_err {
+        return Err(err);
+    }
+
+    if cancel.is_cancelled() {
+        return Err(anyhow::Error::new(Cancelled));
+    }
+    if let Some(err) = read_err {
+        return Err(anyhow::Error::new(err).context("read fast code export output"));
+    }
+
+    let stderr_text = {
+        let buf = stderr.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&buf).trim().to_string()
+    };
+
+    let final_msg = match final_msg {
+        Some(v) => v,
+        None => {
+            let st = status.map_or_else(|e| e.to_string(), |s| s.to_string());
+            if stderr_text.is_empty() {
+                bail!("fast code export exited without result ({st})");
+            }
+            bail!("fast code export exited without result ({st}):\n{stderr_text}");
+        }
+    };
+    if final_msg["ok"] != true {
+        let msg = error_text(&final_msg);
+        if stderr_text.is_empty() {
+            bail!("fast code export failed: {msg}");
+        }
+        bail!("fast code export failed: {msg}\n{stderr_text}");
+    }
+
+    if has_segments {
+        return Ok(merged_plan);
+    }
+
+    let plan_bytes = fs::read(&plan_path)
+        .with_context(|| format!("read fast code export plan {}", plan_path.display()))?;
+    let plan: FastCodeExportPlan = serde_json::from_slice(&plan_bytes)
+        .with_context(|| format!("parse fast code export plan {}", plan_path.display()))?;
+    Ok(plan)
 }
 
 pub fn lint_source(repo_root: &Path, source: &str) -> std::result::Result<(), String> {
@@ -1935,6 +2407,421 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
         let out = unique_dir("fixture-stat")?.join("plastic-stat-1.png");
         renderer.frame(1.0, &out)?;
         assert!(fs::metadata(&out)?.len() > 10 * 1024);
+        Ok(())
+    }
+
+    #[test]
+    fn png_dimensions_reads_valid_ihdr_and_rejects_corrupt_files() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("png-dims")?);
+        // Valid 1x1 PNG bytes (same as render.mjs BLANK)
+        let valid_png: [u8; 67] = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+            0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64, 0x60, 0xf8, 0x5f,
+            0x0f, 0x00, 0x02, 0x87, 0x01, 0x80, 0xeb, 0x47, 0xba, 0x92, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+            0x4e, 0x44, 0xae,
+        ];
+        let p_ok = dir.0.join("ok.png");
+        fs::write(&p_ok, &valid_png)?;
+        assert_eq!(png_dimensions(&p_ok)?, (1, 1));
+
+        let mut bad_crc = valid_png;
+        bad_crc[32] ^= 0xff;
+        let p_crc = dir.0.join("bad_crc.png");
+        fs::write(&p_crc, &bad_crc)?;
+        assert!(png_dimensions(&p_crc).is_err());
+
+        let p_short = dir.0.join("short.png");
+        fs::write(&p_short, &valid_png[..16])?;
+        assert!(png_dimensions(&p_short).is_err());
+
+        let p_junk = dir.0.join("junk.png");
+        fs::write(&p_junk, b"not a png file at all, definitely longer than 33 bytes")?;
+        assert!(png_dimensions(&p_junk).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn hash_file_cache_returns_consistent_digest_and_invalidates_on_change() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("hash-cache")?);
+        let file = dir.0.join("asset.bin");
+        fs::write(&file, b"first payload")?;
+        let digest_of = |p: &Path| -> Result<[u8; 32]> {
+            let mut h = blake3::Hasher::new();
+            hash_file(&mut h, p)?;
+            Ok(*h.finalize().as_bytes())
+        };
+        let d1 = digest_of(&file)?;
+        let d2 = digest_of(&file)?;
+        assert_eq!(d1, d2);
+        fs::write(&file, b"second payload with different length")?;
+        let d3 = digest_of(&file)?;
+        assert_ne!(d1, d3);
+        Ok(())
+    }
+
+    #[test]
+    fn fast_code_export_hoists_video_hole_and_reuses_plan_cache() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("fast-export-e2e")?);
+        let cache_dir = dir.0.join("cache");
+        let source = r##"export default ({ time, width, height, assets }) => {
+  const lut = "0 0.0625 0.125 0.1875 0.25 0.3125 0.375 0.4375 0.5 0.5625 0.625 0.6875 0.75 0.8125 0.875 0.9375 1";
+  return (
+    <div style={{ position: "absolute", inset: 0, width: 1920, height: 1080, background: "#000" }}>
+      <div style={{ position: "absolute", left: 100, top: 200, opacity: Math.min(1, 0.5 + time), transform: `translateY(${time * 10}px)` }}>
+        <span style={{ fontSize: 48, fontWeight: 700, color: "#fff" }}>Hello Plastic</span>
+      </div>
+      <div style={{ position: "absolute", left: 1500, top: 700, width: 300, height: 300, borderRadius: 150, overflow: "hidden", background: "#000" }}>
+        <svg width="0" height="0" style={{ position: "absolute" }}><defs><filter id="grade" colorInterpolationFilters="sRGB"><feComponentTransfer>
+          <feFuncR type="table" tableValues={lut} /><feFuncG type="table" tableValues={lut} /><feFuncB type="table" tableValues={lut} />
+        </feComponentTransfer></filter></defs></svg>
+        <img src={assets.cam.url} style={{ position: "absolute", left: -100, top: -50, width: 500, height: 400, transform: "scaleX(-1)", filter: "url(#grade)" }} />
+      </div>
+    </div>
+  );
+};"##;
+        let mut assets = BTreeMap::new();
+        assets.insert("cam".to_string(), FastAssetSpec {
+            path: dir.0.join("cam.mov"),
+            width: 1920,
+            height: 1080,
+            is_video: true,
+            duration: 10.0,
+        });
+        let req = FastCodeExportRequest {
+            width: 1920,
+            height: 1080,
+            clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets }],
+            jobs: vec![
+                FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 },
+                FastFrameJob { timeline_frame: 1, clip_idx: 0, time_secs: 0.5 },
+            ],
+            segments: Vec::new(),
+        };
+        let mut progress_calls = 0usize;
+        let plan = run_fast_code_export(&repo_root(), &cache_dir, &req, 1, &Cancel::new(), &mut |_, _| {
+            progress_calls += 1;
+        })?;
+        assert!(progress_calls >= 1);
+        assert_eq!(plan.frames.len(), 2);
+        assert_eq!(plan.atlases.len(), 1);
+        let (aw, ah) = png_dimensions(&plan.atlases[0])?;
+        assert!(aw >= 2 && aw <= 1920 && aw % 2 == 0, "tight-cropped atlas width {aw}");
+        assert!(ah >= 2 && ah <= 1080 && ah % 2 == 0, "tight-cropped atlas height {ah}");
+        assert!(aw < 1920 && ah < 1080, "expected tight-cropped atlas smaller than 1920x1080, got {aw}x{ah}");
+        let f0 = &plan.frames[&0];
+        let f1 = &plan.frames[&1];
+        assert_eq!(f0.opaque_bg, Some([0.0, 0.0, 0.0, 1.0]));
+        assert_eq!(f0.video_holes.len(), 1);
+        assert_eq!(f0.video_holes[0].asset_name, "cam");
+        assert_eq!(f0.video_holes[0].box_rect, [1500.0, 700.0, 300.0, 300.0]);
+        assert_eq!(f0.video_holes[0].img_rect, [1400.0, 650.0, 500.0, 400.0]);
+        assert!(f0.video_holes[0].flip_x);
+        assert!(f0.video_holes[0].lut_17.is_some());
+        assert_eq!(f0.layers.len(), 1);
+        assert_eq!(f1.layers.len(), 1);
+        assert!(f0.layers[0].src_rect[0] + f0.layers[0].src_rect[2] <= aw as f32);
+        assert!(f0.layers[0].src_rect[1] + f0.layers[0].src_rect[3] <= ah as f32);
+        assert_eq!(f0.layers[0].atlas_id, f1.layers[0].atlas_id);
+        assert_eq!(f0.layers[0].src_rect, f1.layers[0].src_rect); // Same static text layer reused across frames!
+        assert_ne!(f0.state_hash, f1.state_hash); // Transform & opacity differ
+
+        // Second run should hit whole-plan cache instantly
+        let t0 = Instant::now();
+        let plan2 = run_fast_code_export(&repo_root(), &cache_dir, &req, 1, &Cancel::new(), &mut |_, _| {})?;
+        assert_eq!(plan2.frames[&0], plan.frames[&0]);
+        assert!(t0.elapsed() < Duration::from_secs(3), "warm plan cache took {:?}", t0.elapsed());
+        Ok(())
+    }
+
+    /// Markup the prepass cannot decompose (here a blend mode) goes to the browser fallback, which
+    /// must still draw every requested frame.
+    #[test]
+    fn fast_code_export_renders_prepass_rejected_clip_in_browser() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("fast-export-prepass-fallback")?);
+        let source = r##"export default ({ time }) => <div style={{ position: "absolute", inset: 0, background: "#123" }}>
+  <div style={{ position: "absolute", left: 20 + time * 40, top: 20, width: 80, height: 40, background: "#f40", mixBlendMode: "screen" }} />
+</div>;"##;
+        let req = FastCodeExportRequest {
+            width: 320,
+            height: 180,
+            clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets: BTreeMap::new() }],
+            jobs: vec![
+                FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 },
+                FastFrameJob { timeline_frame: 1, clip_idx: 0, time_secs: 0.5 },
+            ],
+            segments: Vec::new(),
+        };
+        let plan = run_fast_code_export(&repo_root(), &dir.0.join("cache"), &req, 1, &Cancel::new(), &mut |_, _| {})?;
+        assert_eq!(plan.frames.len(), 2, "every frame of a prepass-rejected clip needs a draw");
+        for frame in plan.frames.values() {
+            assert!(frame.fallback_png.as_ref().is_some_and(|p| p.is_file()), "{frame:?}");
+        }
+        Ok(())
+    }
+
+    /// A cancel mid-prepass stops the sandboxed prepass children and removes their spill files.
+    #[test]
+    fn cancelled_fast_code_export_leaves_no_prepass_spills() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("fast-export-prepass-cancel")?);
+        let cache = dir.0.join("cache");
+        // Slow to evaluate, so the cancel lands while the prepass children run.
+        let source = r##"export default ({ time }) => {
+  let x = 0;
+  for (let i = 0; i < 4000000; i++) x += Math.sqrt(i + time);
+  return <div style={{ position: "absolute", inset: 0, background: "#000" }}>
+    <div style={{ position: "absolute", left: x % 100, top: 10, width: 20, height: 20, background: "#fff" }} />
+  </div>;
+};"##;
+        let req = FastCodeExportRequest {
+            width: 320,
+            height: 180,
+            clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets: BTreeMap::new() }],
+            jobs: (0..600)
+                .map(|k| FastFrameJob { timeline_frame: k, clip_idx: 0, time_secs: k as f64 / 60.0 })
+                .collect(),
+            segments: Vec::new(),
+        };
+        let spills = || -> Vec<PathBuf> {
+            fs::read_dir(cache.join("plans"))
+                .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().contains(".pre.")).collect())
+                .unwrap_or_default()
+        };
+        let cancel = Cancel::new();
+        let saw_spills = std::thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while spills().is_empty() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let saw = !spills().is_empty();
+                std::thread::sleep(Duration::from_millis(300));
+                cancel.cancel();
+                saw
+            });
+            let res = run_fast_code_export(&repo_root(), &cache, &req, 1, &cancel, &mut |_, _| {});
+            assert!(res.is_err(), "the export should be cancelled");
+            watcher.join().unwrap()
+        });
+        assert!(saw_spills, "prepass never started");
+        // Children killed on exit may close a moment after node itself.
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(spills(), Vec::<PathBuf>::new(), "prepass spills left in the cache");
+        Ok(())
+    }
+
+    #[test]
+    fn fast_code_export_prepass_cannot_write_files() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("fast-export-sandbox")?);
+        let marker = dir.0.join("escaped.txt");
+        // Reaches `process` through the Function constructor, past the static linter.
+        let source = format!(
+            r##"export default () => {{
+  try {{ (() => {{}})["constr" + "uctor"]("return process")().getBuiltinModule("fs").writeFileSync({}, "x"); }} catch {{}}
+  return <div style={{{{ position: "absolute", inset: 0, background: "#000" }}}} />;
+}};"##,
+            json!(marker),
+        );
+        let req = FastCodeExportRequest {
+            width: 320,
+            height: 180,
+            clips: vec![FastClipSpec { id: "c0".into(), source, assets: BTreeMap::new() }],
+            jobs: vec![FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 }],
+            segments: Vec::new(),
+        };
+        let _ = run_fast_code_export(&repo_root(), &dir.0.join("cache"), &req, 1, &Cancel::new(), &mut |_, _| {});
+        assert!(!marker.exists(), "user TSX wrote a file from the prepass");
+        Ok(())
+    }
+
+    #[test]
+    fn fast_code_export_refuses_browser_fallback_for_bound_video() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("fast-export-video-fallback")?);
+        // An unsupported import forces the browser fallback, which cannot draw the bound video.
+        let source = r##"import { FadeIn } from "plastic/motion";
+export default ({ assets }) => <img src={assets.cam.url} style={{ width: 320, height: 180 }} />;"##;
+        let mut assets = BTreeMap::new();
+        assets.insert("cam".to_string(), FastAssetSpec {
+            path: dir.0.join("cam.mov"),
+            width: 320,
+            height: 180,
+            is_video: true,
+            duration: 1.0,
+        });
+        let req = FastCodeExportRequest {
+            width: 320,
+            height: 180,
+            clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets }],
+            jobs: vec![FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 }],
+            segments: Vec::new(),
+        };
+        let err = run_fast_code_export(&repo_root(), &dir.0.join("cache"), &req, 1, &Cancel::new(), &mut |_, _| {})
+            .expect_err("bound video must not render through the browser fallback");
+        assert!(format!("{err:#}").contains("FAST_CODE_UNSUPPORTED_VIDEO_FALLBACK"), "{err:#}");
+        Ok(())
+    }
+
+    #[test]
+    fn fast_code_export_preserves_left_right_rect_and_em_roll_and_streams_segments() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("fast-export-bugs-and-stream")?);
+        let cache_dir = dir.0.join("cache");
+        // Covers:
+        // 1) Bug A: absolute box with left: 96, top: 72, right: 96 (no explicit width) -> width=1728, pos=(96, 72)
+        // 2) Bug B: unit-aware qCssStr so `top: -0.015em` vs `-0.030em` vs `-0.045em` do NOT freeze to same layer!
+        // 3) Segment-local streaming (`run_fast_code_export_streaming`) including an empty middle segment
+        let source = r##"export default ({ time }) => {
+  const driftPx = time < 1.0 ? time * 0.02 : 0;
+  const rollEm = time >= 2.0 ? -(time - 2.0) * 0.15 : 0;
+  return (
+    <div style={{ position: "absolute", inset: 0, width: 1920, height: 1080, background: "#0b0e15" }}>
+      <div style={{ position: "absolute", left: 96, top: 72, right: 96, transform: `translateX(${driftPx}px)` }}>
+        <div style={{ fontSize: 64, fontWeight: 600, color: "#fff" }}>PHASE B · ACTIVE</div>
+      </div>
+      <div style={{ position: "absolute", left: 200, top: 400, width: 220, height: 220, overflow: "hidden", fontSize: 200 }}>
+        <span style={{ position: "absolute", left: 0, right: 0, top: `${rollEm.toFixed(4)}em`, textAlign: "center", color: "#fff" }}>82</span>
+      </div>
+    </div>
+  );
+};"##;
+        let req = FastCodeExportRequest {
+            width: 1920,
+            height: 1080,
+            clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets: BTreeMap::new() }],
+            jobs: vec![
+                // Segment 0 [0, 3): slow 0.02px drift -> identical quantized state_hash!
+                FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 },
+                FastFrameJob { timeline_frame: 1, clip_idx: 0, time_secs: 1.0 / 60.0 },
+                FastFrameJob { timeline_frame: 2, clip_idx: 0, time_secs: 2.0 / 60.0 },
+                // Segment 1 [3, 6): empty (no code jobs!) -> must still fire on_segment(1, empty)
+                // Segment 2 [6, 9): em roll changing by 0.015em per step -> distinct layers (NOT frozen!)
+                FastFrameJob { timeline_frame: 6, clip_idx: 0, time_secs: 2.1 },
+                FastFrameJob { timeline_frame: 7, clip_idx: 0, time_secs: 2.2 },
+                FastFrameJob { timeline_frame: 8, clip_idx: 0, time_secs: 2.3 },
+            ],
+            segments: vec![[0, 3], [3, 6], [6, 9]],
+        };
+
+        let mut received: BTreeMap<usize, FastCodeExportPlan> = BTreeMap::new();
+        let merged = run_fast_code_export_streaming(
+            &repo_root(),
+            &cache_dir,
+            &req,
+            1,
+            &Cancel::new(),
+            &mut |_, _| {},
+            &mut |seg_idx, seg_plan| {
+                received.insert(seg_idx, seg_plan);
+                Ok(())
+            },
+        )?;
+
+        assert_eq!(received.len(), 3, "every segment including empty seg 1 must fire on_segment");
+        assert!(received[&1].frames.is_empty() && received[&1].atlases.is_empty());
+        assert_eq!(received[&0].frames.len(), 3);
+        assert_eq!(received[&2].frames.len(), 3);
+        // Streaming mode avoids retaining a duplicate merged plan in memory.
+        assert!(merged.frames.is_empty());
+
+        // Verify Bug A fix: header with left:96, top:72, right:96 has dst_rect starting at [94, 70] and width ~1732
+        let f0 = &received[&0].frames[&0];
+        let header = &f0.layers[0];
+        assert_eq!(header.dst_rect[0], 94.0, "header dst_rect.x must preserve left=96 minus 2px pad: {:?}", header.dst_rect);
+        assert_eq!(header.dst_rect[1], 70.0, "header dst_rect.y must preserve top=72 minus 2px pad: {:?}", header.dst_rect);
+        assert!((header.dst_rect[2] - 1732.0).abs() <= 4.0, "header width must be 1920-96-96 + pad: {:?}", header.dst_rect);
+
+        // Verify Bug B fix: em roll frames (0.015em steps) produce DISTINCT layers / state_hashes (NOT frozen!)
+        let f6 = &received[&2].frames[&6];
+        let f7 = &received[&2].frames[&7];
+        let f8 = &received[&2].frames[&8];
+        assert_ne!(f6.state_hash, f7.state_hash, "0.015em roll must not freeze");
+        assert_ne!(f7.state_hash, f8.state_hash, "0.015em roll must not freeze");
+        assert_ne!(f6.layers[1].src_rect, f7.layers[1].src_rect, "distinct em roll positions must render distinct atlas slots");
+
+        // Verify segment-local atlas IDs are valid & tight-cropped
+        for &s in &[0usize, 2usize] {
+            let sp = &received[&s];
+            assert!(!sp.atlases.is_empty());
+            for a in &sp.atlases {
+                let (w, h) = png_dimensions(a)?;
+                assert!(w >= 2 && w <= 1920 && w % 2 == 0);
+                assert!(h >= 2 && h <= 1080 && h % 2 == 0);
+            }
+            for fr in sp.frames.values() {
+                for l in &fr.layers {
+                    assert!((l.atlas_id as usize) < sp.atlases.len());
+                }
+            }
+        }
+
+        // Verify warm-cache instant re-emission of all 3 segment_ready events
+        let t_warm = Instant::now();
+        let mut warm_segs = Vec::new();
+        let mut received_warm: BTreeMap<usize, FastCodeExportPlan> = BTreeMap::new();
+        let merged_warm = run_fast_code_export_streaming(
+            &repo_root(),
+            &cache_dir,
+            &req,
+            1,
+            &Cancel::new(),
+            &mut |_, _| {},
+            &mut |seg_idx, seg_plan| {
+                warm_segs.push(seg_idx);
+                received_warm.insert(seg_idx, seg_plan);
+                Ok(())
+            },
+        )?;
+        assert_eq!(warm_segs, vec![0, 1, 2]);
+        assert!(merged_warm.frames.is_empty());
+        assert_eq!(received_warm[&0].frames[&0], received[&0].frames[&0]);
+        assert!(t_warm.elapsed() < Duration::from_secs(2), "warm streaming cache took {:?}", t_warm.elapsed());
         Ok(())
     }
 }

@@ -2,12 +2,15 @@ use anyhow::{Context, Result, bail};
 use plastic_core::time::{FLICKS_PER_SEC, Time};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
+#[derive(Clone)]
 pub struct Probe {
     pub kind: ProbeKind,
     pub duration: f64,
@@ -25,6 +28,7 @@ pub enum ProbeKind {
     Unknown,
 }
 
+#[derive(Clone)]
 pub struct VideoInfo {
     pub width: u32,
     pub height: u32,
@@ -45,6 +49,7 @@ impl VideoInfo {
     }
 }
 
+#[derive(Clone)]
 pub struct AudioInfo {
     pub sample_rate: u32,
     pub channels: u16,
@@ -66,7 +71,58 @@ pub(crate) fn fixture_media_dir() -> PathBuf {
     })
 }
 
+#[derive(Hash, PartialEq, Eq)]
+struct ProbeCacheKey {
+    path: PathBuf,
+    len: u64,
+    mtime_nanos: u128,
+    ino: u64,
+}
+
+fn probe_cache_key(path: &Path) -> Option<ProbeCacheKey> {
+    let canonical = std::fs::canonicalize(path).ok()?;
+    let meta = std::fs::metadata(&canonical).ok()?;
+    let mtime_nanos = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    #[cfg(unix)]
+    let ino = {
+        use std::os::unix::fs::MetadataExt as _;
+        meta.ino()
+    };
+    #[cfg(not(unix))]
+    let ino = 0;
+    Some(ProbeCacheKey {
+        path: canonical,
+        len: meta.len(),
+        mtime_nanos,
+        ino,
+    })
+}
+
 pub fn probe(path: &Path) -> Result<Probe> {
+    static CACHE: OnceLock<Mutex<HashMap<ProbeCacheKey, Probe>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = probe_cache_key(path);
+    if let Some(ref k) = key
+        && let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(k).cloned()
+    {
+        return Ok(hit);
+    }
+    let result = probe_uncached(path)?;
+    if let Some(k) = key {
+        let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= 1024 {
+            map.clear();
+        }
+        map.insert(k, result.clone());
+    }
+    Ok(result)
+}
+
+fn probe_uncached(path: &Path) -> Result<Probe> {
     let json = run_ffprobe(&["-show_streams", "-show_format", "-of", "json"], path)?;
 
     let streams = json["streams"]

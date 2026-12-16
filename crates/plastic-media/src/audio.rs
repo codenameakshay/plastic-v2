@@ -6,7 +6,7 @@ use plastic_core::model::Keyframe;
 use plastic_core::plan::AudioSeg;
 use plastic_core::time::{FLICKS_PER_SEC, Time};
 use std::fs::File;
-use std::io::{BufWriter, ErrorKind, Read};
+use std::io::{BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -19,6 +19,189 @@ pub struct MixStats {
     pub samples: u64,
     pub peak: f32,
     pub over_unity: u64,
+}
+
+/// Result of fast in-memory mixing, optional loudness/true-peak mastering, and single-pass AAC encoding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MasteredAudio {
+    pub m4a_path: PathBuf,
+    pub lufs: f64,
+    pub true_peak_dbtp: f64,
+    pub range_lu: f64,
+    pub gain_db: f64,
+    pub duration_secs: f64,
+    pub peak: f32,
+    pub over_unity: u64,
+}
+
+/// Mixes `samples` (`start..end` at `sample_rate` Hz) in memory using the native Rust WAV reader
+/// when possible (falling back to ffmpeg otherwise), optionally applies ITU-R BS.1770-4 loudness
+/// normalization + 4x oversampled true-peak limiting in memory, and encodes once to AAC (`aac_at`
+/// on macOS, falling back to `aac`) into `out_m4a`, ready for `-c:a copy` muxing.
+pub fn mix_and_master_to_aac(
+    segments: &[AudioSeg],
+    media_path: &dyn Fn(&str) -> Option<PathBuf>,
+    samples: Range<u64>,
+    sample_rate: u32,
+    target_lufs: Option<f64>,
+    limiter_ceiling_dbtp: Option<f64>,
+    out_m4a: &Path,
+    cancel: &Cancel,
+) -> Result<MasteredAudio> {
+    let total_frames = samples.end.saturating_sub(samples.start) as usize;
+    let mut pcm = vec![0.0_f32; total_frames * 2];
+
+    let mut peak = 0.0_f32;
+    let mut over_unity = 0_u64;
+    let lookup = |m: &str| media_path(m);
+    let mut mixer = Mixer::new(segments.to_vec(), Box::new(lookup), sample_rate, 0);
+    let mut discard = vec![0_f32; (CHUNK_FRAMES * 2) as usize];
+    while mixer.position() < samples.start {
+        cancel.check()?;
+        let frames = (samples.start - mixer.position()).min(CHUNK_FRAMES) as usize;
+        mixer.fill(&mut discard[..frames * 2])?;
+    }
+    let mut written = 0usize;
+    while written < total_frames {
+        cancel.check()?;
+        let frames = (total_frames - written).min(CHUNK_FRAMES as usize);
+        let slice = &mut pcm[written * 2..(written + frames) * 2];
+        mixer.fill(slice)?;
+        for &x in slice.iter() {
+            let a = x.abs();
+            if a > peak {
+                peak = a;
+            }
+            if a > 1.0 {
+                over_unity += 1;
+            }
+        }
+        written += frames;
+    }
+    drop(mixer);
+    drop(discard);
+
+    cancel.check()?;
+    let master = crate::loudness::master_pcm_in_memory(
+        &mut pcm,
+        sample_rate,
+        target_lufs,
+        limiter_ceiling_dbtp,
+    )?;
+
+    cancel.check()?;
+    if let Some(parent) = out_m4a.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    }
+    let tmp = {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut s = out_m4a.as_os_str().to_owned();
+        s.push(format!(".{}-{serial}.tmp.m4a", std::process::id()));
+        PathBuf::from(s)
+    };
+    let _cleanup = TemporaryWav(tmp.clone());
+
+    let codecs: &[&str] = if cfg!(target_os = "macos") {
+        &["aac_at", "aac"]
+    } else {
+        &["aac"]
+    };
+    let mut last_err = None;
+    let mut encoded = false;
+    for &codec in codecs {
+        match encode_pcm_to_aac(&pcm, sample_rate, codec, &tmp, cancel) {
+            Ok(()) => {
+                encoded = true;
+                break;
+            }
+            Err(err) => {
+                if crate::cancel::is_cancelled(&err) {
+                    return Err(err);
+                }
+                last_err = Some(err);
+            }
+        }
+    }
+    if !encoded {
+        return Err(last_err.unwrap_or_else(|| anyhow!("AAC encoding failed")));
+    }
+
+    cancel.check()?;
+    std::fs::rename(&tmp, out_m4a)
+        .with_context(|| format!("rename {} to {}", tmp.display(), out_m4a.display()))?;
+
+    Ok(MasteredAudio {
+        m4a_path: out_m4a.to_path_buf(),
+        lufs: master.integrated_lufs,
+        true_peak_dbtp: master.true_peak_dbtp,
+        range_lu: master.range_lu,
+        gain_db: master.gain_db,
+        duration_secs: total_frames as f64 / f64::from(sample_rate.max(1)),
+        peak,
+        over_unity,
+    })
+}
+
+fn encode_pcm_to_aac(
+    pcm: &[f32],
+    sample_rate: u32,
+    codec: &str,
+    out_m4a: &Path,
+    cancel: &Cancel,
+) -> Result<()> {
+    let mut child = Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "f32le",
+            "-ar",
+        ])
+        .arg(sample_rate.to_string())
+        .args(["-ac", "2", "-i", "pipe:0", "-c:a", codec, "-b:a", "192k", "-f", "ipod"])
+        .arg(out_m4a)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("spawn ffmpeg {codec}"))?;
+    let mut stdin = child.stdin.take().context("ffmpeg aac stdin")?;
+    let mut err_pipe = child.stderr.take().context("ffmpeg aac stderr")?;
+    let stderr = std::thread::spawn(move || stderr_text(&mut err_pipe));
+
+    // Write PCM in 256 KiB chunks so cancellation stays responsive
+    let mut write_err = None;
+    let mut bytes_buf = vec![0u8; 65_536 * 4];
+    for chunk in pcm.chunks(65_536) {
+        if cancel.is_cancelled() {
+            drop(stdin);
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stderr.join();
+            return Err(crate::cancel::Cancelled.into());
+        }
+        let n_bytes = chunk.len() * 4;
+        for (dst, &sample) in bytes_buf[..n_bytes].chunks_exact_mut(4).zip(chunk) {
+            dst.copy_from_slice(&sample.to_le_bytes());
+        }
+        if let Err(e) = stdin.write_all(&bytes_buf[..n_bytes]) {
+            write_err = Some(e);
+            break;
+        }
+    }
+    drop(stdin);
+    let status = child.wait().context("wait for ffmpeg aac")?;
+    let err_msg = stderr.join().unwrap_or_default();
+    if !status.success() {
+        bail!("ffmpeg {codec} failed: {}", err_msg.trim());
+    }
+    if let Some(e) = write_err {
+        return Err(e).with_context(|| format!("write PCM to ffmpeg {codec}: {}", err_msg.trim()));
+    }
+    Ok(())
 }
 
 pub fn mix_to_wav(
@@ -223,17 +406,195 @@ fn ramp_frames(seg: &AudioSeg, from: u64, to: u64, sample_rate: u32) -> f64 {
     flicks * f64::from(sample_rate) / FLICKS_PER_SEC as f64
 }
 
+#[derive(Clone, Copy)]
+enum WavSampleFmt {
+    S16,
+    S24,
+    S32,
+    F32,
+}
+
+struct WavStream {
+    reader: BufReader<File>,
+    fmt: WavSampleFmt,
+    channels: u16,
+    remaining_frames: u64,
+    raw: Vec<u8>,
+}
+
+impl WavStream {
+    /// Opens an uncompressed PCM WAV (`s16le`/`s24le`/`s32le`/`f32le`, mono or stereo) directly
+    /// when its sample rate matches `target_sample_rate`. Returns `Ok(None)` for any other format
+    /// so the caller cleanly falls back to `ffmpeg`.
+    fn try_open(path: &Path, src_start: u64, max_frames: u64, target_sample_rate: u32) -> Result<Option<Self>> {
+        let mut file = match File::open(path) {
+            Ok(f) => f,
+            Err(_) => return Ok(None),
+        };
+        let mut riff = [0u8; 12];
+        if file.read_exact(&mut riff).is_err() || &riff[0..4] != b"RIFF" || &riff[8..12] != b"WAVE" {
+            return Ok(None);
+        }
+        let mut fmt: Option<(WavSampleFmt, u16, u32)> = None;
+        let mut data_chunk: Option<(u64, u64)> = None;
+        loop {
+            let mut hdr = [0u8; 8];
+            if file.read_exact(&mut hdr).is_err() {
+                break;
+            }
+            let id = &hdr[0..4];
+            let sz = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as u64;
+            if id == b"fmt " {
+                if !(16..=64).contains(&sz) {
+                    return Ok(None);
+                }
+                let mut fb = vec![0u8; sz as usize];
+                if file.read_exact(&mut fb).is_err() {
+                    return Ok(None);
+                }
+                let mut tag = u16::from_le_bytes([fb[0], fb[1]]);
+                let channels = u16::from_le_bytes([fb[2], fb[3]]);
+                let sr = u32::from_le_bytes([fb[4], fb[5], fb[6], fb[7]]);
+                let bits = u16::from_le_bytes([fb[14], fb[15]]);
+                if tag == 0xFFFE && fb.len() >= 40 {
+                    // WAVE_FORMAT_EXTENSIBLE: first 2 bytes of SubFormat GUID give base format tag
+                    tag = u16::from_le_bytes([fb[24], fb[25]]);
+                }
+                let sfmt = match (tag, bits) {
+                    (1, 16) => WavSampleFmt::S16,
+                    (1, 24) => WavSampleFmt::S24,
+                    (1, 32) => WavSampleFmt::S32,
+                    (3, 32) => WavSampleFmt::F32,
+                    _ => return Ok(None),
+                };
+                if channels != 1 && channels != 2 || sr != target_sample_rate {
+                    return Ok(None);
+                }
+                fmt = Some((sfmt, channels, sr));
+                if sz % 2 == 1 {
+                    let _ = file.seek(SeekFrom::Current(1));
+                }
+            } else if id == b"data" {
+                let pos = file.stream_position()?;
+                data_chunk = Some((pos, sz));
+                break;
+            } else {
+                let skip = sz + (sz % 2);
+                if file.seek(SeekFrom::Current(skip as i64)).is_err() {
+                    break;
+                }
+            }
+        }
+        let (Some((sfmt, channels, _)), Some((data_off, data_sz))) = (fmt, data_chunk) else {
+            return Ok(None);
+        };
+        let bps: u64 = match sfmt {
+            WavSampleFmt::S16 => 2,
+            WavSampleFmt::S24 => 3,
+            WavSampleFmt::S32 | WavSampleFmt::F32 => 4,
+        };
+        let frame_bytes = bps * u64::from(channels);
+        let total_src_frames = data_sz / frame_bytes;
+        let available = total_src_frames.saturating_sub(src_start);
+        let remaining_frames = available.min(max_frames);
+        if remaining_frames > 0 {
+            file.seek(SeekFrom::Start(data_off + src_start * frame_bytes))?;
+        }
+        Ok(Some(Self {
+            reader: BufReader::with_capacity(64 * 1024, file),
+            fmt: sfmt,
+            channels,
+            remaining_frames,
+            raw: Vec::new(),
+        }))
+    }
+
+    /// Reads up to `out_bytes.len() / 8` stereo f32 frames into `out_bytes`, returning bytes written.
+    fn read_stereo_f32_bytes(&mut self, out_bytes: &mut [u8]) -> std::io::Result<usize> {
+        let want_frames = (out_bytes.len() / 8) as u64;
+        let take_frames = want_frames.min(self.remaining_frames) as usize;
+        if take_frames == 0 {
+            return Ok(0);
+        }
+        let bps = match self.fmt {
+            WavSampleFmt::S16 => 2,
+            WavSampleFmt::S24 => 3,
+            WavSampleFmt::S32 | WavSampleFmt::F32 => 4,
+        };
+        let frame_bytes = bps * usize::from(self.channels);
+        let need_raw = take_frames * frame_bytes;
+        self.raw.resize(need_raw, 0);
+        let mut got_raw = 0usize;
+        while got_raw < need_raw {
+            match self.reader.read(&mut self.raw[got_raw..]) {
+                Ok(0) => break,
+                Ok(n) => got_raw += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        let got_frames = got_raw / frame_bytes;
+        self.remaining_frames -= got_frames as u64;
+        let mono = self.channels == 1;
+        let mut out_off = 0usize;
+        for f in 0..got_frames {
+            let p = &self.raw[f * frame_bytes..];
+            let (l, r) = match self.fmt {
+                WavSampleFmt::S16 => {
+                    let s0 = i16::from_le_bytes([p[0], p[1]]) as f32 * (1.0 / 32768.0);
+                    let s1 = if mono { s0 } else { i16::from_le_bytes([p[2], p[3]]) as f32 * (1.0 / 32768.0) };
+                    (s0, s1)
+                }
+                WavSampleFmt::S24 => {
+                    let d0 = ((i32::from_le_bytes([0, p[0], p[1], p[2]])) >> 8) as f32 * (1.0 / 8_388_608.0);
+                    let d1 = if mono {
+                        d0
+                    } else {
+                        ((i32::from_le_bytes([0, p[3], p[4], p[5]])) >> 8) as f32 * (1.0 / 8_388_608.0)
+                    };
+                    (d0, d1)
+                }
+                WavSampleFmt::S32 => {
+                    let s0 = (i32::from_le_bytes([p[0], p[1], p[2], p[3]]) as f64 * (1.0 / 2_147_483_648.0)) as f32;
+                    let s1 = if mono {
+                        s0
+                    } else {
+                        (i32::from_le_bytes([p[4], p[5], p[6], p[7]]) as f64 * (1.0 / 2_147_483_648.0)) as f32
+                    };
+                    (s0, s1)
+                }
+                WavSampleFmt::F32 => {
+                    let s0 = f32::from_le_bytes([p[0], p[1], p[2], p[3]]);
+                    let s1 = if mono { s0 } else { f32::from_le_bytes([p[4], p[5], p[6], p[7]]) };
+                    (s0, s1)
+                }
+            };
+            out_bytes[out_off..out_off + 4].copy_from_slice(&l.to_le_bytes());
+            out_bytes[out_off + 4..out_off + 8].copy_from_slice(&r.to_le_bytes());
+            out_off += 8;
+        }
+        Ok(out_off)
+    }
+}
+
+enum AudioBackend {
+    Wav(WavStream),
+    Ffmpeg {
+        child: Child,
+        stdout: ChildStdout,
+        stderr: Option<JoinHandle<String>>,
+        reaped: bool,
+    },
+}
+
 struct Reader {
     seg: AudioSeg,
-    child: Child,
-    stdout: ChildStdout,
-    stderr: Option<JoinHandle<String>>,
+    backend: AudioBackend,
     buf: Vec<u8>,
     /// Fractional read position: the drift resampler's running phase, or a ramp's start fraction.
     phase: f64,
     retained: usize,
     eof: bool,
-    reaped: bool,
     sample_rate: u32,
     /// Ramp: reader frame held at the front of `buf`.
     base: u64,
@@ -255,6 +616,39 @@ impl Reader {
     fn open(seg: AudioSeg, phase: f64, path: PathBuf, sample_rate: u32) -> Result<Self> {
         let len = seg.dst_end - seg.dst_start;
         let dsp = Dsp::new(&seg.fx, sample_rate).with_context(|| format!("audio effects for media {}", seg.media))?;
+        let ramp = seg.speed.ramp.is_some();
+        let step = if ramp { 1.0 } else { drift_step(seg.rate) };
+        let needs_atempo = !ramp && step == 1.0 && seg.rate != 1.0;
+        let source_frames = if ramp {
+            phase + ramp_frames(&seg, seg.dst_start, seg.dst_end, sample_rate) + 2.0
+        } else {
+            len as f64 * step
+        };
+
+        // Fast native path: uncompressed PCM WAV at matching sample rate with no ffmpeg atempo!
+        if !needs_atempo
+            && let Some(wav) = WavStream::try_open(
+                &path,
+                seg.src_start,
+                source_frames.ceil() as u64 + 4,
+                sample_rate,
+            )?
+        {
+            return Ok(Self {
+                seg,
+                backend: AudioBackend::Wav(wav),
+                buf: Vec::new(),
+                phase,
+                retained: 0,
+                eof: false,
+                sample_rate,
+                base: 0,
+                positions: Vec::new(),
+                dsp,
+                duck_gain: 1.0,
+            });
+        }
+
         let mono = crate::probe::probe(&path)?.audio.context("source has no audio")?.channels == 1;
         let mut command = Command::new("ffmpeg");
         command.args(["-nostdin", "-v", "error", "-ss"])
@@ -263,14 +657,12 @@ impl Reader {
             .arg(&path)
             .args(["-map", "0:a:0", "-vn", "-sn", "-dn"]);
         let mut filters = Vec::new();
-        let ramp = seg.speed.ramp.is_some();
-        let step = if ramp { 1.0 } else { drift_step(seg.rate) };
         if mono {
             filters.push("pan=stereo|c0=c0|c1=c0".to_string());
         }
         // Time-stretch keeping pitch, as the reference editor does; atempo takes 0.5..100 per stage.
         // A speed ramp is varispeed instead: the mixer resamples, so pitch follows speed.
-        if !ramp && step == 1.0 && seg.rate != 1.0 {
+        if needs_atempo {
             let mut r = seg.rate as f64;
             while r < 0.5 {
                 filters.push("atempo=0.5".into());
@@ -285,11 +677,6 @@ impl Reader {
         if !filters.is_empty() {
             command.args(["-af", &filters.join(",")]);
         }
-        let source_frames = if ramp {
-            phase + ramp_frames(&seg, seg.dst_start, seg.dst_end, sample_rate) + 2.0
-        } else {
-            len as f64 * step
-        };
         let mut child = command.args(["-ac", "2", "-ar"])
             .arg(sample_rate.to_string())
             .arg("-t")
@@ -305,14 +692,16 @@ impl Reader {
         let stderr = std::thread::spawn(move || stderr_text(&mut err));
         Ok(Self {
             seg,
-            child,
-            stdout,
-            stderr: Some(stderr),
+            backend: AudioBackend::Ffmpeg {
+                child,
+                stdout,
+                stderr: Some(stderr),
+                reaped: false,
+            },
             buf: Vec::new(),
             phase,
             retained: 0,
             eof: false,
-            reaped: false,
             sample_rate,
             base: 0,
             positions: Vec::new(),
@@ -412,7 +801,11 @@ impl Reader {
         let mut n = self.retained * 8;
         if !self.eof {
             while n < self.buf.len() {
-                match self.stdout.read(&mut self.buf[n..]) {
+                let read = match &mut self.backend {
+                    AudioBackend::Wav(wav) => wav.read_stereo_f32_bytes(&mut self.buf[n..]),
+                    AudioBackend::Ffmpeg { stdout, .. } => stdout.read(&mut self.buf[n..]),
+                };
+                match read {
                     Ok(0) => break,
                     Ok(k) => n += k,
                     Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -433,11 +826,13 @@ impl Reader {
     }
 
     fn reap(&mut self) -> Result<()> {
-        let status = self.child.wait().context("wait for ffmpeg")?;
-        self.reaped = true;
+        let AudioBackend::Ffmpeg { child, stderr, reaped, .. } = &mut self.backend else {
+            return Ok(());
+        };
+        let status = child.wait().context("wait for ffmpeg")?;
+        *reaped = true;
         if !status.success() {
-            let msg = self
-                .stderr
+            let msg = stderr
                 .take()
                 .and_then(|h| h.join().ok())
                 .unwrap_or_default();
@@ -622,12 +1017,14 @@ fn drift_step(rate: f32) -> f64 {
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        if !self.reaped {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
-        if let Some(h) = self.stderr.take() {
-            let _ = h.join();
+        if let AudioBackend::Ffmpeg { child, stderr, reaped, .. } = &mut self.backend {
+            if !*reaped {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            if let Some(h) = stderr.take() {
+                let _ = h.join();
+            }
         }
     }
 }
@@ -1221,5 +1618,90 @@ mod tests {
         });
         assert_eq!(read_f32(&out).len(), 200);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn native_wav_reader_matches_ffmpeg_across_pcm_formats() -> Result<()> {
+        let d = work_dir("native-wav");
+        for (name, args) in [
+            ("s16-stereo.wav", &["-ac", "2", "-c:a", "pcm_s16le"][..]),
+            ("s24-stereo.wav", &["-ac", "2", "-c:a", "pcm_s24le"][..]),
+            ("f32-mono.wav", &["-ac", "1", "-c:a", "pcm_f32le"][..]),
+        ] {
+            let src = d.join(name);
+            let status = Command::new("ffmpeg")
+                .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1"])
+                .args(args)
+                .arg(&src)
+                .status()?;
+            assert!(status.success(), "{name}");
+
+            let mut wav = WavStream::try_open(&src, 4800, 9600, SR)?.expect("native WAV opened");
+            let mut got_bytes = vec![0u8; 9600 * 8];
+            let n = wav.read_stereo_f32_bytes(&mut got_bytes)?;
+            assert_eq!(n, 9600 * 8);
+
+            let mut ref_cmd = Command::new("ffmpeg");
+            ref_cmd.args(["-nostdin", "-v", "error", "-ss", "0.1", "-i"]).arg(&src);
+            if name.contains("mono") {
+                ref_cmd.args(["-af", "pan=stereo|c0=c0|c1=c0"]);
+            }
+            let ref_out = ref_cmd
+                .args(["-ac", "2", "-ar", "48000", "-t", "0.2", "-f", "f32le", "pipe:1"])
+                .output()?;
+            assert!(ref_out.status.success());
+            let mut max_diff = 0.0_f32;
+            for (a, b) in got_bytes.chunks_exact(4).zip(ref_out.stdout.chunks_exact(4)) {
+                let fa = f32::from_le_bytes(a.try_into().unwrap());
+                let fb = f32::from_le_bytes(b.try_into().unwrap());
+                max_diff = max_diff.max((fa - fb).abs());
+            }
+            assert!(max_diff < 1e-4, "{name}: max_diff={max_diff}");
+        }
+        std::fs::remove_dir_all(&d)?;
+        Ok(())
+    }
+
+    #[test]
+    fn mix_and_master_to_aac_hits_target_lufs_and_true_peak_ceiling() -> Result<()> {
+        let d = work_dir("master-aac");
+        let src = d.join("tone24.wav");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                "sine=frequency=1000:sample_rate=48000:duration=4",
+                "-af", "volume=-20dB", "-ac", "2", "-c:a", "pcm_s24le",
+            ])
+            .arg(&src)
+            .status()?;
+        assert!(status.success());
+
+        let segments = vec![seg(0, 0, u64::from(SR) * 4, 1.0, 0, 0)];
+        let m4a = d.join("master.m4a");
+        let mastered = mix_and_master_to_aac(
+            &segments,
+            &|id| (id == "s").then(|| src.clone()),
+            0..u64::from(SR) * 4,
+            SR,
+            Some(-14.0),
+            Some(-1.5),
+            &m4a,
+            &Cancel::new(),
+        )?;
+        assert!(m4a.is_file());
+        let verified = crate::loudness::loudness(&m4a, None)?;
+        assert!(
+            (verified.integrated_lufs - (-14.0)).abs() <= 0.3,
+            "verified LUFS {} (reported {})",
+            verified.integrated_lufs,
+            mastered.lufs
+        );
+        assert!(
+            verified.true_peak_dbtp <= -1.5,
+            "verified true peak {} exceeded -1.5 dBTP",
+            verified.true_peak_dbtp
+        );
+        std::fs::remove_dir_all(&d)?;
+        Ok(())
     }
 }

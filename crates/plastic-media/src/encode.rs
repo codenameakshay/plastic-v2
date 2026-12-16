@@ -13,6 +13,10 @@ use anyhow::{Context, bail, ensure};
 mod file_encode;
 pub use file_encode::h264_file;
 pub(crate) use file_encode::prores_proxy_file;
+pub use crate::fast_h264::{
+    FastH264Config, FastSegmentEncoder, FastSegmentInfo, is_available as fast_h264_available,
+    mux_segments_to_mp4,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

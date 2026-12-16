@@ -11,6 +11,9 @@ use std::thread::JoinHandle;
 /// Decoding forward this many frames is cheaper than restarting a pipe.
 // ponytail: fixed threshold; tune from GOP length if restarts dominate a profile.
 const MAX_SKIP: usize = 120;
+/// Hardware VideoToolbox decodes ~4,000+ fps on Apple Silicon, so skipping up to 360 frames (~70ms)
+/// is dramatically faster than killing, respawning, and seeking a new ffmpeg process (~220ms).
+const MAX_SKIP_EXPORT_HW: usize = 360;
 const MAX_DECODERS: usize = 2;
 const MAX_PREVIEW_AVC_THREADS: usize = 12;
 
@@ -19,7 +22,7 @@ enum Decode {
     Standard,
     PreviewAvc,
     PreviewHevc,
-    ExportHevc,
+    ExportHw,
 }
 
 /// One decoded NV12 frame: a full-size Y plane followed by an interleaved half-size UV plane.
@@ -38,27 +41,45 @@ struct Decoder {
 
 struct ReadAhead {
     frames: Option<std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>>,
+    recycle: std::sync::mpsc::SyncSender<Vec<u8>>,
+    len: usize,
     thread: Option<JoinHandle<()>>,
 }
 
+const READ_AHEAD_CAPACITY: usize = 6;
+
 impl ReadAhead {
     fn new(mut out: impl Read + Send + 'static, len: usize) -> ReadAhead {
-        let (ahead, frames) = std::sync::mpsc::sync_channel(2);
+        let (ahead, frames) = std::sync::mpsc::sync_channel(READ_AHEAD_CAPACITY);
+        let (recycle, recycle_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(READ_AHEAD_CAPACITY + 2);
         let thread = std::thread::spawn(move || loop {
-            let mut frame = vec![0u8; len];
+            let mut frame = match recycle_rx.try_recv() {
+                Ok(v) if v.len() == len => v,
+                Ok(mut v) => {
+                    v.resize(len, 0);
+                    v
+                }
+                Err(_) => vec![0u8; len],
+            };
             let read = out.read_exact(&mut frame).map(|()| frame);
             let ended = read.is_err();
             if ahead.send(read).is_err() || ended {
                 break;
             }
         });
-        ReadAhead { frames: Some(frames), thread: Some(thread) }
+        ReadAhead { frames: Some(frames), recycle, len, thread: Some(thread) }
     }
 
     fn recv(&self) -> std::result::Result<Vec<u8>, std::io::Error> {
         self.frames.as_ref()
             .and_then(|frames| frames.recv().ok())
             .unwrap_or_else(|| Err(std::io::ErrorKind::UnexpectedEof.into()))
+    }
+
+    fn recycle(&self, buf: Vec<u8>) {
+        if buf.len() == self.len {
+            let _ = self.recycle.try_send(buf);
+        }
     }
 
     fn stop(&mut self) {
@@ -111,6 +132,8 @@ pub struct VideoSource {
     pub p010: bool,
     /// The frames of the last `frame_pair`, so a slowed clip that moves between them does not restart a decoder.
     pair: Vec<(usize, Nv12)>,
+    /// Last decoded frame by exact source index, for O(1) Arc reuse on 30fps->60fps duplicate lookups.
+    last_frame: Option<(usize, Nv12)>,
 }
 
 /// The two source frames around a time, and how far the time lies from the first to the second.
@@ -221,7 +244,9 @@ impl VideoSource {
             path.display()
         );
         let decode = match (exporting, v.codec.as_str()) {
-            (true, "hevc") => Decode::ExportHevc,
+            (true, "hevc") => Decode::ExportHw,
+            #[cfg(target_os = "macos")]
+            (true, "h264") => Decode::ExportHw,
             (false, "hevc") => Decode::PreviewHevc,
             (false, "h264") if path.extension().and_then(|ext| ext.to_str())
                 .is_some_and(|ext| ["mov", "mp4", "m4v"].iter().any(|e| ext.eq_ignore_ascii_case(e))) => Decode::PreviewAvc,
@@ -240,6 +265,7 @@ impl VideoSource {
             hlg: v.is_hlg(),
             p010: false,
             pair: Vec::new(),
+            last_frame: None,
         })
     }
 
@@ -247,6 +273,7 @@ impl VideoSource {
     pub fn park(&mut self) {
         self.decoders.clear();
         self.pair.clear();
+        self.last_frame = None;
     }
 
     pub fn frame_len(&self) -> usize {
@@ -280,6 +307,7 @@ impl VideoSource {
             // Decoder positions are local to the old index, so don't reuse their cursors.
             self.decoders.clear();
             self.pair.clear();
+            self.last_frame = None;
         }
         Ok(())
     }
@@ -304,6 +332,11 @@ impl VideoSource {
             "frame {i} is outside the {}-frame source",
             self.index.len()
         );
+        if let Some((j, ref frame)) = self.last_frame
+            && j == i
+        {
+            return Ok(frame.clone());
+        }
         if let Some((_, frame)) = self.pair.iter().find(|(j, _)| *j == i) {
             return Ok(frame.clone());
         }
@@ -314,13 +347,16 @@ impl VideoSource {
             .find(|d| d.last.as_ref().is_some_and(|(j, _)| *j == i))
         {
             d.used = self.tick;
-            return Ok(d.last.as_ref().map(|(_, f)| f.clone()).unwrap_or_default());
+            let frame = d.last.as_ref().map(|(_, f)| f.clone()).unwrap_or_default();
+            self.last_frame = Some((i, frame.clone()));
+            return Ok(frame);
         }
+        let max_skip = if self.decode == Decode::ExportHw { MAX_SKIP_EXPORT_HW } else { MAX_SKIP };
         let near = self
             .decoders
             .iter()
             .enumerate()
-            .filter(|(_, d)| d.next <= i && i - d.next <= MAX_SKIP)
+            .filter(|(_, d)| d.next <= i && i - d.next <= max_skip)
             .min_by_key(|(_, d)| i - d.next)
             .map(|(n, _)| n);
         static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -333,13 +369,14 @@ impl VideoSource {
         };
         let spawned = started.map(|_| std::time::Instant::now());
         let frame = match self.read_frame(n, i) {
-            Err(_) if near.is_none() && self.decode == Decode::PreviewAvc => {
+            Err(_) if near.is_none() && matches!(self.decode, Decode::PreviewAvc | Decode::ExportHw) => {
                 self.decode = Decode::Standard;
                 let n = self.restart(i)?;
                 self.read_frame(n, i)?
             }
             result => result?,
         };
+        self.last_frame = Some((i, frame.clone()));
         if let Some((started, spawned)) = started.zip(spawned) {
             eprintln!("seek_decode source={:?} index={i} spawn={:?} first_frame={:?}",
                 self.path.file_name(), spawned - started, spawned.elapsed());
@@ -348,12 +385,22 @@ impl VideoSource {
     }
 
     fn read_frame(&mut self, n: usize, i: usize) -> Result<Nv12> {
+        // Release `self.last_frame` first so `Arc::try_unwrap` on `d.last` can recycle the 3.11 MB Vec!
+        self.last_frame = None;
         let d = &mut self.decoders[n];
         d.used = self.tick;
-        let mut buf = Vec::new();
+        if let Some((_, old)) = d.last.take()
+            && let Ok(v) = Arc::try_unwrap(old)
+        {
+            d.frames.recycle(v);
+        }
+        let mut buf: Option<Vec<u8>> = None;
         while d.next <= i {
+            if let Some(skipped) = buf.take() {
+                d.frames.recycle(skipped);
+            }
             let read = d.frames.recv();
-            if let Err(e) = read.map(|frame| buf = frame) {
+            if let Err(e) = read.map(|frame| buf = Some(frame)) {
                 let next = d.next;
                 let stderr = d.stop();
                 self.decoders.remove(n);
@@ -364,7 +411,7 @@ impl VideoSource {
             }
             d.next += 1;
         }
-        let frame = Arc::new(buf);
+        let frame = Arc::new(buf.unwrap_or_default());
         d.last = Some((i, frame.clone()));
         Ok(frame)
     }
@@ -388,8 +435,8 @@ impl VideoSource {
                 // Frame threads queue future pictures before delivering the first requested one.
                 cmd.args(["-thread_type", "slice", "-threads:v", "8", "-filter_threads", "1"]);
             }
-            Decode::ExportHevc => {
-                cmd.args(["-hwaccel", "videotoolbox"]);
+            Decode::ExportHw => {
+                cmd.args(["-hwaccel", "videotoolbox", "-threads", "1"]);
             }
         }
         if kf > 0 || self.index_is_windowed {
@@ -446,7 +493,8 @@ impl VideoSource {
             last: None,
             used: self.tick,
         };
-        if self.decoders.len() < MAX_DECODERS {
+        let max_decoders = if self.decode == Decode::ExportHw { 1 } else { MAX_DECODERS };
+        if self.decoders.len() < max_decoders {
             self.decoders.push(d);
             return Ok(self.decoders.len() - 1);
         }
@@ -506,16 +554,16 @@ mod tests {
 
     #[test]
     fn read_ahead_is_bounded_and_stop_releases_blocked_reader() {
-        let (observed, reads) = std::sync::mpsc::sync_channel(4);
+        let (observed, reads) = std::sync::mpsc::sync_channel(READ_AHEAD_CAPACITY + 2);
         let (entered_drop, entering_drop) = std::sync::mpsc::channel();
         let (release_drop, release) = std::sync::mpsc::channel();
         let mut reader = ReadAhead::new(SignalingReader { observed, entered_drop, release_drop: release }, 1);
-        for _ in 0..3 {
+        for _ in 0..(READ_AHEAD_CAPACITY + 1) {
             reads.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
         }
         assert!(reads
             .recv_timeout(std::time::Duration::from_millis(20))
-            .is_err(), "reader consumed more than the two queued frames plus one in-flight frame");
+            .is_err(), "reader consumed more than the queued frames plus one in-flight frame");
 
         let (stopped, stop_completed) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

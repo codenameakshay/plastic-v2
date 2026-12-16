@@ -46,10 +46,19 @@ pub struct CaptionInput<'a> {
 
 pub struct CaptionFrame {
     pub raster: Arc<CaptionRaster>,
+    /// Hash of the raster's cache key: equal versions mean identical pixels.
+    pub version: u64,
     pub x: f32,
     pub y: f32,
     pub scale: f32,
     pub opacity: f32,
+}
+
+pub(crate) fn key_version(key: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut h);
+    h.finish()
 }
 
 pub struct CaptionRaster {
@@ -150,6 +159,7 @@ impl CaptionPainter {
             "{}\u{1}{}\u{1}{:?}\u{1}{canvas_w}x{canvas_h}\u{1}{}\u{1}{:?}\u{1}{}\u{1}{:?}\u{1}{:?}\u{1}{bucket}\u{1}{foreground}",
             input.style.preset, input.text, active, input.project_height, input.style.overrides, input.style.highlight, input.words, input.style.segments,
         );
+        let version = key_version(&key);
         let raster = match self.cache.get(&key) {
             Some(hit) => Arc::clone(hit),
             None => {
@@ -181,7 +191,7 @@ impl CaptionPainter {
             CaptionPosition::Center => 0.0,
             CaptionPosition::Top => -ch / 2.0 - off + bh / 2.0,
         };
-        Some(CaptionFrame { raster, x: place.x, y: y + place.y + setup.y_anim, scale: place.scale * setup.scale * fit, opacity: input.style.opacity * setup.opacity })
+        Some(CaptionFrame { raster, version, x: place.x, y: y + place.y + setup.y_anim, scale: place.scale * setup.scale * fit, opacity: input.style.opacity * setup.opacity })
     }
 
     fn setup(
