@@ -22,6 +22,7 @@ struct Layer {
     s2: vec4<f32>,
     // blur output px, transition mode, progress, invert
     s3: vec4<f32>,
+    // LUT intensity, item `nits` gain (0 = none; HDR compositors only)
     s4: vec4<f32>,
     uv_transform_x: vec4<f32>,
     uv_transform_y: vec4<f32>,
@@ -413,6 +414,9 @@ fn shade(v: VOut) -> vec4<f32> {
         rgb = mix(rgb, textureSampleLevel(lut, samp, coord, 0.0).rgb, L.s4.x);
     }
     rgb = fx_secondary(rgb, v.uv) * head;
+    if (L.s4.y > 0.0) {
+        rgb = min(rgb * L.s4.y, vec3<f32>(HEADROOM));
+    }
     let a = layer_alpha(v.local, c.a) * fx_mask(v.uv, v.local) * keyed.a;
     let styled = fx_style(vec4<f32>(rgb * a, a), v.uv);
     let mode = i32(L.blend + 0.5);

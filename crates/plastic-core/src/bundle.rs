@@ -1141,6 +1141,7 @@ fn look(raw: &Value, unsupported: &mut BTreeMap<String, Value>, with_grade: bool
         keyframes,
         blur: f32_or(raw, "gaussianBlur", 0.0).clamp(0.0, 50.0),
         blend,
+        nits: None,
         transition_in: transition("transitionIn"),
         transition_out: transition("transitionOut"),
         matte: None,

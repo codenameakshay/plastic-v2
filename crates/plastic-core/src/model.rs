@@ -866,6 +866,9 @@ pub struct Look {
     pub blur: f32,
     #[serde(default, skip_serializing_if = "is_normal_blend")]
     pub blend: BlendMode,
+    /// HDR exports only: this item's reference white in nits instead of 203. SDR ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nits: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_in: Option<Transition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -940,6 +943,7 @@ impl Default for Look {
             keyframes: Vec::new(),
             blur: 0.0,
             blend: BlendMode::Normal,
+            nits: None,
             transition_in: None,
             transition_out: None,
             matte: None,
@@ -1219,6 +1223,11 @@ impl Project {
                     if let Err(error) = stabilize.validate() {
                         out.push(format!("item {}: {error}", i.id));
                     }
+                }
+                if let Some(nits) = look.and_then(|look| look.nits)
+                    && !(nits.is_finite() && nits > 0.0)
+                {
+                    out.push(format!("item {}: nits must be a finite number above 0, got {nits}", i.id));
                 }
                 out.extend(crate::fx::problems(i));
                 if let Content::LayoutZoom { zoom } = i.content
