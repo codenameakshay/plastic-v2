@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -34,6 +34,23 @@ function rgba(bytes) {
   return { width, height, px: out };
 }
 
+// Run fast-export on one frame of `source` with its cache in `dir`; return the plan.
+function exportPlan(dir, source) {
+  const manifest = path.join(dir, "manifest.json");
+  const outPlan = path.join(dir, "plan.json");
+  writeFileSync(manifest, JSON.stringify({
+    width: 640, height: 360, fps: 30, cacheDir: path.join(dir, "cache"), workers: 1, outPlan, segments: [],
+    clips: [{ id: "c0", source, assets: {} }],
+    jobs: [{ timeline_frame: 0, clip_idx: 0, time_secs: 0 }],
+  }));
+  const res = spawnSync(process.execPath, [path.join(here, "fast-export.mjs"), "--manifest", manifest], {
+    env: { ...process.env, PLASTIC_CHROME: resolveBrowser({ discover: true }).path }, encoding: "utf8", timeout: 150_000,
+  });
+  const last = JSON.parse(res.stdout.trim().split("\n").at(-1));
+  assert.equal(last.ok, true, last.error ?? res.stderr);
+  return JSON.parse(readFileSync(outPlan, "utf8"));
+}
+
 // An overflow:hidden box widened by padding plus a negative margin paints past its border box.
 // That ink must stay in its own atlas slot, not leak into the slot packed below it (a sliver of
 // the red box drawn above the white bar).
@@ -48,19 +65,7 @@ test("atlas items never paint into the slot below", { timeout: 180_000 }, async 
   </div>
   <div style={{ position: "absolute", left: 20, top: 200, width: 400, height: 40, background: "#fff" }} />
 </div>;`;
-  const manifest = path.join(dir, "manifest.json");
-  const outPlan = path.join(dir, "plan.json");
-  writeFileSync(manifest, JSON.stringify({
-    width: 640, height: 360, fps: 30, cacheDir: path.join(dir, "cache"), workers: 1, outPlan, segments: [],
-    clips: [{ id: "c0", source, assets: {} }],
-    jobs: [{ timeline_frame: 0, clip_idx: 0, time_secs: 0 }],
-  }));
-  const res = spawnSync(process.execPath, [path.join(here, "fast-export.mjs"), "--manifest", manifest], {
-    env: { ...process.env, PLASTIC_CHROME: resolveBrowser({ discover: true }).path }, encoding: "utf8", timeout: 150_000,
-  });
-  const last = JSON.parse(res.stdout.trim().split("\n").at(-1));
-  assert.equal(last.ok, true, last.error ?? res.stderr);
-  const plan = JSON.parse(readFileSync(outPlan, "utf8"));
+  const plan = exportPlan(dir, source);
   const layers = Object.values(plan.frames).flatMap((f) => f.layers);
   // The white bar is the layer whose atlas slot is (almost) all white.
   let checked = 0;
@@ -82,4 +87,27 @@ test("atlas items never paint into the slot below", { timeout: 180_000 }, async 
     }
   }
   assert.equal(checked, 1, "expected one white bar layer");
+});
+
+// Export resume reuses an encoded segment when its frames' state_hash match. A redrawn atlas (new
+// pixels, new content-hash file name) must change state_hash, or a resumed export keeps old pixels.
+test("state_hash changes when a layer's atlas is redrawn", { timeout: 180_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-atlas-state-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const source = `export default ({ width }) => <div style={{ position: "absolute", left: 20, top: 20, width: 100, height: 40, background: "#fff" }} />;`;
+  const first = exportPlan(dir, source);
+  // Stand in for a redraw: point the cached batch at a renamed copy of its atlas, drop cached plans.
+  const atlases = path.join(dir, "cache", "atlases");
+  for (const name of readdirSync(atlases).filter((n) => n.endsWith(".batch.json"))) {
+    const meta = JSON.parse(readFileSync(path.join(atlases, name), "utf8"));
+    for (const pg of meta.pages) {
+      copyFileSync(path.join(atlases, pg.file), path.join(atlases, "redrawn-" + pg.file));
+      pg.file = "redrawn-" + pg.file;
+    }
+    writeFileSync(path.join(atlases, name), JSON.stringify(meta));
+  }
+  rmSync(path.join(dir, "cache", "plans"), { recursive: true });
+  const second = exportPlan(dir, source);
+  assert.match(second.atlases[0], /redrawn-/);
+  assert.notEqual(second.frames[0].state_hash, first.frames[0].state_hash);
 });

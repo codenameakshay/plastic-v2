@@ -762,8 +762,10 @@ function buildFrameObj(f, layerPlacements, internAtlas, exactMode) {
       blur_px: qBlur,
       z_order: zOrder,
     });
+    // The atlas file name is its content hash: a redrawn atlas (e.g. after a RENDERER_SALT bump)
+    // must change state_hash so export resume does not reuse segments encoded from the old pixels.
     hashParts.push(
-      `L:${hash}:${pl.src.join(",")}:${dstRect.join(",")}:${mat.map((v) => fmtHashNum(v, exactMode, 4)).join(",")}:${fmtHashNum(qOpacity, exactMode, 4)}:${clipInset ? clipInset.map((v) => fmtHashNum(v, exactMode, 2)).join(",") : ""}:${clipRect ? clipRect.join(",") : ""}:${maskRadial ? maskRadial.join(",") : ""}:${fmtHashNum(qBlur, exactMode, 2)}:${zOrder}`,
+      `L:${hash}:${path.basename(pl.atlasPath)}:${pl.src.join(",")}:${dstRect.join(",")}:${mat.map((v) => fmtHashNum(v, exactMode, 4)).join(",")}:${fmtHashNum(qOpacity, exactMode, 4)}:${clipInset ? clipInset.map((v) => fmtHashNum(v, exactMode, 2)).join(",") : ""}:${clipRect ? clipRect.join(",") : ""}:${maskRadial ? maskRadial.join(",") : ""}:${fmtHashNum(qBlur, exactMode, 2)}:${zOrder}`,
     );
   }
   return {
