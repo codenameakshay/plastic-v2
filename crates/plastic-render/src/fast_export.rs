@@ -101,8 +101,10 @@ pub fn is_eligible(
                     if item.behind_subject() || *look != Look::default() {
                         return false;
                     }
+                    // Matted assets need the person cut out per frame; the fast path draws the raw media.
                     if !matches!(p.media.get(media).map(|m| &m.kind),
-                        Some(MediaKind::Code { width, height, .. }) if (*width, *height) == (w, h))
+                        Some(MediaKind::Code { width, height, assets, .. })
+                            if (*width, *height) == (w, h) && !assets.values().any(|a| a.matte()))
                     {
                         return false;
                     }
@@ -2202,6 +2204,14 @@ mod tests {
         let mut mov = opts(PathBuf::from("/tmp/out.mov"));
         mov.codec = Codec::H264Mov;
         assert!(!elig(&ok, &mov));
+        // A matted asset shows only the person; the fast path would draw the whole frame.
+        for (matte, eligible) in [(false, true), (true, false)] {
+            let mut p = ok.clone();
+            if let Some(MediaKind::Code { assets, .. }) = p.media.get_mut("gfx").map(|m| &mut m.kind) {
+                assets.insert("cam".into(), plastic_core::model::AssetRef::new("cam", 0.0, false).with_matte(matte));
+            }
+            assert_eq!(elig(&p, &o), eligible, "matte {matte}");
+        }
     }
 
     #[test]

@@ -556,6 +556,27 @@ pub(crate) fn uses_hlg_video(
         .any(|path| is_hlg_media(&path))
 }
 
+/// Whether a visible code graphic draws an HLG video asset. The legacy export tone-maps these
+/// (`video_asset_frames`); the fast path would draw the raw BT.2020 samples as BT.709.
+pub(crate) fn uses_hlg_code_assets(project: &Project, dir: &Path) -> bool {
+    let media: HashSet<&str> = project.tracks.iter().filter(|t| t.visible).flat_map(|t| &t.items)
+        .filter(|item| !item.hidden)
+        .filter_map(|item| match &item.content {
+            plastic_core::model::Content::Code { media, .. } => Some(media.as_str()),
+            _ => None,
+        })
+        .collect();
+    media.into_iter()
+        .filter_map(|id| match project.media.get(id).map(|m| &m.kind) {
+            Some(MediaKind::Code { assets, .. }) => Some(assets),
+            _ => None,
+        })
+        .flat_map(|assets| assets.values())
+        .filter(|a| matches!(project.media.get(a.media()).map(|m| &m.kind), Some(MediaKind::Video { .. })))
+        .filter_map(|a| project.media_path(dir, a.media()))
+        .any(|path| is_hlg_media(&path))
+}
+
 fn require_no_masked_hlg_clips(
     project: &Project,
     dir: &Path,
@@ -2305,10 +2326,11 @@ fn render_file(
     let can_fast = true;
     #[cfg(test)]
     let can_fast = code_cache.is_none() && before_publish.is_none() && after_frame_write.is_none();
-    // The fast compositor has no HLG tone mapping, so iPhone HDR clips stay on the legacy path.
+    // The fast compositor has no HLG tone mapping, so iPhone HDR clips and code assets stay on the legacy path.
     if can_fast
         && crate::fast_export::is_eligible(p, opts, raster, &features, review_proxies.is_some())
         && !uses_hlg_video(p, dir, review_proxies)
+        && !uses_hlg_code_assets(p, dir)
     {
         match crate::fast_export::run_fast_export_with_source_fps(p, source_fps, project_height, dir, opts, features.clone(), progress) {
             Ok(report) => return Ok(report),
@@ -4753,6 +4775,48 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         assert!(!uses_hlg_video(&project, &dir, None));
         let hlg_proxy = BTreeMap::from([("video".into(), hlg)]);
         assert!(uses_hlg_video(&project, &dir, Some(&hlg_proxy)));
+        Ok(())
+    }
+
+    #[test]
+    fn uses_hlg_code_assets_finds_hlg_video_drawn_by_a_visible_graphic() -> Result<()> {
+        use plastic_core::model::{AssetRef, Content, Media};
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-hlg-code-asset"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let hlg = dir.join("hlg.mp4");
+        let sdr = dir.join("sdr.mp4");
+        write_hlg_video(&hlg, 16, 16, 30, 5, 721)?;
+        write_solid_video(&sdr, "gray");
+
+        let mut project = video_project(&sdr);
+        project.media.insert("gfx".into(), Media {
+            name: "gfx".into(),
+            path: PathBuf::new(),
+            kind: MediaKind::Code {
+                source: String::new(),
+                width: 16,
+                height: 16,
+                assets: BTreeMap::from([("cam".into(), AssetRef::new("hdr", 0.0, false))]),
+            },
+        });
+        project.media.insert("hdr".into(), Media {
+            name: "hdr".into(),
+            path: hlg,
+            kind: MediaKind::Video { width: 16, height: 16, duration: Time::from_millis(166), has_audio: false },
+        });
+        let mut graphic = project.tracks[0].items[0].clone();
+        graphic.id = "graphic".into();
+        graphic.content = Content::Code { media: "gfx".into(), src_in: Time::ZERO, look: Look::default() };
+        project.tracks[0].items.push(graphic);
+        assert!(!uses_hlg_video(&project, &dir, None), "the timeline clip is SDR");
+        assert!(uses_hlg_code_assets(&project, &dir));
+
+        project.tracks[0].items[1].hidden = true;
+        assert!(!uses_hlg_code_assets(&project, &dir));
+        project.tracks[0].items[1].hidden = false;
+        project.media.get_mut("hdr").unwrap().path = sdr;
+        assert!(!uses_hlg_code_assets(&project, &dir));
         Ok(())
     }
 
