@@ -11,6 +11,7 @@ import { build, transform } from "esbuild";
 import { chromium } from "playwright-core";
 import { resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
+import { userFontFaces } from "./user-fonts.mjs";
 import { LEGACY_SCOPE } from "../format-ids.mjs";
 import {
   IDENTITY_MAT,
@@ -24,6 +25,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
 const RENDERER_SALT = "plastic-fast-atlas-v7";
+// The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
+// round(time * fps), the integer the legacy export sends.
+let FPS = 0;
+const frameAt = (time) => Math.round(time * FPS) || 0;
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 const BLANK_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
@@ -137,11 +142,12 @@ async function buildDecomposeBundle() {
 // - __PlasticDecompose (exact same VDOM extractor as prepass-worker.mjs!)
 // - All unique compiled TSX chains pre-compiled once inside V8
 // - All unique image assets pre-loaded once as data URIs
-function buildShellHtml({ width, height, atlasWidth, atlasHeight, fontB64, decomposeBundle, chainInitPayload }) {
+function buildShellHtml({ width, height, atlasWidth, atlasHeight, fontB64, fontFacesCss, decomposeBundle, chainInitPayload }) {
   const safeBundle = decomposeBundle.replace(/<\/script/gi, "<\\/script");
   const safePayload = JSON.stringify(chainInitPayload).replace(/<\/script/gi, "<\\/script");
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
+${fontFacesCss}
 html,body{margin:0;background:transparent;width:${atlasWidth}px;height:${atlasHeight}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #atlas{width:${atlasWidth}px;height:${atlasHeight}px;position:relative;overflow:hidden}
@@ -153,6 +159,7 @@ const { FRAG, IMAGE_PREFIX, VIDEO_PREFIX, extractFrame, jsx } = window.__Plastic
 const INIT = ${safePayload};
 const CANVAS_W = ${width};
 const CANVAS_H = ${height};
+const FPS = ${FPS};
 const ATLAS_W = ${atlasWidth};
 const ATLAS_H = ${atlasHeight};
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -210,7 +217,7 @@ function getFrameLayers(chainIdx, time) {
   const hit = FRAME_CACHE.get(key);
   if (hit) return hit;
   const c = CHAINS.get(chainIdx);
-  const tree = c.fn({ time, width: CANVAS_W, height: CANVAS_H, assets: c.assets });
+  const tree = c.fn({ time, frame: Math.round(time * FPS) || 0, fps: FPS, width: CANVAS_W, height: CANVAS_H, assets: c.assets });
   const extracted = extractFrame(tree, CANVAS_W, CANVAS_H, c.assets);
   if (FRAME_CACHE.size >= 128) {
     FRAME_CACHE.delete(FRAME_CACHE.keys().next().value);
@@ -558,6 +565,7 @@ ${tr.code}`,
         const js = res.outputFiles[0].text;
         const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
+${userFontFaces(clip.source)}
 html,body{margin:0;background:transparent;width:${width}px;height:${height}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #stage{width:${width}px;height:${height}px;position:relative}#stage>*{box-sizing:border-box}
@@ -566,11 +574,15 @@ body{font-family:Inter,sans-serif;color:white}
         const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
         await page.route("**/*", (r) => r.abort());
         await page.setContent(html);
-        await page.evaluate(async () => { await document.fonts.load("500 16px Inter"); await document.fonts.ready; });
+        await page.evaluate(async () => {
+          await document.fonts.load("500 16px Inter");
+          await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
+          await document.fonts.ready;
+        });
         const cdp = await page.context().newCDPSession(page);
         await cdp.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
 
-        const clipSalt = sha256Hex(`${RENDERER_SALT}|fallback|${browserSalt}|${width}x${height}|${assetsSig(clip.assets)}|${clip.source}`);
+        const clipSalt = sha256Hex(`${RENDERER_SALT}|fallback|${browserSalt}|${width}x${height}|${FPS}|${assetsSig(clip.assets)}|${clip.source}`);
         let lastPngPath = null;
         for (const job of jobs) {
           const outPath = path.join(fallbackDir, `${clipSalt}-${Math.round(job.time_secs * 1e6)}.png`);
@@ -579,7 +591,7 @@ body{font-family:Inter,sans-serif;color:white}
             lastPngPath = outPath;
             continue;
           }
-          const props = { time: job.time_secs, width, height, assets: assetMap };
+          const props = { time: job.time_secs, frame: frameAt(job.time_secs), fps: FPS, width, height, assets: assetMap };
           const drawResult = await page.evaluate(({ props, canReuse }) => window.__render(props, canReuse), {
             props, canReuse: lastPngPath !== null,
           });
@@ -916,6 +928,7 @@ async function run(manifest) {
     throw new Error(`FAST_CODE_UNSUPPORTED_NODE: the prepass sandbox needs Node 25 or later, found ${process.version}`);
   }
   const { width, height, cacheDir, clips, jobs, outPlan } = manifest;
+  FPS = Number(manifest.fps) || 0;
   const segments = Array.isArray(manifest.segments) && manifest.segments.length > 0 ? manifest.segments : null;
   const hasSegments = segments !== null;
   const skipMergedPlan = Boolean(manifest.skipMergedPlan) && hasSegments;
@@ -946,9 +959,12 @@ async function run(manifest) {
   }
 
   // 0. Instant whole-plan / segment-plan resume cache check (<200ms when exact same export jobs + clips + atlases exist!)
-  const browserSalt = sha256Hex(`${RENDERER_SALT}|${width}x${height}|${quantizePx}|${exactMode ? "exact" : "q25"}|${browserPath}|${browserVersionTag(browserPath)}|${fileSig(fontPath)}`).slice(0, 12);
+  // Fonts from `plastic fonts install` that the graphics name, as render.mjs registers them. Their
+  // bytes are in the salt, so installing or replacing one never reuses atlases drawn without it.
+  const fontFacesCss = userFontFaces(clips.map((c) => c.source).join("\n"));
+  const browserSalt = sha256Hex(`${RENDERER_SALT}|${width}x${height}|${quantizePx}|${exactMode ? "exact" : "q25"}|${browserPath}|${browserVersionTag(browserPath)}|${fileSig(fontPath)}|${sha256Hex(fontFacesCss)}`).slice(0, 12);
   const planHasher = createHash("sha256");
-  planHasher.update(`${browserSalt}|${clips.length}|${jobs.length}|`);
+  planHasher.update(`${browserSalt}|${FPS}|${clips.length}|${jobs.length}|`);
   if (hasSegments) {
     planHasher.update(`segs:${segments.map((s) => `${s[0]}-${s[1]}`).join(",")}|`);
   }
@@ -1243,7 +1259,7 @@ async function run(manifest) {
             imageUrls: c.imageUrls,
           })),
         };
-        const shellHtml = buildShellHtml({ width, height, atlasWidth: width, atlasHeight: height, fontB64, decomposeBundle, chainInitPayload });
+        const shellHtml = buildShellHtml({ width, height, atlasWidth: width, atlasHeight: height, fontB64, fontFacesCss, decomposeBundle, chainInitPayload });
         const pages = (await Promise.all(browsers.map((b) =>
           Promise.all(Array.from({ length: 2 }, async () => {
             const p = await b.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
@@ -1259,6 +1275,7 @@ async function run(manifest) {
             await p.setContent(shellHtml);
             await p.evaluate(async () => {
               await document.fonts.load("500 16px Inter");
+              await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
               await document.fonts.ready;
               if (window.__predecodeImages) await window.__predecodeImages();
             });
@@ -1276,7 +1293,7 @@ async function run(manifest) {
     if (fastChains.length > 0) {
       await Promise.all(
         buckets.filter((b) => b.length > 0).map((bucket, workerIdx) =>
-          runSandboxedPrepass({ chains: bucket, width, height, quantizePx, segments }, spillPrefix, workerIdx).then((res) => {
+          runSandboxedPrepass({ chains: bucket, width, height, quantizePx, segments, fps: FPS }, spillPrefix, workerIdx).then((res) => {
             for (const fb of res.msg.fallbackChains) {
               const c = fastChains.find((x) => x.chainIdx === fb.chainIdx);
               if (c) fallbackChainSet.add(c);
@@ -1371,7 +1388,7 @@ async function run(manifest) {
         imageUrls: c.imageUrls,
       })),
     };
-    const shellHtml = buildShellHtml({ width, height, atlasWidth, atlasHeight, fontB64, decomposeBundle, chainInitPayload });
+    const shellHtml = buildShellHtml({ width, height, atlasWidth, atlasHeight, fontB64, fontFacesCss, decomposeBundle, chainInitPayload });
     const browsers = await Promise.all(
       Array.from({ length: poolBrowsers }, () => chromium.launch({ executablePath: browserPath, headless: true, args: gpuArgs })),
     );
@@ -1390,6 +1407,7 @@ async function run(manifest) {
         await p.setContent(shellHtml);
         await p.evaluate(async () => {
           await document.fonts.load("500 16px Inter");
+          await Promise.all([...document.fonts].map((face) => face.load().catch(() => {})));
           await document.fonts.ready;
           if (window.__predecodeImages) await window.__predecodeImages();
         });

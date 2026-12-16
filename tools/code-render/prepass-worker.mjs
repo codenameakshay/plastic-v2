@@ -59,7 +59,7 @@ function compileChain(compiledCode) {
   return mod.exports.default;
 }
 
-function runPrepass({ chains, width, height, quantizePx, segments }) {
+function runPrepass({ chains, width, height, quantizePx, segments, fps = 0 }) {
   const hasSegments = Array.isArray(segments) && segments.length > 0;
   function findSegIdx(tf) {
     for (let s = 0; s < segments.length; s++) {
@@ -119,7 +119,7 @@ function runPrepass({ chains, width, height, quantizePx, segments }) {
       if (cached === undefined) {
         let tree;
         try {
-          tree = fn({ time: timeKey, width, height, assets });
+          tree = fn({ time: timeKey, frame: Math.round(timeKey * fps) || 0, fps, width, height, assets });
         } catch (err) {
           chainFailed = `eval:${err?.message ?? err}`;
           break;

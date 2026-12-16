@@ -736,6 +736,9 @@ pub struct FastFrameJob {
 pub struct FastCodeExportRequest {
     pub width: u32,
     pub height: u32,
+    /// Export frame rate, for the `frame` and `fps` props graphics get.
+    #[serde(default)]
+    pub fps: u32,
     pub clips: Vec<FastClipSpec>,
     pub jobs: Vec<FastFrameJob>,
     #[serde(default)]
@@ -877,6 +880,7 @@ pub fn run_fast_code_export_streaming(
     let manifest_json = json!({
         "width": req.width,
         "height": req.height,
+        "fps": req.fps,
         "cacheDir": cache_dir,
         "workers": workers.max(1),
         "clips": req.clips,
@@ -2509,6 +2513,7 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
         let req = FastCodeExportRequest {
             width: 1920,
             height: 1080,
+            fps: 60,
             clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets }],
             jobs: vec![
                 FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 },
@@ -2552,6 +2557,51 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
         Ok(())
     }
 
+    /// Graphics get the same `frame` and `fps` props as the legacy export, in the prepass and in the
+    /// browser fallback.
+    #[test]
+    fn fast_code_export_passes_frame_and_fps_props() -> Result<()> {
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(unique_dir("fast-export-frame-props")?);
+        let check = r##"if (fps !== 30 || frame !== Math.round(time * 30)) throw new Error(`frame ${frame} fps ${fps}`);"##;
+        let fast = format!(r##"export default ({{ time, frame, fps }}) => {{ {check}
+  return <div style={{{{ position: "absolute", inset: 0, background: "#000" }}}}>
+    <div style={{{{ position: "absolute", left: 10 + frame, top: 10, width: 40, height: 20, background: "#fff" }}}} />
+  </div>;
+}};"##);
+        // A blend mode sends this one to the browser fallback.
+        let fallback = format!(r##"export default ({{ time, frame, fps }}) => {{ {check}
+  return <div style={{{{ position: "absolute", inset: 0, background: "#000" }}}}>
+    <div style={{{{ position: "absolute", left: 10 + frame, top: 10, width: 40, height: 20, background: "#fff", mixBlendMode: "screen" }}}} />
+  </div>;
+}};"##);
+        let req = FastCodeExportRequest {
+            width: 320,
+            height: 180,
+            fps: 30,
+            clips: vec![
+                FastClipSpec { id: "fast".into(), source: fast, assets: BTreeMap::new() },
+                FastClipSpec { id: "fallback".into(), source: fallback, assets: BTreeMap::new() },
+            ],
+            jobs: vec![
+                FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.5 },
+                FastFrameJob { timeline_frame: 1, clip_idx: 1, time_secs: 0.5 },
+            ],
+            segments: Vec::new(),
+        };
+        let plan = run_fast_code_export(&repo_root(), &dir.0.join("cache"), &req, 1, &Cancel::new(), &mut |_, _| {})?;
+        let fast = &plan.frames[&0];
+        assert!(fast.fallback_png.is_none(), "the prepass rejected the graphic: {fast:?}");
+        assert!(fast.layers.iter().any(|l| l.dst_rect[0] + l.dst_rect[2] / 2.0 == 45.0), "frame 15 should center the box on x=45: {fast:?}");
+        assert!(plan.frames[&1].fallback_png.as_ref().is_some_and(|p| p.is_file()), "{:?}", plan.frames[&1]);
+        Ok(())
+    }
+
     /// Markup the prepass cannot decompose (here a blend mode) goes to the browser fallback, which
     /// must still draw every requested frame.
     #[test]
@@ -2569,6 +2619,7 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
         let req = FastCodeExportRequest {
             width: 320,
             height: 180,
+            fps: 60,
             clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets: BTreeMap::new() }],
             jobs: vec![
                 FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 },
@@ -2606,6 +2657,7 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
         let req = FastCodeExportRequest {
             width: 320,
             height: 180,
+            fps: 60,
             clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets: BTreeMap::new() }],
             jobs: (0..600)
                 .map(|k| FastFrameJob { timeline_frame: k, clip_idx: 0, time_secs: k as f64 / 60.0 })
@@ -2661,6 +2713,7 @@ console.log(JSON.stringify({{ ok: true, ready: true }}));
         let req = FastCodeExportRequest {
             width: 320,
             height: 180,
+            fps: 60,
             clips: vec![FastClipSpec { id: "c0".into(), source, assets: BTreeMap::new() }],
             jobs: vec![FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 }],
             segments: Vec::new(),
@@ -2693,6 +2746,7 @@ export default ({ assets }) => <img src={assets.cam.url} style={{ width: 320, he
         let req = FastCodeExportRequest {
             width: 320,
             height: 180,
+            fps: 60,
             clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets }],
             jobs: vec![FastFrameJob { timeline_frame: 0, clip_idx: 0, time_secs: 0.0 }],
             segments: Vec::new(),
@@ -2734,6 +2788,7 @@ export default ({ assets }) => <img src={assets.cam.url} style={{ width: 320, he
         let req = FastCodeExportRequest {
             width: 1920,
             height: 1080,
+            fps: 60,
             clips: vec![FastClipSpec { id: "c0".into(), source: source.into(), assets: BTreeMap::new() }],
             jobs: vec![
                 // Segment 0 [0, 3): slow 0.02px drift -> identical quantized state_hash!

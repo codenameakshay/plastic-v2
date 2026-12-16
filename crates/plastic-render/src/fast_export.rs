@@ -1167,6 +1167,7 @@ fn prepare_fast_code_request(
     let req = FastCodeExportRequest {
         width: p.canvas.width,
         height: p.canvas.height,
+        fps: p.canvas.fps,
         clips,
         jobs,
         segments,
