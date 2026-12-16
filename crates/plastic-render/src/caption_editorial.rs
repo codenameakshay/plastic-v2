@@ -204,6 +204,7 @@ impl CaptionPainter {
         let word = input.text.split_whitespace().map(|word| word.trim_matches(|c: char| !c.is_alphabetic()))
             .find(|word| (5..=16).contains(&word.chars().count()))?.to_uppercase();
         let key = format!("editorial-backdrop:{cw}x{ch}:{word}");
+        let version = crate::caption::key_version(&key);
         let raster = if let Some(hit) = self.cache.get(&key) {
             Arc::clone(hit)
         } else {
@@ -227,7 +228,7 @@ impl CaptionPainter {
             self.cache.insert(key, Arc::clone(&raster));
             raster
         };
-        Some(CaptionFrame { raster, x: cw as f32 * 0.015, y: ch as f32 * 0.04,
+        Some(CaptionFrame { raster, version, x: cw as f32 * 0.015, y: ch as f32 * 0.04,
             scale: 1.0, opacity: input.style.opacity * 0.46 })
     }
 
@@ -251,6 +252,7 @@ impl CaptionPainter {
         } else { 0 };
         let key = format!("speech:{cw}x{ch}:{}:{:?}:{:?}:{:?}:{active:?}:{last_started:?}:{time_key}",
             input.project_height, input.style, input.text, input.words);
+        let version = crate::caption::key_version(&key);
         let raster = if let Some(hit) = self.cache.get(&key) {
             Arc::clone(hit)
         } else {
@@ -281,7 +283,7 @@ impl CaptionPainter {
         let (x, y) = if authored { (p.x, y + p.y) } else {
             (p.x.clamp(-x_max, x_max), (y + p.y).clamp(-y_max, y_max))
         };
-        Some(CaptionFrame { raster, x, y, scale, opacity: input.style.opacity })
+        Some(CaptionFrame { raster, version, x, y, scale, opacity: input.style.opacity })
     }
 
     fn render_protected(&mut self, input: &CaptionInput, cw: u32, ch: u32, name: &str, plate: Plate, active: Option<usize>) -> Option<CaptionRaster> {

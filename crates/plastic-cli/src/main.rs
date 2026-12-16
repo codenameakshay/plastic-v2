@@ -194,7 +194,7 @@ enum Cmd {
     },
     /// Create, find, or manage projects in the local library.
     Project { #[command(subcommand)] cmd: agent_cli::ProjectCmd },
-    /// Export a local video, GIF, or editable timeline.
+    /// Export a local video, GIF, or editable timeline using the parallel segmented pipeline with resumable caching.
     Export(export_formats::Args),
     /// Read or stop background export jobs.
     Jobs { #[command(subcommand)] cmd: jobs::JobsCmd },
@@ -3103,6 +3103,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 let opts = ExportOptions { out: staged.path().to_owned(), frames: Some(range), bitrate_mbps: bitrate, repo_root: repo_root(), code_workers, cancel: Default::default(), codec, size, fps };
                 let render_project = if clean { plastic_render::delivery::without_burned_captions(&p) } else { p.clone() };
                 let mut last = (String::new(), 0u64);
+                let mut stage_started = std::time::Instant::now();
                 let progress = &mut |stage: &str, done: u64, of: u64| {
                     match stage {
                         "code" => diary.switch("code"),
@@ -3110,9 +3111,19 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                         "video" => diary.switch("video"),
                         _ => {}
                     }
+                    if stage != last.0.as_str() {
+                        stage_started = std::time::Instant::now();
+                    }
                     let pct = (done * 10).checked_div(of).unwrap_or(0) * 10;
                     if (stage, pct) != (last.0.as_str(), last.1) {
-                        eprintln!("{}", json!({ "stage": stage, "done": done, "of": of }));
+                        let elapsed = stage_started.elapsed().as_secs_f64();
+                        let eta = (done > 0 && of > done && elapsed > 0.0)
+                            .then(|| (of - done) as f64 / (done as f64 / elapsed));
+                        eprintln!("{}", json!({
+                            "stage": stage, "done": done, "of": of,
+                            "eta_seconds": eta,
+                            "phases": plastic_render::fast_export::EXPORT_PHASES,
+                        }));
                         last = (stage.to_string(), pct);
                     }
                 };

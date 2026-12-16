@@ -9,6 +9,20 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// Export a project to video, GIF, or an editable timeline.
+///
+/// Fast segmented export (default for H.264 video):
+///   - Overlaps audio mixing/LUFS mastering/AAC encoding with video rendering.
+///   - Deduplicates code graphics via pure-Node VDOM analysis + GPU atlas caching.
+///   - Renders and encodes 6-8 GOP-aligned segments in parallel on Metal/x264 with
+///     duplicate-frame skipping and resumable segment checkpoints under
+///     `$PLASTIC_CODE_CACHE/export_resume/` (reused automatically if interrupted).
+///   - Progress events on stderr include `eta_seconds` and `phases`.
+///
+/// Environment toggles:
+///   - `PLASTIC_FAST_EXPORT=0`  Force the legacy single-stream export path.
+///   - `PLASTIC_CODE_EXACT=0`   Opt into approximate code: evaluate at project fps, quantize
+///     sub-pixel drift and reuse frames. Faster, but moving graphics can drop to 30 fps.
 #[derive(clap::Args, Clone)]
 pub(super) struct Args {
     #[arg(value_parser = library::resolve_project)]
@@ -39,6 +53,7 @@ pub(super) struct Args {
     /// Limit export true peak to this dBTP ceiling; enables the limiter.
     #[arg(long, allow_hyphen_values = true)]
     pub(super) limiter_ceiling_dbtp: Option<f64>,
+    /// Code-graphics renderer worker count (scales the multi-page headless-shell atlas pool while respecting memory bounds).
     #[arg(long, default_value_t = 4)]
     pub(super) code_workers: usize,
     #[arg(long)]
@@ -731,6 +746,7 @@ fn render(a: agent_cli::ExportArgs, mut raster: RasterOptions, delivery: crate::
         };
         let render_project = if a.clean { plastic_render::delivery::without_burned_captions(&p) } else { p.clone() };
         let mut last = (String::new(), u64::MAX);
+        let mut stage_started = std::time::Instant::now();
         let report = export_raster_with_features(
             &render_project,
             &a.project,
@@ -751,9 +767,19 @@ fn render(a: agent_cli::ExportArgs, mut raster: RasterOptions, delivery: crate::
                 "video" => diary.switch("video"),
                 _ => {}
             }
+            if stage != last.0.as_str() {
+                stage_started = std::time::Instant::now();
+            }
             let pct = (done * 10).checked_div(of).unwrap_or(0) * 10;
             if (stage, pct) != (last.0.as_str(), last.1) {
-                eprintln!("{}", json!({ "stage": stage, "done": done, "of": of }));
+                let elapsed = stage_started.elapsed().as_secs_f64();
+                let eta = (done > 0 && of > done && elapsed > 0.0)
+                    .then(|| (of - done) as f64 / (done as f64 / elapsed));
+                eprintln!("{}", json!({
+                    "stage": stage, "done": done, "of": of,
+                    "eta_seconds": eta,
+                    "phases": plastic_render::fast_export::EXPORT_PHASES,
+                }));
                 last = (stage.to_string(), pct);
             }
         },

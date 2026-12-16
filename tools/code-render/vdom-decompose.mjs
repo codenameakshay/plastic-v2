@@ -1,0 +1,1263 @@
+// Isomorphic (Node + Browser) general-purpose VDOM layer decomposer,
+// video-asset hoister, CSS 2D affine matrix compiler, and bleed estimator.
+// Shared identically by prepass-worker.mjs (Node) and fast-export.mjs (in-page Chromium)
+// so layer indices and canonical hashes are 100% deterministic across both environments.
+
+export const FRAG = "#frag";
+export const VIDEO_PREFIX = "__PLASTIC_VIDEO__:";
+export const IMAGE_PREFIX = "__PLASTIC_IMAGE__:";
+
+export function jsx(type, props, ...children) {
+  const p = props ? { ...props } : {};
+  if (children.length === 1) p.children = children[0];
+  else if (children.length > 1) p.children = children;
+  return { t: type, p, k: p.key };
+}
+
+// GPU-hoistable properties on leaf/wrapper layers
+const GPU_PROPS = new Set(["transform", "transformOrigin", "opacity", "filter", "clipPath"]);
+
+// Compositing hazards that force full-frame fallback for a clip
+const HAZARD_STYLES = new Set(["mixBlendMode", "backdropFilter", "WebkitBackdropFilter", "isolation"]);
+const HAZARD_TAGS = new Set(["canvas", "video", "iframe", "foreignObject"]);
+
+export const IDENTITY_MAT = [1, 0, 0, 1, 0, 0];
+
+// Multiply 2D affine matrices: M = A * B
+// Matrix [a, b, c, d, tx, ty] maps (x, y) -> (a*x + c*y + tx, b*x + d*y + ty)
+export function matMul(A, B) {
+  return [
+    A[0] * B[0] + A[2] * B[1],
+    A[1] * B[0] + A[3] * B[1],
+    A[0] * B[2] + A[2] * B[3],
+    A[1] * B[2] + A[3] * B[3],
+    A[0] * B[4] + A[2] * B[5] + A[4],
+    A[1] * B[4] + A[3] * B[5] + A[5],
+  ];
+}
+
+export function matAroundOrigin(M, ox, oy) {
+  if (ox === 0 && oy === 0) return M;
+  return [
+    M[0],
+    M[1],
+    M[2],
+    M[3],
+    M[4] + ox - (M[0] * ox + M[2] * oy),
+    M[5] + oy - (M[1] * ox + M[3] * oy),
+  ];
+}
+
+function parseAngleRad(tok) {
+  const s = tok.trim().toLowerCase();
+  if (s.endsWith("deg")) return (parseFloat(s) * Math.PI) / 180;
+  if (s.endsWith("rad")) return parseFloat(s);
+  if (s.endsWith("turn")) return parseFloat(s) * 2 * Math.PI;
+  if (s.endsWith("grad")) return (parseFloat(s) * Math.PI) / 200;
+  return NaN;
+}
+
+function parseLengthPx(tok) {
+  const s = tok.trim().toLowerCase();
+  if (s === "0") return 0;
+  if (s.endsWith("px")) return parseFloat(s);
+  return NaN; // Reject %, em, vw, calc() for GPU hoisting so Chromium handles them natively
+}
+
+// Parse a CSS 2D transform string into [a, b, c, d, tx, ty], or return null if unsupported (e.g. 3D or % units)
+export function parseCssTransform2D(str) {
+  if (str == null) return IDENTITY_MAT;
+  const s = String(str).trim();
+  if (!s || s === "none") return IDENTITY_MAT;
+  let mat = IDENTITY_MAT;
+  const re = /([a-zA-Z0-9]+)\(([^)]*)\)/g;
+  let lastIndex = 0;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    if (s.slice(lastIndex, m.index).trim() !== "") return null;
+    lastIndex = re.lastIndex;
+    const fn = m[1].toLowerCase();
+    const args = m[2].split(",").map((x) => x.trim()).filter(Boolean);
+    let step = null;
+    if (fn === "translate" || fn === "translate3d") {
+      if (fn === "translate3d" && args.length >= 3 && parseLengthPx(args[2]) !== 0) return null;
+      const tx = parseLengthPx(args[0] ?? "0");
+      const ty = args.length >= 2 ? parseLengthPx(args[1]) : 0;
+      if (!Number.isFinite(tx) || !Number.isFinite(ty)) return null;
+      step = [1, 0, 0, 1, tx, ty];
+    } else if (fn === "translatex") {
+      const tx = parseLengthPx(args[0] ?? "0");
+      if (!Number.isFinite(tx)) return null;
+      step = [1, 0, 0, 1, tx, 0];
+    } else if (fn === "translatey") {
+      const ty = parseLengthPx(args[0] ?? "0");
+      if (!Number.isFinite(ty)) return null;
+      step = [1, 0, 0, 1, 0, ty];
+    } else if (fn === "scale" || fn === "scale3d") {
+      if (fn === "scale3d" && args.length >= 3 && parseFloat(args[2]) !== 1) return null;
+      const sx = parseFloat(args[0]);
+      const sy = args.length >= 2 ? parseFloat(args[1]) : sx;
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) return null;
+      step = [sx, 0, 0, sy, 0, 0];
+    } else if (fn === "scalex") {
+      const sx = parseFloat(args[0]);
+      if (!Number.isFinite(sx)) return null;
+      step = [sx, 0, 0, 1, 0, 0];
+    } else if (fn === "scaley") {
+      const sy = parseFloat(args[0]);
+      if (!Number.isFinite(sy)) return null;
+      step = [1, 0, 0, sy, 0, 0];
+    } else if (fn === "rotate" || fn === "rotatez") {
+      const rad = parseAngleRad(args[0] ?? "");
+      if (!Number.isFinite(rad)) return null;
+      const c = Math.cos(rad), sn = Math.sin(rad);
+      step = [c, sn, -sn, c, 0, 0];
+    } else if (fn === "skewx") {
+      const rad = parseAngleRad(args[0] ?? "");
+      if (!Number.isFinite(rad)) return null;
+      step = [1, 0, Math.tan(rad), 1, 0, 0];
+    } else if (fn === "skewy") {
+      const rad = parseAngleRad(args[0] ?? "");
+      if (!Number.isFinite(rad)) return null;
+      step = [1, Math.tan(rad), 0, 1, 0, 0];
+    } else if (fn === "skew") {
+      const rx = parseAngleRad(args[0] ?? "");
+      const ry = args.length >= 2 ? parseAngleRad(args[1]) : 0;
+      if (!Number.isFinite(rx) || !Number.isFinite(ry)) return null;
+      step = [1, Math.tan(ry), Math.tan(rx), 1, 0, 0];
+    } else if (fn === "matrix" && args.length === 6) {
+      const vals = args.map(parseFloat);
+      if (vals.some((v) => !Number.isFinite(v))) return null;
+      step = vals;
+    } else {
+      return null;
+    }
+    mat = matMul(mat, step);
+  }
+  if (s.slice(lastIndex).trim() !== "") return null;
+  return mat;
+}
+
+export function isPureTranslation(M) {
+  return Math.abs(M[0] - 1) < 1e-7 && Math.abs(M[1]) < 1e-7 && Math.abs(M[2]) < 1e-7 && Math.abs(M[3] - 1) < 1e-7;
+}
+
+// Parse transform-origin into { x: { px, pct }, y: { px, pct } }
+export function parseTransformOrigin(origin) {
+  const def = { x: { px: 0, pct: 0.5 }, y: { px: 0, pct: 0.5 } };
+  if (origin == null) return def;
+  const toks = String(origin).trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (toks.length === 0) return def;
+  const parseAxis = (t, isY) => {
+    if (t === "left" || t === "top") return { px: 0, pct: 0 };
+    if (t === "center") return { px: 0, pct: 0.5 };
+    if (t === "right" || t === "bottom") return { px: 0, pct: 1 };
+    if (t === "0") return { px: 0, pct: 0 };
+    if (t.endsWith("%")) {
+      const v = parseFloat(t);
+      return Number.isFinite(v) ? { px: 0, pct: v / 100 } : null;
+    }
+    if (t.endsWith("px")) {
+      const v = parseFloat(t);
+      return Number.isFinite(v) ? { px: v, pct: 0 } : null;
+    }
+    const v = parseFloat(t);
+    if (Number.isFinite(v) && v === 0) return { px: 0, pct: 0 };
+    return isY ? null : null;
+  };
+  const x = parseAxis(toks[0], false);
+  const y = toks.length >= 2 ? parseAxis(toks[1], true) : { px: 0, pct: 0.5 };
+  if (!x || !y) return null;
+  return { x, y };
+}
+
+// Parse filter: blur(Xpx) -> number, or null if non-blur / unsupported filter
+export function parseBlurFilter(filter) {
+  if (filter == null) return 0;
+  const s = String(filter).trim();
+  if (!s || s === "none") return 0;
+  const m = /^blur\(\s*(-?\d+(?:\.\d+)?)\s*(?:px)?\s*\)$/i.exec(s);
+  if (!m) return null;
+  const v = parseFloat(m[1]);
+  return Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+// Parse clip-path: inset(T R? B? L?) (returns spec with px/pct for each side, or null if round/polygon/etc.)
+export function parseClipInset(clipPath) {
+  if (clipPath == null) return null;
+  const s = String(clipPath).trim();
+  if (!s || s === "none") return null;
+  const m = /^inset\(\s*([^)]+)\s*\)$/i.exec(s);
+  if (!m || /\bround\b/i.test(m[1])) return null;
+  const toks = m[1].trim().split(/\s+/).filter(Boolean);
+  if (toks.length < 1 || toks.length > 4) return null;
+  const parsePart = (t) => {
+    if (t === "0") return { px: 0, pct: 0 };
+    if (t.endsWith("%")) {
+      const v = parseFloat(t);
+      return Number.isFinite(v) ? { px: 0, pct: v / 100 } : null;
+    }
+    if (t.endsWith("px")) {
+      const v = parseFloat(t);
+      return Number.isFinite(v) ? { px: v, pct: 0 } : null;
+    }
+    return null;
+  };
+  const parts = toks.map(parsePart);
+  if (parts.some((p) => !p)) return null;
+  const [t, r = t, b = t, l = r] = parts;
+  return [t, r, b, l];
+}
+
+// Parse any CSS color (#rgb, #rrggbb, rgb(...), rgba(...)) -> [r, g, b, a] in 0..1
+export function parseCssColor(str) {
+  if (typeof str !== "string") return null;
+  const s = str.trim().toLowerCase();
+  if (s === "black") return [0, 0, 0, 1];
+  if (s === "white") return [1, 1, 1, 1];
+  if (s === "transparent") return [0, 0, 0, 0];
+  let m = /^#([0-9a-f]{3})$/.exec(s);
+  if (m) {
+    const h = m[1];
+    return [parseInt(h[0] + h[0], 16) / 255, parseInt(h[1] + h[1], 16) / 255, parseInt(h[2] + h[2], 16) / 255, 1];
+  }
+  m = /^#([0-9a-f]{6})$/.exec(s);
+  if (m) {
+    const h = m[1];
+    return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255, 1];
+  }
+  m = /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)$/.exec(s);
+  if (m) {
+    const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+    if (!Number.isFinite(a)) return null;
+    return [parseFloat(m[1]) / 255, parseFloat(m[2]) / 255, parseFloat(m[3]) / 255, Math.min(1, Math.max(0, a))];
+  }
+  return null;
+}
+
+// Parse a single simple CSS box-shadow string (no commas outside color functions) into:
+//   { inset: boolean, ox, oy, blur, spread, rgba: [r, g, b, a] } or null if complex/multi-shadow.
+function parseSingleBoxShadow(str) {
+  if (typeof str !== "string") return null;
+  const s = str.trim();
+  if (!s || s === "none") return null;
+  // Reject multi-shadow (comma outside parentheses)
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "(") depth++;
+    else if (s[i] === ")") depth--;
+    else if (s[i] === "," && depth === 0) return null;
+  }
+  let rest = s;
+  let inset = false;
+  if (/^inset\b/i.test(rest)) {
+    inset = true;
+    rest = rest.replace(/^inset\b\s*/i, "");
+  } else if (/\binset$/i.test(rest)) {
+    inset = true;
+    rest = rest.replace(/\s*\binset$/i, "");
+  } else if (/\binset\b/i.test(rest)) {
+    return null;
+  }
+  // Extract color token (rgba(...), rgb(...), #hex, black, white, transparent)
+  const colorRe = /(rgba?\([^)]*\)|#[0-9a-f]{3,6}\b|\b(?:black|white|transparent)\b)/i;
+  const cm = colorRe.exec(rest);
+  if (!cm) return null;
+  const rgba = parseCssColor(cm[1]);
+  if (!rgba) return null;
+  const numStr = (rest.slice(0, cm.index) + " " + rest.slice(cm.index + cm[0].length)).trim();
+  const toks = numStr.split(/\s+/).filter(Boolean);
+  if (toks.length < 2 || toks.length > 4) return null;
+  const nums = [];
+  for (const t of toks) {
+    const v = parseLengthPx(t);
+    if (!Number.isFinite(v)) return null;
+    nums.push(v);
+  }
+  return {
+    inset,
+    ox: nums[0],
+    oy: nums[1],
+    blur: nums[2] ?? 0,
+    spread: nums[3] ?? 0,
+    rgba,
+  };
+}
+
+// Parse CSS radial-gradient mask-image:
+//   radial-gradient(ellipse RX% RY% at CX% CY%, <opaque> S0%, transparent S1%)
+// Returns [cxPx, cyPx, rxPx, ryPx, stop0, stop1] or null.
+export function parseRadialMaskGradient(str, boxW, boxH) {
+  if (typeof str !== "string") return null;
+  const m = /^radial-gradient\(\s*ellipse\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s+at\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*,\s*([^,]+?)\s+(\d+(?:\.\d+)?)%\s*,\s*([^,]+?)\s+(\d+(?:\.\d+)?)%\s*\)$/i.exec(str.trim());
+  if (!m) return null;
+  const rx = (parseFloat(m[1]) / 100) * boxW;
+  const ry = (parseFloat(m[2]) / 100) * boxH;
+  const cx = (parseFloat(m[3]) / 100) * boxW;
+  const cy = (parseFloat(m[4]) / 100) * boxH;
+  const c0 = parseCssColor(m[5]);
+  const s0 = parseFloat(m[6]) / 100;
+  const c1 = parseCssColor(m[7]);
+  const s1 = parseFloat(m[8]) / 100;
+  if (!c0 || !c1 || c0[3] < 0.999 || c1[3] > 0.001) return null;
+  if (![cx, cy, rx, ry, s0, s1].every(Number.isFinite) || rx <= 0 || ry <= 0 || s1 <= s0) return null;
+  return [cx, cy, rx, ry, s0, s1];
+}
+
+function matCoversCanvas(M, canvasW, canvasH) {
+  // Check that transformed quad M([0,canvasW]x[0,canvasH]) fully covers [0,canvasW]x[0,canvasH]
+  if (Math.abs(M[1]) > 1e-6 || Math.abs(M[2]) > 1e-6 || M[0] <= 0 || M[3] <= 0) return false;
+  const x0 = M[4];
+  const y0 = M[5];
+  const x1 = M[0] * canvasW + M[4];
+  const y1 = M[3] * canvasH + M[5];
+  return x0 <= 0.5 && y0 <= 0.5 && x1 >= canvasW - 0.5 && y1 >= canvasH - 0.5;
+}
+
+// Parse a solid opaque CSS color (#rgb, #rrggbb, rgb(...), rgba(..., 1)) -> [r, g, b, 1] in 0..1
+export function parseOpaqueColor(bg) {
+  const c = parseCssColor(bg);
+  if (!c || c[3] < 0.9999) return null;
+  return [c[0], c[1], c[2], 1];
+}
+
+// Extract 17-entry sRGB LUTs from any <svg><defs><filter id="..."><feComponentTransfer>
+function resample17(vals) {
+  if (vals.length === 17) return vals;
+  if (vals.length === 0) return Array.from({ length: 17 }, (_, i) => i / 16);
+  if (vals.length === 1) return Array(17).fill(vals[0]);
+  const out = [];
+  for (let i = 0; i < 17; i++) {
+    const pos = (i / 16) * (vals.length - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(vals.length - 1, lo + 1);
+    const frac = pos - lo;
+    out.push(vals[lo] + (vals[hi] - vals[lo]) * frac);
+  }
+  return out;
+}
+
+function parseTableValues(str) {
+  if (typeof str !== "string") return null;
+  const nums = str.trim().split(/[\s,]+/).map(Number);
+  if (nums.length < 2 || nums.some((n) => !Number.isFinite(n))) return null;
+  return resample17(nums);
+}
+
+function collectFilterLuts(node, luts) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) collectFilterLuts(node[i], luts);
+    return;
+  }
+  if (node.t === "filter" && node.p?.id) {
+    const kids = flattenKids(node.p.children);
+    for (const c of kids) {
+      if (c?.t === "feComponentTransfer") {
+        const funcs = flattenKids(c.p?.children);
+        let r = null, g = null, b = null;
+        for (const f of funcs) {
+          if (f?.t === "feFuncR" && f.p?.type === "table") r = parseTableValues(f.p.tableValues);
+          if (f?.t === "feFuncG" && f.p?.type === "table") g = parseTableValues(f.p.tableValues);
+          if (f?.t === "feFuncB" && f.p?.type === "table") b = parseTableValues(f.p.tableValues);
+        }
+        if (r && g && b) luts.set(String(node.p.id), [r, g, b]);
+      }
+    }
+  }
+  if (node.p?.children) collectFilterLuts(node.p.children, luts);
+}
+
+function flattenKids(ch, out = []) {
+  if (ch == null || typeof ch === "boolean") return out;
+  if (Array.isArray(ch)) {
+    for (let i = 0; i < ch.length; i++) flattenKids(ch[i], out);
+  } else if (typeof ch === "object" && ch.t === FRAG) {
+    flattenKids(ch.p?.children, out);
+  } else {
+    out.push(ch);
+  }
+  return out;
+}
+
+// Check for compositing hazards anywhere in the VDOM tree
+export function detectHazards(node) {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const h = detectHazards(node[i]);
+      if (h) return h;
+    }
+    return null;
+  }
+  if (typeof node.t === "string" && HAZARD_TAGS.has(node.t)) return `tag:${node.t}`;
+  if (typeof node.t === "function") return "component";
+  const st = node.p?.style;
+  if (st && typeof st === "object") {
+    for (const k of Object.keys(st)) {
+      if (HAZARD_STYLES.has(k) && st[k] && st[k] !== "normal" && st[k] !== "none" && st[k] !== "auto") {
+        return `style:${k}`;
+      }
+    }
+  }
+  return node.p?.children ? detectHazards(node.p.children) : null;
+}
+
+function containsVideo(node) {
+  if (!node || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some(containsVideo);
+  if (node.t === "img" && typeof node.p?.src === "string" && node.p.src.startsWith(VIDEO_PREFIX)) return true;
+  return containsVideo(node.p?.children);
+}
+
+// Extract a general video clipping container (overflow:hidden or full-screen) holding a video <img>,
+// optional <svg><defs> LUT filter, and optional inset-ring overlay <div>.
+function tryExtractVideoContainer(node, luts, originX, originY, inheritedOpacity, canvasW, canvasH, assets) {
+  if (!node || typeof node !== "object" || node.t !== "div") return null;
+  const st = node.p?.style;
+  if (!st || st.position !== "absolute") return null;
+  const L = typeof st.left === "number" ? st.left : (st.inset === 0 ? 0 : NaN);
+  const T = typeof st.top === "number" ? st.top : (st.inset === 0 ? 0 : NaN);
+  const W = typeof st.width === "number" ? st.width : (st.inset === 0 ? canvasW : NaN);
+  const H = typeof st.height === "number" ? st.height : (st.inset === 0 ? canvasH : NaN);
+  if (![L, T, W, H].every(Number.isFinite)) return null;
+  if (st.transform && st.transform !== "none") return null; // keep exotic transformed video containers on fallback
+
+  const kids = flattenKids(node.p?.children);
+  let img = null;
+  const overlays = [];
+  for (const c of kids) {
+    if (c?.t === "img" && typeof c.p?.src === "string" && c.p.src.startsWith(VIDEO_PREFIX)) {
+      if (img) return null; // multiple videos in one container -> fallback
+      img = c;
+    } else if (c?.t === "svg" && (c.p?.width === "0" || c.p?.width === 0) && (c.p?.height === "0" || c.p?.height === 0)) {
+      // Zero-size SVG <defs> (e.g. #houseGrade) — already collected in luts
+    } else if (c?.t === "div" && c.p?.style?.position === "absolute" && c.p?.style?.inset === 0 && !c.p?.children) {
+      overlays.push(c);
+    } else {
+      return null; // unexpected sibling inside video container -> fallback
+    }
+  }
+  if (!img) return null;
+
+  const ist = img.p?.style || {};
+  const assetName = img.p.src.slice(VIDEO_PREFIX.length);
+  const parseDim = (v, ref) => {
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    if (typeof v === "string") {
+      const s = v.trim();
+      if (s.endsWith("%")) {
+        const p = parseFloat(s.slice(0, -1));
+        if (Number.isFinite(p)) return (p / 100) * ref;
+      } else if (s.endsWith("px")) {
+        const p = parseFloat(s.slice(0, -2));
+        if (Number.isFinite(p)) return p;
+      }
+    }
+    return NaN;
+  };
+  let imgL = Number.isFinite(parseDim(ist.left, W)) ? parseDim(ist.left, W) : 0;
+  let imgT = Number.isFinite(parseDim(ist.top, H)) ? parseDim(ist.top, H) : 0;
+  let imgW = Number.isFinite(parseDim(ist.width, W)) ? parseDim(ist.width, W) : W;
+  let imgH = Number.isFinite(parseDim(ist.height, H)) ? parseDim(ist.height, H) : H;
+  const objFit = typeof ist.objectFit === "string" ? ist.objectFit.trim().toLowerCase() : "";
+  if (objFit === "cover" || objFit === "contain") {
+    const meta = assets?.[assetName];
+    const natW = meta?.width;
+    const natH = meta?.height;
+    if (Number.isFinite(natW) && Number.isFinite(natH) && natW > 0 && natH > 0) {
+      const scale = objFit === "cover"
+        ? Math.max(imgW / natW, imgH / natH)
+        : Math.min(imgW / natW, imgH / natH);
+      const drawW = natW * scale;
+      const drawH = natH * scale;
+      let posX = 0.5, posY = 0.5;
+      if (typeof ist.objectPosition === "string") {
+        const parts = ist.objectPosition.trim().toLowerCase().split(/\s+/);
+        const parsePos = (tok, axis) => {
+          if (tok === "left" || tok === "top") return 0;
+          if (tok === "right" || tok === "bottom") return 1;
+          if (tok === "center") return 0.5;
+          if (tok?.endsWith("%")) {
+            const p = parseFloat(tok.slice(0, -1));
+            if (Number.isFinite(p)) return p / 100;
+          }
+          return axis;
+        };
+        if (parts.length >= 1) posX = parsePos(parts[0], 0.5);
+        if (parts.length >= 2) posY = parsePos(parts[1], 0.5);
+      }
+      imgL = imgL + (imgW - drawW) * posX;
+      imgT = imgT + (imgH - drawH) * posY;
+      imgW = drawW;
+      imgH = drawH;
+    } else {
+      return null; // cannot compute objectFit without natural dimensions -> fallback
+    }
+  }
+  let flipX = false;
+  if (ist.transform && ist.transform !== "none") {
+    const tr = String(ist.transform).replace(/\s+/g, "").toLowerCase();
+    if (tr === "scalex(-1)") flipX = true;
+    else return null; // arbitrary video img transform -> fallback
+  }
+  let lut17 = null;
+  if (ist.filter && ist.filter !== "none") {
+    const fm = /^url\(\s*['"]?#([^)'"]+)['"]?\s*\)$/i.exec(String(ist.filter).trim());
+    if (fm && luts.has(fm[1])) {
+      lut17 = luts.get(fm[1]);
+    } else {
+      return null; // unknown video filter -> fallback
+    }
+  }
+  const borderRadius = typeof st.borderRadius === "number" ? st.borderRadius : 0;
+  const boxOpacity = (typeof st.opacity === "number" ? st.opacity : 1) * inheritedOpacity;
+  const imgOpacity = typeof ist.opacity === "number" ? ist.opacity : 1;
+  const totalOpacity = boxOpacity * imgOpacity;
+
+  // Check if outer boxShadow is visible -> hoist clean single outer drop shadow into VideoHole shader!
+  const hasShadow = !!(st.boxShadow && st.boxShadow !== "none" && totalOpacity > 1e-4);
+  let shadowSpec = null;
+  let shadowNode = null;
+  if (hasShadow) {
+    const ps = parseSingleBoxShadow(st.boxShadow);
+    if (ps && !ps.inset) {
+      if (ps.rgba[3] * boxOpacity > 1e-4) {
+        shadowSpec = [ps.ox, ps.oy, ps.blur, ps.spread, ps.rgba[0], ps.rgba[1], ps.rgba[2], ps.rgba[3] * boxOpacity];
+      }
+    } else {
+      shadowNode = {
+        t: "div",
+        p: {
+          style: {
+            position: "absolute", left: 0, top: 0, width: W, height: H,
+            borderRadius, boxShadow: st.boxShadow, background: "transparent",
+          },
+        },
+      };
+    }
+  }
+
+  // Check if overlay inset ring is visible -> hoist clean single inset ring into VideoHole shader!
+  let ringSpec = null;
+  const ringNodes = [];
+  for (const ov of overlays) {
+    const ost = ov.p.style;
+    if (ost.boxShadow && ost.boxShadow !== "none") {
+      // Skip invisible 0-alpha rings (e.g. rgba(255,255,255,0))
+      if (/rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*0(?:\.0+)?\s*\)/.test(ost.boxShadow) && !ost.border) continue;
+      const ovRadius = ost.borderRadius ?? borderRadius;
+      const pr = !ost.border && Math.abs(ovRadius - borderRadius) < 0.01 ? parseSingleBoxShadow(ost.boxShadow) : null;
+      if (pr && pr.inset && pr.ox === 0 && pr.oy === 0 && pr.blur === 0 && pr.spread > 0 && !ringSpec) {
+        if (pr.rgba[3] * boxOpacity > 1e-4) {
+          ringSpec = [pr.rgba[0], pr.rgba[1], pr.rgba[2], pr.rgba[3] * boxOpacity, pr.spread];
+        }
+        continue;
+      }
+      ringNodes.push({
+        t: "div",
+        p: {
+          style: {
+            position: "absolute", left: 0, top: 0, width: W, height: H,
+            borderRadius: ovRadius,
+            boxShadow: ost.boxShadow,
+            ...(ost.border ? { border: ost.border } : {}),
+            background: "transparent",
+          },
+        },
+      });
+    }
+  }
+
+  return {
+    hole: {
+      asset_name: assetName,
+      box_rect: [originX + L, originY + T, W, H],
+      img_rect: [originX + L + imgL, originY + T + imgT, imgW, imgH],
+      border_radius: borderRadius,
+      flip_x: flipX,
+      lut_17: lut17,
+      opacity: totalOpacity,
+      ring: ringSpec,
+      shadow: shadowSpec,
+    },
+    x: originX + L,
+    y: originY + T,
+    w: W,
+    h: H,
+    boxOpacity,
+    shadowNode,
+    ringNodes,
+  };
+}
+
+// Compute exact bleed padding needed around a VDOM subtree due to outer boxShadow / textShadow / filter:blur
+export function computeBleedPadding(node) {
+  let padL = 2, padT = 2, padR = 2, padB = 2;
+  function parseShadowList(str, isText) {
+    if (typeof str !== "string" || !str || str === "none") return;
+    // Split on commas outside parentheses
+    const parts = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === "(") depth++;
+      else if (str[i] === ")") depth--;
+      else if (str[i] === "," && depth === 0) {
+        parts.push(str.slice(start, i));
+        start = i + 1;
+      }
+    }
+    parts.push(str.slice(start));
+    for (const part of parts) {
+      if (!isText && /\binset\b/i.test(part)) continue;
+      // Strip color functions rgb(...), rgba(...), hsl(...) before reading px numbers
+      const clean = part.replace(/[a-z]+\([^)]*\)/gi, "").replace(/#[0-9a-f]+/gi, "");
+      const nums = [...clean.matchAll(/(-?\d+(?:\.\d+)?)\s*(?:px)?/g)].map((m) => parseFloat(m[1]));
+      if (nums.length < 2) continue;
+      const ox = nums[0] || 0;
+      const oy = nums[1] || 0;
+      const blur = Math.max(0, nums[2] || 0);
+      const spread = isText ? 0 : (nums[3] || 0);
+      const radius = Math.ceil(blur * 1.15 + Math.max(0, spread) + 2);
+      padL = Math.max(padL, Math.ceil(radius - ox));
+      padR = Math.max(padR, Math.ceil(radius + ox));
+      padT = Math.max(padT, Math.ceil(radius - oy));
+      padB = Math.max(padB, Math.ceil(radius + oy));
+    }
+  }
+  function walk(n) {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) walk(n[i]); return; }
+    const st = n.p?.style;
+    if (st) {
+      if (st.boxShadow) parseShadowList(st.boxShadow, false);
+      if (st.textShadow) parseShadowList(st.textShadow, true);
+      if (st.filter) {
+        const b = parseBlurFilter(st.filter);
+        if (b && b > 0) {
+          const r = Math.ceil(b * 2.2);
+          padL = Math.max(padL, r); padR = Math.max(padR, r);
+          padT = Math.max(padT, r); padB = Math.max(padB, r);
+        }
+      }
+      if (st.overflow === "visible" && n.t === "svg") {
+        padL = Math.max(padL, 6); padR = Math.max(padR, 6);
+        padT = Math.max(padT, 6); padB = Math.max(padB, 6);
+      }
+    }
+    if (n.p?.children) walk(n.p.children);
+  }
+  walk(node);
+  return [
+    Math.min(56, Math.max(2, padL)),
+    Math.min(56, Math.max(2, padT)),
+    Math.min(56, Math.max(2, padR)),
+    Math.min(56, Math.max(2, padB)),
+  ];
+}
+
+// Strict positive allowlist for transparent pass-through wrappers:
+// ONLY positioning + GPU transform/opacity/filter properties! Any inherited typography/color,
+// flex/grid layout, maskImage, padding, background, border, or shadow disqualifies a wrapper.
+const WRAPPER_ALLOWED_STYLES = new Set([
+  "position", "inset", "left", "top", "width", "height", "overflow",
+  "transform", "transformOrigin", "opacity", "filter", "clipPath", "pointerEvents",
+]);
+
+function isPureWrapper(node, canvasW, canvasH) {
+  if (!node || typeof node !== "object") return false;
+  if (node.t === FRAG) return true;
+  if (node.t !== "div") return false;
+  const st = node.p?.style;
+  if (!st) return true;
+  for (const k of Object.keys(st)) {
+    const v = st[k];
+    if (v === undefined) continue;
+    if (!WRAPPER_ALLOWED_STYLES.has(k)) return false;
+  }
+  if (st.overflow === "hidden" && st.inset !== 0 && !(st.width === canvasW && st.height === canvasH)) return false;
+  const ch = node.p?.children;
+  if (typeof ch === "string" || typeof ch === "number") return false;
+  if (Array.isArray(ch) && ch.some((c) => typeof c === "string" || typeof c === "number")) return false;
+  return true;
+}
+
+function canSplitContainerStyles(st) {
+  // Cannot strip inherited text/color/mask/flex styles from a container when splitting its children!
+  for (const k of Object.keys(st)) {
+    const v = st[k];
+    if (v === undefined) continue;
+    if (WRAPPER_ALLOWED_STYLES.has(k)) continue;
+    if (k === "background" || k === "backgroundColor" || k === "backgroundImage" ||
+        k === "border" || k === "borderRadius" || k === "boxShadow") continue;
+    return false;
+  }
+  return true;
+}
+
+function allChildrenAbsolute(node) {
+  const ch = node.p?.children;
+  if (ch == null || typeof ch === "boolean") return false;
+  const list = flattenKids(ch);
+  let hasEl = false;
+  for (const c of list) {
+    if (typeof c !== "object") return false;
+    const st = c.p?.style;
+    if (!st || st.position !== "absolute") return false;
+    hasEl = true;
+  }
+  return hasEl;
+}
+
+// Split hoistable GPU props from a style object, ONLY hoisting props our GPU compositor supports 100% accurately!
+function splitHoistableStyle(style) {
+  if (!style) return { baseStyle: null, gpu: null };
+  let base = null;
+  let gpu = null;
+  for (const k of Object.keys(style)) {
+    const v = style[k];
+    if (v === undefined) continue;
+    if (k === "opacity" && typeof v === "number") {
+      (gpu ??= {}).opacity = v;
+      continue;
+    }
+    if (k === "transform") {
+      const m = parseCssTransform2D(v);
+      if (m !== null) {
+        (gpu ??= {}).mat = m;
+        (gpu ??= {}).rawTransform = v;
+        continue;
+      }
+    }
+    if (k === "transformOrigin") {
+      const orig = parseTransformOrigin(v);
+      if (orig !== null) {
+        (gpu ??= {}).origin = orig;
+        continue;
+      }
+    }
+    if (k === "filter") {
+      const blur = parseBlurFilter(v);
+      if (blur !== null) {
+        (gpu ??= {}).blur = blur;
+        continue;
+      }
+    }
+    if (k === "clipPath") {
+      const inset = parseClipInset(v);
+      if (inset !== null) {
+        (gpu ??= {}).clipInset = inset;
+        continue;
+      }
+    }
+    (base ??= {})[k] = v;
+  }
+  // If transformOrigin was hoisted but transform was NOT hoisted, put transformOrigin back on baseStyle!
+  if (gpu?.origin && !gpu.mat) {
+    (base ??= {}).transformOrigin = style.transformOrigin;
+    delete gpu.origin;
+    if (Object.keys(gpu).length === 0) gpu = null;
+  }
+  return { baseStyle: base, gpu };
+}
+
+function qNum(v, step) {
+  if (step <= 0 || typeof v !== "number" || !Number.isFinite(v)) return v;
+  const q = Math.round(v / step) * step;
+  return Object.is(q, -0) ? 0 : +q.toFixed(4);
+}
+
+// Unit-aware CSS float quantization: ONLY quantize `px` lengths by `step` (e.g. 0.05px);
+// keep `em`, `rem`, `%`, and unitless floats fine-grained (<= 0.0005) while collapsing
+// scientific-notation decay tails (e.g. `-4.05e-13em` -> `0em`) so settled springs/rolls
+// deduplicate cleanly without freezing visible motion!
+export function qCssStr(str, step) {
+  if (step <= 0 || typeof str !== "string") return str;
+  const fineStep = Math.min(step, 0.0005);
+  return str.replace(/(-?\d+(?:\.\d+)?e[+-]?\d+|-?\d+\.\d{2,})(px\b)?/gi, (_, num, unit) => {
+    const v = parseFloat(num);
+    const s = unit ? step : fineStep;
+    const q = Math.round(v / s) * s;
+    const clean = Object.is(q, -0) ? 0 : +q.toFixed(4);
+    return String(clean) + (unit ?? "");
+  });
+}
+
+const UNITLESS_STYLE_KEYS = new Set([
+  "opacity", "lineHeight", "fontWeight", "zIndex", "flex", "flexGrow", "flexShrink",
+  "order", "scale", "zoom", "fillOpacity", "strokeOpacity", "stopOpacity",
+]);
+
+// Canonical deterministic serialization of a normalized layer VDOM
+export function canonicalizeVdom(node, quantizePx = 0) {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string") return JSON.stringify(node);
+  if (typeof node === "number") return String(node);
+  if (Array.isArray(node)) {
+    let out = "[";
+    for (let i = 0; i < node.length; i++) {
+      if (i) out += ",";
+      out += canonicalizeVdom(node[i], quantizePx);
+    }
+    return out + "]";
+  }
+  const tag = node.t === FRAG ? "<>" : String(node.t);
+  let out = `(${tag}`;
+  const props = node.p;
+  if (props) {
+    const keys = Object.keys(props);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k === "children" || k === "key") continue;
+      const v = props[k];
+      if (v === undefined) continue;
+      if (k === "style" && v && typeof v === "object") {
+        out += " s{";
+        const sk = Object.keys(v);
+        for (let j = 0; j < sk.length; j++) {
+          const pk = sk[j];
+          const pv = v[pk];
+          if (pv === undefined) continue;
+          if (typeof pv === "number") {
+            const numStep = UNITLESS_STYLE_KEYS.has(pk) ? Math.min(quantizePx, 0.002) : quantizePx;
+            out += `${pk}:${qNum(pv, numStep)};`;
+          } else if (typeof pv === "string") out += `${pk}:${qCssStr(pv, quantizePx)};`;
+          else out += `${pk}:${pv};`;
+        }
+        out += "}";
+      } else {
+        out += ` ${k}=${JSON.stringify(v)}`;
+      }
+    }
+    if (props.children !== undefined) {
+      out += ">" + canonicalizeVdom(props.children, quantizePx);
+    }
+  }
+  return out + ")";
+}
+
+function numVal(v, fallback = 0) {
+  if (typeof v === "number") return v;
+  if (typeof v === "string") {
+    const m = /^(-?\d+(?:\.\d+)?)px$/.exec(v.trim());
+    if (m) return parseFloat(m[1]);
+  }
+  return fallback;
+}
+
+// Compose a single layer's final canvas-space affine matrix given its known/measured (posX, posY, elemW, elemH)
+export function resolveLayerMatrix(parentMat, localGpu, posX, posY, elemW, elemH) {
+  if (!localGpu || !localGpu.mat) return parentMat;
+  const M = localGpu.mat;
+  if (isPureTranslation(M)) {
+    return matMul(parentMat, M);
+  }
+  const orig = localGpu.origin ?? { x: { px: 0, pct: 0.5 }, y: { px: 0, pct: 0.5 } };
+  const ox = posX + orig.x.px + orig.x.pct * elemW;
+  const oy = posY + orig.y.px + orig.y.pct * elemH;
+  return matMul(parentMat, matAroundOrigin(M, ox, oy));
+}
+
+// Resolve clip-path: inset(...) spec into [top, right, bottom, left] pixels relative to padded dst_rect
+export function resolveClipInset(clipSpec, elemW, elemH, pad) {
+  if (!clipSpec) return null;
+  const [padL, padT, padR, padB] = pad;
+  const t = clipSpec[0].px + clipSpec[0].pct * elemH;
+  const r = clipSpec[1].px + clipSpec[1].pct * elemW;
+  const b = clipSpec[2].px + clipSpec[2].pct * elemH;
+  const l = clipSpec[3].px + clipSpec[3].pct * elemW;
+  return [t + padT, r + padR, b + padB, l + padL];
+}
+
+// Inherited text/rendering properties on root container that MUST propagate to split child layers
+const INHERITED_ROOT_STYLES = [
+  "fontFamily", "color", "fontFeatureSettings", "WebkitFontSmoothing", "MozOsxFontSmoothing",
+  "fontSize", "fontWeight", "fontStyle", "fontVariantNumeric", "lineHeight", "letterSpacing",
+  "textAlign", "textRendering",
+];
+
+// Main general-purpose frame extractor:
+// Given an evaluated VDOM tree + canvas dimensions, returns:
+//   { ok: true, opaqueBg: [r,g,b,1]|null, rootInherited: object|null, videoHoles: [...], layers: [...] }
+// or { ok: false, reason: string } (triggering clean full-frame GPU fallback!).
+export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null) {
+  const hazard = detectHazards(tree);
+  if (hazard) return { ok: false, reason: hazard };
+
+  const luts = new Map();
+  collectFilterLuts(tree, luts);
+
+  let opaqueBg = null;
+  let rootInherited = null;
+  const videoHoles = [];
+  const layers = [];
+  let zCounter = 0;
+  let unhoistedVideo = false;
+
+  function applyRootInherited(vdom) {
+    if (!rootInherited || !vdom || typeof vdom !== "object") return vdom;
+    // Apply root inherited styles as defaults beneath the layer's own explicit style
+    const st = vdom.p?.style;
+    const merged = st ? { ...rootInherited, ...st } : { ...rootInherited };
+    return { t: vdom.t, p: { ...vdom.p, style: merged } };
+  }
+
+  function pushLayer(vdom, posX, posY, parentMat, localGpu, opacity, blurPx, clipInset, clipRect, maskRadial, fullScreen, estW, estH) {
+    if (opacity <= 0.001) return;
+    const z = zCounter++;
+    const finalVdom = applyRootInherited(vdom);
+    const pad = fullScreen ? [0, 0, 0, 0] : computeBleedPadding(finalVdom);
+    layers.push({
+      vdom: finalVdom,
+      posX,
+      posY,
+      parentMat,
+      localGpu,
+      opacity,
+      blurPx,
+      clipInset,
+      clipRect,
+      maskRadial,
+      fullScreen,
+      estW,
+      estH,
+      pad,
+      zOrder: z,
+    });
+  }
+
+  function isAxisAligned(M) {
+    return Math.abs(M[1]) < 1e-6 && Math.abs(M[2]) < 1e-6 && M[0] > 0 && M[3] > 0;
+  }
+
+  function intersectClipRects(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    if (a[4] > 0 || b[4] > 0) return null; // avoid nested rounded clip mismatch
+    const x0 = Math.max(a[0], b[0]);
+    const y0 = Math.max(a[1], b[1]);
+    const x1 = Math.min(a[0] + a[2], b[0] + b[2]);
+    const y1 = Math.min(a[1] + a[3], b[1] + b[3]);
+    return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0), 0];
+  }
+
+  function tryParseRadialMaskWrapper(node) {
+    if (!node || typeof node !== "object" || node.t !== "div") return null;
+    const st = node.p?.style;
+    if (!st) return null;
+    const isFull = st.inset === 0 || (st.width === canvasW && st.height === canvasH && (!st.left || st.left === 0) && (!st.top || st.top === 0));
+    if (!isFull) return null;
+    const maskStr = st.maskImage ?? st.WebkitMaskImage;
+    if (!maskStr) return null;
+    if (st.maskImage && st.WebkitMaskImage && st.maskImage !== st.WebkitMaskImage) return null;
+    for (const k of Object.keys(st)) {
+      const v = st[k];
+      if (v === undefined) continue;
+      if (WRAPPER_ALLOWED_STYLES.has(k) || k === "maskImage" || k === "WebkitMaskImage") continue;
+      return null;
+    }
+    const ch = node.p?.children;
+    if (typeof ch === "string" || typeof ch === "number") return null;
+    if (Array.isArray(ch) && ch.some((c) => typeof c === "string" || typeof c === "number")) return null;
+    return parseRadialMaskGradient(maskStr, canvasW, canvasH);
+  }
+
+  function walk(node, parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, isRoot, parentClip, parentMask) {
+    if (unhoistedVideo || node == null || typeof node === "boolean") return;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        walk(node[i], parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, false, parentClip, parentMask);
+      }
+      return;
+    }
+    if (typeof node !== "object") return;
+    if (node.t === FRAG) {
+      walk(node.p?.children, parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, isRoot, parentClip, parentMask);
+      return;
+    }
+
+    // Check for hoisted video container
+    if (containsVideo(node)) {
+      const vc = tryExtractVideoContainer(node, luts, originX, originY, parentOpacity, canvasW, canvasH, assets);
+      if (vc) {
+        // Only hoist cleanly when parentMat is identity (standard top-level presenter/PiP)
+        const isId = Math.abs(parentMat[0] - 1) < 1e-6 && Math.abs(parentMat[1]) < 1e-6 &&
+                     Math.abs(parentMat[2]) < 1e-6 && Math.abs(parentMat[3] - 1) < 1e-6 &&
+                     Math.abs(parentMat[4]) < 1e-6 && Math.abs(parentMat[5]) < 1e-6;
+        if (isId && parentBlur === 0 && !parentClip && !parentMask) {
+          if (vc.shadowNode) {
+            pushLayer(vc.shadowNode, vc.x, vc.y, IDENTITY_MAT, null, vc.boxOpacity, 0, null, null, null, false, vc.w, vc.h);
+          }
+          const holeZ = zCounter++;
+          videoHoles.push({ ...vc.hole, z_order: holeZ });
+          for (const rn of vc.ringNodes) {
+            pushLayer(rn, vc.x, vc.y, IDENTITY_MAT, null, vc.boxOpacity, 0, null, null, null, false, vc.w, vc.h);
+          }
+          return;
+        }
+      }
+      // If we reach a video <img> that couldn't be safely hoisted, abort decomposition -> clean fallback!
+      if (node.t === "img") {
+        unhoistedVideo = true;
+        return;
+      }
+    }
+
+    const st = node.p?.style;
+    const { baseStyle, gpu } = splitHoistableStyle(st);
+    const localOp = gpu?.opacity ?? 1;
+    const effOp = parentOpacity * localOp;
+    if (effOp <= 0.001) return;
+    const localBlur = gpu?.blur ?? 0;
+    const effBlur = parentBlur + localBlur;
+
+    // 1. Root full-canvas opaque div (e.g. width:1920, height:1080, background:'#000')
+    if (
+      isRoot && node.t === "div" && st &&
+      ((st.width === canvasW && st.height === canvasH) || st.inset === 0) &&
+      !gpu?.mat && !gpu?.blur && !gpu?.clipInset && effOp >= 0.999
+    ) {
+      const solid = parseOpaqueColor(baseStyle?.background ?? baseStyle?.backgroundColor);
+      if (solid && !baseStyle?.backgroundImage && !baseStyle?.boxShadow && !baseStyle?.border) {
+        opaqueBg = solid;
+        let inh = null;
+        for (const k of INHERITED_ROOT_STYLES) {
+          if (baseStyle[k] !== undefined) (inh ??= {})[k] = baseStyle[k];
+        }
+        rootInherited = inh;
+        walk(node.p?.children, parentMat, effOp, effBlur, 0, 0, canvasW, canvasH, false, parentClip, parentMask);
+        return;
+      }
+    }
+
+    // 1b. Full-canvas radial-gradient mask wrapper (e.g. vignette/grid mask over transforming child!)
+    //     Supports identity OR axis-aligned scale+translate parentMat by transforming the mask ellipse directly!
+    if (!parentMask && !gpu?.mat && !gpu?.clipInset && !gpu?.blur && originX === 0 && originY === 0 && isAxisAligned(parentMat)) {
+      const rawMask = tryParseRadialMaskWrapper(node);
+      if (rawMask) {
+        const sx = parentMat[0], sy = parentMat[3], tx = parentMat[4], ty = parentMat[5];
+        const maskRad = [
+          sx * rawMask[0] + tx,
+          sy * rawMask[1] + ty,
+          sx * rawMask[2],
+          sy * rawMask[3],
+          rawMask[4],
+          rawMask[5],
+        ];
+        // Verify that any oversized child's transform covers the visible cardinal extents of the radial mask
+        // (where mask alpha > 0), or when child opacity <= 0.15 (faint bg grid whose outer fade is < 2/255).
+        const [mcx, mcy, mrx, mry, , mstop1] = maskRad;
+        const pts = [
+          [Math.max(0, mcx - mrx * mstop1), mcy],
+          [Math.min(canvasW, mcx + mrx * mstop1), mcy],
+          [mcx, Math.max(0, mcy - mry * mstop1)],
+          [mcx, Math.min(canvasH, mcy + mry * mstop1)],
+        ];
+        const snapLen = layers.length;
+        const snapZ = zCounter;
+        walk(node.p?.children, parentMat, effOp, effBlur, 0, 0, canvasW, canvasH, false, parentClip, maskRad);
+        let ok = !unhoistedVideo;
+        for (let i = snapLen; i < layers.length && ok; i++) {
+          const ly = layers[i];
+          if (ly.fullScreen && ly.opacity > 0.15) {
+            const effM = resolveLayerMatrix(ly.parentMat, ly.localGpu, 0, 0, canvasW, canvasH);
+            const det = effM[0] * effM[3] - effM[1] * effM[2];
+            if (Math.abs(det) < 1e-8) {
+              ok = false;
+            } else {
+              const invDet = 1 / det;
+              for (const [cx, cy] of pts) {
+                const dx = cx - effM[4], dy = cy - effM[5];
+                const lx = (effM[3] * dx - effM[2] * dy) * invDet;
+                const ly2 = (-effM[1] * dx + effM[0] * dy) * invDet;
+                if (lx < -20 || ly2 < -20 || lx > canvasW + 20 || ly2 > canvasH + 20) {
+                  ok = false;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (ok) return;
+        // Revert and render as normal atomic full-screen layer if child doesn't cover visible mask
+        layers.length = snapLen;
+        zCounter = snapZ;
+        unhoistedVideo = false;
+      }
+    }
+
+    // 2. Transparent wrapper (strict allowlist: no paint, no inherited typography/mask/flex, no non-zero offset)
+    if (isPureWrapper(node, canvasW, canvasH) && !gpu?.clipInset) {
+      const hasOffset = st && ((st.left != null && st.left !== 0) || (st.top != null && st.top !== 0));
+      if (!hasOffset) {
+        const w = numVal(st?.width, parentW);
+        const h = numVal(st?.height, parentH);
+        const nextMat = resolveLayerMatrix(parentMat, gpu, originX, originY, w, h);
+        walk(node.p?.children, nextMat, effOp, effBlur, originX, originY, w, h, false, parentClip, parentMask);
+        return;
+      }
+    }
+
+    // 3. Absolute container with numeric (left, top, width, height) whose children are ALL position:absolute
+    //    and whose own styles have NO inherited typography/mask/flex!
+    //    Supports `overflow: hidden` + `borderRadius` by propagating exact canvas-space rounded-rect clip!
+    const isOvHiddenBox = st?.overflow === "hidden" && !(st.width === canvasW && st.height === canvasH);
+    const canSplitAbs =
+      node.t === "div" &&
+      st &&
+      !gpu?.clipInset &&
+      canSplitContainerStyles(st) &&
+      !(isOvHiddenBox && st.border) &&
+      ((st.width === canvasW && st.height === canvasH) ||
+        (st.position === "absolute" && typeof st.width === "number" && typeof st.height === "number" &&
+         (st.left === undefined || typeof st.left === "number") && (st.top === undefined || typeof st.top === "number") &&
+         st.right === undefined && st.bottom === undefined)) &&
+      allChildrenAbsolute(node);
+
+    if (canSplitAbs) {
+      const lx = typeof st.left === "number" ? st.left : 0;
+      const ly = typeof st.top === "number" ? st.top : 0;
+      const cx = originX + lx;
+      const cy = originY + ly;
+      const nextMat = resolveLayerMatrix(parentMat, gpu, cx, cy, st.width, st.height);
+      let childClip = parentClip;
+      let clipOk = true;
+      if (isOvHiddenBox) {
+        if (!isAxisAligned(nextMat)) {
+          clipOk = false;
+        } else {
+          const sx = nextMat[0], sy = nextMat[3], tx = nextMat[4], ty = nextMat[5];
+          const cw = sx * st.width;
+          const ch = sy * st.height;
+          const cr = Math.min(numVal(st.borderRadius, 0) * Math.min(sx, sy), cw * 0.5, ch * 0.5);
+          const nextClip = [sx * cx + tx, sy * cy + ty, cw, ch, cr];
+          childClip = intersectClipRects(parentClip, nextClip);
+          if (!childClip) clipOk = false;
+        }
+      }
+      if (clipOk) {
+        const hasPaint = !!(baseStyle?.background || baseStyle?.backgroundColor || baseStyle?.backgroundImage || baseStyle?.border || baseStyle?.boxShadow);
+        if (hasPaint) {
+          const shellVdom = { t: "div", p: { style: { ...baseStyle, left: 0, top: 0 } } };
+          const full = st.width === canvasW && st.height === canvasH;
+          pushLayer(shellVdom, cx, cy, nextMat, null, effOp, effBlur, null, parentClip, parentMask, full, st.width, st.height);
+        }
+        walk(node.p?.children, nextMat, effOp, effBlur, cx, cy, st.width, st.height, false, childClip, parentMask);
+        return;
+      }
+    }
+
+    // Check if an unhoisted video <img> is buried inside this leaf -> abort to fallback
+    if (containsVideo(node)) {
+      unhoistedVideo = true;
+      return;
+    }
+
+    // 4. Atomic paintable leaf layer: resolve inset/percent against (parentW, parentH) + normalize (left, top) -> (0, 0)
+    let finalStyle = baseStyle;
+    let posX = originX, posY = originY;
+    const rawEstW = numVal(baseStyle?.width, 0);
+    const rawEstH = numVal(baseStyle?.height, 0);
+    const isOversizedOrRootInset =
+      (baseStyle?.inset === 0 && originX === 0 && originY === 0 && parentW === canvasW && parentH === canvasH) ||
+      (rawEstW >= canvasW && rawEstH >= canvasH);
+
+    if (isOversizedOrRootInset) {
+      posX = 0;
+      posY = 0;
+      const leafVdom = finalStyle !== st ? { t: node.t, p: { ...node.p, style: finalStyle } } : node;
+      pushLayer(leafVdom, 0, 0, parentMat, gpu, effOp, effBlur, gpu?.clipInset ?? null, parentClip, parentMask, true, canvasW, canvasH);
+      return;
+    }
+
+    if (baseStyle && baseStyle.position === "absolute") {
+      if (baseStyle.inset === 0) {
+        finalStyle = { ...baseStyle, inset: undefined, left: 0, top: 0, width: parentW, height: parentH };
+      } else if (baseStyle.inset === undefined) {
+        const hasNumLeft = typeof baseStyle.left === "number" && Number.isFinite(baseStyle.left);
+        const hasNumRight = typeof baseStyle.right === "number" && Number.isFinite(baseStyle.right);
+        const hasNumTop = typeof baseStyle.top === "number" && Number.isFinite(baseStyle.top);
+        const hasNumBottom = typeof baseStyle.bottom === "number" && Number.isFinite(baseStyle.bottom);
+        const hasNumW = typeof baseStyle.width === "number" && Number.isFinite(baseStyle.width);
+        const hasNumH = typeof baseStyle.height === "number" && Number.isFinite(baseStyle.height);
+
+        let normX = false, dx = 0, nextW = baseStyle.width;
+        if (hasNumLeft && hasNumRight && baseStyle.width === undefined) {
+          const w = parentW - baseStyle.left - baseStyle.right;
+          if (w >= 0 && baseStyle.left >= 0) {
+            normX = true;
+            dx = baseStyle.left;
+            nextW = w;
+          }
+        } else if (hasNumRight && baseStyle.left === undefined && hasNumW) {
+          const x = parentW - baseStyle.right - baseStyle.width;
+          if (x >= 0) {
+            normX = true;
+            dx = x;
+          }
+        } else if (
+          baseStyle.right === undefined &&
+          (hasNumLeft || baseStyle.left === undefined) &&
+          (baseStyle.left === undefined || baseStyle.left >= 0)
+        ) {
+          normX = true;
+          dx = baseStyle.left ?? 0;
+          if (typeof nextW === "string" && nextW.endsWith("%")) {
+            const p = parseFloat(nextW);
+            if (Number.isFinite(p)) nextW = (p / 100) * parentW;
+          }
+        }
+
+        let normY = false, dy = 0, nextH = baseStyle.height;
+        if (hasNumTop && hasNumBottom && baseStyle.height === undefined) {
+          const h = parentH - baseStyle.top - baseStyle.bottom;
+          if (h >= 0 && baseStyle.top >= 0) {
+            normY = true;
+            dy = baseStyle.top;
+            nextH = h;
+          }
+        } else if (hasNumBottom && baseStyle.top === undefined && hasNumH) {
+          const y = parentH - baseStyle.bottom - baseStyle.height;
+          if (y >= 0) {
+            normY = true;
+            dy = y;
+          }
+        } else if (
+          baseStyle.bottom === undefined &&
+          (hasNumTop || baseStyle.top === undefined) &&
+          (baseStyle.top === undefined || baseStyle.top >= 0)
+        ) {
+          normY = true;
+          dy = baseStyle.top ?? 0;
+          if (typeof nextH === "string" && nextH.endsWith("%")) {
+            const p = parseFloat(nextH);
+            if (Number.isFinite(p)) nextH = (p / 100) * parentH;
+          }
+        }
+
+        if (normX && normY) {
+          posX += dx;
+          posY += dy;
+          finalStyle = {
+            ...baseStyle,
+            left: 0,
+            top: 0,
+            right: undefined,
+            bottom: undefined,
+            ...(nextW !== undefined ? { width: nextW } : {}),
+            ...(nextH !== undefined ? { height: nextH } : {}),
+          };
+        }
+      }
+    }
+
+    const leafVdom = finalStyle !== st ? { t: node.t, p: { ...node.p, style: finalStyle } } : node;
+    const estW = numVal(finalStyle?.width, node.t === "svg" ? numVal(node.p?.width, 0) : 0);
+    const estH = numVal(finalStyle?.height, node.t === "svg" ? numVal(node.p?.height, 0) : 0);
+    pushLayer(leafVdom, posX, posY, parentMat, gpu, effOp, effBlur, gpu?.clipInset ?? null, parentClip, parentMask, false, estW, estH);
+  }
+
+  walk(tree, IDENTITY_MAT, 1, 0, 0, 0, canvasW, canvasH, true, null, null);
+  if (unhoistedVideo) return { ok: false, reason: "unhoistable-video" };
+  return { ok: true, opaqueBg, videoHoles, layers };
+}

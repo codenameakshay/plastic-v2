@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -24,7 +24,9 @@ function executable(file) {
 
 const installLock = (cache) => path.join(cache, `.plastic-headless-shell-${REVISION}.lock`);
 
-export function browserSelection(env = process.env, appDirs, preferInstalled = false) {
+// `discover` (fast export only) also accepts the newest other installed headless-shell revision;
+// legacy renders stay pinned to REVISION so they match parity baselines.
+export function browserSelection(env = process.env, appDirs, preferInstalled = false, discover = false) {
   const home = path.isAbsolute(env.HOME ?? "") ? env.HOME : null;
   const legacyCache = home && path.join(home, "Library/Caches/ms-playwright");
   const platform = process.platform === "darwin" ? "mac" : "linux";
@@ -42,9 +44,37 @@ export function browserSelection(env = process.env, appDirs, preferInstalled = f
     return { path: path.resolve(override), present: executable(override), source: "override", revision: null };
   }
   const pending = { path: managed, present: false, source: "managed", revision: REVISION, cache };
+  const discoverInstalledShell = (root) => {
+    if (!root) return null;
+    try {
+      const candidates = [];
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const m = /^chromium_headless_shell-(\d+)$/.exec(entry.name);
+        if (!m) continue;
+        const rev = m[1];
+        const bin = path.join(root, entry.name, `chrome-headless-shell-${build}`, "chrome-headless-shell");
+        if (executable(bin)) candidates.push({ revNum: Number(rev), revision: rev, path: bin });
+      }
+      candidates.sort((a, b) => b.revNum - a.revNum);
+      if (candidates.length > 0) {
+        return { path: candidates[0].path, present: true, source: "managed", revision: candidates[0].revision };
+      }
+    } catch {
+      // Cache directory does not exist or is unreadable.
+    }
+    return null;
+  };
   const managedSelection = () => {
     if (cache && existsSync(installLock(cache))) return pending;
     if (executable(managed)) return { path: managed, present: true, source: "managed", revision: REVISION };
+    if (!discover) return null;
+    const discovered = discoverInstalledShell(cache);
+    if (discovered) return discovered;
+    if (legacyCache && legacyCache !== cache) {
+      const legacyDiscovered = discoverInstalledShell(legacyCache);
+      if (legacyDiscovered) return legacyDiscovered;
+    }
     return null;
   };
   const pinned = preferInstalled ? null : managedSelection();
@@ -110,8 +140,8 @@ function installOnce(selected, env, install, fallback) {
   }
 }
 
-export function resolveBrowser({ env = process.env, appDirs, install = installShell, preferInstalled = false, fallback } = {}) {
-  const selected = browserSelection(env, appDirs, preferInstalled);
+export function resolveBrowser({ env = process.env, appDirs, install = installShell, preferInstalled = false, fallback, discover = false } = {}) {
+  const selected = browserSelection(env, appDirs, preferInstalled, discover);
   if (selected.present) return selected;
   if (selected.source === "override") {
     throw new Error(`PLASTIC_CHROME is not executable: ${selected.path}. Set it to a Chromium executable or unset it.`);

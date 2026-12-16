@@ -3,6 +3,7 @@ pub mod cancel;
 pub mod deflicker;
 pub mod code;
 pub mod encode;
+pub mod fast_h264;
 pub mod joins;
 pub mod loudness;
 pub mod matte;

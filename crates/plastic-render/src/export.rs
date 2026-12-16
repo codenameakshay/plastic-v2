@@ -556,6 +556,27 @@ pub(crate) fn uses_hlg_video(
         .any(|path| is_hlg_media(&path))
 }
 
+/// Whether a visible code graphic draws an HLG video asset. The legacy export tone-maps these
+/// (`video_asset_frames`); the fast path would draw the raw BT.2020 samples as BT.709.
+pub(crate) fn uses_hlg_code_assets(project: &Project, dir: &Path) -> bool {
+    let media: HashSet<&str> = project.tracks.iter().filter(|t| t.visible).flat_map(|t| &t.items)
+        .filter(|item| !item.hidden)
+        .filter_map(|item| match &item.content {
+            plastic_core::model::Content::Code { media, .. } => Some(media.as_str()),
+            _ => None,
+        })
+        .collect();
+    media.into_iter()
+        .filter_map(|id| match project.media.get(id).map(|m| &m.kind) {
+            Some(MediaKind::Code { assets, .. }) => Some(assets),
+            _ => None,
+        })
+        .flat_map(|assets| assets.values())
+        .filter(|a| matches!(project.media.get(a.media()).map(|m| &m.kind), Some(MediaKind::Video { .. })))
+        .filter_map(|a| project.media_path(dir, a.media()))
+        .any(|path| is_hlg_media(&path))
+}
+
 fn require_no_masked_hlg_clips(
     project: &Project,
     dir: &Path,
@@ -956,13 +977,13 @@ impl Frames {
             let media_fx = |px: Owned, key: String, version: u64, mut look: Look, stabilize: Option<plastic_media::stabilize::Sample>| {
                 let clip_rect = layout.as_ref().and_then(|frame| {
                     let rect = frame.slot(layer.track_id).map(|slot| {
-                        let (Owned::Rgba(w, h, _) | Owned::Nv12(w, h, _) | Owned::Hlg(w, h, _, _)) = &px;
+                        let (w, h) = px.size();
                         let source = match layer.source {
                             Source::Code { media, .. } if preview_code => match &project.media[media].kind {
                                 MediaKind::Code { width, height, .. } => (*width, *height),
-                                _ => (*w, *h),
+                                _ => (w, h),
                             },
-                            _ => (*w, *h),
+                            _ => (w, h),
                         };
                         plastic_core::layout::cover(&mut look.transform, slot, (cw, ch), source, f64::from(design));
                         plastic_core::layout::clip_rect(slot, frame.zoom, (cw, ch))
@@ -1134,7 +1155,7 @@ impl Frames {
                     }
                     // Text draws at its own size (no contain fit) and takes no blur or rounded corners.
                     look.radius_px = 0.0;
-                    let mut p = media_fx(Owned::Rgba(raster.width, raster.height, Arc::new(raster.rgba.clone())), format!("x:{cache_key}"), shown as u64, look, None);
+                    let mut p = media_fx(Owned::Text(raster), format!("x:{cache_key}"), shown as u64, look, None);
                     p.fit = false;
                     p.blur = 0.0;
                     pending.push(p);
@@ -1174,7 +1195,7 @@ impl Frames {
                         Pending {
                             key: if protected { format!("tf:{}", item.id) } else { format!("t:{}", item.id) },
                             version: Arc::as_ptr(&raster) as u64,
-                            px: Owned::Rgba(raster.width, raster.height, Arc::new(raster.rgba.clone())),
+                            px: Owned::Caption(raster),
                             look,
                             fit: false,
                             logical_size: None,
@@ -1235,6 +1256,8 @@ impl Frames {
                     Owned::Nv12(w, h, d) => Pixels::Nv12 { width: *w, height: *h, data: d },
                     Owned::Hlg(w, h, d, p010) => Pixels::Hlg { width: *w, height: *h, data: d, p010: *p010 },
                     Owned::Rgba(w, h, d) => Pixels::Rgba { width: *w, height: *h, data: d },
+                    Owned::Caption(c) => Pixels::Rgba { width: c.width, height: c.height, data: &c.rgba },
+                    Owned::Text(t) => Pixels::Rgba { width: t.width, height: t.height, data: &t.rgba },
                 },
                 look: &p.look,
                 fit: p.fit,
@@ -1344,14 +1367,34 @@ enum Owned {
     /// BT.2020 HLG YCbCr; P010 when the flag is set.
     Hlg(u32, u32, Arc<Vec<u8>>, bool),
     Rgba(u32, u32, Arc<Vec<u8>>),
+    Caption(Arc<crate::caption::CaptionRaster>),
+    Text(Arc<TextRaster>),
+}
+
+impl Owned {
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Owned::Nv12(w, h, _) | Owned::Rgba(w, h, _) | Owned::Hlg(w, h, _, _) => (*w, *h),
+            Owned::Caption(c) => (c.width, c.height),
+            Owned::Text(t) => (t.width, t.height),
+        }
+    }
 }
 
 pub(crate) fn premultiply(px: &mut [u8]) {
     for p in px.as_chunks_mut::<4>().0 {
-        let a = p[3] as u32;
-        for c in &mut p[..3] {
-            *c = ((*c as u32 * a + 127) / 255) as u8;
+        let a = p[3];
+        if a == 255 {
+            continue;
         }
+        if a == 0 {
+            *p = [0, 0, 0, 0];
+            continue;
+        }
+        let a = a as u32;
+        p[0] = ((p[0] as u32 * a + 127) / 255) as u8;
+        p[1] = ((p[1] as u32 * a + 127) / 255) as u8;
+        p[2] = ((p[2] as u32 * a + 127) / 255) as u8;
     }
 }
 
@@ -1419,7 +1462,22 @@ fn code_png_size((width, height): (u32, u32), (w, h): (u32, u32), preview: bool)
 }
 
 fn valid_code_png(path: &Path, clip: &CodeClip<'_>, preview: bool) -> bool {
-    decode_png_premultiplied(path).is_ok_and(|(w, h, _)| code_png_size((clip.width, clip.height), (w, h), preview))
+    crate::fast_bridge::png_dimensions(path)
+        .is_ok_and(|(w, h)| code_png_size((clip.width, clip.height), (w, h), preview))
+        && png_has_iend(path)
+}
+
+/// A PNG cut short mid-write keeps a valid IHDR; only the trailing IEND chunk proves it is whole.
+fn png_has_iend(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const IEND: [u8; 12] = [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82];
+    let mut tail = [0u8; 12];
+    std::fs::File::open(path)
+        .and_then(|mut f| {
+            f.seek(SeekFrom::End(-12))?;
+            f.read_exact(&mut tail)
+        })
+        .is_ok_and(|()| tail == IEND)
 }
 
 const STILL_CODE_FRAME: &str = "static.png";
@@ -2105,13 +2163,17 @@ pub fn export_raster_with_features(
             plastic_core::plan::frames_before(p.duration(), fps)
         }
     }, |r| r.end.saturating_sub(r.start));
-    let mut progress = |stage: &str, done, total| {
+    let mut progress = |stage: &str, done: u64, total: u64| {
         if stage == "code" {
             let started = code_started.get_or_insert_with(Instant::now);
             if total > 0 {
+                let elapsed = started.elapsed().as_secs_f64();
+                let eta = (done > 0 && elapsed > 0.0).then(|| (total.saturating_sub(done)) as f64 / (done as f64 / elapsed));
                 eprintln!("{}", serde_json::json!({
                     "event": "export.code_prerender.progress", "done": done, "total": total,
-                    "elapsed_seconds": started.elapsed().as_secs_f64(), "frames": frames,
+                    "elapsed_seconds": elapsed, "frames": frames,
+                    "eta_seconds": eta,
+                    "phases": crate::fast_export::EXPORT_PHASES,
                 }));
             }
         }
@@ -2195,6 +2257,7 @@ fn render_file(
         require_no_placeholders(p)?;
     }
     let project_height = p.canvas.height;
+    let source_fps = p.canvas.fps;
     let resized;
     let p = if opts.size.is_some() || opts.fps.is_some() {
         let mut q = p.clone();
@@ -2259,6 +2322,27 @@ fn render_file(
         }
     }
     let (w, h, fps, sr) = (p.canvas.width, p.canvas.height, p.canvas.fps, p.canvas.sample_rate);
+    #[cfg(not(test))]
+    let can_fast = true;
+    #[cfg(test)]
+    let can_fast = code_cache.is_none() && before_publish.is_none() && after_frame_write.is_none();
+    // The fast compositor has no HLG tone mapping, so iPhone HDR clips and code assets stay on the legacy path.
+    if can_fast
+        && crate::fast_export::is_eligible(p, opts, raster, &features, review_proxies.is_some())
+        && !uses_hlg_video(p, dir, review_proxies)
+        && !uses_hlg_code_assets(p, dir)
+    {
+        match crate::fast_export::run_fast_export_with_source_fps(p, source_fps, project_height, dir, opts, features.clone(), progress) {
+            Ok(report) => return Ok(report),
+            Err(e) if opts.cancel.is_cancelled() => return Err(e),
+            // Metal, Node or an unsupported clip failed at runtime: the legacy path still works.
+            Err(e) => eprintln!("{}", serde_json::json!({
+                "event": "export.fast_fallback",
+                "level": "warning",
+                "reason": format!("{e:#}"),
+            })),
+        }
+    }
     let prefer_nv12 = uses_nv12_output(raster, opts.codec, true) && features.timecode.is_none() && features.watermark_image.is_none();
     if prefer_nv12 {
         ensure!(w.is_multiple_of(2) && h.is_multiple_of(2), "NV12 output needs even canvas dimensions");
@@ -2527,7 +2611,7 @@ fn run_mastering_pass(cmd: &mut Command, cancel: &Cancel) -> Result<()> {
     Ok(())
 }
 
-fn within_true_peak_ceiling(reported: f64, ceiling: f64) -> bool {
+pub(crate) fn within_true_peak_ceiling(reported: f64, ceiling: f64) -> bool {
     // FFmpeg's EBU R128 summary rounds to one decimal place.
     reported + 0.05 <= ceiling
 }
@@ -4691,6 +4775,48 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         assert!(!uses_hlg_video(&project, &dir, None));
         let hlg_proxy = BTreeMap::from([("video".into(), hlg)]);
         assert!(uses_hlg_video(&project, &dir, Some(&hlg_proxy)));
+        Ok(())
+    }
+
+    #[test]
+    fn uses_hlg_code_assets_finds_hlg_video_drawn_by_a_visible_graphic() -> Result<()> {
+        use plastic_core::model::{AssetRef, Content, Media};
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-hlg-code-asset"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let hlg = dir.join("hlg.mp4");
+        let sdr = dir.join("sdr.mp4");
+        write_hlg_video(&hlg, 16, 16, 30, 5, 721)?;
+        write_solid_video(&sdr, "gray");
+
+        let mut project = video_project(&sdr);
+        project.media.insert("gfx".into(), Media {
+            name: "gfx".into(),
+            path: PathBuf::new(),
+            kind: MediaKind::Code {
+                source: String::new(),
+                width: 16,
+                height: 16,
+                assets: BTreeMap::from([("cam".into(), AssetRef::new("hdr", 0.0, false))]),
+            },
+        });
+        project.media.insert("hdr".into(), Media {
+            name: "hdr".into(),
+            path: hlg,
+            kind: MediaKind::Video { width: 16, height: 16, duration: Time::from_millis(166), has_audio: false },
+        });
+        let mut graphic = project.tracks[0].items[0].clone();
+        graphic.id = "graphic".into();
+        graphic.content = Content::Code { media: "gfx".into(), src_in: Time::ZERO, look: Look::default() };
+        project.tracks[0].items.push(graphic);
+        assert!(!uses_hlg_video(&project, &dir, None), "the timeline clip is SDR");
+        assert!(uses_hlg_code_assets(&project, &dir));
+
+        project.tracks[0].items[1].hidden = true;
+        assert!(!uses_hlg_code_assets(&project, &dir));
+        project.tracks[0].items[1].hidden = false;
+        project.media.get_mut("hdr").unwrap().path = sdr;
+        assert!(!uses_hlg_code_assets(&project, &dir));
         Ok(())
     }
 

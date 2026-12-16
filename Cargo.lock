@@ -4441,9 +4441,11 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "blake3",
+ "cc",
  "hex",
  "hound",
  "plastic-core",
+ "rayon",
  "serde",
  "serde_json",
 ]
@@ -4470,6 +4472,7 @@ name = "plastic-render"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "bytemuck",
  "cosmic-text 0.19.0",
  "plastic-core",
