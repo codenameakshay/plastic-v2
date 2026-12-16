@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v7";
+const RENDERER_SALT = "plastic-fast-atlas-v8";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -366,6 +366,9 @@ window.__prepareBatch = (tuples) => {
     const pT = slotH < eh + padT + padB ? Math.max(0, Math.floor((slotH - eh) / 2)) : padT;
     const pR = Math.max(0, slotW - ew - pL);
     const pB = Math.max(0, slotH - eh - pT);
+    // Clip each item to its slot (the src_rect the plan samples): ink that overflows the border box,
+    // e.g. an overflow:hidden box widened by padding + negative margin, must not paint the slot below.
+    b.wrap.style.clipPath = "inset(" + -pT + "px " + -pR + "px " + -pB + "px " + -pL + "px)";
     items.push({ wrap: b.wrap, hash, ew, eh, slotW, slotH, pL, pT, pR, pB, off });
   }
   measureEl.textContent = "";
@@ -759,8 +762,10 @@ function buildFrameObj(f, layerPlacements, internAtlas, exactMode) {
       blur_px: qBlur,
       z_order: zOrder,
     });
+    // The atlas file name is its content hash: a redrawn atlas (e.g. after a RENDERER_SALT bump)
+    // must change state_hash so export resume does not reuse segments encoded from the old pixels.
     hashParts.push(
-      `L:${hash}:${pl.src.join(",")}:${dstRect.join(",")}:${mat.map((v) => fmtHashNum(v, exactMode, 4)).join(",")}:${fmtHashNum(qOpacity, exactMode, 4)}:${clipInset ? clipInset.map((v) => fmtHashNum(v, exactMode, 2)).join(",") : ""}:${clipRect ? clipRect.join(",") : ""}:${maskRadial ? maskRadial.join(",") : ""}:${fmtHashNum(qBlur, exactMode, 2)}:${zOrder}`,
+      `L:${hash}:${path.basename(pl.atlasPath)}:${pl.src.join(",")}:${dstRect.join(",")}:${mat.map((v) => fmtHashNum(v, exactMode, 4)).join(",")}:${fmtHashNum(qOpacity, exactMode, 4)}:${clipInset ? clipInset.map((v) => fmtHashNum(v, exactMode, 2)).join(",") : ""}:${clipRect ? clipRect.join(",") : ""}:${maskRadial ? maskRadial.join(",") : ""}:${fmtHashNum(qBlur, exactMode, 2)}:${zOrder}`,
     );
   }
   return {
