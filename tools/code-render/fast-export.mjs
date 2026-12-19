@@ -335,20 +335,28 @@ window.__prepareBatch = (tuples) => {
     wrap.style.top = "0px";
     const needsFullW = st && (st.inset === 0 || st.width === "100%" || st.right != null);
     const needsFullH = st && (st.inset === 0 || st.height === "100%" || st.bottom != null);
-    wrap.style.width = needsFullW ? CANVAS_W + "px" : "max-content";
-    wrap.style.maxWidth = needsFullW ? CANVAS_W + "px" : (CANVAS_W - 4) + "px";
+    // Shrink-to-fit leaf: give it its real containing-block width. An absolute child adds nothing to a
+    // max-content wrapper, which would leave it 0 px to fit in.
+    const cbw = !needsFullW && Number(layer.vdom?.p?.["data-plastic-cbw"]) > 0 ? Number(layer.vdom.p["data-plastic-cbw"]) : 0;
+    wrap.style.width = needsFullW ? CANVAS_W + "px" : cbw ? cbw + "px" : "max-content";
+    wrap.style.maxWidth = needsFullW ? CANVAS_W + "px" : cbw ? "none" : (CANVAS_W - 4) + "px";
     wrap.style.height = needsFullH ? CANVAS_H + "px" : "max-content";
     wrap.appendChild(dom);
     frag.appendChild(wrap);
-    built.push({ tuple: t, wrap, dom });
+    built.push({ tuple: t, wrap, dom, cbw });
   }
   measureEl.appendChild(frag);
 
-  // Single layout read pass
+  // Read every rect (and the used width of shrink-to-fit leaves) before any write, so layout runs once.
+  const rects = built.map((b) => (b.dom.getBoundingClientRect ? b.dom.getBoundingClientRect() : b.wrap.getBoundingClientRect()));
+  const usedW = built.map((b) => (b.cbw && b.dom.style ? getComputedStyle(b.dom).width : null));
+
   const items = [];
   for (let i = 0; i < built.length; i++) {
     const b = built[i];
-    const r = b.dom.getBoundingClientRect ? b.dom.getBoundingClientRect() : b.wrap.getBoundingClientRect();
+    const r = rects[i];
+    // The slot wrapper is only as wide as the leaf; pin the width it had in its real containing block.
+    if (usedW[i]) b.dom.style.width = usedW[i];
     const ew = Math.max(1, Math.ceil(r.width));
     const eh = Math.max(1, Math.ceil(r.height));
     let off = null;

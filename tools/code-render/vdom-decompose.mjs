@@ -1251,7 +1251,14 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
       }
     }
 
-    const leafVdom = finalStyle !== st ? { t: node.t, p: { ...node.p, style: finalStyle } } : node;
+    let leafVdom = finalStyle !== st ? { t: node.t, p: { ...node.p, style: finalStyle } } : node;
+    // An absolute leaf with auto width is shrink-to-fit: its width is min(max-content, the space its
+    // containing block leaves it). The atlas lays the leaf out alone, so record that containing-block
+    // width; without it the leaf wraps at min-content (one word per line).
+    if (finalStyle?.position === "absolute" && finalStyle.width === undefined && finalStyle.inset === undefined && node.t !== "svg") {
+      const cbw = parentW - (posX - originX);
+      if (Number.isFinite(cbw) && cbw > 0) leafVdom = { t: leafVdom.t, p: { ...leafVdom.p, "data-plastic-cbw": Math.round(cbw) } };
+    }
     const estW = numVal(finalStyle?.width, node.t === "svg" ? numVal(node.p?.width, 0) : 0);
     const estH = numVal(finalStyle?.height, node.t === "svg" ? numVal(node.p?.height, 0) : 0);
     pushLayer(leafVdom, posX, posY, parentMat, gpu, effOp, effBlur, gpu?.clipInset ?? null, parentClip, parentMask, false, estW, estH);
