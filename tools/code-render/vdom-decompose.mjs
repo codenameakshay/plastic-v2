@@ -675,7 +675,7 @@ function isPureWrapper(node, canvasW, canvasH) {
     if (v === undefined) continue;
     if (!WRAPPER_ALLOWED_STYLES.has(k)) return false;
   }
-  if (st.overflow === "hidden" && st.inset !== 0 && !(st.width === canvasW && st.height === canvasH)) return false;
+  if (st.overflow === "hidden" && !(st.inset === 0 && st.width == null && st.height == null) && !(st.width === canvasW && st.height === canvasH)) return false;
   const ch = node.p?.children;
   if (typeof ch === "string" || typeof ch === "number") return false;
   if (Array.isArray(ch) && ch.some((c) => typeof c === "string" || typeof c === "number")) return false;
@@ -844,6 +844,40 @@ function numVal(v, fallback = 0) {
   }
   return fallback;
 }
+
+function resolvePctPx(v, ref) {
+  if (typeof v !== "string") return null;
+  const m = /^(\d+(?:\.\d+)?)%$/.exec(v.trim());
+  if (!m) return null;
+  const p = parseFloat(m[1]);
+  return Number.isFinite(p) ? (p / 100) * ref : null;
+}
+
+function hasPctStr(v) {
+  return typeof v === "string" && v.includes("%");
+}
+
+function isAutoSize(v) {
+  return v == null || v === "" || v === "auto" || v === "fit-content";
+}
+
+function isStretchAuto(v) {
+  return v == null || v === "" || v === "auto";
+}
+
+function isVerticalWritingMode(st) {
+  return typeof st?.writingMode === "string" && /vertical|sideways/i.test(st.writingMode);
+}
+
+const UNRESOLVED_PCT_W_KEYS = [
+  "maxWidth", "minWidth",
+  "padding", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
+  "paddingInline", "paddingInlineStart", "paddingInlineEnd",
+  "paddingBlock", "paddingBlockStart", "paddingBlockEnd",
+  "margin", "marginLeft", "marginRight", "marginTop", "marginBottom",
+  "marginInline", "marginInlineStart", "marginInlineEnd",
+  "marginBlock", "marginBlockStart", "marginBlockEnd",
+];
 
 // Compose a single layer's final canvas-space affine matrix given its known/measured (posX, posY, elemW, elemH)
 export function resolveLayerMatrix(parentMat, localGpu, posX, posY, elemW, elemH) {
@@ -1088,13 +1122,46 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
 
     // 2. Transparent wrapper (strict allowlist: no paint, no inherited typography/mask/flex, no non-zero offset)
     if (isPureWrapper(node, canvasW, canvasH) && !gpu?.clipInset) {
-      const hasOffset = st && ((st.left != null && st.left !== 0) || (st.top != null && st.top !== 0));
+      const hasOffset = st && (
+        (st.left != null && st.left !== 0) ||
+        (st.top != null && st.top !== 0) ||
+        (st.inset != null && st.inset !== 0)
+      );
       if (!hasOffset) {
-        const w = numVal(st?.width, parentW);
-        const h = numVal(st?.height, parentH);
-        const nextMat = resolveLayerMatrix(parentMat, gpu, originX, originY, w, h);
-        walk(node.p?.children, nextMat, effOp, effBlur, originX, originY, w, h, false, parentClip, parentMask);
-        return;
+        const isAutoAbs = st?.position === "absolute" && st.inset !== 0 && (st.width == null || st.height == null);
+        const establishesCb = !!((st?.position && st.position !== "static") || (st?.transform && st.transform !== "none") || (st?.filter && st.filter !== "none"));
+        let w = parentW, h = parentH, canUnwrap = true;
+        if (isAutoAbs && !allChildrenAbsolute(node)) {
+          canUnwrap = false;
+        } else if (!establishesCb) {
+          if ((st?.width != null || st?.height != null) && !allChildrenAbsolute(node)) {
+            canUnwrap = false;
+          }
+        } else {
+          if (st?.width != null) {
+            const nw = numVal(st.width, NaN);
+            const pw = Number.isFinite(nw) ? nw : resolvePctPx(st.width, parentW);
+            if (pw == null || !Number.isFinite(pw)) canUnwrap = false;
+            else w = pw;
+          } else if (isAutoAbs) {
+            w = 0;
+          }
+          if (canUnwrap) {
+            if (st?.height != null) {
+              const nh = numVal(st.height, NaN);
+              const ph = Number.isFinite(nh) ? nh : resolvePctPx(st.height, parentH);
+              if (ph == null || !Number.isFinite(ph)) canUnwrap = false;
+              else h = ph;
+            } else if (isAutoAbs) {
+              h = 0;
+            }
+          }
+        }
+        if (canUnwrap) {
+          const nextMat = resolveLayerMatrix(parentMat, gpu, originX, originY, w, h);
+          walk(node.p?.children, nextMat, effOp, effBlur, originX, originY, w, h, false, parentClip, parentMask);
+          return;
+        }
       }
     }
 
@@ -1108,10 +1175,14 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
       !gpu?.clipInset &&
       canSplitContainerStyles(st) &&
       !(isOvHiddenBox && st.border) &&
-      ((st.width === canvasW && st.height === canvasH) ||
+      ((st.width === canvasW && st.height === canvasH &&
+         ((st.position && st.position !== "static") || (st.transform && st.transform !== "none") || (st.filter && st.filter !== "none") || (parentW === canvasW && parentH === canvasH)) &&
+         (!st.left || st.left === 0) && (!st.top || st.top === 0) &&
+         st.right === undefined && st.bottom === undefined &&
+         (st.inset === undefined || st.inset === 0)) ||
         (st.position === "absolute" && typeof st.width === "number" && typeof st.height === "number" &&
          (st.left === undefined || typeof st.left === "number") && (st.top === undefined || typeof st.top === "number") &&
-         st.right === undefined && st.bottom === undefined)) &&
+         st.right === undefined && st.bottom === undefined && st.inset === undefined)) &&
       allChildrenAbsolute(node);
 
     if (canSplitAbs) {
@@ -1173,91 +1244,144 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     if (baseStyle && baseStyle.position === "absolute") {
       if (baseStyle.inset === 0) {
         finalStyle = { ...baseStyle, inset: undefined, left: 0, top: 0, width: parentW, height: parentH };
-      } else if (baseStyle.inset === undefined) {
-        const hasNumLeft = typeof baseStyle.left === "number" && Number.isFinite(baseStyle.left);
-        const hasNumRight = typeof baseStyle.right === "number" && Number.isFinite(baseStyle.right);
-        const hasNumTop = typeof baseStyle.top === "number" && Number.isFinite(baseStyle.top);
-        const hasNumBottom = typeof baseStyle.bottom === "number" && Number.isFinite(baseStyle.bottom);
-        const hasNumW = typeof baseStyle.width === "number" && Number.isFinite(baseStyle.width);
-        const hasNumH = typeof baseStyle.height === "number" && Number.isFinite(baseStyle.height);
-
-        let normX = false, dx = 0, nextW = baseStyle.width;
-        if (hasNumLeft && hasNumRight && baseStyle.width === undefined) {
-          const w = parentW - baseStyle.left - baseStyle.right;
-          if (w >= 0 && baseStyle.left >= 0) {
-            normX = true;
-            dx = baseStyle.left;
-            nextW = w;
-          }
-        } else if (hasNumRight && baseStyle.left === undefined && hasNumW) {
-          const x = parentW - baseStyle.right - baseStyle.width;
-          if (x >= 0) {
-            normX = true;
-            dx = x;
-          }
-        } else if (
-          baseStyle.right === undefined &&
-          (hasNumLeft || baseStyle.left === undefined) &&
-          (baseStyle.left === undefined || baseStyle.left >= 0)
-        ) {
-          normX = true;
-          dx = baseStyle.left ?? 0;
-          if (typeof nextW === "string" && nextW.endsWith("%")) {
-            const p = parseFloat(nextW);
-            if (Number.isFinite(p)) nextW = (p / 100) * parentW;
-          }
+      } else {
+        let resolvedStyle = baseStyle;
+        const pctW = resolvePctPx(baseStyle.width, parentW);
+        const pctMaxW = resolvePctPx(baseStyle.maxWidth, parentW);
+        const pctMinW = resolvePctPx(baseStyle.minWidth, parentW);
+        const pctH = resolvePctPx(baseStyle.height, parentH);
+        const pctMaxH = resolvePctPx(baseStyle.maxHeight, parentH);
+        const pctMinH = resolvePctPx(baseStyle.minHeight, parentH);
+        if (pctW !== null || pctMaxW !== null || pctMinW !== null || pctH !== null || pctMaxH !== null || pctMinH !== null) {
+          resolvedStyle = { ...baseStyle };
+          if (pctW !== null) resolvedStyle.width = pctW;
+          if (pctMaxW !== null) resolvedStyle.maxWidth = pctMaxW;
+          if (pctMinW !== null) resolvedStyle.minWidth = pctMinW;
+          if (pctH !== null) resolvedStyle.height = pctH;
+          if (pctMaxH !== null) resolvedStyle.maxHeight = pctMaxH;
+          if (pctMinH !== null) resolvedStyle.minHeight = pctMinH;
         }
+        const hasLogicalX = resolvedStyle.insetInline !== undefined || resolvedStyle.insetInlineStart !== undefined || resolvedStyle.insetInlineEnd !== undefined;
+        const hasLogicalY = resolvedStyle.insetBlock !== undefined || resolvedStyle.insetBlockStart !== undefined || resolvedStyle.insetBlockEnd !== undefined;
+        const hasUnresolvedPctW = UNRESOLVED_PCT_W_KEYS.some((k) => hasPctStr(resolvedStyle[k]));
 
-        let normY = false, dy = 0, nextH = baseStyle.height;
-        if (hasNumTop && hasNumBottom && baseStyle.height === undefined) {
-          const h = parentH - baseStyle.top - baseStyle.bottom;
-          if (h >= 0 && baseStyle.top >= 0) {
-            normY = true;
-            dy = baseStyle.top;
-            nextH = h;
-          }
-        } else if (hasNumBottom && baseStyle.top === undefined && hasNumH) {
-          const y = parentH - baseStyle.bottom - baseStyle.height;
-          if (y >= 0) {
-            normY = true;
-            dy = y;
-          }
-        } else if (
-          baseStyle.bottom === undefined &&
-          (hasNumTop || baseStyle.top === undefined) &&
-          (baseStyle.top === undefined || baseStyle.top >= 0)
-        ) {
-          normY = true;
-          dy = baseStyle.top ?? 0;
-          if (typeof nextH === "string" && nextH.endsWith("%")) {
-            const p = parseFloat(nextH);
-            if (Number.isFinite(p)) nextH = (p / 100) * parentH;
-          }
-        }
+        finalStyle = resolvedStyle;
+        if (resolvedStyle.inset === undefined) {
+          const hasNumLeft = typeof resolvedStyle.left === "number" && Number.isFinite(resolvedStyle.left);
+          const hasNumRight = typeof resolvedStyle.right === "number" && Number.isFinite(resolvedStyle.right);
+          const hasNumTop = typeof resolvedStyle.top === "number" && Number.isFinite(resolvedStyle.top);
+          const hasNumBottom = typeof resolvedStyle.bottom === "number" && Number.isFinite(resolvedStyle.bottom);
+          const hasNumW = typeof resolvedStyle.width === "number" && Number.isFinite(resolvedStyle.width);
+          const hasNumH = typeof resolvedStyle.height === "number" && Number.isFinite(resolvedStyle.height);
 
-        if (normX && normY) {
-          posX += dx;
-          posY += dy;
-          finalStyle = {
-            ...baseStyle,
-            left: 0,
-            top: 0,
-            right: undefined,
-            bottom: undefined,
-            ...(nextW !== undefined ? { width: nextW } : {}),
-            ...(nextH !== undefined ? { height: nextH } : {}),
-          };
+          let normX = false, dx = 0, nextW = resolvedStyle.width;
+          if (!hasLogicalX && !hasUnresolvedPctW) {
+            if (hasNumLeft && hasNumRight && isStretchAuto(resolvedStyle.width)) {
+              const w = parentW - resolvedStyle.left - resolvedStyle.right;
+              if (w >= 0 && resolvedStyle.left >= 0) {
+                normX = true;
+                dx = resolvedStyle.left;
+                nextW = w;
+              }
+            } else if (hasNumRight && resolvedStyle.left === undefined && hasNumW) {
+              const x = parentW - resolvedStyle.right - resolvedStyle.width;
+              if (x >= 0) {
+                normX = true;
+                dx = x;
+              }
+            } else if (
+              resolvedStyle.right === undefined &&
+              (hasNumLeft || resolvedStyle.left === undefined) &&
+              (resolvedStyle.left === undefined || resolvedStyle.left >= 0)
+            ) {
+              normX = true;
+              dx = resolvedStyle.left ?? 0;
+            }
+          }
+
+          let normY = false, dy = 0, nextH = resolvedStyle.height;
+          if (!hasLogicalY) {
+            if (hasNumTop && hasNumBottom && isStretchAuto(resolvedStyle.height)) {
+              const h = parentH - resolvedStyle.top - resolvedStyle.bottom;
+              if (h >= 0 && resolvedStyle.top >= 0) {
+                normY = true;
+                dy = resolvedStyle.top;
+                nextH = h;
+              }
+            } else if (hasNumBottom && resolvedStyle.top === undefined && hasNumH) {
+              const y = parentH - resolvedStyle.bottom - resolvedStyle.height;
+              if (y >= 0) {
+                normY = true;
+                dy = y;
+              }
+            } else if (
+              resolvedStyle.bottom === undefined &&
+              (hasNumTop || resolvedStyle.top === undefined) &&
+              (resolvedStyle.top === undefined || resolvedStyle.top >= 0)
+            ) {
+              normY = true;
+              dy = resolvedStyle.top ?? 0;
+            }
+          }
+
+          if (normX && normY) {
+            posX += dx;
+            posY += dy;
+            finalStyle = {
+              ...resolvedStyle,
+              left: 0,
+              top: 0,
+              right: undefined,
+              bottom: undefined,
+              ...(nextW !== undefined ? { width: nextW } : {}),
+              ...(nextH !== undefined ? { height: nextH } : {}),
+            };
+          }
         }
       }
     }
 
     let leafVdom = finalStyle !== st ? { t: node.t, p: { ...node.p, style: finalStyle } } : node;
-    // An absolute leaf with auto width is shrink-to-fit: its width is min(max-content, the space its
-    // containing block leaves it). The atlas lays the leaf out alone, so record that containing-block
-    // width; without it the leaf wraps at min-content (one word per line).
-    if (finalStyle?.position === "absolute" && finalStyle.width === undefined && finalStyle.inset === undefined && node.t !== "svg") {
-      const cbw = parentW - (posX - originX);
-      if (Number.isFinite(cbw) && cbw > 0) leafVdom = { t: leafVdom.t, p: { ...leafVdom.p, "data-plastic-cbw": Math.round(cbw) } };
+    let cbw = 0, cbh = 0;
+    if (finalStyle?.position === "absolute") {
+      const hasLogicalX = finalStyle.insetInline !== undefined || finalStyle.insetInlineStart !== undefined || finalStyle.insetInlineEnd !== undefined;
+      const hasLogicalY = finalStyle.insetBlock !== undefined || finalStyle.insetBlockStart !== undefined || finalStyle.insetBlockEnd !== undefined;
+      const hasExplicitInsetX = finalStyle.inset != null || finalStyle.right != null || hasLogicalX;
+      const hasPctWidth = hasPctStr(finalStyle.width);
+      const hasPctLeft = hasPctStr(finalStyle.left);
+      const hasPctTop = hasPctStr(finalStyle.top);
+      const hasPctH = hasPctStr(finalStyle.height) || hasPctStr(finalStyle.maxHeight) || hasPctStr(finalStyle.minHeight);
+      const hasUnresolvedPctW = UNRESOLVED_PCT_W_KEYS.some((k) => hasPctStr(finalStyle[k]));
+      if (node.t === "img") {
+        if (hasPctWidth || hasUnresolvedPctW || hasExplicitInsetX || hasPctLeft) cbw = parentW;
+      } else if (node.t === "svg") {
+        const pW = node.p?.width;
+        const pH = node.p?.height;
+        const svgHasDefW = (!isAutoSize(finalStyle.width) && !hasPctWidth) || (pW != null && !hasPctStr(String(pW)));
+        const svgHasDefH = (!isAutoSize(finalStyle.height) && !hasPctStr(finalStyle.height)) || (pH != null && !hasPctStr(String(pH)));
+        if ((!svgHasDefW && !svgHasDefH) || hasPctWidth || (pW != null && hasPctStr(String(pW))) || hasExplicitInsetX || hasPctLeft || hasUnresolvedPctW) cbw = parentW;
+        if ((!svgHasDefW && !svgHasDefH) || hasPctH || hasPctTop || (pH != null && hasPctStr(String(pH))) || (parentH !== canvasH && (finalStyle.inset != null || finalStyle.bottom != null || hasLogicalY))) cbh = parentH;
+      } else {
+        if (hasPctWidth || hasUnresolvedPctW || hasPctLeft) cbw = parentW;
+        else if (isAutoSize(finalStyle.width)) cbw = parentW - (posX - originX);
+        else if (hasExplicitInsetX && parentW !== canvasW) cbw = parentW;
+      }
+      if (!cbh) {
+        if (isVerticalWritingMode(finalStyle) && isAutoSize(finalStyle.height)) cbh = parentH - (posY - originY);
+        else if (hasPctH || hasPctTop) cbh = parentH;
+        else if (parentH !== canvasH && (finalStyle.bottom != null || finalStyle.inset != null || hasLogicalY)) cbh = parentH;
+      }
+    } else {
+      if (hasPctStr(finalStyle?.width)) cbw = parentW;
+      if (hasPctStr(finalStyle?.height)) cbh = parentH;
+    }
+    const rCbw = Math.round(cbw);
+    const rCbh = Math.round(cbh);
+    if ((Number.isFinite(rCbw) && rCbw > 0) || (Number.isFinite(rCbh) && rCbh > 0)) {
+      const extra = {};
+      if (Number.isFinite(rCbw) && rCbw > 0) extra["data-plastic-cbw"] = rCbw;
+      if (Number.isFinite(rCbh) && rCbh > 0) extra["data-plastic-cbh"] = rCbh;
+      leafVdom = { t: leafVdom.t, p: { ...leafVdom.p, ...extra } };
     }
     const estW = numVal(finalStyle?.width, node.t === "svg" ? numVal(node.p?.width, 0) : 0);
     const estH = numVal(finalStyle?.height, node.t === "svg" ? numVal(node.p?.height, 0) : 0);

@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v8";
+const RENDERER_SALT = "plastic-fast-atlas-v9";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -333,40 +333,41 @@ window.__prepareBatch = (tuples) => {
     wrap.style.position = "absolute";
     wrap.style.left = "0px";
     wrap.style.top = "0px";
-    const needsFullW = st && (st.inset === 0 || st.width === "100%" || st.right != null);
-    const needsFullH = st && (st.inset === 0 || st.height === "100%" || st.bottom != null);
-    // Shrink-to-fit leaf: give it its real containing-block width. An absolute child adds nothing to a
-    // max-content wrapper, which would leave it 0 px to fit in.
-    const cbw = !needsFullW && Number(layer.vdom?.p?.["data-plastic-cbw"]) > 0 ? Number(layer.vdom.p["data-plastic-cbw"]) : 0;
-    wrap.style.width = needsFullW ? CANVAS_W + "px" : cbw ? cbw + "px" : "max-content";
-    wrap.style.maxWidth = needsFullW ? CANVAS_W + "px" : cbw ? "none" : (CANVAS_W - 4) + "px";
-    wrap.style.height = needsFullH ? CANVAS_H + "px" : "max-content";
+    const rawCbw = Number(layer.vdom?.p?.["data-plastic-cbw"]);
+    const cbw = Number.isFinite(rawCbw) && rawCbw > 0 ? rawCbw : 0;
+    const rawCbh = Number(layer.vdom?.p?.["data-plastic-cbh"]);
+    const cbh = Number.isFinite(rawCbh) && rawCbh > 0 ? rawCbh : 0;
+    const needsFullW = st && (
+      st.inset != null || st.insetInline != null || st.insetInlineStart != null || st.insetInlineEnd != null ||
+      st.right != null || (typeof st.width === "string" && st.width.includes("%")) ||
+      (typeof st.left === "string" && st.left.includes("%"))
+    );
+    const needsFullH = st && (
+      st.inset != null || st.insetBlock != null || st.insetBlockStart != null || st.insetBlockEnd != null ||
+      st.bottom != null || (typeof st.height === "string" && st.height.includes("%")) ||
+      (typeof st.top === "string" && st.top.includes("%")) ||
+      (typeof st.maxHeight === "string" && st.maxHeight.includes("%")) ||
+      (typeof st.minHeight === "string" && st.minHeight.includes("%")) ||
+      (typeof st.writingMode === "string" && /vertical|sideways/i.test(st.writingMode))
+    );
+    wrap.style.width = cbw ? cbw + "px" : needsFullW ? CANVAS_W + "px" : "max-content";
+    wrap.style.maxWidth = (cbw || needsFullW) ? "none" : CANVAS_W + "px";
+    wrap.style.height = cbh ? cbh + "px" : needsFullH ? CANVAS_H + "px" : "max-content";
     wrap.appendChild(dom);
     frag.appendChild(wrap);
-    built.push({ tuple: t, wrap, dom, cbw });
+    built.push({ tuple: t, wrap, dom });
   }
   measureEl.appendChild(frag);
 
-  // Read every rect (and the used width of shrink-to-fit leaves) before any write, so layout runs once.
   const rects = built.map((b) => (b.dom.getBoundingClientRect ? b.dom.getBoundingClientRect() : b.wrap.getBoundingClientRect()));
-  const usedW = built.map((b) => (b.cbw && b.dom.style ? getComputedStyle(b.dom).width : null));
 
   const items = [];
   for (let i = 0; i < built.length; i++) {
     const b = built[i];
     const r = rects[i];
-    // The slot wrapper is only as wide as the leaf; pin the width it had in its real containing block.
-    if (usedW[i]) b.dom.style.width = usedW[i];
     const ew = Math.max(1, Math.ceil(r.width));
     const eh = Math.max(1, Math.ceil(r.height));
-    let off = null;
-    if ((Math.abs(r.left) > 0.01 || Math.abs(r.top) > 0.01) && b.dom.style) {
-      off = [r.left, r.top];
-      b.dom.style.left = "0px";
-      b.dom.style.top = "0px";
-      b.dom.style.right = "auto";
-      b.dom.style.bottom = "auto";
-    }
+    const off = (Math.abs(r.left) > 0.01 || Math.abs(r.top) > 0.01) ? [r.left, r.top] : null;
     const [, , , hash, padL, padT, padR, padB] = b.tuple;
     const slotW = Math.min(CANVAS_W, ew + padL + padR);
     const slotH = Math.min(CANVAS_H, eh + padT + padB);
@@ -374,10 +375,15 @@ window.__prepareBatch = (tuples) => {
     const pT = slotH < eh + padT + padB ? Math.max(0, Math.floor((slotH - eh) / 2)) : padT;
     const pR = Math.max(0, slotW - ew - pL);
     const pB = Math.max(0, slotH - eh - pT);
-    // Clip each item to its slot (the src_rect the plan samples): ink that overflows the border box,
-    // e.g. an overflow:hidden box widened by padding + negative margin, must not paint the slot below.
-    b.wrap.style.clipPath = "inset(" + -pT + "px " + -pR + "px " + -pB + "px " + -pL + "px)";
-    items.push({ wrap: b.wrap, hash, ew, eh, slotW, slotH, pL, pT, pR, pB, off });
+    const slot = document.createElement("div");
+    slot.style.position = "absolute";
+    slot.style.width = slotW + "px";
+    slot.style.height = slotH + "px";
+    slot.style.overflow = "hidden";
+    b.wrap.style.left = (pL - (off ? off[0] : 0)) + "px";
+    b.wrap.style.top = (pT - (off ? off[1] : 0)) + "px";
+    slot.appendChild(b.wrap);
+    items.push({ slot, hash, ew, eh, slotW, slotH, pL, pT, pR, pB, off });
   }
   measureEl.textContent = "";
 
@@ -401,11 +407,9 @@ window.__prepareBatch = (tuples) => {
         const sh = pg.shelves[si];
         if (it.slotH <= sh.h && sh.x + it.slotW + GAP <= ATLAS_W) {
           const cx = sh.x, cy = sh.y;
-          it.wrap.style.left = (cx + it.pL) + "px";
-          it.wrap.style.top = (cy + it.pT) + "px";
-          it.wrap.style.width = it.ew + "px";
-          it.wrap.style.height = it.eh + "px";
-          pg.nodes.push(it.wrap);
+          it.slot.style.left = cx + "px";
+          it.slot.style.top = cy + "px";
+          pg.nodes.push(it.slot);
           pg.placements.push(makePlacement(cx, cy));
           sh.x += it.slotW + GAP;
           pg.usedW = Math.max(pg.usedW, cx + it.slotW);
@@ -414,13 +418,12 @@ window.__prepareBatch = (tuples) => {
           break;
         }
       }
-      if (!placed && pg.usedY + it.slotH + GAP <= ATLAS_H) {
-        const cx = GAP, cy = pg.usedY;
-        it.wrap.style.left = (cx + it.pL) + "px";
-        it.wrap.style.top = (cy + it.pT) + "px";
-        it.wrap.style.width = it.ew + "px";
-        it.wrap.style.height = it.eh + "px";
-        pg.nodes.push(it.wrap);
+      if (!placed && pg.usedY + it.slotH <= ATLAS_H) {
+        const cx = GAP + it.slotW <= ATLAS_W ? GAP : 0;
+        const cy = pg.usedY;
+        it.slot.style.left = cx + "px";
+        it.slot.style.top = cy + "px";
+        pg.nodes.push(it.slot);
         pg.placements.push(makePlacement(cx, cy));
         pg.shelves.push({ y: cy, h: it.slotH, x: cx + it.slotW + GAP });
         pg.usedY += it.slotH + GAP;
@@ -431,13 +434,11 @@ window.__prepareBatch = (tuples) => {
     }
     if (!placed) {
       const pg = { shelves: [], usedY: GAP, usedW: 0, usedH: 0, nodes: [], placements: [] };
-      const cx = it.slotW >= ATLAS_W ? 0 : GAP;
-      const cy = it.slotH >= ATLAS_H ? 0 : GAP;
-      it.wrap.style.left = (cx + it.pL) + "px";
-      it.wrap.style.top = (cy + it.pT) + "px";
-      it.wrap.style.width = it.ew + "px";
-      it.wrap.style.height = it.eh + "px";
-      pg.nodes.push(it.wrap);
+      const cx = GAP + it.slotW <= ATLAS_W ? GAP : 0;
+      const cy = GAP + it.slotH <= ATLAS_H ? GAP : 0;
+      it.slot.style.left = cx + "px";
+      it.slot.style.top = cy + "px";
+      pg.nodes.push(it.slot);
       pg.placements.push(makePlacement(cx, cy));
       pg.shelves.push({ y: cy, h: it.slotH, x: cx + it.slotW + GAP });
       pg.usedY = cy + it.slotH + GAP;
@@ -710,9 +711,9 @@ function buildFrameObj(f, layerPlacements, internAtlas, exactMode) {
     const effPosX = posX + (pl.off ? pl.off[0] : 0);
     const effPosY = posY + (pl.off ? pl.off[1] : 0);
     const [elemW, elemH] = pl.elem;
-    const [padL, padT, padR, padB] = pl.pad;
-    const dstW = elemW + padL + padR;
-    const dstH = elemH + padT + padB;
+    const [padL, padT] = pl.pad;
+    const dstW = pl.src[2];
+    const dstH = pl.src[3];
     const dstRect = [
       qf(effPosX - padL, 0.25, exactMode),
       qf(effPosY - padT, 0.25, exactMode),
