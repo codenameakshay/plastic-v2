@@ -29,13 +29,39 @@ pub fn resolve_source<'a>(p: &'a Project, dir: &Path, arg: &str) -> Result<Sourc
     let mut path = PathBuf::from(crate::shellexpand_home(arg));
     if path.is_relative() && !path.is_file() { path = dir.join(path); }
     if !path.is_file() {
-        bail!("{arg} is neither a media id or name in this project nor a file");
+        let found = media_matches_ignoring_case(p, arg);
+        return match found.as_slice() {
+            [id] => {
+                let id = id.as_str();
+                let path = p.media_path(dir, id).with_context(|| format!("media {id} has no file"))?;
+                Ok(SourceFile { id: Some(id), path })
+            }
+            [] => {
+                let ids: Vec<&str> = p.media.keys().map(String::as_str).take(10).collect();
+                let more = if p.media.len() > 10 { ", ..." } else { "" };
+                let listed = if ids.is_empty() { "the project has no media".to_string() } else { format!("media ids: {}{more}", ids.join(", ")) };
+                bail!("{arg} is neither a media id or name in this project nor a file; {listed}")
+            }
+            many => {
+                let ids: Vec<&str> = many.iter().map(|id| id.as_str()).collect();
+                bail!("{arg} matches several media ({}); use one of these ids", ids.join(", "))
+            }
+        };
     }
     let canonical = path.canonicalize()?;
     let id = p.media.keys().find(|id| {
         p.media_path(dir, id).and_then(|file| file.canonicalize().ok()).as_ref() == Some(&canonical)
     }).map(String::as_str);
     Ok(SourceFile { id, path })
+}
+
+/// Media ids whose id, name, or name without its extension equals `arg`, ignoring case.
+fn media_matches_ignoring_case<'a>(p: &'a Project, arg: &str) -> Vec<&'a String> {
+    let wanted = arg.to_lowercase();
+    p.media.iter().filter(|(id, m)| {
+        let stem = Path::new(&m.name).file_stem().and_then(|s| s.to_str()).unwrap_or(&m.name);
+        [id.as_str(), m.name.as_str(), stem].iter().any(|s| s.to_lowercase() == wanted)
+    }).map(|(id, _)| id).collect()
 }
 
 pub fn source_file(p: &Project, dir: &Path, arg: &str) -> Result<PathBuf> {
@@ -98,10 +124,10 @@ pub fn waveform(file: &Path, out: &Path, width: u32, height: u32, range: Option<
     Ok(json!({ "out": out, "width": width, "height": height, "from": range.map(|r| r.0), "to": range.map(|r| r.1) }))
 }
 
-/// Puts a marker on each beat that the clips of `file` play, in place of their earlier beat markers.
-/// Returns the timeline seconds. Reversed clips are skipped: their beats do not land where they sound.
-pub fn mark_beats(p: &mut Project, dir: &Path, file: &Path, beats: &[plastic_media::beats::Beat]) -> Result<Vec<f64>> {
-    use plastic_core::model::{Content, Marker};
+/// Timeline times of the beats that the clips of `file` play.
+/// Reversed clips are skipped: their beats do not land where they sound.
+fn beats_on_timeline(p: &Project, dir: &Path, file: &Path, beats: &[plastic_media::beats::Beat]) -> Result<Vec<Time>> {
+    use plastic_core::model::Content;
     let media: Vec<String> = p.media.keys().filter(|id| p.media_path(dir, id).is_some_and(|path| path == file)).cloned().collect();
     let mut times = Vec::new();
     for item in p.tracks.iter().flat_map(|t| &t.items) {
@@ -115,15 +141,57 @@ pub fn mark_beats(p: &mut Project, dir: &Path, file: &Path, beats: &[plastic_med
             }
         }
     }
-    anyhow::ensure!(!times.is_empty(), "no beat of this media plays on the timeline; place it first, or drop --markers to list its beats");
+    anyhow::ensure!(!times.is_empty(), "no beat of this media plays on the timeline; place it first, or drop --markers and --pulse to list its beats");
     times.sort();
     times.dedup_by(|a, b| (*a - *b).0 < Time::from_millis(20).0);
+    Ok(times)
+}
+
+/// Puts a marker on each beat that the clips of `file` play, in place of their earlier beat markers.
+/// Returns the timeline seconds.
+pub fn mark_beats(p: &mut Project, dir: &Path, file: &Path, beats: &[plastic_media::beats::Beat]) -> Result<Vec<f64>> {
+    use plastic_core::model::Marker;
+    let times = beats_on_timeline(p, dir, file, beats)?;
     p.markers.retain(|marker| !marker.id.starts_with("beat-"));
     for (n, at) in times.iter().enumerate() {
         p.markers.push(Marker { id: format!("beat-{}", n + 1), at: *at, name: format!("Beat {}", n + 1) });
     }
     p.markers.sort_by_key(|marker| marker.at);
     Ok(times.iter().map(|at| at.secs()).collect())
+}
+
+/// Gives a picture item a scale kick on each beat it is on screen for, as ordinary keyframes.
+/// `amount` is the extra size on the beat: 0.1 is 10 %. Returns the timeline seconds of the kicks.
+pub fn pulse_on_beats(p: &mut Project, dir: &Path, file: &Path, beats: &[plastic_media::beats::Beat], item: &str, amount: f32) -> Result<Vec<f64>> {
+    use plastic_core::model::{Content, Easing, KeyProp, Keyframe, KeyframeTrack};
+    anyhow::ensure!(amount.is_finite() && (0.01..=2.0).contains(&amount), "--amount must be from 0.01 to 2");
+    let times = beats_on_timeline(p, dir, file, beats)?;
+    let track = p.tracks.iter_mut().find(|t| t.items.iter().any(|i| i.id == item)).with_context(|| format!("no item {item:?} on the timeline"))?;
+    anyhow::ensure!(!track.locked, "track {} is locked", track.name);
+    let target = track.items.iter_mut().find(|i| i.id == item).expect("found above");
+    let (start, end) = (target.start, target.end);
+    let (Content::Video { look, .. } | Content::Image { look, .. } | Content::Code { look, .. } | Content::Text { look, .. }) = &mut target.content else {
+        bail!("item {item} has no picture to pulse; name a video, image, text or graphic item");
+    };
+    anyhow::ensure!(!look.keyframes.iter().any(|k| k.property == KeyProp::Scale), "item {item} already has scale keyframes; remove them first, or pulse another item");
+    let rest = look.transform.scale;
+    let hits: Vec<Time> = times.into_iter().filter(|at| (start..end).contains(at)).collect();
+    anyhow::ensure!(!hits.is_empty(), "no beat plays while item {item} is on screen");
+    let frame = Time::of_frame(1, p.canvas.fps);
+    let mut keyframes: Vec<Keyframe> = Vec::new();
+    for (n, at) in hits.iter().enumerate() {
+        let local = *at - start;
+        // Rest until one frame before the hit, so the kick lands on the beat and not before it.
+        if local > frame && keyframes.last().is_none_or(|last| last.time < local - frame) {
+            keyframes.push(Keyframe { time: local - frame, value: rest, ease: None });
+        }
+        keyframes.push(Keyframe { time: local, value: rest * (1.0 + amount), ease: Some(Easing::EaseOut) });
+        let next = hits.get(n + 1).map_or(end, |next| *next) - start;
+        let settle = Time::from_millis(300).min(Time((next - local).0 * 7 / 10));
+        keyframes.push(Keyframe { time: local + settle, value: rest, ease: None });
+    }
+    look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes, ease_in_out: false, repeat: None });
+    Ok(hits.iter().map(|at| at.secs()).collect())
 }
 
 #[cfg(test)]
@@ -141,5 +209,42 @@ mod tests {
         assert!(rgba[(10 * 3) * 4..][..4] == INK, "the flat line sits on the middle row");
         assert_eq!(ink_rows(&rgba, 3, 1, 21), 11);
         assert_eq!(ink_rows(&rgba, 3, 2, 21), 21);
+    }
+
+    #[test]
+    fn media_arg_matches_ignoring_case_and_lists_ids_on_failure() {
+        use plastic_core::model::{Canvas, Media, MediaKind, Project};
+        use plastic_core::time::Time;
+        let video = |name: &str| Media {
+            name: name.into(),
+            path: format!("media/{name}").into(),
+            kind: MediaKind::Video { width: 640, height: 360, duration: Time::from_millis(1000), has_audio: true },
+        };
+        let mut media = std::collections::BTreeMap::new();
+        media.insert("jcnj6r3bzek".to_string(), video("Jcnj6R3bZek.mp4"));
+        media.insert("intro-a".to_string(), video("Intro.mp4"));
+        media.insert("intro-b".to_string(), video("intro.mov"));
+        let p = Project {
+            id: "p".into(),
+            name: "p".into(),
+            canvas: Canvas { width: 640, height: 360, fps: 30, sample_rate: 48_000 },
+            media,
+            tracks: Vec::new(),
+            provenance: None,
+            markers: Default::default(),
+        };
+        let dir = Path::new("/nonexistent-plastic-dir");
+
+        // The id, the full name, or the name without its extension, in any case.
+        for arg in ["Jcnj6R3bZek", "JCNJ6R3BZEK", "jcnj6r3bzek.mp4"] {
+            let found = resolve_source(&p, dir, arg).unwrap();
+            assert_eq!(found.id, Some("jcnj6r3bzek"), "{arg}");
+        }
+
+        let err = resolve_source(&p, dir, "intro").err().unwrap().to_string();
+        assert!(err.contains("matches several media") && err.contains("intro-a") && err.contains("intro-b"), "{err}");
+
+        let err = resolve_source(&p, dir, "nope").err().unwrap().to_string();
+        assert!(err.contains("media ids: intro-a, intro-b, jcnj6r3bzek"), "{err}");
     }
 }

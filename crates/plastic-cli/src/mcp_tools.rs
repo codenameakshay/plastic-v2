@@ -216,7 +216,9 @@ pub fn list() -> Vec<Value> {
             json!({
                 "media": media, "from": number("First source second."), "to": number("Last source second."),
                 "every": integer("Keep one beat in this many, default 1. 4 is one per bar in 4/4."),
-                "markers": boolean("Replace the timeline's beat markers with these beats, in one undo step.")
+                "markers": boolean("Replace the timeline's beat markers with these beats, in one undo step."),
+                "pulse": string("Item id. Gives this video, image, text or graphic a scale kick on every beat, as keyframes."),
+                "amount": number("Extra size on the beat with pulse, default 0.1 (10 %).")
             }),
             &["media"],
         ),
@@ -251,12 +253,13 @@ pub fn list() -> Vec<Value> {
         ),
         project(
             "matte_media",
-            "Use Apple Vision locally to isolate people in video or the main subject in a still. Without out, embed a still PNG or return a temporary H.264 MP4 path. Set out to save a PNG, an H.264 .mp4, or a lossless .mkv.",
+            "Use Apple Vision locally to isolate a person or foreground object in video or a still. Without out, embed a still PNG or return a temporary H.264 MP4 path. Set out to save a PNG, an H.264 .mp4, or a lossless .mkv.",
             json!({
                 "media": media, "from": from, "to": to, "out": out, "cutout": boolean("For a still image, return its subject on a transparent background."),
                 "fast": boolean("Use a coarser mask. Reuse the previous mask for identical video frames."),
                 "force": boolean("Recompute a cached result."),
-                "occlusion": boolean("Return a hard mask for behind-subject compositing.")
+                "occlusion": boolean("Return a hard mask for behind-subject compositing."),
+                "subject": choices(&["person", "object"], "What to isolate: person (default) or foreground object.")
             }),
             &["media"],
         ),
@@ -1122,6 +1125,8 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 to: a.num("to")?,
                 every: a.u32("every")?.unwrap_or(1).max(1),
                 markers: a.flag("markers")?,
+                pulse: a.text("pulse")?.map(Into::into),
+                amount: a.num("amount")?.unwrap_or(0.1) as f32,
             },
         },
         "measure_frame" => {
@@ -1178,6 +1183,11 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
         "matte_media" => {
             let out = a.path("out")?;
             let ephemeral = out.is_none();
+            let subject = match a.choice("subject", &["person", "object"])?.as_deref() {
+                Some("object") => agent_cli::SubjectKind::Object,
+                Some("person") | None => agent_cli::SubjectKind::Person,
+                Some(_) => unreachable!(),
+            };
             let args = agent_cli::MatteArgs {
                 project: project()?,
                 media: Some(media()?),
@@ -1187,6 +1197,7 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 fast: a.flag("fast")?,
                 force: a.flag("force")?,
                 occlusion: a.flag("occlusion")?,
+                subject,
             };
             let mut report = crate::media_inspect::matte_for_mcp(args, a.flag("cutout")?)?;
             let file = PathBuf::from(report["out"].as_str().context("matte output path")?);

@@ -303,20 +303,23 @@ enum Cmd {
         #[arg(long = "asset")]
         assets: Vec<String>,
     },
-    /// Copy a video item onto a "Cutout" track above it that shows only the person (Apple Vision matte).
+    /// Copy a video item onto a "Cutout" track above it that shows only the person or foreground object (Apple Vision matte).
     /// Titles on tracks between the cutout and the original then sit behind the subject.
     Cutout {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
         item: String,
-        /// Keep the background and drop the person instead.
+        /// Keep the background and drop the subject instead.
         #[arg(long)]
         invert: bool,
         /// Put the copy on this existing track instead of a new Cutout track. Fails if it would overlap an item there.
         #[arg(long, conflicts_with = "in_place")]
         track: Option<String>,
-        /// Set the matte on the item itself instead of adding a copy (the item then shows only the person).
+        /// Set the matte on the item itself instead of adding a copy (the item then shows only the subject).
         #[arg(long)]
         in_place: bool,
+        /// What to isolate: person (default) or foreground object.
+        #[arg(long, value_enum, default_value_t = agent_cli::SubjectKind::Person)]
+        subject: agent_cli::SubjectKind,
     },
     /// A small 720p MP4 of the edit (or a range) for a quick look; unchanged 2 s segments are reused from a cache.
     Preview {
@@ -1060,9 +1063,9 @@ enum MediaCmd {
         #[arg(value_parser = library::resolve_project)] project: PathBuf,
         media: String,
     },
-    /// Build an Apple Vision person matte in source time.
+    /// Build an Apple Vision person or object matte in source time.
     Matte(agent_cli::MatteArgs),
-    /// Extract a still with the person on a transparent background.
+    /// Extract a still with the person or object on a transparent background.
     Cutout(agent_cli::MatteArgs),
     Relink {
         #[arg(value_parser = library::resolve_project)]
@@ -1175,6 +1178,12 @@ enum AudioCmd {
         /// Replace the timeline's earlier beat markers with one per beat.
         #[arg(long)]
         markers: bool,
+        /// Give this video, image, text or graphic item a scale kick on every beat, as keyframes.
+        #[arg(long, value_name = "ITEM")]
+        pulse: Option<String>,
+        /// Extra size on the beat: 0.1 is 10 %.
+        #[arg(long, default_value_t = 0.1, requires = "pulse")]
+        amount: f32,
     },
     /// Draw a waveform PNG (min and max per column) of a media id or name, or any audio/video file.
     Waveform {
@@ -1539,7 +1548,7 @@ fn parse_range(s: &str) -> Result<(f64, f64), String> {
     if a < b { Ok((a, b)) } else { Err("range needs 0 <= FROM < TO".into()) }
 }
 
-fn cutout_cmd(project: &Path, item_id: &str, invert: bool, track: Option<String>, in_place: bool) -> Result<serde_json::Value> {
+fn cutout_cmd(project: &Path, item_id: &str, invert: bool, track: Option<String>, in_place: bool, subject: agent_cli::SubjectKind) -> Result<serde_json::Value> {
     let (mut p, rev) = Project::load_revision(project)?;
     let (ti, _) = plastic_core::ops::find(&p, item_id).with_context(|| format!("no item {item_id}"))?;
     let place = match (track, in_place) {
@@ -1548,13 +1557,13 @@ fn cutout_cmd(project: &Path, item_id: &str, invert: bool, track: Option<String>
         _ => CutoutPlace::NewTrack(cutout_track_index(&p, ti)),
     };
     let mut staged = StagedMattes::new()?;
-    let (placed, track, id, frames, first) = make_cutout(&mut p, project, item_id, None, place, invert, &mut staged)?;
+    let (placed, track, id, frames, first) = make_cutout(&mut p, project, item_id, None, place, invert, subject.into_matte_subject(), &mut staged)?;
     let files = staged.publish(project)?;
     keep_pending_after_commit(files, save(&p, project, &format!("cutout {item_id}"), &rev))?;
     // What a generator script copies onto the item's TSX element: plastic={...}.
     let matte = serde_json::to_value(plastic_core::model::MatteRef { media: id.clone(), first, invert })?;
     let attribute = json!({ "look": { "matte": matte } });
-    Ok(json!({ "item": placed, "track": track, "matte": id, "first": first.secs(), "invert": invert, "frames": frames,
+    Ok(json!({ "item": placed, "track": track, "matte": id, "first": first.secs(), "invert": invert, "subject": subject.as_str(), "frames": frames,
         "tsx": { "plastic": attribute, "attribute": format!("plastic={{{attribute}}}") },
         "hint": "move titles to a track between the cutout and the original clip to put them behind the subject" }))
 }
@@ -1582,9 +1591,9 @@ enum CutoutPlace {
     InPlace,
 }
 
-/// A person-only layer of `item_id`, on a new Cutout track or an existing one.
+/// A subject-only layer of `item_id`, on a new Cutout track or an existing one.
 /// Returns (placed item id, track id, matte media id, matte frames, matte `first`).
-fn make_cutout(p: &mut Project, project: &Path, item_id: &str, range: Option<(Time, Time, f64)>, place: CutoutPlace, invert: bool, staged: &mut StagedMattes) -> Result<(Option<String>, String, String, usize, Time)> {
+fn make_cutout(p: &mut Project, project: &Path, item_id: &str, range: Option<(Time, Time, f64)>, place: CutoutPlace, invert: bool, subject: plastic_media::matte::MatteSubject, staged: &mut StagedMattes) -> Result<(Option<String>, String, String, usize, Time)> {
     use plastic_core::model::*;
     use plastic_core::motion::source_span;
     use plastic_core::ops::{Op, add_media, apply, find};
@@ -1630,7 +1639,12 @@ fn make_cutout(p: &mut Project, project: &Path, item_id: &str, range: Option<(Ti
     let name = name(&id);
     let rel = Path::new("mattes").join(&name);
     let file = staged.dir.0.join(&name);
-    let m = plastic_media::matte::make_matte(&repo_root(), &src, from.secs(), to.secs(), &file, &plastic_media::cancel::Cancel::new())?;
+    let m = plastic_media::matte::make_matte_with_subject(
+        &repo_root(), &src, from.secs(), to.secs(), &file,
+        &plastic_media::cancel::Cancel::new(),
+        plastic_media::matte::MatteMode::default(),
+        subject,
+    )?;
     let duration = secs_to_time(m.frames as f64 / plastic_media::probe::probe(&file)?.video.map_or(30.0, |v| v.avg_fps));
     add_media(p, &id, Media { name, path: rel, kind: MediaKind::Video { width, height, duration, has_audio: false } })?;
     staged.outputs.push(file);
@@ -1722,7 +1736,7 @@ pub(crate) fn prepare_title_cutouts(p: &mut Project, project: &Path, item: &str,
             p.tracks.iter().find(|t| &t.id == *id).is_some_and(|t| t.items.iter().all(|o| o.end <= tl.0 || tl.1 <= o.start))
         })).cloned();
         let place = reuse.map_or(CutoutPlace::NewTrack(ti), CutoutPlace::Track);
-        let (placed, track, matte, frames, _) = make_cutout(p, project, &clip, Some((start, end, z_index)), place, false, staged)?;
+        let (placed, track, matte, frames, _) = make_cutout(p, project, &clip, Some((start, end, z_index)), place, false, plastic_media::matte::MatteSubject::Person, staged)?;
         let ids = shared.entry(source_track).or_default();
         if !ids.contains(&track) { ids.push(track.clone()); }
         made.push(json!({ "for": item, "clip": clip, "cutout": placed, "track": track, "matte": matte, "frames": frames }));
@@ -1825,7 +1839,7 @@ fn prepare_caption_mattes(p: &mut Project, project: &Path, preset: &str) -> Resu
     }
     let mut staged = StagedMattes::new()?;
     for (index, (clip, start, end, first)) in (ti..).zip(planned) {
-        let (placed, track, matte, frames, _) = make_cutout(p, project, &clip, Some((start, end, 0.0)), CutoutPlace::NewTrack(index), false, &mut staged)?;
+        let (placed, track, matte, frames, _) = make_cutout(p, project, &clip, Some((start, end, 0.0)), CutoutPlace::NewTrack(index), false, plastic_media::matte::MatteSubject::Person, &mut staged)?;
         made.push(json!({ "for": first, "clip": clip, "cutout": placed, "track": track, "matte": matte, "frames": frames }));
     }
     Ok((made, staged.publish(project)?))
@@ -3523,17 +3537,22 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 let p = Project::load(&project)?;
                 audio_tools::silence(&audio_tools::source_file(&p, &project, &media)?, threshold, min, 0.1)
             }
-            AudioCmd::Beats { project, media, from, to, every, markers } => {
+            AudioCmd::Beats { project, media, from, to, every, markers, pulse, amount } => {
                 let (p, rev) = load_at(&project, None)?;
                 let file = audio_tools::source_file(&p, &project, &media)?;
                 let mut found = plastic_media::beats::detect(&file, range_of(&file, from, to)?)?;
                 found.beats = found.beats.into_iter().step_by(every as usize).collect();
                 let mut reply = json!(found);
+                let mut next = p.clone();
                 if markers {
-                    let mut next = p.clone();
-                    let placed = audio_tools::mark_beats(&mut next, &project, &file, &found.beats)?;
-                    reply["markers"] = json!(placed);
-                    reply["revision"] = json!(save_timeline(&next, &project, &format!("mark beats of {media}"), &rev)?);
+                    reply["markers"] = json!(audio_tools::mark_beats(&mut next, &project, &file, &found.beats)?);
+                }
+                if let Some(item) = &pulse {
+                    reply["pulses"] = json!(audio_tools::pulse_on_beats(&mut next, &project, &file, &found.beats, item, amount)?);
+                }
+                if markers || pulse.is_some() {
+                    let what = if pulse.is_some() { "pulse on" } else { "mark" };
+                    reply["revision"] = json!(save_timeline(&next, &project, &format!("{what} beats of {media}"), &rev)?);
                 }
                 Ok(reply)
             }
@@ -3562,7 +3581,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
         Cmd::Voice { project, text, at, voice, track, captions, engine } => voice_cmd(&project, &text, at, voice.as_deref(), track, captions, &engine),
         Cmd::Stock(args) => stock::run(args),
         Cmd::Fonts { cmd } => fonts::run(cmd),
-        Cmd::Cutout { project, item, invert, track, in_place } => cutout_cmd(&project, &item, invert, track, in_place),
+        Cmd::Cutout { project, item, invert, track, in_place, subject } => cutout_cmd(&project, &item, invert, track, in_place, subject),
         Cmd::Mattes { project, ranges } => mattes_cmd(&project, &ranges),
         Cmd::Projects { root } => library::list(root.as_deref()),
         Cmd::Project { cmd: agent_cli::ProjectCmd::Open { project, at, focus } } => {
@@ -5586,7 +5605,7 @@ mod jumpcut_tests {
         (item.start, item.end) = (Time::from_millis(3000), Time::from_millis(5000));
         p.markers.push(plastic_core::model::Marker { id: "mine".into(), at: Time::ZERO, name: "Intro".into() });
         p.save(&dir).unwrap();
-        let beats = |every, markers| run(Cmd::Audio { cmd: AudioCmd::Beats { project: dir.clone(), media: "audio".into(), from: None, to: None, every, markers } }).unwrap();
+        let beats = |every, markers| run(Cmd::Audio { cmd: AudioCmd::Beats { project: dir.clone(), media: "audio".into(), from: None, to: None, every, markers, pulse: None, amount: 0.1 } }).unwrap();
         let found = beats(1, false);
         assert!((found["bpm"].as_f64().unwrap() - 120.0).abs() < 1.0, "{found}");
         assert_eq!(Project::load(&dir).unwrap().markers.len(), 1);
@@ -5598,6 +5617,33 @@ mod jumpcut_tests {
             assert!((4 / every as usize).abs_diff(times.len()) <= 1, "{times:?}");
             assert!(times.iter().all(|t| (3.0..5.0).contains(t) && ((t * 2.0).round() / 2.0 - t).abs() < 0.03), "{times:?}");
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pulse_kicks_a_title_on_each_beat_and_refuses_existing_scale_keys() {
+        use plastic_core::{model::Look, motion::animate};
+        let dir = project_dir();
+        let mut p = audio_project(&dir, "beat.wav", "aevalsrc=0.8*sin(2*PI*60*t)*exp(-20*mod(t\\,0.5)):s=48000:d=8");
+        let mut title = p.tracks[0].items[0].clone();
+        title.id = "title".into();
+        (title.start, title.end) = (Time::from_millis(1000), Time::from_millis(3000));
+        title.content = Content::Text { text: "GO".into(), style: Default::default(), look: Look { transform: plastic_core::model::Transform { scale: 2.0, ..Default::default() }, ..Default::default() } };
+        let mut track = p.tracks[0].clone();
+        (track.id, track.kind, track.items) = ("titles".into(), TrackKind::Video, vec![title]);
+        p.tracks.insert(0, track);
+        p.save(&dir).unwrap();
+        let pulse = |item: &str| run(Cmd::Audio { cmd: AudioCmd::Beats { project: dir.clone(), media: "audio".into(), from: None, to: None, every: 1, markers: false, pulse: Some(item.into()), amount: 0.25 } });
+        assert!(pulse("nobody").unwrap_err().to_string().contains("no item"));
+        let hits: Vec<f64> = serde_json::from_value(pulse("title").unwrap()["pulses"].clone()).unwrap();
+        assert!((3..=5).contains(&hits.len()), "{hits:?}");
+        let p = Project::load(&dir).unwrap();
+        let Content::Text { look, .. } = &p.tracks[0].items[0].content else { unreachable!() };
+        for at in &hits {
+            let scale = |after: f64| animate(look, Time::try_from_secs(at - 1.0 + after).unwrap()).scale;
+            assert!((scale(0.0) - 2.5).abs() < 0.01 && (scale(0.36) - 2.0).abs() < 0.01, "{at}: {} {}", scale(0.0), scale(0.36));
+        }
+        assert!(pulse("title").unwrap_err().to_string().contains("already has scale keyframes"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
