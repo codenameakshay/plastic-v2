@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v12";
+const RENDERER_SALT = "plastic-fast-atlas-v13";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -294,6 +294,24 @@ const atlasEl = document.getElementById("atlas");
 const measureEl = document.getElementById("measure");
 const GAP = 4;
 
+// How far an SVG with overflow: visible draws outside the layer's own box, as [left, top, right, bottom].
+function svgOverflow(dom, box) {
+  const out = [0, 0, 0, 0];
+  if (!dom.querySelectorAll) return out;
+  for (const svg of [...(dom.localName === "svg" ? [dom] : []), ...dom.querySelectorAll("svg")]) {
+    if (svg.style.overflow !== "visible") continue;
+    for (const el of svg.querySelectorAll("*")) {
+      if (!el.getBBox || el.closest("defs, clipPath, mask, pattern, symbol, marker")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const stroke = getComputedStyle(el).stroke === "none" ? 1 : 1 + parseFloat(getComputedStyle(el).strokeWidth) * (svg.getScreenCTM()?.a ?? 1);
+      const sides = [box.left - r.left, box.top - r.top, r.right - box.right, r.bottom - box.bottom];
+      sides.forEach((side, i) => { if (side + stroke > 0) out[i] = Math.max(out[i], Math.ceil(side + stroke)); });
+    }
+  }
+  return out;
+}
+
 // Batch-level measure + height-sorted shelf-pack inside browser V8:
 // 1. Build ALL items in the batch ONCE in #measure (1 reflow total!)
 // 2. Sort by ACTUAL measured height descending (maximizes 1920x1080 packing density!)
@@ -376,13 +394,15 @@ window.__prepareBatch = (tuples) => {
   const rects = built.map((b) => (b.dom.getBoundingClientRect ? b.dom.getBoundingClientRect() : b.wrap.getBoundingClientRect()));
 
   const items = [];
+  const overflows = built.map((b, i) => svgOverflow(b.dom, rects[i]));
   for (let i = 0; i < built.length; i++) {
     const b = built[i];
     const r = rects[i];
     const ew = Math.max(1, Math.ceil(r.width));
     const eh = Math.max(1, Math.ceil(r.height));
     const off = (Math.abs(r.left) > 0.01 || Math.abs(r.top) > 0.01) ? [r.left, r.top] : null;
-    const [, , , hash, padL, padT, padR, padB] = b.tuple;
+    const hash = b.tuple[3];
+    const [padL, padT, padR, padB] = overflows[i].map((side, k) => Math.max(side, b.tuple[4 + k]));
     const slotW = Math.min(CANVAS_W, ew + padL + padR);
     const slotH = Math.min(CANVAS_H, eh + padT + padB);
     const pL = slotW < ew + padL + padR ? Math.max(0, Math.floor((slotW - ew) / 2)) : padL;

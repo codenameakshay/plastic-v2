@@ -81,3 +81,18 @@ test("SVG href, xlinkHref precedence and bound image assets match React", { time
 </svg>;`);
   assert.ok(fo.plan.frames["0"]?.fallback_png, "foreignObject renders via fallback");
 });
+
+// Labels outside an overflow: visible chart were cut off at its box, and a percent-sized SVG fell back to 300x150.
+test("an SVG keeps what it draws outside its box and fills a percent size", { timeout: 180_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-svg-overflow-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const page = (svg) => `export default ({ width, height }) => <div style={{ position: "relative", width, height, background: "#000", overflow: "hidden" }}>${svg}</div>;`;
+  const slots = ({ plan }) => Object.values(plan.frames).flatMap((frame) => frame.layers).map((layer) => layer.src_rect.slice(2));
+  const [[chartW, chartH]] = slots(fastExport(dir, "overflow", page(`<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60 }}>
+    <svg width={80} height={60} style={{ display: "block", overflow: "visible" }}><rect width={80} height={60} fill="#fff" /><circle cx={40} cy={90} r={10} fill="#f00" /><circle cx={-60} cy={30} r={10} fill="#0f0" /></svg></div>`)));
+  assert.ok(chartW >= 80 + 70 && chartW < 170, `width ${chartW} holds the green dot 70 px to the left`);
+  assert.ok(chartH >= 60 + 40 && chartH < 120, `height ${chartH} holds the red dot 40 px below`);
+  const [[fillW, fillH]] = slots(fastExport(dir, "percent", page(`<div style={{ position: "absolute", left: 60, top: 10, width: 160, height: 150, transform: "scale(1.01)" }}><div style={{ position: "absolute", inset: 0 }}>
+    <svg width="100%" height="100%" viewBox="0 0 10 10" style={{ display: "block" }}><rect width={10} height={10} fill="#fff" /></svg></div></div>`)));
+  assert.ok(Math.abs(fillW - 160) < 14 && Math.abs(fillH - 150) < 14, `fills its parent, got ${fillW}x${fillH}`);
+});

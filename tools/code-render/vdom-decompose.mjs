@@ -1402,8 +1402,9 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
         else if (parentH !== canvasH && (finalStyle.bottom != null || finalStyle.inset != null || hasLogicalY)) cbh = parentH;
       }
     } else {
-      if (hasPctStr(finalStyle?.width)) cbw = parentW;
-      if (hasPctStr(finalStyle?.height)) cbh = parentH;
+      const isSvg = node.t === "svg";
+      if (hasPctStr(finalStyle?.width) || (isSvg && isAutoSize(finalStyle?.width) && (node.p?.width == null || hasPctStr(node.p.width)))) cbw = parentW;
+      if (hasPctStr(finalStyle?.height) || (isSvg && isAutoSize(finalStyle?.height) && hasPctStr(node.p?.height))) cbh = parentH;
     }
     const rCbw = Math.round(cbw);
     const rCbh = Math.round(cbh);
