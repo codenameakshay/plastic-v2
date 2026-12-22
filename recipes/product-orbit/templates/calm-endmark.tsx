@@ -8,7 +8,14 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     subline: "CONCEPT AUDIO",
     accent: "#E09F1F", // Saffron
     studioBg: "#F6F6F6",
-    body: "tall" as "tall" | "square" | "round",
+    body: "tall" as "tall" | "square" | "round", // outer silhouette: "tall" (3:4 pebble), "square", or "round"
+    loop: true, // true: woven side lanyard loop ear; false: clean unbroken silhouette
+    surface: "polymer" as "polymer" | "metal", // "polymer": matte charcoal linework; "metal": satin steel linework
+    face: {
+      slot: "grille" as "grille" | "bar" | "none", // top feature: "grille", "bar", or "none"
+      dial: "audio" as "audio" | "sun" | "ring" | "none", // upper-middle dial: "audio", "sun", "ring", or "none"
+      button: true, // lower-center accent button; turning slot, dial, and button all off gives a clean designed front
+    },
     fontDisplay: "Space Grotesk",
     fontMono: "IBM Plex Mono",
     settleDuration: 0.48,
@@ -66,6 +73,10 @@ export default function Graphic({ time, width, height }: { time: number; width: 
       ? { cx: 50, cy: 64, r: 13 }
       : { cx: 49, cy: 64, r: 13.5 };
 
+  const strokeCol = CONFIG.surface === "metal" ? "#454A54" : "#2D2F34";
+  const isCleanFront = CONFIG.face.slot === "none" && CONFIG.face.dial === "none" && !CONFIG.face.button;
+  const vbW = CONFIG.loop ? 104 : 100;
+
   return (
     <div
       style={{
@@ -91,33 +102,101 @@ export default function Graphic({ time, width, height }: { time: number; width: 
           opacity,
         }}
       >
-        {/* Minimalist product-echoing asymmetric pebble mark */}
-        <svg width={markSize} height={markSize} viewBox="0 0 104 100">
-          <path
-            d={loopPath}
-            fill="none"
-            style={{ stroke: "#2D2F34", strokeWidth: 4.5, strokeLinecap: "round" }}
-          />
+        {/* Minimalist product-echoing geometric mark drawn from body, loop, surface, and face */}
+        <svg width={markSize} height={markSize} viewBox={`0 0 ${vbW} 100`}>
+          {CONFIG.loop && (
+            <path
+              d={loopPath}
+              fill="none"
+              style={{ stroke: strokeCol, strokeWidth: 4.5, strokeLinecap: "round" }}
+            />
+          )}
           <path
             d={bodyPath}
             fill="none"
-            style={{ stroke: "#2D2F34", strokeWidth: 5.5, strokeLinejoin: "round" }}
+            style={{ stroke: strokeCol, strokeWidth: 5.5, strokeLinejoin: "round" }}
           />
-          <line
-            x1={spk.x1}
-            y1={spk.y}
-            x2={spk.x2}
-            y2={spk.y}
-            style={{ stroke: "#2D2F34", strokeWidth: 4, strokeLinecap: "round" }}
-          />
-          <circle
-            cx={scr.cx}
-            cy={scr.cy}
-            r={scr.r}
-            fill="none"
-            style={{ stroke: "#2D2F34", strokeWidth: 3.4 }}
-          />
-          <circle cx={btn.cx} cy={btn.cy} r={btn.r} fill={CONFIG.accent} />
+          {CONFIG.face.slot === "grille" && (
+            <line
+              x1={spk.x1}
+              y1={spk.y}
+              x2={spk.x2}
+              y2={spk.y}
+              style={{ stroke: strokeCol, strokeWidth: 4, strokeLinecap: "round" }}
+            />
+          )}
+          {CONFIG.face.slot === "bar" && (
+            <line
+              x1={spk.x1 - 3}
+              y1={spk.y}
+              x2={spk.x2 + 3}
+              y2={spk.y}
+              style={{ stroke: strokeCol, strokeWidth: 2.6, strokeLinecap: "round", opacity: 0.72 }}
+            />
+          )}
+          {CONFIG.face.dial === "audio" && (
+            <circle
+              cx={scr.cx}
+              cy={scr.cy}
+              r={scr.r}
+              fill="none"
+              style={{ stroke: strokeCol, strokeWidth: 3.4 }}
+            />
+          )}
+          {CONFIG.face.dial === "sun" && (
+            <g>
+              <circle
+                cx={scr.cx}
+                cy={scr.cy}
+                r={scr.r + 1.4}
+                fill="none"
+                style={{ stroke: strokeCol, strokeWidth: 3.0 }}
+              />
+              <path
+                d={`M ${scr.cx - 4.2} ${scr.cy + 1.2} A 4.2 4.2 0 0 1 ${scr.cx + 4.2} ${scr.cy + 1.2} Z`}
+                fill={CONFIG.accent}
+              />
+              <line
+                x1={scr.cx - 5.2}
+                y1={scr.cy + 1.8}
+                x2={scr.cx + 5.2}
+                y2={scr.cy + 1.8}
+                style={{ stroke: strokeCol, strokeWidth: 2.0, strokeLinecap: "round" }}
+              />
+            </g>
+          )}
+          {CONFIG.face.dial === "ring" && (
+            <g>
+              <circle
+                cx={scr.cx}
+                cy={scr.cy}
+                r={scr.r + 2.4}
+                fill="none"
+                style={{ stroke: strokeCol, strokeWidth: 3.2 }}
+              />
+              <circle
+                cx={scr.cx}
+                cy={scr.cy}
+                r={scr.r - 1.6}
+                fill="none"
+                style={{ stroke: strokeCol, strokeWidth: 2.0, opacity: 0.75 }}
+              />
+              <circle cx={scr.cx} cy={scr.cy - scr.r - 2.4} r={1.8} fill={CONFIG.accent} />
+            </g>
+          )}
+          {CONFIG.face.button && <circle cx={btn.cx} cy={btn.cy} r={btn.r} fill={CONFIG.accent} />}
+          {isCleanFront && (
+            <g>
+              <g transform="translate(50 50) scale(0.74) translate(-50 -50)">
+                <path
+                  d={bodyPath}
+                  fill="none"
+                  style={{ stroke: strokeCol, strokeWidth: 2.4, strokeLinejoin: "round", opacity: 0.34 }}
+                />
+              </g>
+              <circle cx={btn.cx} cy={btn.cy - 4} r={5.5} fill={CONFIG.accent} />
+            </g>
+          )}
         </svg>
 
         <div

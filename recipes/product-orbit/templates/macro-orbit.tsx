@@ -23,9 +23,16 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     productName: "PEBBLE ONE",
     accent: "#E09F1F", // Saffron
     studioBg: "#F6F6F6",
-    body: "tall" as "tall" | "square" | "round",
+    body: "tall" as "tall" | "square" | "round", // outer silhouette: "tall" (3:4 pebble), "square", or "round" (72-segment circle)
+    loop: true, // true: woven side lanyard loop; false: clean unbroken shell
+    surface: "polymer" as "polymer" | "metal", // "polymer": bead-blasted matte grain; "metal": satin aluminium (soft highlights, no grain)
+    face: {
+      slot: "grille" as "grille" | "bar" | "none", // top feature: "grille" (11 slots), "bar" (capacitive touch bar), or "none"
+      dial: "audio" as "audio" | "sun" | "ring" | "none", // upper-middle dial: "audio" (OLED EQ), "sun" (sunrise), "ring" (lens/aperture), or "none"
+      button: true, // lower-center concave accent button; turning slot, dial, and button all off gives a clean designed front
+    },
     // Slot for a user GLB model path; Plastic's sandboxed code runtime does not yet expose Three.js GLTFLoader.
-    // Until native GLB loading lands in Plastic, switch `body` ('tall' | 'square' | 'round') and `dims`.
+    // Until native GLB loading lands in Plastic, switch `body`, `loop`, `surface`, `face`, and `dims`.
     glbModel: "",
     bodyColor: "#F5F2EA", // Warm architectural Bone
     loopColor: "#D6CFC0", // Woven stone cord base
@@ -40,7 +47,9 @@ export default function Graphic({ time, width, height }: { time: number; width: 
 
   const accent = CONFIG.accentOverride || CONFIG.accent;
   const isPortrait = height > width;
-  const portraitDist = isPortrait ? 1.42 : 1.0;
+  const portraitDist = isPortrait ? 1.48 : 1.0;
+  const isMetal = CONFIG.surface === "metal";
+  const isCleanFront = CONFIG.face.slot === "none" && CONFIG.face.dial === "none" && !CONFIG.face.button;
 
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   const hexRgb = (hex: string): [number, number, number] => {
@@ -123,8 +132,8 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     return tex;
   };
 
-  // Flush slim speaker slot band texture (512x128 antialiased pill recess + 11 acoustic slots)
-  const makeSpeakerBandTexture = (bodyHex: string) => {
+  // Flush top feature texture: "grille" (11 acoustic slots) or "bar" (capacitive satin touch bar)
+  const makeSpeakerBandTexture = (bodyHex: string, slotStyle: "grille" | "bar") => {
     const w = 512;
     const h = 128;
     const [br, bg, bb] = hexRgb(bodyHex);
@@ -139,13 +148,34 @@ export default function Graphic({ time, width, height }: { time: number; width: 
         const px = (nx - 0.5) * 2; // -1..1
         // Pill SDF (aspect 4:1)
         const ax = Math.max(0, Math.abs(px) * 4 - 3.0);
-        const dPill = Math.hypot(ax, py) - 0.88;
+        const dPill = Math.hypot(ax, py) - (slotStyle === "bar" ? 0.86 : 0.88);
         const i = (y * w + x) * 4;
         if (dPill > 0.06) {
           data[i + 3] = 0;
           continue;
         }
         const alpha = clamp01((0.04 - dPill) / 0.08);
+        if (slotStyle === "bar") {
+          const rimShade = dark ? 1.42 + 0.20 * py : 0.82 + 0.10 * py;
+          let r = Math.min(255, Math.round(br * rimShade));
+          let g = Math.min(255, Math.round(bg * rimShade));
+          let b = Math.min(255, Math.round(bb * rimShade));
+          const groove = clamp01((0.30 - Math.abs(py)) / 0.16) * clamp01((0.84 - Math.abs(px)) / 0.08);
+          if (groove > 0) {
+            const gr = dark ? 236 : 78;
+            const gg = dark ? 228 : 78;
+            const gb = dark ? 214 : 80;
+            const mix = groove * 0.42;
+            r = Math.round(r * (1 - mix) + gr * mix);
+            g = Math.round(g * (1 - mix) + gg * mix);
+            b = Math.round(b * (1 - mix) + gb * mix);
+          }
+          data[i] = Math.max(0, Math.min(255, r));
+          data[i + 1] = Math.max(0, Math.min(255, g));
+          data[i + 2] = Math.max(0, Math.min(255, b));
+          data[i + 3] = Math.round(alpha * 255);
+          continue;
+        }
         // Subtle machined groove shading (crisp satin channel on both light and dark bodies)
         const rimShade = dark ? 1.55 + 0.24 * py : 0.78 + 0.12 * py;
         let r = Math.min(255, Math.round(br * rimShade));
@@ -187,14 +217,15 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     return tex;
   };
 
-  // Flush small round OLED screen texture (256x256 sapphire crystal + REC dot + level arc + waveform bars)
-  const makeRoundScreenTexture = (accentHex: string, t: number) => {
+  // Flush small round dial texture: "audio" (OLED REC + EQ), "sun" (sunrise horizon), or "ring" (camera lens/aperture)
+  const makeRoundScreenTexture = (accentHex: string, t: number, dialStyle: "audio" | "sun" | "ring") => {
     const s = 256;
     const [ar, ag, ab] = hexRgb(accentHex);
     const data = new Uint8Array(s * s * 4);
     const barHeights = [-2, -1, 0, 1, 2].map((bi) => 0.10 + 0.22 * (0.5 + 0.5 * Math.sin(t * 7.5 + bi * 1.35)));
+    const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
     for (let y = 0; y < s; y++) {
-      const ny = ((y + 0.5) / s) * 2 - 1; // -1..1 (top is +1 in DataTexture flipY=false? wait: default flipY=false => y=0 is bottom!)
+      const ny = ((y + 0.5) / s) * 2 - 1;
       for (let x = 0; x < s; x++) {
         const nx = ((x + 0.5) / s) * 2 - 1;
         const rad = Math.hypot(nx, ny);
@@ -204,11 +235,106 @@ export default function Graphic({ time, width, height }: { time: number; width: 
           continue;
         }
         const edgeA = clamp01((1.0 - rad) / 0.03);
-        // Dark obsidian OLED dial with fine metallic outer bezel ring
-        let r = 13;
-        let g = 15;
-        let b = 19;
-        if (rad > 0.89) {
+        let r = dialStyle === "sun" ? 16 : 13;
+        let g = dialStyle === "sun" ? 18 : 15;
+        let b = dialStyle === "sun" ? 22 : 19;
+        if (dialStyle === "sun") {
+          if (rad > 0.89) {
+            const ring = clamp01((rad - 0.89) / 0.03);
+            const sheen = 72 + 34 * (0.5 + 0.5 * (ny * 0.7 - nx * 0.7));
+            r = Math.round(r * (1 - ring) + sheen * ring);
+            g = Math.round(g * (1 - ring) + (sheen + 2) * ring);
+            b = Math.round(b * (1 - ring) + (sheen + 6) * ring);
+          } else {
+            const ringDist = Math.abs(rad - 0.74);
+            if (ringDist < 0.030) {
+              const ang = Math.atan2(nx, ny);
+              const sweep = ((ang + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
+              const active = sweep < 0.68;
+              const m = clamp01((0.030 - ringDist) / 0.016) * (active ? 0.78 : 0.16);
+              const wr = Math.round(ar * (1 - sweep) + 242 * sweep);
+              const wg = Math.round(ag * (1 - sweep) + 193 * sweep);
+              const wb = Math.round(ab * (1 - sweep) + 78 * sweep);
+              r = Math.round(r * (1 - m) + (active ? wr : 140) * m);
+              g = Math.round(g * (1 - m) + (active ? wg : 146) * m);
+              b = Math.round(b * (1 - m) + (active ? wb : 158) * m);
+            }
+            const sunY = -0.06 + 0.05 * pulse;
+            const dSun = Math.hypot(nx, ny - sunY);
+            if (ny >= -0.12 && dSun < 0.44) {
+              const glow = Math.pow(clamp01((0.44 - dSun) / 0.44), 1.6);
+              const core = clamp01((0.23 - dSun) / 0.05);
+              const gr = Math.round(ar * 0.45 + 242 * 0.55);
+              const gg = Math.round(ag * 0.35 + 198 * 0.65);
+              const gb = Math.round(ab * 0.25 + 108 * 0.75);
+              r = Math.min(255, Math.round(r + gr * glow * 0.85 + 255 * core * 0.55));
+              g = Math.min(255, Math.round(g + gg * glow * 0.82 + 236 * core * 0.50));
+              b = Math.min(255, Math.round(b + gb * glow * 0.75 + 175 * core * 0.42));
+            }
+            if (Math.abs(ny + 0.14) < 0.024 && Math.abs(nx) < 0.54) {
+              const m = clamp01((0.024 - Math.abs(ny + 0.14)) / 0.012);
+              r = Math.round(r * (1 - m) + 240 * m);
+              g = Math.round(g * (1 - m) + 232 * m);
+              b = Math.round(b * (1 - m) + 216 * m);
+            }
+          }
+        } else if (dialStyle === "ring") {
+          // Multi-ring precision optical camera lens / aperture ring
+          if (rad > 0.86) {
+            const groove = 0.5 + 0.5 * Math.sin(rad * 140);
+            const sheen = 52 + 34 * (0.5 + 0.5 * (ny * 0.7 - nx * 0.7)) + 10 * groove;
+            r = Math.round(sheen);
+            g = Math.round(sheen + 2);
+            b = Math.round(sheen + 6);
+            // Crisp accent index pip at 12 o'clock on outer bezel
+            const dPip = Math.hypot(nx, ny - 0.93);
+            if (dPip < 0.052) {
+              const pm = clamp01((0.048 - dPip) / 0.018);
+              r = Math.round(r * (1 - pm) + ar * pm);
+              g = Math.round(g * (1 - pm) + ag * pm);
+              b = Math.round(b * (1 - pm) + ab * pm);
+            }
+          } else if (rad > 0.68) {
+            // Stepped dark anodized inner lens ring with machined chamfer highlight
+            const step = 24 + 14 * Math.pow(0.5 + 0.5 * Math.sin((rad - 0.68) * 65), 2);
+            r = Math.round(step);
+            g = Math.round(step + 2);
+            b = Math.round(step + 5);
+            const edgeHi = clamp01((0.020 - Math.abs(rad - 0.70)) / 0.012);
+            r = Math.min(255, Math.round(r + 88 * edgeHi));
+            g = Math.min(255, Math.round(g + 92 * edgeHi));
+            b = Math.min(255, Math.round(b + 102 * edgeHi));
+          } else {
+            // Deep optical glass cavity with multi-coated emerald/cobalt AR glint & 6-blade iris
+            const ang = Math.atan2(ny, nx);
+            const hexDist = rad * Math.cos(((ang + Math.PI * 2 + 0.25) % (Math.PI / 3)) - Math.PI / 6);
+            const inAperture = hexDist < 0.26;
+            r = inAperture ? 6 : 14;
+            g = inAperture ? 9 : 20;
+            b = inAperture ? 14 : 28;
+            // Subtle iris blade edge highlight
+            const irisRim = clamp01((0.018 - Math.abs(hexDist - 0.26)) / 0.010);
+            r = Math.round(r + 58 * irisRim);
+            g = Math.round(g + 64 * irisRim);
+            b = Math.round(b + 74 * irisRim);
+            // Curved cyan/teal anti-reflective optical coating crescent (upper-left)
+            const dGlint = Math.hypot(nx + 0.24, ny - 0.26);
+            if (dGlint < 0.30 && rad < 0.64) {
+              const gm = Math.pow(clamp01((0.30 - dGlint) / 0.30), 2.1) * 0.75;
+              r = Math.min(255, Math.round(r + 75 * gm));
+              g = Math.min(255, Math.round(g + 165 * gm));
+              b = Math.min(255, Math.round(b + 215 * gm));
+            }
+            // Secondary small warm reflection dot (lower-right)
+            const dGlint2 = Math.hypot(nx - 0.22, ny + 0.22);
+            if (dGlint2 < 0.14) {
+              const g2 = Math.pow(clamp01((0.14 - dGlint2) / 0.14), 2.0) * 0.65;
+              r = Math.min(255, Math.round(r + 220 * g2));
+              g = Math.min(255, Math.round(g + 195 * g2));
+              b = Math.min(255, Math.round(b + 245 * g2));
+            }
+          }
+        } else if (rad > 0.89) {
           const ring = clamp01((rad - 0.89) / 0.03);
           const sheen = 58 + 34 * (0.5 + 0.5 * (ny * 0.7 - nx * 0.7));
           r = Math.round(r * (1 - ring) + sheen * ring);
@@ -250,10 +376,50 @@ export default function Graphic({ time, width, height }: { time: number; width: 
             }
           }
         }
-        data[i] = r;
-        data[i + 1] = g;
-        data[i + 2] = b;
+        data[i] = Math.max(0, Math.min(255, r));
+        data[i + 1] = Math.max(0, Math.min(255, g));
+        data[i + 2] = Math.max(0, Math.min(255, b));
         data[i + 3] = Math.round(edgeA * 255);
+      }
+    }
+    const tex = new DataTexture(data, s, s, RGBAFormat);
+    tex.colorSpace = SRGBColorSpace;
+    tex.minFilter = LinearMipmapLinearFilter;
+    tex.magFilter = LinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  // Subtle precision inset hairline contour when all face features (slot, dial, button) are off
+  const makeCleanContourTexture = (bodyHex: string, bodyType: "tall" | "square" | "round") => {
+    const s = 256;
+    const [br, bg, bb] = hexRgb(bodyHex);
+    const dark = new Color(bodyHex).getHSL({ h: 0, s: 0, l: 0 }).l < 0.38;
+    const data = new Uint8Array(s * s * 4);
+    for (let y = 0; y < s; y++) {
+      const ny = ((y + 0.5) / s) * 2 - 1;
+      for (let x = 0; x < s; x++) {
+        const nx = ((x + 0.5) / s) * 2 - 1;
+        let d = 0;
+        if (bodyType === "round") {
+          d = Math.hypot(nx, ny) - 0.84;
+        } else {
+          const rx = Math.max(0, Math.abs(nx) - 0.56);
+          const ry = Math.max(0, Math.abs(ny) - 0.56);
+          d = Math.hypot(rx, ry) - 0.28;
+        }
+        const i = (y * s + x) * 4;
+        const lineA = clamp01((0.022 - Math.abs(d)) / 0.014);
+        if (lineA <= 0.01) {
+          data[i + 3] = 0;
+          continue;
+        }
+        const shade = dark ? 1.55 : 0.74;
+        data[i] = Math.min(255, Math.round(br * shade));
+        data[i + 1] = Math.min(255, Math.round(bg * shade));
+        data[i + 2] = Math.min(255, Math.round(bb * shade));
+        data[i + 3] = Math.round(lineA * 185);
       }
     }
     const tex = new DataTexture(data, s, s, RGBAFormat);
@@ -405,11 +571,19 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     new Vector3(loopAnchorX - 0.04, loopAnchorY - 0.016, 0),
   ]);
 
-  const grainTex = makeGrainTexture();
-  const speakerTex = makeSpeakerBandTexture(CONFIG.bodyColor);
-  const screenTex = makeRoundScreenTexture(accent, time);
+  const grainTex = isMetal ? undefined : makeGrainTexture();
+  const speakerTex = CONFIG.face.slot !== "none" ? makeSpeakerBandTexture(CONFIG.bodyColor, CONFIG.face.slot) : undefined;
+  const screenTex = CONFIG.face.dial !== "none" ? makeRoundScreenTexture(accent, time, CONFIG.face.dial) : undefined;
+  const cleanContourTex = isCleanFront ? makeCleanContourTexture(CONFIG.bodyColor, bt) : undefined;
   const { mapTex: loopMap, bumpTex: loopBump } = makeWovenLoopTextures(CONFIG.loopColor, accent);
   const isDark = new Color(CONFIG.bodyColor).getHSL({ h: 0, s: 0, l: 0 }).l < 0.38;
+  const shellCurveSegs = bt === "round" ? 72 : 48;
+  const seamCurveSegs = bt === "round" ? 72 : 32;
+  const shot2Target: [number, number] = CONFIG.face.button
+    ? btnPos
+    : CONFIG.face.dial !== "none"
+    ? [0, scrY]
+    : [0, btnPos[1] * 0.82];
 
   // Shot timing and smooth camera / object choreography across the 4 opening macro beats
   const [c0, c1, c2, c3, c4] = CONFIG.cuts;
@@ -432,26 +606,27 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     fov = 26;
     dofStrength = 0.48;
   } else if (time < c2) {
-    // Shot 02 (1.12 - 1.88 s): Centered macro of large sculpted concave saffron record button in lower half
+    // Shot 02 (1.12 - 1.88 s): Centered macro of front accent button (or dial / minimal jewel when button is off)
     const u = clamp01((time - c1) / (c2 - c1));
     const e = easeOutQuint(u);
     const micro = u * 0.22;
     camPos = [
-      (btnPos[0] + 0.08 - 0.08 * e) * portraitDist,
-      (btnPos[1] - 0.78 + 0.14 * e) * portraitDist,
+      (shot2Target[0] + 0.08 - 0.08 * e) * portraitDist,
+      (shot2Target[1] - 0.78 + 0.14 * e) * portraitDist,
       (2.48 - 0.14 * e - 0.06 * micro) * portraitDist,
     ];
-    camLook = [btnPos[0], btnPos[1] + 0.02, frontFaceZ + 0.03];
+    camLook = [shot2Target[0], shot2Target[1] + 0.02, frontFaceZ + 0.03];
     objRot = [-0.28 + 0.12 * e - 0.05 * u, -0.18 + 0.22 * e + 0.12 * u, 0.05 - 0.05 * e];
     fov = 27;
     dofStrength = 0.52;
   } else if (time < c3) {
-    // Shot 03 (1.88 - 2.96 s): Macro hero 3/4 portrait showing slim speaker slot, small round screen, saffron button & woven loop
+    // Shot 03 (1.88 - 2.96 s): Macro hero 3/4 portrait showing configured front face & optional loop
     const u = clamp01((time - c2) / (c3 - c2));
     const e = easeOutQuint(u);
     const outKick = easeInCubic(clamp01((u - 0.84) / 0.16));
-    camPos = [(1.28 - 0.34 * e) * portraitDist, (0.14 - 0.16 * e) * portraitDist, (4.05 - 0.24 * e + 0.45 * outKick) * portraitDist];
-    camLook = [0.06, 0.04, 0.04];
+    const shot3Dist = isPortrait ? (CONFIG.loop ? 2.42 : 1.95) : 1.0;
+    camPos = [(1.28 - 0.34 * e) * shot3Dist, (0.14 - 0.16 * e) * shot3Dist, (4.05 - 0.24 * e + 0.45 * outKick) * shot3Dist];
+    camLook = [isPortrait && CONFIG.loop ? 0.18 : 0.06, 0.04, 0.04];
     objRot = [0.06 - 0.12 * e, -0.54 + 0.38 * e + 0.26 * u + 0.55 * outKick, 0.12 - 0.08 * e];
     fov = 29;
     dofStrength = 0.34;
@@ -460,8 +635,9 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     const u = clamp01((time - c3) / (c4 - c3));
     const e = easeOutQuint(u);
     const outWhip = easeInCubic(clamp01((u - 0.88) / 0.12));
-    camPos = [(0.52 - 0.32 * e) * portraitDist, (-0.16 + 0.12 * e) * portraitDist, (5.85 + 0.35 * e - 0.35 * outWhip) * portraitDist];
-    camLook = [0.06, 0, 0];
+    const shot4Dist = isPortrait ? (CONFIG.loop ? 1.82 : 1.62) : 1.0;
+    camPos = [(0.52 - 0.32 * e) * shot4Dist, (-0.16 + 0.12 * e) * shot4Dist, (5.85 + 0.35 * e - 0.35 * outWhip) * shot4Dist];
+    camLook = [isPortrait && CONFIG.loop ? 0.18 : 0.06, 0, 0];
     objPos = [0, 0.14 * (1 - e) + Math.sin(u * Math.PI) * 0.04, 0];
     objRot = [
       -0.38 * (1 - e) - 0.08 + 0.14 * outWhip,
@@ -498,7 +674,7 @@ export default function Graphic({ time, width, height }: { time: number; width: 
         <directionalLight position={[3.8, 3.4, -3.8]} intensity={2.0} color="#ffffff" />
 
         <group position={objPos} rotation={objRot}>
-          {/* Front pebble shell with fine bead-blasted polymer grain */}
+          {/* Front shell (bead-blasted polymer grain or smooth satin aluminium) */}
           <mesh position={[0, 0, 0.004]}>
             <extrudeGeometry
               args={[
@@ -509,23 +685,23 @@ export default function Graphic({ time, width, height }: { time: number; width: 
                   bevelThickness: bevelT,
                   bevelSize: bevelS,
                   bevelSegments: 24,
-                  curveSegments: 48,
+                  curveSegments: shellCurveSegs,
                 },
               ]}
             />
             <meshPhysicalMaterial
               color={CONFIG.bodyColor}
-              roughness={isDark ? 0.36 : 0.36}
-              metalness={0.0}
-              clearcoat={isDark ? 0.26 : 0.20}
-              clearcoatRoughness={0.26}
+              roughness={isMetal ? 0.27 : isDark ? 0.36 : 0.36}
+              metalness={isMetal ? (isDark ? 0.68 : 0.54) : 0.0}
+              clearcoat={isMetal ? 0.14 : isDark ? 0.26 : 0.20}
+              clearcoatRoughness={isMetal ? 0.34 : 0.26}
               bumpMap={grainTex}
-              bumpScale={0.0068}
-              envMapIntensity={1.36}
+              bumpScale={isMetal ? 0 : 0.0068}
+              envMapIntensity={isMetal ? (isDark ? 1.65 : 1.52) : 1.36}
             />
           </mesh>
 
-          {/* Rear pebble shell */}
+          {/* Rear shell */}
           <mesh position={[0, 0, -frontDepth - 0.004]}>
             <extrudeGeometry
               args={[
@@ -536,96 +712,144 @@ export default function Graphic({ time, width, height }: { time: number; width: 
                   bevelThickness: bevelT,
                   bevelSize: bevelS,
                   bevelSegments: 24,
-                  curveSegments: 48,
+                  curveSegments: shellCurveSegs,
                 },
               ]}
             />
             <meshPhysicalMaterial
               color={CONFIG.bodyColor}
-              roughness={isDark ? 0.36 : 0.36}
-              metalness={0.0}
-              clearcoat={isDark ? 0.26 : 0.20}
-              clearcoatRoughness={0.26}
+              roughness={isMetal ? 0.27 : isDark ? 0.36 : 0.36}
+              metalness={isMetal ? (isDark ? 0.68 : 0.54) : 0.0}
+              clearcoat={isMetal ? 0.14 : isDark ? 0.26 : 0.20}
+              clearcoatRoughness={isMetal ? 0.34 : 0.26}
               bumpMap={grainTex}
-              bumpScale={0.0068}
-              envMapIntensity={1.36}
+              bumpScale={isMetal ? 0 : 0.0068}
+              envMapIntensity={isMetal ? (isDark ? 1.65 : 1.52) : 1.36}
             />
           </mesh>
 
           {/* Crisp recessed equator parting seam */}
           <mesh position={[0, 0, -0.008]}>
-            <extrudeGeometry args={[seamShape, { depth: 0.016, bevelEnabled: false, curveSegments: 32 }]} />
-            <meshStandardMaterial color={isDark ? "#0d0f12" : "#b4b0a7"} roughness={0.72} />
-          </mesh>
-
-          {/* Flush slim speaker slot band across the top (zero protruding blocks) */}
-          <mesh position={[0, spkY, frontFaceZ + 0.0014]}>
-            <planeGeometry args={[spkW, 0.095]} />
+            <extrudeGeometry args={[seamShape, { depth: 0.016, bevelEnabled: false, curveSegments: seamCurveSegs }]} />
             <meshStandardMaterial
-              map={speakerTex}
-              transparent
-              alphaTest={0.02}
-              roughness={0.44}
-              metalness={0.08}
-              polygonOffset
-              polygonOffsetFactor={-2}
-              polygonOffsetUnits={-2}
+              color={isMetal ? (isDark ? "#12151a" : "#8c919a") : isDark ? "#0d0f12" : "#b4b0a7"}
+              roughness={isMetal ? 0.32 : 0.72}
+              metalness={isMetal ? 0.72 : 0}
             />
           </mesh>
 
-          {/* Flush small round OLED screen (embedded sapphire crystal, zero floating) */}
-          <mesh position={[0, scrY, frontFaceZ - 0.009]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[scrRad + 0.011, scrRad + 0.013, 0.022, 48]} />
-            <meshStandardMaterial color={isDark ? "#1a1d22" : "#9c9890"} roughness={0.34} metalness={0.55} />
-          </mesh>
-          <mesh position={[0, scrY, frontFaceZ + 0.0024]}>
-            <circleGeometry args={[scrRad, 48]} />
-            <meshPhysicalMaterial
-              map={screenTex}
-              roughness={0.07}
-              metalness={0.06}
-              clearcoat={1.0}
-              clearcoatRoughness={0.04}
-              envMapIntensity={1.45}
-              polygonOffset
-              polygonOffsetFactor={-2}
-              polygonOffsetUnits={-2}
-            />
-          </mesh>
+          {/* Flush top slot feature ("grille" | "bar") */}
+          {speakerTex && (
+            <mesh position={[0, spkY, frontFaceZ + 0.0014]}>
+              <planeGeometry args={[spkW, 0.095]} />
+              <meshStandardMaterial
+                map={speakerTex}
+                transparent
+                alphaTest={0.02}
+                roughness={0.44}
+                metalness={0.08}
+                polygonOffset
+                polygonOffsetFactor={-2}
+                polygonOffsetUnits={-2}
+              />
+            </mesh>
+          )}
 
-          {/* Large record button in middle of lower half (flush shadow groove, zero dots underneath) */}
-          <mesh position={[btnPos[0], btnPos[1], frontFaceZ - 0.014]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[btnRad + 0.018, btnRad + 0.020, 0.030, 56]} />
-            <meshStandardMaterial color={isDark ? "#0d0f12" : "#8c8880"} roughness={0.68} metalness={0.14} />
-          </mesh>
-          <mesh position={[btnPos[0], btnPos[1], frontFaceZ]} rotation={[Math.PI / 2, 0, 0]}>
-            <latheGeometry args={[btnProfile, 64]} />
-            <meshPhysicalMaterial
-              color={accent}
-              roughness={0.21}
-              metalness={0.28}
-              clearcoat={0.78}
-              clearcoatRoughness={0.10}
-              envMapIntensity={1.55}
-            />
-          </mesh>
+          {/* Flush small round dial ("audio" | "sun" | "ring") */}
+          {screenTex && (
+            <>
+              <mesh position={[0, scrY, frontFaceZ - 0.009]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[scrRad + 0.011, scrRad + 0.013, 0.022, 48]} />
+                <meshStandardMaterial
+                  color={CONFIG.face.dial === "ring" ? "#22252c" : isDark ? "#1a1d22" : "#9c9890"}
+                  roughness={CONFIG.face.dial === "ring" ? 0.24 : 0.34}
+                  metalness={CONFIG.face.dial === "ring" ? 0.85 : 0.55}
+                />
+              </mesh>
+              <mesh position={[0, scrY, frontFaceZ + 0.0024]}>
+                <circleGeometry args={[scrRad, 48]} />
+                <meshPhysicalMaterial
+                  map={screenTex}
+                  roughness={CONFIG.face.dial === "ring" ? 0.04 : 0.07}
+                  metalness={0.06}
+                  clearcoat={1.0}
+                  clearcoatRoughness={0.04}
+                  envMapIntensity={CONFIG.face.dial === "ring" ? 1.85 : 1.45}
+                  polygonOffset
+                  polygonOffsetFactor={-2}
+                  polygonOffsetUnits={-2}
+                />
+              </mesh>
+            </>
+          )}
 
-          {/* Woven side lanyard loop with embedded brushed-steel anchor lug */}
-          <mesh position={[loopAnchorX - 0.010, loopAnchorY, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.076, 0.082, 0.12, 24]} />
-            <meshStandardMaterial color="#cfd3da" roughness={0.24} metalness={0.90} envMapIntensity={1.5} />
-          </mesh>
-          <mesh>
-            <tubeGeometry args={[loopCurve, 64, 0.040, 14, false]} />
-            <meshStandardMaterial
-              map={loopMap}
-              bumpMap={loopBump}
-              bumpScale={0.016}
-              roughness={0.88}
-              metalness={0.02}
-              envMapIntensity={0.75}
-            />
-          </mesh>
+          {/* Large concave accent button in middle of lower half */}
+          {CONFIG.face.button && (
+            <>
+              <mesh position={[btnPos[0], btnPos[1], frontFaceZ - 0.014]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[btnRad + 0.018, btnRad + 0.020, 0.030, 56]} />
+                <meshStandardMaterial color={isDark ? "#0d0f12" : "#8c8880"} roughness={0.68} metalness={0.14} />
+              </mesh>
+              <mesh position={[btnPos[0], btnPos[1], frontFaceZ]} rotation={[Math.PI / 2, 0, 0]}>
+                <latheGeometry args={[btnProfile, 64]} />
+                <meshPhysicalMaterial
+                  color={accent}
+                  roughness={0.21}
+                  metalness={0.28}
+                  clearcoat={0.78}
+                  clearcoatRoughness={0.10}
+                  envMapIntensity={1.55}
+                />
+              </mesh>
+            </>
+          )}
+
+          {/* Minimalist designed front when slot, dial, and button are all off */}
+          {cleanContourTex && (
+            <>
+              <mesh position={[0, 0, frontFaceZ + 0.0014]}>
+                <planeGeometry args={[dim.w - bevelS * 2.2, dim.h - bevelS * 2.2]} />
+                <meshStandardMaterial
+                  map={cleanContourTex}
+                  transparent
+                  alphaTest={0.02}
+                  roughness={isMetal ? 0.30 : 0.45}
+                  metalness={isMetal ? 0.45 : 0.05}
+                  polygonOffset
+                  polygonOffsetFactor={-2}
+                />
+              </mesh>
+              <mesh position={[0, btnPos[1] * 0.82, frontFaceZ - 0.006]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.056, 0.060, 0.018, 32]} />
+                <meshStandardMaterial color={isDark ? "#14171c" : "#8a8e96"} roughness={0.38} metalness={0.65} />
+              </mesh>
+              <mesh position={[0, btnPos[1] * 0.82, frontFaceZ + 0.004]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.042, 0.042, 0.014, 32]} />
+                <meshPhysicalMaterial color={accent} roughness={0.18} metalness={0.25} clearcoat={0.9} clearcoatRoughness={0.08} />
+              </mesh>
+            </>
+          )}
+
+          {/* Optional woven side lanyard loop with embedded brushed-steel anchor lug */}
+          {CONFIG.loop && (
+            <>
+              <mesh position={[loopAnchorX - 0.010, loopAnchorY, 0]} rotation={[0, 0, Math.PI / 2]}>
+                <cylinderGeometry args={[0.076, 0.082, 0.12, 24]} />
+                <meshStandardMaterial color="#cfd3da" roughness={0.24} metalness={0.90} envMapIntensity={1.5} />
+              </mesh>
+              <mesh>
+                <tubeGeometry args={[loopCurve, 64, 0.040, 14, false]} />
+                <meshStandardMaterial
+                  map={loopMap}
+                  bumpMap={loopBump}
+                  bumpScale={0.016}
+                  roughness={0.88}
+                  metalness={0.02}
+                  envMapIntensity={0.75}
+                />
+              </mesh>
+            </>
+          )}
 
           {/* Flush tactile aluminum hold switch on left flat wall */}
           <mesh position={[-dim.w * 0.5 + 0.008, 0.04, 0]}>

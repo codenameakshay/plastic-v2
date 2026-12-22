@@ -22,11 +22,25 @@ import {
 export default function Graphic({ time, width, height }: { time: number; width: number; height: number }) {
   const CONFIG = {
     productName: "PEBBLE ONE",
+    // Battery label text (used when "cell" is in `parts`). Supported characters: A-Z, 0-9, space, '.', '-', '+' (other chars render as space).
     cellSpec: "3.85V 1480MAH 5.7WH",
+    cellVoltage: "3.85V", // Printed between "+ ... -" on the cell label (same supported character set; "" omits the line)
+    // Internal parts between front shell and rear shell, front to back. Spacing adapts automatically to the list length.
+    // Available kinds: "gasket" | "coil" | "magnet" | "board" | "cell" | "frame" | "led" | "lens" | "insulation"
+    parts: ["gasket", "coil", "magnet", "board", "cell", "frame"] as Array<
+      "gasket" | "coil" | "magnet" | "board" | "cell" | "frame" | "led" | "lens" | "insulation"
+    >,
     accent: "#E09F1F", // Saffron
     studioBg: "#F6F6F6",
-    body: "tall" as "tall" | "square" | "round",
-    glbModel: "", // Plastic sandbox lacks Three.js GLTFLoader; use `body` & `dims`
+    body: "tall" as "tall" | "square" | "round", // outer silhouette: "tall" (3:4 pebble), "square", or "round" (72-segment circle)
+    loop: true, // true: woven side lanyard loop; false: clean unbroken shell
+    surface: "polymer" as "polymer" | "metal", // "polymer": bead-blasted matte grain; "metal": satin aluminium (soft highlights, no grain)
+    face: {
+      slot: "grille" as "grille" | "bar" | "none", // top feature: "grille" (11 slots), "bar" (capacitive touch bar), or "none"
+      dial: "audio" as "audio" | "sun" | "ring" | "none", // upper-middle dial: "audio" (OLED EQ), "sun" (sunrise), "ring" (lens/aperture), or "none"
+      button: true, // lower-center concave accent button; turning slot, dial, and button all off gives a clean designed front
+    },
+    glbModel: "", // Plastic sandbox lacks Three.js GLTFLoader; use `body`, `loop`, `surface`, `face`, `parts`, & `dims`
     bodyColor: "#F5F2EA", // Warm Bone
     loopColor: "#D6CFC0",
     accentOverride: "", // empty inherits CONFIG.accent
@@ -46,7 +60,9 @@ export default function Graphic({ time, width, height }: { time: number; width: 
   const accent = CONFIG.accentOverride || CONFIG.accent;
   const isPortrait = height > width;
   const shortSide = Math.min(width, height);
-  const portraitDist = isPortrait ? 1.52 : 1.0;
+  const portraitDist = isPortrait ? (CONFIG.loop ? 1.92 : 1.66) : 1.0;
+  const isMetal = CONFIG.surface === "metal";
+  const isCleanFront = CONFIG.face.slot === "none" && CONFIG.face.dial === "none" && !CONFIG.face.button;
 
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   const hexRgb = (hex: string): [number, number, number] => {
@@ -129,8 +145,8 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     return tex;
   };
 
-  // Flush slim speaker slot band texture
-  const makeSpeakerBandTexture = (bodyHex: string) => {
+  // Flush top feature texture: "grille" (11 acoustic slots) or "bar" (capacitive satin touch bar)
+  const makeSpeakerBandTexture = (bodyHex: string, slotStyle: "grille" | "bar") => {
     const w = 256;
     const h = 64;
     const [br, bg, bb] = hexRgb(bodyHex);
@@ -143,13 +159,34 @@ export default function Graphic({ time, width, height }: { time: number; width: 
         const nx = (x + 0.5) / w;
         const px = (nx - 0.5) * 2;
         const ax = Math.max(0, Math.abs(px) * 4 - 3.0);
-        const dPill = Math.hypot(ax, py) - 0.88;
+        const dPill = Math.hypot(ax, py) - (slotStyle === "bar" ? 0.86 : 0.88);
         const i = (y * w + x) * 4;
         if (dPill > 0.06) {
           data[i + 3] = 0;
           continue;
         }
         const alpha = clamp01((0.04 - dPill) / 0.08);
+        if (slotStyle === "bar") {
+          const rimShade = dark ? 1.42 + 0.20 * py : 0.82 + 0.10 * py;
+          let r = Math.min(255, Math.round(br * rimShade));
+          let g = Math.min(255, Math.round(bg * rimShade));
+          let b = Math.min(255, Math.round(bb * rimShade));
+          const groove = clamp01((0.30 - Math.abs(py)) / 0.16) * clamp01((0.84 - Math.abs(px)) / 0.08);
+          if (groove > 0) {
+            const gr = dark ? 236 : 78;
+            const gg = dark ? 228 : 78;
+            const gb = dark ? 214 : 80;
+            const mix = groove * 0.42;
+            r = Math.round(r * (1 - mix) + gr * mix);
+            g = Math.round(g * (1 - mix) + gg * mix);
+            b = Math.round(b * (1 - mix) + gb * mix);
+          }
+          data[i] = Math.max(0, Math.min(255, r));
+          data[i + 1] = Math.max(0, Math.min(255, g));
+          data[i + 2] = Math.max(0, Math.min(255, b));
+          data[i + 3] = Math.round(alpha * 255);
+          continue;
+        }
         const rimShade = dark ? 1.55 + 0.24 * py : 0.78 + 0.12 * py;
         let r = Math.min(255, Math.round(br * rimShade));
         let g = Math.min(255, Math.round(bg * rimShade));
@@ -182,12 +219,13 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     return tex;
   };
 
-  // Flush round OLED screen texture
-  const makeRoundScreenTexture = (accentHex: string, t: number) => {
+  // Flush round dial texture: "audio" (OLED), "sun" (sunrise horizon), or "ring" (optical lens/aperture)
+  const makeRoundScreenTexture = (accentHex: string, t: number, dialStyle: "audio" | "sun" | "ring") => {
     const s = 128;
     const [ar, ag, ab] = hexRgb(accentHex);
     const data = new Uint8Array(s * s * 4);
     const barHeights = [-2, -1, 0, 1, 2].map((bi) => 0.10 + 0.22 * (0.5 + 0.5 * Math.sin(t * 7.5 + bi * 1.35)));
+    const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
     for (let y = 0; y < s; y++) {
       const ny = ((y + 0.5) / s) * 2 - 1;
       for (let x = 0; x < s; x++) {
@@ -199,10 +237,85 @@ export default function Graphic({ time, width, height }: { time: number; width: 
           continue;
         }
         const edgeA = clamp01((1.0 - rad) / 0.04);
-        let r = 13;
-        let g = 15;
-        let b = 19;
-        if (rad > 0.89) {
+        let r = dialStyle === "sun" ? 16 : 13;
+        let g = dialStyle === "sun" ? 18 : 15;
+        let b = dialStyle === "sun" ? 22 : 19;
+        if (dialStyle === "sun") {
+          if (rad > 0.89) {
+            r = 82;
+            g = 84;
+            b = 88;
+          } else {
+            const ringDist = Math.abs(rad - 0.74);
+            if (ringDist < 0.034) {
+              const ang = Math.atan2(nx, ny);
+              const sweep = ((ang + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
+              const active = sweep < 0.68;
+              const m = clamp01((0.034 - ringDist) / 0.018) * (active ? 0.78 : 0.16);
+              r = Math.round(r * (1 - m) + (active ? ar * (1 - sweep) + 242 * sweep : 140) * m);
+              g = Math.round(g * (1 - m) + (active ? ag * (1 - sweep) + 193 * sweep : 146) * m);
+              b = Math.round(b * (1 - m) + (active ? ab * (1 - sweep) + 78 * sweep : 158) * m);
+            }
+            const dSun = Math.hypot(nx, ny - (-0.06 + 0.05 * pulse));
+            if (ny >= -0.12 && dSun < 0.44) {
+              const glow = Math.pow(clamp01((0.44 - dSun) / 0.44), 1.6);
+              const core = clamp01((0.23 - dSun) / 0.05);
+              r = Math.min(255, Math.round(r + (ar * 0.45 + 133) * glow * 0.85 + 140 * core));
+              g = Math.min(255, Math.round(g + (ag * 0.35 + 129) * glow * 0.82 + 118 * core));
+              b = Math.min(255, Math.round(b + (ab * 0.25 + 81) * glow * 0.75 + 74 * core));
+            }
+            if (Math.abs(ny + 0.14) < 0.028 && Math.abs(nx) < 0.54) {
+              const m = clamp01((0.028 - Math.abs(ny + 0.14)) / 0.014);
+              r = Math.round(r * (1 - m) + 240 * m);
+              g = Math.round(g * (1 - m) + 232 * m);
+              b = Math.round(b * (1 - m) + 216 * m);
+            }
+          }
+        } else if (dialStyle === "ring") {
+          if (rad > 0.86) {
+            const sheen = 58 + 30 * (0.5 + 0.5 * (ny * 0.7 - nx * 0.7));
+            r = Math.round(sheen);
+            g = Math.round(sheen + 2);
+            b = Math.round(sheen + 6);
+            const dPip = Math.hypot(nx, ny - 0.93);
+            if (dPip < 0.06) {
+              r = ar;
+              g = ag;
+              b = ab;
+            }
+          } else if (rad > 0.68) {
+            const step = 28 + 12 * Math.pow(0.5 + 0.5 * Math.sin((rad - 0.68) * 60), 2);
+            const edgeHi = clamp01((0.024 - Math.abs(rad - 0.70)) / 0.014);
+            r = Math.min(255, Math.round(step + 86 * edgeHi));
+            g = Math.min(255, Math.round(step + 2 + 90 * edgeHi));
+            b = Math.min(255, Math.round(step + 5 + 98 * edgeHi));
+          } else {
+            const ang = Math.atan2(ny, nx);
+            const hexDist = rad * Math.cos(((ang + Math.PI * 2 + 0.25) % (Math.PI / 3)) - Math.PI / 6);
+            const inAp = hexDist < 0.26;
+            r = inAp ? 6 : 14;
+            g = inAp ? 9 : 20;
+            b = inAp ? 14 : 28;
+            const irisRim = clamp01((0.022 - Math.abs(hexDist - 0.26)) / 0.012);
+            r += Math.round(56 * irisRim);
+            g += Math.round(62 * irisRim);
+            b += Math.round(72 * irisRim);
+            const dGlint = Math.hypot(nx + 0.24, ny - 0.26);
+            if (dGlint < 0.30 && rad < 0.64) {
+              const gm = Math.pow(clamp01((0.30 - dGlint) / 0.30), 2.1) * 0.75;
+              r = Math.min(255, Math.round(r + 75 * gm));
+              g = Math.min(255, Math.round(g + 165 * gm));
+              b = Math.min(255, Math.round(b + 215 * gm));
+            }
+            const dGlint2 = Math.hypot(nx - 0.22, ny + 0.22);
+            if (dGlint2 < 0.14) {
+              const g2 = Math.pow(clamp01((0.14 - dGlint2) / 0.14), 2.0) * 0.65;
+              r = Math.min(255, Math.round(r + 220 * g2));
+              g = Math.min(255, Math.round(g + 195 * g2));
+              b = Math.min(255, Math.round(b + 245 * g2));
+            }
+          }
+        } else if (rad > 0.89) {
           const sheen = 72;
           r = sheen;
           g = sheen + 2;
@@ -226,9 +339,9 @@ export default function Graphic({ time, width, height }: { time: number; width: 
             }
           }
         }
-        data[i] = r;
-        data[i + 1] = g;
-        data[i + 2] = b;
+        data[i] = Math.max(0, Math.min(255, r));
+        data[i + 1] = Math.max(0, Math.min(255, g));
+        data[i + 2] = Math.max(0, Math.min(255, b));
         data[i + 3] = Math.round(edgeA * 255);
       }
     }
@@ -237,6 +350,42 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     tex.minFilter = LinearMipmapLinearFilter;
     tex.magFilter = LinearFilter;
     tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const makeCleanContourTexture = (bodyHex: string, bodyType: "tall" | "square" | "round") => {
+    const s = 128;
+    const [br, bg, bb] = hexRgb(bodyHex);
+    const dark = new Color(bodyHex).getHSL({ h: 0, s: 0, l: 0 }).l < 0.38;
+    const data = new Uint8Array(s * s * 4);
+    for (let y = 0; y < s; y++) {
+      const ny = ((y + 0.5) / s) * 2 - 1;
+      for (let x = 0; x < s; x++) {
+        const nx = ((x + 0.5) / s) * 2 - 1;
+        let d = 0;
+        if (bodyType === "round") {
+          d = Math.hypot(nx, ny) - 0.84;
+        } else {
+          const rx = Math.max(0, Math.abs(nx) - 0.56);
+          const ry = Math.max(0, Math.abs(ny) - 0.56);
+          d = Math.hypot(rx, ry) - 0.28;
+        }
+        const i = (y * s + x) * 4;
+        const lineA = clamp01((0.028 - Math.abs(d)) / 0.018);
+        if (lineA <= 0.01) {
+          data[i + 3] = 0;
+          continue;
+        }
+        const shade = dark ? 1.55 : 0.74;
+        data[i] = Math.min(255, Math.round(br * shade));
+        data[i + 1] = Math.min(255, Math.round(bg * shade));
+        data[i + 2] = Math.min(255, Math.round(bb * shade));
+        data[i + 3] = Math.round(lineA * 185);
+      }
+    }
+    const tex = new DataTexture(data, s, s, RGBAFormat);
+    tex.colorSpace = SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
   };
@@ -270,8 +419,8 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     return tex;
   };
 
-  // Procedural printed label DataTexture for the lithium battery cell (uses CONFIG.productName & CONFIG.cellSpec)
-  const makeCellLabelTexture = (title: string, spec: string, accentHex: string) => {
+  // Procedural printed label DataTexture for the lithium battery cell (uses CONFIG.productName, CONFIG.cellSpec & CONFIG.cellVoltage)
+  const makeCellLabelTexture = (title: string, spec: string, voltage: string, accentHex: string) => {
     const w = 512;
     const h = 512;
     const data = new Uint8Array(w * h * 4);
@@ -382,7 +531,9 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     drawText("LI-ION CELL", 232, 206, 3, 165, 170, 180);
     const specScale = Math.max(3, Math.min(4, Math.floor(340 / (Math.max(8, spec.length) * 6))));
     drawText(spec, 232, 252, specScale, 234, 236, 242);
-    drawText("+  3.85V  -", 232, 340, 4, ar, ag, ab);
+    if (voltage) {
+      drawText(`+  ${voltage}  -`, 232, 340, 4, ar, ag, ab);
+    }
     // Minimal industrial barcode strips at bottom of label
     for (let k = 0; k < 28; k++) {
       const bw = (k * 7 + 3) % 4 === 0 ? 7 : 3;
@@ -531,6 +682,44 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     return pts.map(([r, y]) => new Vector2(r, y));
   };
 
+  // Matte-black machined optical lens barrel profile (for "lens" part)
+  const makeLensBarrelProfile = () => {
+    const pts: [number, number][] = [
+      [0.36, -0.18],
+      [0.50, -0.18],
+      [0.54, -0.14],
+      [0.54, -0.04],
+      [0.57, -0.02],
+      [0.57, 0.12],
+      [0.54, 0.16],
+      [0.51, 0.18],
+      [0.44, 0.18],
+      [0.42, 0.12],
+      [0.38, 0.08],
+      [0.38, -0.14],
+      [0.36, -0.18],
+    ];
+    return pts.map(([r, y]) => new Vector2(r, y));
+  };
+
+  // Double-wall stainless steel insulated inner cup profile (for "insulation" part)
+  const makeInsulationCupProfile = () => {
+    const pts: [number, number][] = [
+      [0.001, -0.20],
+      [0.46, -0.20],
+      [0.53, -0.16],
+      [0.54, -0.10],
+      [0.54, 0.15],
+      [0.525, 0.19],
+      [0.495, 0.19],
+      [0.48, 0.15],
+      [0.47, -0.11],
+      [0.42, -0.15],
+      [0.001, -0.15],
+    ];
+    return pts.map(([r, y]) => new Vector2(r, y));
+  };
+
   const makeButtonProfile = (radius: number) => {
     const pts: [number, number][] = [
       [0.001, -0.045],
@@ -605,6 +794,8 @@ export default function Graphic({ time, width, height }: { time: number; width: 
   const gasketProfile = makeGasketProfile();
   const coilFlangeProfile = makeCoilFlangeProfile();
   const yokeProfile = makeMagnetYokeProfile();
+  const lensBarrelProfile = makeLensBarrelProfile();
+  const insulationCupProfile = makeInsulationCupProfile();
   const smd = makeSmdMatrices(pcbW, pcbH);
 
   // Corner micro-screw XY coordinates
@@ -619,17 +810,23 @@ export default function Graphic({ time, width, height }: { time: number; width: 
 
   // Fine copper wire coil turns (14 individual clean torus rings, ZERO surface overlap!)
   const coilTurns = Array.from({ length: 14 }, (_, k) => -0.143 + k * 0.022);
+  // 12 warm SMD LEDs arranged around white MCPCB disc (for "led" part)
+  const ledAngles = Array.from({ length: 12 }, (_, k) => (k / 12) * Math.PI * 2);
 
-  const grainTex = makeGrainTexture();
-  const speakerTex = makeSpeakerBandTexture(CONFIG.bodyColor);
-  const screenTex = makeRoundScreenTexture(accent, time);
-  const loopMap = makeWovenLoopTextures(CONFIG.loopColor, accent);
-  const cellLabelTex = makeCellLabelTexture(CONFIG.productName, CONFIG.cellSpec, accent);
+  const grainTex = isMetal ? undefined : makeGrainTexture();
+  const speakerTex = CONFIG.face.slot !== "none" ? makeSpeakerBandTexture(CONFIG.bodyColor, CONFIG.face.slot) : undefined;
+  const screenTex = CONFIG.face.dial !== "none" ? makeRoundScreenTexture(accent, time, CONFIG.face.dial) : undefined;
+  const cleanContourTex = isCleanFront ? makeCleanContourTexture(CONFIG.bodyColor, bt) : undefined;
+  const loopMap = CONFIG.loop ? makeWovenLoopTextures(CONFIG.loopColor, accent) : undefined;
+  const cellLabelTex = makeCellLabelTexture(CONFIG.productName, CONFIG.cellSpec, CONFIG.cellVoltage, accent);
   const pcbTex = makePcbTexture();
   const isDark = new Color(CONFIG.bodyColor).getHSL({ h: 0, s: 0, l: 0 }).l < 0.38;
+  const shellCurveSegs = bt === "round" ? 72 : 32;
+  const pcbCurveSegs = bt === "round" ? 72 : 24;
+  const frameCurveSegs = bt === "round" ? 72 : 28;
 
   // Phase 1 (0..1.48s): single unit tumbles weightless into diagonal axis alignment and pushes in
-  // Phase 2 (1.48..4.44s): dramatic 8-layer axial explosion along local Z, slow macro orbit, crisp snap shut
+  // Phase 2 (1.48..4.44s): dramatic axial explosion along local Z, slow macro orbit, crisp snap shut
   let explode = 0;
   let camPos: [number, number, number] = [0, 0, 5.4];
   let camLook: [number, number, number] = [0, 0, 0];
@@ -643,7 +840,7 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     const preOpen = easeInCubic(clamp01((u - 0.72) / 0.28));
     explode = 0.20 * preOpen;
     camPos = [(-0.45 - 1.15 * preOpen) * portraitDist, (0.20 + 0.45 * preOpen) * portraitDist, (5.85 - 0.95 * e - 0.50 * preOpen) * portraitDist];
-    camLook = [0, 0, 0.06 * preOpen];
+    camLook = [isPortrait && CONFIG.loop ? 0.14 : 0, 0, 0.06 * preOpen];
     objRot = [-0.26 * e - 0.12 * preOpen, -0.65 * (1 - e) + 0.58 * e, -0.44 * (1 - e) - 0.24 * e];
     fov = 31;
     dofStrength = 0.22 * preOpen;
@@ -654,32 +851,298 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     explode = (0.20 + 0.84 * openE) * (1 - closeE);
 
     const orbit = easeOutCubic(u);
-    // Angled 3/4 macro vantage framing ALL 8 evenly spaced layers cleanly across upper/right stage
-    // while leaving lower-left clean white for COPPER COIL / 32-BIT CAPTURE
+    const expDist = isPortrait ? 3.22 : 1.0;
     camPos = [
-      (-3.45 + 0.52 * orbit - 0.65 * closeE) * portraitDist,
-      (1.18 - 0.26 * orbit) * portraitDist,
-      (4.75 - 0.25 * openE + 0.18 * orbit + 0.90 * closeE) * portraitDist,
+      (-3.45 + 0.52 * orbit - 0.65 * closeE) * expDist,
+      (1.18 - 0.26 * orbit) * expDist,
+      (4.75 - 0.25 * openE + 0.18 * orbit + 0.90 * closeE) * expDist,
     ];
-    camLook = [isPortrait ? 0 : -0.32 * (1 - closeE), -0.17, 0.14 * explode];
+    camLook = [isPortrait ? 0.10 * explode : -0.32 * (1 - closeE), isPortrait ? -0.06 : -0.17, 0.14 * explode];
     objRot = [-0.22 + 0.08 * orbit, 0.72 - 0.28 * orbit - 0.42 * closeE, -0.26 + 0.10 * orbit];
     fov = 29;
     dofStrength = 0.34 * (1 - closeE);
   }
 
-  // Evenly spaced 8-layer axial explosion along local Z (gap ~0.62 per stage, zero collision!)
-  const frontZ = explode * 2.50;
-  const gasketZ = Math.max(0, explode - 0.12) * 1.72;
-  const coilZ = Math.max(0, explode - 0.12) * 1.10;
-  const magnetZ = Math.max(0, explode - 0.10) * 0.50;
-  const pcbZ = -explode * 0.12;
-  const cellZ = -explode * 0.82;
-  const frameZ = -explode * 1.44;
-  const backZ = -explode * 2.08;
-  const screwsFrontZ = Math.max(0, explode - 0.12) * 1.42;
-  const screwsBackZ = -explode * 1.76;
+  // Dynamic axial spacing from CONFIG.parts (preserves exact legacy positions when default 6-part stack is used in 16:9)
+  const defaultParts = ["gasket", "coil", "magnet", "board", "cell", "frame"];
+  const isDefaultParts =
+    CONFIG.parts.length === defaultParts.length && CONFIG.parts.every((p, i) => p === defaultParts[i]);
+  const nParts = CONFIG.parts.length;
+  const expZ = isPortrait ? explode * (nParts > 6 ? 0.66 : 0.74) : explode;
+
+  let frontZ: number;
+  let backZ: number;
+  let partZs: number[];
+  let screwsFrontZ: number;
+  let screwsBackZ: number;
+
+  if (isDefaultParts) {
+    frontZ = expZ * 2.50;
+    partZs = [
+      Math.max(0, expZ - 0.12) * 1.72,
+      Math.max(0, expZ - 0.12) * 1.10,
+      Math.max(0, expZ - 0.10) * 0.50,
+      -expZ * 0.12,
+      -expZ * 0.82,
+      -expZ * 1.44,
+    ];
+    backZ = -expZ * 2.08;
+    screwsFrontZ = Math.max(0, expZ - 0.12) * 1.42;
+    screwsBackZ = -expZ * 1.76;
+  } else {
+    const gap = nParts <= 3 ? 0.80 : nParts <= 5 ? 0.70 : nParts <= 6 ? 0.64 : Math.max(0.46, 4.1 / (nParts + 1));
+    const span = gap * (nParts + 1);
+    const frontMul = 0.21 + span * 0.5;
+    const backMul = 0.21 - span * 0.5;
+    frontZ = expZ * frontMul;
+    backZ = expZ * backMul;
+    partZs = CONFIG.parts.map((_, idx) => {
+      const mul = frontMul - gap * (idx + 1);
+      return mul > 0 ? Math.max(0, expZ - 0.10) * mul : expZ * mul;
+    });
+    const firstMid = nParts >= 2 ? (partZs[0] + partZs[1]) * 0.5 : (frontZ + (partZs[0] ?? backZ)) * 0.5;
+    const lastMid = nParts >= 1 ? (partZs[nParts - 1] + backZ) * 0.5 : backZ * 0.5;
+    screwsFrontZ = firstMid;
+    screwsBackZ = lastMid;
+  }
 
   const showInternals = explode > 0.02;
+
+  const renderPart = (
+    kind: "gasket" | "coil" | "magnet" | "board" | "cell" | "frame" | "led" | "lens" | "insulation",
+    z: number,
+    key: string
+  ) => {
+    switch (kind) {
+      case "gasket":
+        return (
+          <group key={key} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
+            <mesh>
+              <latheGeometry args={[gasketProfile, 64]} />
+              <meshPhysicalMaterial color="#1f2228" roughness={0.62} metalness={0.08} clearcoat={0.22} clearcoatRoughness={0.35} envMapIntensity={1.1} />
+            </mesh>
+            <mesh position={[0, -0.055, 0]}>
+              <sphereGeometry args={[0.37, 44, 22, 0, Math.PI * 2, 0, Math.PI * 0.44]} />
+              <meshPhysicalMaterial color="#2a2d35" roughness={0.38} metalness={0.25} clearcoat={0.45} clearcoatRoughness={0.18} envMapIntensity={1.3} />
+            </mesh>
+            <mesh position={[0, 0.074, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.50, 0.022, 18, 64]} />
+              <meshStandardMaterial color="#e2e6ee" metalness={0.96} roughness={0.12} envMapIntensity={1.7} />
+            </mesh>
+          </group>
+        );
+      case "coil":
+        return (
+          <group key={key} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
+            <mesh>
+              <cylinderGeometry args={[0.45, 0.45, 0.34, 56, 1, true]} />
+              <meshStandardMaterial color="#1b1e24" metalness={0.86} roughness={0.26} envMapIntensity={1.4} />
+            </mesh>
+            <mesh>
+              <cylinderGeometry args={[0.36, 0.36, 0.34, 48, 1, true]} />
+              <meshStandardMaterial color="#121419" metalness={0.82} roughness={0.34} />
+            </mesh>
+            <mesh position={[0, 0.168, 0]}>
+              <latheGeometry args={[coilFlangeProfile, 64]} />
+              <meshStandardMaterial color="#cfd4de" metalness={0.95} roughness={0.14} envMapIntensity={1.75} />
+            </mesh>
+            <mesh position={[0, -0.168, 0]}>
+              <latheGeometry args={[coilFlangeProfile, 64]} />
+              <meshStandardMaterial color="#23262e" metalness={0.88} roughness={0.24} envMapIntensity={1.45} />
+            </mesh>
+            {coilTurns.map((ty, idx) => (
+              <mesh key={idx} position={[0, ty, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                <torusGeometry args={[0.505, 0.0115, 12, 72]} />
+                <meshStandardMaterial color="#e6893b" metalness={0.95} roughness={0.15} envMapIntensity={1.85} />
+              </mesh>
+            ))}
+          </group>
+        );
+      case "magnet":
+        return (
+          <group key={key} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
+            <mesh>
+              <latheGeometry args={[yokeProfile, 64]} />
+              <meshPhysicalMaterial color="#1b1e25" metalness={0.90} roughness={0.20} clearcoat={0.55} clearcoatRoughness={0.14} envMapIntensity={1.65} />
+            </mesh>
+            <mesh position={[0, 0.02, 0]}>
+              <cylinderGeometry args={[0.455, 0.455, 0.11, 56]} />
+              <meshStandardMaterial color="#dce2ec" metalness={0.98} roughness={0.09} envMapIntensity={1.9} />
+            </mesh>
+            <mesh position={[0, 0.085, 0]}>
+              <cylinderGeometry args={[0.20, 0.22, 0.10, 48]} />
+              <meshStandardMaterial color="#2c303a" metalness={0.92} roughness={0.18} envMapIntensity={1.6} />
+            </mesh>
+          </group>
+        );
+      case "board":
+        return (
+          <group key={key} position={[0, 0, z]} visible={showInternals}>
+            <mesh>
+              <extrudeGeometry
+                args={[pcbShape, { depth: 0.048, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: pcbCurveSegs }]}
+              />
+              <meshStandardMaterial map={pcbTex} roughness={0.52} metalness={0.20} />
+            </mesh>
+            <mesh position={[0, 0.02, 0.076]}>
+              <boxGeometry args={[0.36, 0.36, 0.048]} />
+              <meshStandardMaterial color="#101216" roughness={0.34} metalness={0.35} />
+            </mesh>
+            <mesh position={[-0.12, 0.14, 0.102]}>
+              <circleGeometry args={[0.022, 16]} />
+              <meshBasicMaterial color={accent} toneMapped={false} />
+            </mesh>
+            <mesh position={[0, -0.44, 0.084]}>
+              <boxGeometry args={[0.46, 0.24, 0.064]} />
+              <meshStandardMaterial color="#cfd5df" metalness={0.94} roughness={0.18} envMapIntensity={1.65} />
+            </mesh>
+            <mesh position={[-0.24, 0.56, 0.074]}>
+              <boxGeometry args={[0.16, 0.12, 0.044]} />
+              <meshStandardMaterial color="#e0b550" metalness={0.95} roughness={0.16} envMapIntensity={1.7} />
+            </mesh>
+            <mesh position={[0.24, 0.56, 0.074]}>
+              <boxGeometry args={[0.16, 0.12, 0.044]} />
+              <meshStandardMaterial color="#e0b550" metalness={0.95} roughness={0.16} envMapIntensity={1.7} />
+            </mesh>
+            <mesh position={[0, 0.02, 0.060]}>
+              <ringGeometry args={[0.26, 0.30, 36]} />
+              <meshStandardMaterial color="#e2b858" metalness={0.96} roughness={0.15} />
+            </mesh>
+            <instancedMesh args={[undefined, undefined, smd.count]}>
+              <instancedBufferAttribute attach="instanceMatrix" args={[smd.matrices, 16]} />
+              <boxGeometry args={[1, 1, 1]} />
+              <meshStandardMaterial color="#d9b258" metalness={0.92} roughness={0.20} />
+            </instancedMesh>
+          </group>
+        );
+      case "cell":
+        return (
+          <group key={key} position={[0, 0, z]} visible={showInternals}>
+            <mesh>
+              <extrudeGeometry
+                args={[cellShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.020, bevelSize: 0.020, bevelSegments: 4, curveSegments: 20 }]}
+              />
+              <meshStandardMaterial color="#cfd4dd" metalness={0.88} roughness={0.22} envMapIntensity={1.55} />
+            </mesh>
+            <mesh position={[0, -0.02, 0.143]}>
+              <planeGeometry args={[cellW * 0.88, cellH * 0.84]} />
+              <meshStandardMaterial map={cellLabelTex} roughness={0.44} metalness={0.18} polygonOffset polygonOffsetFactor={-2} />
+            </mesh>
+            <mesh position={[0, cellH * 0.44, 0.135]}>
+              <boxGeometry args={[cellW * 0.78, 0.11, 0.024]} />
+              <meshPhysicalMaterial color="#c97d1a" roughness={0.22} metalness={0.12} clearcoat={0.85} clearcoatRoughness={0.12} />
+            </mesh>
+          </group>
+        );
+      case "frame":
+        return (
+          <group key={key} position={[0, 0, z]} visible={showInternals}>
+            <mesh>
+              <extrudeGeometry
+                args={[frameShape, { depth: 0.095, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 4, curveSegments: frameCurveSegs }]}
+              />
+              <meshStandardMaterial color="#c6cbd5" metalness={0.88} roughness={0.24} envMapIntensity={1.65} />
+            </mesh>
+          </group>
+        );
+      case "led":
+        // Ring of 12 small warm SMD LEDs on a white ceramic MCPCB disc with aluminium heatsink rim
+        return (
+          <group key={key} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
+            {/* White ceramic MCPCB disc */}
+            <mesh>
+              <cylinderGeometry args={[0.58, 0.58, 0.056, 64]} />
+              <meshPhysicalMaterial color="#f4f3ee" roughness={0.30} metalness={0.04} clearcoat={0.24} clearcoatRoughness={0.28} envMapIntensity={1.25} />
+            </mesh>
+            {/* Brushed aluminium heatsink outer rim */}
+            <mesh position={[0, -0.012, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.585, 0.024, 16, 64]} />
+              <meshStandardMaterial color="#cfd5df" metalness={0.92} roughness={0.20} envMapIntensity={1.65} />
+            </mesh>
+            {/* Subtle fine copper circular bus trace on white disc */}
+            <mesh position={[0, 0.030, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.37, 0.42, 56]} />
+              <meshStandardMaterial color="#d8a24c" metalness={0.86} roughness={0.24} />
+            </mesh>
+            {/* Central diffuser / driver hub */}
+            <mesh position={[0, 0.032, 0]}>
+              <cylinderGeometry args={[0.17, 0.19, 0.034, 40]} />
+              <meshStandardMaterial color="#e6e4de" roughness={0.38} metalness={0.10} />
+            </mesh>
+            {/* 12 warm SMD LED emitters seated evenly on the ring */}
+            {ledAngles.map((ang, li) => (
+              <group key={li} position={[Math.cos(ang) * 0.395, 0.036, Math.sin(ang) * 0.395]} rotation={[0, -ang, 0]}>
+                <mesh>
+                  <boxGeometry args={[0.078, 0.022, 0.078]} />
+                  <meshStandardMaterial color="#2a2d34" roughness={0.40} metalness={0.35} />
+                </mesh>
+                <mesh position={[0, 0.016, 0]}>
+                  <cylinderGeometry args={[0.028, 0.031, 0.016, 16]} />
+                  <meshStandardMaterial color="#ffda75" emissive="#ffb838" emissiveIntensity={1.45} roughness={0.18} />
+                </mesh>
+              </group>
+            ))}
+          </group>
+        );
+      case "lens":
+        // Optical convex glass lens seated inside a matte-black anodized barrel with chrome bayonet rear ring
+        return (
+          <group key={key} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
+            {/* Matte-black machined aluminium lens barrel */}
+            <mesh>
+              <latheGeometry args={[lensBarrelProfile, 64]} />
+              <meshPhysicalMaterial color="#181b21" roughness={0.34} metalness={0.72} clearcoat={0.26} clearcoatRoughness={0.24} envMapIntensity={1.55} />
+            </mesh>
+            {/* Thin anodized accent trim ring around outer barrel */}
+            <mesh position={[0, 0.10, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.574, 0.012, 12, 64]} />
+              <meshStandardMaterial color={accent} metalness={0.62} roughness={0.22} envMapIntensity={1.6} />
+            </mesh>
+            {/* Chrome rear mount bayonet ring */}
+            <mesh position={[0, -0.178, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.45, 0.022, 14, 56]} />
+              <meshStandardMaterial color="#dce1ea" metalness={0.96} roughness={0.14} envMapIntensity={1.8} />
+            </mesh>
+            {/* Deep dark inner optical aperture baffle */}
+            <mesh position={[0, -0.02, 0]}>
+              <cylinderGeometry args={[0.37, 0.37, 0.06, 48]} />
+              <meshStandardMaterial color="#0b0d12" roughness={0.65} metalness={0.25} />
+            </mesh>
+            {/* Secondary inner coated glass element */}
+            <mesh position={[0, -0.46, 0]}>
+              <sphereGeometry args={[0.62, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.20]} />
+              <meshPhysicalMaterial color="#3a7aa8" transparent opacity={0.42} roughness={0.05} metalness={0.15} clearcoat={1.0} clearcoatRoughness={0.03} envMapIntensity={2.0} />
+            </mesh>
+            {/* Convex multi-coated front optical glass element */}
+            <mesh position={[0, -0.46, 0]}>
+              <sphereGeometry args={[0.72, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.20]} />
+              <meshPhysicalMaterial color="#b4d8f2" transparent opacity={0.56} roughness={0.03} metalness={0.10} clearcoat={1.0} clearcoatRoughness={0.02} envMapIntensity={2.25} />
+            </mesh>
+          </group>
+        );
+      case "insulation":
+        // Double-wall vacuum-insulated brushed stainless steel inner cup with copper thermal band & silicone O-ring
+        return (
+          <group key={key} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
+            {/* Hollow brushed stainless steel inner cup */}
+            <mesh>
+              <latheGeometry args={[insulationCupProfile, 64]} />
+              <meshStandardMaterial color="#d4dae3" metalness={0.94} roughness={0.20} envMapIntensity={1.75} />
+            </mesh>
+            {/* Copper thermal foil band wrapped around outer waist */}
+            <mesh position={[0, -0.02, 0]}>
+              <cylinderGeometry args={[0.546, 0.546, 0.11, 56, 1, true]} />
+              <meshStandardMaterial color="#d98648" metalness={0.92} roughness={0.22} envMapIntensity={1.7} />
+            </mesh>
+            {/* Matte charcoal silicone O-ring seal seated at cup lip */}
+            <mesh position={[0, 0.186, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.51, 0.018, 14, 56]} />
+              <meshStandardMaterial color="#23262d" roughness={0.72} metalness={0.06} />
+            </mesh>
+          </group>
+        );
+    }
+  };
 
   const labelIn = easeOutCubic(clamp01((time - (CONFIG.explodeStart + 0.18)) / 0.34));
   const labelOut = 1 - easeInCubic(clamp01((time - (CONFIG.closeStart - 0.12)) / 0.22));
@@ -715,212 +1178,115 @@ export default function Graphic({ time, width, height }: { time: number; width: 
               <extrudeGeometry
                 args={[
                   shellShape,
-                  { depth: frontDepth, bevelEnabled: true, bevelThickness: bevelT, bevelSize: bevelS, bevelSegments: 14, curveSegments: 32 },
+                  { depth: frontDepth, bevelEnabled: true, bevelThickness: bevelT, bevelSize: bevelS, bevelSegments: 14, curveSegments: shellCurveSegs },
                 ]}
               />
               <meshPhysicalMaterial
                 color={CONFIG.bodyColor}
-                roughness={isDark ? 0.36 : 0.38}
-                metalness={0.0}
-                clearcoat={isDark ? 0.26 : 0.20}
-                clearcoatRoughness={0.26}
+                roughness={isMetal ? 0.27 : isDark ? 0.36 : 0.38}
+                metalness={isMetal ? (isDark ? 0.68 : 0.54) : 0.0}
+                clearcoat={isMetal ? 0.14 : isDark ? 0.26 : 0.20}
+                clearcoatRoughness={isMetal ? 0.34 : 0.26}
                 bumpMap={grainTex}
-                bumpScale={0.0038}
-                envMapIntensity={1.32}
+                bumpScale={isMetal ? 0 : 0.0038}
+                envMapIntensity={isMetal ? (isDark ? 1.65 : 1.52) : 1.32}
               />
             </mesh>
-            <mesh position={[0, spkY, frontFaceZ + 0.0014]}>
-              <planeGeometry args={[spkW, 0.095]} />
-              <meshStandardMaterial map={speakerTex} transparent alphaTest={0.02} roughness={0.44} metalness={0.08} polygonOffset polygonOffsetFactor={-2} />
-            </mesh>
-            <mesh position={[0, scrY, frontFaceZ - 0.009]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[scrRad + 0.011, scrRad + 0.013, 0.022, 44]} />
-              <meshStandardMaterial color={isDark ? "#1a1d22" : "#9c9890"} roughness={0.34} metalness={0.55} />
-            </mesh>
-            <mesh position={[0, scrY, frontFaceZ + 0.0024]}>
-              <circleGeometry args={[scrRad, 44]} />
-              <meshPhysicalMaterial map={screenTex} roughness={0.07} clearcoat={1.0} clearcoatRoughness={0.04} polygonOffset polygonOffsetFactor={-2} />
-            </mesh>
-            <mesh position={[btnPos[0], btnPos[1], frontFaceZ - 0.014]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[btnRad + 0.018, btnRad + 0.020, 0.030, 52]} />
-              <meshStandardMaterial color={isDark ? "#0d0f12" : "#8c8880"} roughness={0.68} metalness={0.14} />
-            </mesh>
-            <mesh position={[btnPos[0], btnPos[1], frontFaceZ]} rotation={[Math.PI / 2, 0, 0]}>
-              <latheGeometry args={[btnProfile, 56]} />
-              <meshPhysicalMaterial color={accent} roughness={0.21} metalness={0.28} clearcoat={0.78} clearcoatRoughness={0.10} envMapIntensity={1.55} />
-            </mesh>
-          </group>
-
-          {/* 2. ACOUSTIC SILICONE GASKET & DIAPHRAGM SURROUND (seated seamlessly together, zero gap) */}
-          <group position={[0, 0, gasketZ]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
-            <mesh>
-              <latheGeometry args={[gasketProfile, 64]} />
-              <meshPhysicalMaterial color="#1f2228" roughness={0.62} metalness={0.08} clearcoat={0.22} clearcoatRoughness={0.35} envMapIntensity={1.1} />
-            </mesh>
-            {/* Central acoustic dome cap seated snugly inside gasket inner lip */}
-            <mesh position={[0, -0.055, 0]}>
-              <sphereGeometry args={[0.37, 44, 22, 0, Math.PI * 2, 0, Math.PI * 0.44]} />
-              <meshPhysicalMaterial color="#2a2d35" roughness={0.38} metalness={0.25} clearcoat={0.45} clearcoatRoughness={0.18} envMapIntensity={1.3} />
-            </mesh>
-            {/* Brushed chrome retaining bezel ring cleanly seated on front shoulder */}
-            <mesh position={[0, 0.074, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[0.50, 0.022, 18, 64]} />
-              <meshStandardMaterial color="#e2e6ee" metalness={0.96} roughness={0.12} envMapIntensity={1.7} />
-            </mesh>
-          </group>
-
-          {/* 3. FINE-WOUND COPPER VOICE COIL (14 individual clean torus wire rings + hollow machined flanges) */}
-          <group position={[0, 0, coilZ]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
-            {/* Inner hollow anodized aluminum bobbin sleeve */}
-            <mesh>
-              <cylinderGeometry args={[0.45, 0.45, 0.34, 56, 1, true]} />
-              <meshStandardMaterial color="#1b1e24" metalness={0.86} roughness={0.26} envMapIntensity={1.4} />
-            </mesh>
-            <mesh>
-              <cylinderGeometry args={[0.36, 0.36, 0.34, 48, 1, true]} />
-              <meshStandardMaterial color="#121419" metalness={0.82} roughness={0.34} />
-            </mesh>
-            {/* Clean front & rear hollow machined coil end-flanges */}
-            <mesh position={[0, 0.168, 0]}>
-              <latheGeometry args={[coilFlangeProfile, 64]} />
-              <meshStandardMaterial color="#cfd4de" metalness={0.95} roughness={0.14} envMapIntensity={1.75} />
-            </mesh>
-            <mesh position={[0, -0.168, 0]}>
-              <latheGeometry args={[coilFlangeProfile, 64]} />
-              <meshStandardMaterial color="#23262e" metalness={0.88} roughness={0.24} envMapIntensity={1.45} />
-            </mesh>
-            {/* 14 fine concentric copper winding rings with clean edges & zero overlap */}
-            {coilTurns.map((ty, idx) => (
-              <mesh key={idx} position={[0, ty, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                <torusGeometry args={[0.505, 0.0115, 12, 72]} />
-                <meshStandardMaterial color="#e6893b" metalness={0.95} roughness={0.15} envMapIntensity={1.85} />
+            {speakerTex && (
+              <mesh position={[0, spkY, frontFaceZ + 0.0014]}>
+                <planeGeometry args={[spkW, 0.095]} />
+                <meshStandardMaterial map={speakerTex} transparent alphaTest={0.02} roughness={0.44} metalness={0.08} polygonOffset polygonOffsetFactor={-2} />
               </mesh>
-            ))}
+            )}
+            {screenTex && (
+              <>
+                <mesh position={[0, scrY, frontFaceZ - 0.009]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[scrRad + 0.011, scrRad + 0.013, 0.022, 44]} />
+                  <meshStandardMaterial
+                    color={CONFIG.face.dial === "ring" ? "#22252c" : isDark ? "#1a1d22" : "#9c9890"}
+                    roughness={CONFIG.face.dial === "ring" ? 0.24 : 0.34}
+                    metalness={CONFIG.face.dial === "ring" ? 0.85 : 0.55}
+                  />
+                </mesh>
+                <mesh position={[0, scrY, frontFaceZ + 0.0024]}>
+                  <circleGeometry args={[scrRad, 44]} />
+                  <meshPhysicalMaterial
+                    map={screenTex}
+                    roughness={CONFIG.face.dial === "ring" ? 0.04 : 0.07}
+                    clearcoat={1.0}
+                    clearcoatRoughness={0.04}
+                    envMapIntensity={CONFIG.face.dial === "ring" ? 1.85 : 1.0}
+                    polygonOffset
+                    polygonOffsetFactor={-2}
+                  />
+                </mesh>
+              </>
+            )}
+            {CONFIG.face.button && (
+              <>
+                <mesh position={[btnPos[0], btnPos[1], frontFaceZ - 0.014]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[btnRad + 0.018, btnRad + 0.020, 0.030, 52]} />
+                  <meshStandardMaterial color={isDark ? "#0d0f12" : "#8c8880"} roughness={0.68} metalness={0.14} />
+                </mesh>
+                <mesh position={[btnPos[0], btnPos[1], frontFaceZ]} rotation={[Math.PI / 2, 0, 0]}>
+                  <latheGeometry args={[btnProfile, 56]} />
+                  <meshPhysicalMaterial color={accent} roughness={0.21} metalness={0.28} clearcoat={0.78} clearcoatRoughness={0.10} envMapIntensity={1.55} />
+                </mesh>
+              </>
+            )}
+            {cleanContourTex && (
+              <>
+                <mesh position={[0, 0, frontFaceZ + 0.0014]}>
+                  <planeGeometry args={[dim.w - bevelS * 2.2, dim.h - bevelS * 2.2]} />
+                  <meshStandardMaterial map={cleanContourTex} transparent alphaTest={0.02} roughness={isMetal ? 0.30 : 0.45} metalness={isMetal ? 0.45 : 0.05} polygonOffset polygonOffsetFactor={-2} />
+                </mesh>
+                <mesh position={[0, btnPos[1] * 0.82, frontFaceZ - 0.006]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[0.056, 0.060, 0.018, 28]} />
+                  <meshStandardMaterial color={isDark ? "#14171c" : "#8a8e96"} roughness={0.38} metalness={0.65} />
+                </mesh>
+                <mesh position={[0, btnPos[1] * 0.82, frontFaceZ + 0.004]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[0.042, 0.042, 0.014, 28]} />
+                  <meshPhysicalMaterial color={accent} roughness={0.18} metalness={0.25} clearcoat={0.9} clearcoatRoughness={0.08} />
+                </mesh>
+              </>
+            )}
           </group>
 
-          {/* 4. NEODYMIUM MAGNET RING & MACHINED POLE YOKE */}
-          <group position={[0, 0, magnetZ]} rotation={[Math.PI / 2, 0, 0]} visible={showInternals}>
-            {/* Dark gunmetal yoke cup */}
-            <mesh>
-              <latheGeometry args={[yokeProfile, 64]} />
-              <meshPhysicalMaterial color="#1b1e25" metalness={0.90} roughness={0.20} clearcoat={0.55} clearcoatRoughness={0.14} envMapIntensity={1.65} />
-            </mesh>
-            {/* Gleaming nickel-plated neodymium magnet ring seated cleanly inside yoke */}
-            <mesh position={[0, 0.02, 0]}>
-              <cylinderGeometry args={[0.455, 0.455, 0.11, 56]} />
-              <meshStandardMaterial color="#dce2ec" metalness={0.98} roughness={0.09} envMapIntensity={1.9} />
-            </mesh>
-            {/* Central dark chamfered pole piece */}
-            <mesh position={[0, 0.085, 0]}>
-              <cylinderGeometry args={[0.20, 0.22, 0.10, 48]} />
-              <meshStandardMaterial color="#2c303a" metalness={0.92} roughness={0.18} envMapIntensity={1.6} />
-            </mesh>
-          </group>
+          {/* 2..N+1. CONFIGURABLE INTERNAL PARTS (front to back) */}
+          {CONFIG.parts.map((partKind, idx) => renderPart(partKind, partZs[idx], `part-${idx}-${partKind}`))}
 
-          {/* 5. DETAILED LOGIC PCB BOARD (traces, QFN DSP chip, brushed RF shield, gold MEMS mics, SMDs) */}
-          <group position={[0, 0, pcbZ]} visible={showInternals}>
-            <mesh>
-              <extrudeGeometry
-                args={[pcbShape, { depth: 0.048, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: 24 }]}
-              />
-              <meshStandardMaterial map={pcbTex} roughness={0.52} metalness={0.20} />
-            </mesh>
-            {/* Main matte-black QFN DSP silicon package */}
-            <mesh position={[0, 0.02, 0.076]}>
-              <boxGeometry args={[0.36, 0.36, 0.048]} />
-              <meshStandardMaterial color="#101216" roughness={0.34} metalness={0.35} />
-            </mesh>
-            {/* Laser-etched accent pin-1 indicator dot on DSP */}
-            <mesh position={[-0.12, 0.14, 0.102]}>
-              <circleGeometry args={[0.022, 16]} />
-              <meshBasicMaterial color={accent} toneMapped={false} />
-            </mesh>
-            {/* Brushed nickel RF / DAC shield can */}
-            <mesh position={[0, -0.44, 0.084]}>
-              <boxGeometry args={[0.46, 0.24, 0.064]} />
-              <meshStandardMaterial color="#cfd5df" metalness={0.94} roughness={0.18} envMapIntensity={1.65} />
-            </mesh>
-            {/* Dual gold-plated MEMS microphone cans at upper corners */}
-            <mesh position={[-0.24, 0.56, 0.074]}>
-              <boxGeometry args={[0.16, 0.12, 0.044]} />
-              <meshStandardMaterial color="#e0b550" metalness={0.95} roughness={0.16} envMapIntensity={1.7} />
-            </mesh>
-            <mesh position={[0.24, 0.56, 0.074]}>
-              <boxGeometry args={[0.16, 0.12, 0.044]} />
-              <meshStandardMaterial color="#e0b550" metalness={0.95} roughness={0.16} envMapIntensity={1.7} />
-            </mesh>
-            {/* Gold contact ring around central acoustic via */}
-            <mesh position={[0, 0.02, 0.060]}>
-              <ringGeometry args={[0.26, 0.30, 36]} />
-              <meshStandardMaterial color="#e2b858" metalness={0.96} roughness={0.15} />
-            </mesh>
-            {/* Instanced ceramic/gold SMD array */}
-            <instancedMesh args={[undefined, undefined, smd.count]}>
-              <instancedBufferAttribute attach="instanceMatrix" args={[smd.matrices, 16]} />
-              <boxGeometry args={[1, 1, 1]} />
-              <meshStandardMaterial color="#d9b258" metalness={0.92} roughness={0.20} />
-            </instancedMesh>
-          </group>
-
-          {/* 6. LITHIUM POUCH CELL WITH PRINTED CONFIG LABEL & KAPTON TAB */}
-          <group position={[0, 0, cellZ]} visible={showInternals}>
-            <mesh>
-              <extrudeGeometry
-                args={[cellShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.020, bevelSize: 0.020, bevelSegments: 4, curveSegments: 20 }]}
-              />
-              <meshStandardMaterial color="#cfd4dd" metalness={0.88} roughness={0.22} envMapIntensity={1.55} />
-            </mesh>
-            {/* Printed industrial battery label from CONFIG.productName & CONFIG.cellSpec */}
-            <mesh position={[0, -0.02, 0.143]}>
-              <planeGeometry args={[cellW * 0.88, cellH * 0.84]} />
-              <meshStandardMaterial map={cellLabelTex} roughness={0.44} metalness={0.18} polygonOffset polygonOffsetFactor={-2} />
-            </mesh>
-            {/* Amber Kapton insulation tape strip at top terminal edge */}
-            <mesh position={[0, cellH * 0.44, 0.135]}>
-              <boxGeometry args={[cellW * 0.78, 0.11, 0.024]} />
-              <meshPhysicalMaterial color="#c97d1a" roughness={0.22} metalness={0.12} clearcoat={0.85} clearcoatRoughness={0.12} />
-            </mesh>
-          </group>
-
-          {/* 7. CNC MACHINED ANODIZED ALUMINUM MID-FRAME (hollowed structural chassis + woven loop) */}
-          <group position={[0, 0, frameZ]} visible={showInternals}>
-            <mesh>
-              <extrudeGeometry
-                args={[frameShape, { depth: 0.095, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 4, curveSegments: 28 }]}
-              />
-              <meshStandardMaterial color="#c6cbd5" metalness={0.88} roughness={0.24} envMapIntensity={1.65} />
-            </mesh>
-          </group>
-
-          {/* 8. REAR SHELL (slides backward along -Z, carrying the anchored woven loop) */}
+          {/* LAST: REAR SHELL (slides backward along -Z, carrying the optional anchored woven loop) */}
           <group position={[0, 0, backZ]}>
             <mesh position={[0, 0, -frontDepth - 0.004]}>
               <extrudeGeometry
                 args={[
                   shellShape,
-                  { depth: frontDepth, bevelEnabled: true, bevelThickness: bevelT, bevelSize: bevelS, bevelSegments: 14, curveSegments: 32 },
+                  { depth: frontDepth, bevelEnabled: true, bevelThickness: bevelT, bevelSize: bevelS, bevelSegments: 14, curveSegments: shellCurveSegs },
                 ]}
               />
               <meshPhysicalMaterial
                 color={CONFIG.bodyColor}
-                roughness={isDark ? 0.36 : 0.38}
-                metalness={0.0}
-                clearcoat={isDark ? 0.26 : 0.20}
-                clearcoatRoughness={0.26}
+                roughness={isMetal ? 0.27 : isDark ? 0.36 : 0.38}
+                metalness={isMetal ? (isDark ? 0.68 : 0.54) : 0.0}
+                clearcoat={isMetal ? 0.14 : isDark ? 0.26 : 0.20}
+                clearcoatRoughness={isMetal ? 0.34 : 0.26}
                 bumpMap={grainTex}
-                bumpScale={0.0038}
-                envMapIntensity={1.32}
+                bumpScale={isMetal ? 0 : 0.0038}
+                envMapIntensity={isMetal ? (isDark ? 1.65 : 1.52) : 1.32}
               />
             </mesh>
-            {/* Anchored brushed-steel lanyard eyelet + woven loop */}
-            <mesh position={[loopAnchorX - 0.015, loopAnchorY, -0.04]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.068, 0.074, 0.11, 20]} />
-              <meshStandardMaterial color="#cfd3da" roughness={0.24} metalness={0.90} envMapIntensity={1.5} />
-            </mesh>
-            <mesh position={[0, 0, -0.04]}>
-              <tubeGeometry args={[loopCurve, 48, 0.040, 12, false]} />
-              <meshStandardMaterial map={loopMap} roughness={0.88} metalness={0.02} envMapIntensity={0.75} />
-            </mesh>
+            {loopMap && (
+              <>
+                <mesh position={[loopAnchorX - 0.015, loopAnchorY, -0.04]} rotation={[0, 0, Math.PI / 2]}>
+                  <cylinderGeometry args={[0.068, 0.074, 0.11, 20]} />
+                  <meshStandardMaterial color="#cfd3da" roughness={0.24} metalness={0.90} envMapIntensity={1.5} />
+                </mesh>
+                <mesh position={[0, 0, -0.04]}>
+                  <tubeGeometry args={[loopCurve, 48, 0.040, 12, false]} />
+                  <meshStandardMaterial map={loopMap} roughness={0.88} metalness={0.02} envMapIntensity={0.75} />
+                </mesh>
+              </>
+            )}
             <mesh position={[0, -dim.h * 0.5 + 0.018, -0.02]}>
               <boxGeometry args={[0.26, 0.042, 0.095]} />
               <meshStandardMaterial color="#181a1f" roughness={0.75} metalness={0.42} />
