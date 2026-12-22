@@ -124,13 +124,19 @@ struct JoinWindows<'a> {
     skipped: Option<SourceWindow>,
 }
 
+/// Whisper hears words in clicks, hits and drums. `plastic sfx` and `plastic music` put those on
+/// tracks with these names, so the checks that compare words leave them out.
+fn may_hold_speech(project: &Project, clip: &Clip<'_>) -> bool {
+    !["SFX", "Music"].iter().any(|name| project.tracks[clip.track].name.trim().eq_ignore_ascii_case(name))
+}
+
 fn plan_retake_windows<'a>(project: &Project, sorted: &'a [Clip<'a>]) -> Vec<JoinWindows<'a>> {
     let span = Time::from_millis(2000);
     let slop = Time::of_frame(1, project.canvas.fps.max(1));
     sorted.windows(2).filter_map(|pair| {
         let (left, right) = (&pair[0], &pair[1]);
         let gap = right.item.start - left.item.end;
-        if left.track != right.track || gap < Time::ZERO || gap > slop {
+        if left.track != right.track || gap < Time::ZERO || gap > slop || !may_hold_speech(project, left) {
             return None;
         }
         let (left_in, left_out) = left.source_window(media_end(project, left.media))?;
@@ -702,6 +708,7 @@ pub(crate) fn fragment_findings(project: &Project, dir: &Path, range: Option<&Ra
     let mut findings = Vec::new();
     let context = Time::from_millis(1500);
     for clip in clips.iter().filter(|clip| clip.item.end - clip.item.start < Time::from_millis(450)
+        && may_hold_speech(project, clip)
         && range.is_none_or(|range| crate::timeline_scope::overlaps(range, clip.item))) {
         let mut check = || -> Result<bool> {
             let Some(path) = project.media_path(dir, clip.media) else { return Ok(false) };
@@ -2668,5 +2675,27 @@ impl Report {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn sound_effects_and_music_are_not_searched_for_repeated_words() {
+    let mut project: Project = serde_json::from_value(serde_json::json!({
+        "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": 48000},
+        "media": {
+            "a": {"name": "a", "type": "audio", "path": "a.wav", "duration": Time::from_millis(1000)},
+            "b": {"name": "b", "type": "audio", "path": "b.wav", "duration": Time::from_millis(1000)},
+        },
+        "tracks": [{"id": "t", "name": "Voice", "kind": "audio", "visible": true, "muted": false, "items": [
+            {"id": "one", "name": "one", "type": "audio", "media": "a", "src_in": 0, "gain": Gain::UNITY, "start": 0, "end": Time::from_millis(1000)},
+            {"id": "two", "name": "two", "type": "audio", "media": "b", "src_in": 0, "gain": Gain::UNITY, "start": Time::from_millis(1000), "end": Time::from_millis(2000)},
+        ]}],
+    })).unwrap();
+    let windows = |project: &Project| plan_retake_windows(project, &clips(project)).len();
+    assert_eq!(windows(&project), 1, "speech joins are compared");
+    for name in ["SFX", "Music", "sfx "] {
+        project.tracks[0].name = name.into();
+        assert_eq!(windows(&project), 0, "{name}");
     }
 }
