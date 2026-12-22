@@ -1,0 +1,148 @@
+{
+  "name": "Archive launch film",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 24,
+  "sourceDuration": 67.0,
+  "note": "Narrated found-documentary product launch film (60-70 s, 24 fps): multi-era aged archival footage matched literally to every spoken phrase with bold 4.2% lit-word narration and soft dark readability scrim, visible dark antique map with white route and crimson 35mm film splice mark, shrink-to-square-on-white growing back to a speaker, rapid camera/screen/night-vision burst into a hard silence drop, one connected neon wireframe editing machine (mic -> film shelves -> blade & multi-track timeline -> pullback to cinema projector), tactile hands-on-desk return, and a quiet ending over the curved Earth horizon and flat white brand mark. from/to are fractions of total film length D; event times are seconds from scene start in the 67.0 s cut.",
+  "palette": {
+    "paperWhite": "#FDFDFA",
+    "printoutPaper": "#D5D2C7",
+    "printoutInk": "#191815",
+    "blueprintCrt": "#112EB8",
+    "cyanArchive": "#0B2432",
+    "mapBlack": "#06080A",
+    "mapRoute": "#F7F9FB",
+    "mapSplice": "#D80B24",
+    "nightVision": "#1EE83B",
+    "neonBlack": "#010101",
+    "neonAccent": "#5BE0D4",
+    "neonBeam": "#FF5C39",
+    "spaceBlack": "#010102",
+    "whiteType": "#FFFFFF"
+  },
+  "fonts": ["Inter", "Plus Jakarta Sans", "JetBrains Mono"],
+  "scenes": [
+    {
+      "id": "opening-collage",
+      "act": 1,
+      "from": 0.0,
+      "to": 0.0821,
+      "template": ["archive-montage.tsx"],
+      "configKeys": ["accent", "openSlit", "openSlitDuration", "shots", "lines"],
+      "rules": [1, 2, 10, 14],
+      "events": [
+        { "at": 0.0, "to": 0.30, "what": "Warm paper-white frame with horizontal black slit snapping open vertically (MotionBlur)" },
+        { "at": 0.30, "to": 2.95, "what": "High-contrast 16mm scrolling data printout (bright warm paper, dark crisp numerals) with bold 4.2% lit-word narration and soft dark scrim" },
+        { "at": 2.95, "to": 5.50, "what": "High-contrast 3x3 archival mosaic tiles pop in sequentially (0.35s cadence, unique clips) before cutting to B&W 16mm celluloid" }
+      ]
+    },
+    {
+      "id": "multi-era-history",
+      "act": 1,
+      "from": 0.0821,
+      "to": 0.2761,
+      "template": ["archive-montage.tsx"],
+      "configKeys": ["shots", "lines"],
+      "rules": [1, 4, 5, 10],
+      "events": [
+        { "at": 0.0, "to": 2.65, "what": "B&W 16mm hands inspecting & splicing celluloid film strip" },
+        { "at": 2.65, "to": 4.75, "what": "B&W 16mm upright projector mechanism running film" },
+        { "at": 4.75, "to": 6.50, "what": "Warm sepia 16mm spinning reel machine (1924 Moviola milestone)" },
+        { "at": 6.50, "to": 8.05, "what": "1980s warm-magenta VHS reel-to-reel magnetic tape deck wide shot (1956 milestone)" },
+        { "at": 8.05, "to": 9.45, "what": "1980s VHS macro tape transport head close-up" },
+        { "at": 9.45, "to": 11.25, "what": "Deep cobalt #112EB8 phosphor CRT EDL directory table with scanlines (digital timelines)" },
+        { "at": 11.25, "to": 13.00, "what": "Moody cyan retro CRT computer monitor (three decades later)" }
+      ]
+    },
+    {
+      "id": "bottleneck-map",
+      "act": 2,
+      "from": 0.2761,
+      "to": 0.3507,
+      "template": ["route-map.tsx"],
+      "configKeys": ["bg", "routeColor", "markColor", "markStyle", "accent", "mapAsset", "stops"],
+      "rules": [2, 5, 8],
+      "events": [
+        { "at": 0.0, "to": 1.42, "what": "Stop 1 on geographically matched antique map (California/Los Angeles): white route draws (expoOut), bold crimson 35mm film splice mark stamps (backOut + MotionBlur), uppercase label lands" },
+        { "at": 1.42, "to": 2.42, "what": "Stop 2 hard cut on geographically matched UK/Europe map (London) with route draw + crimson film splice mark" },
+        { "at": 2.42, "to": 5.00, "what": "Stop 3 hard cut on geographically matched Japan/Honshu map (Tokyo) with route draw + crimson film splice mark" }
+      ]
+    },
+    {
+      "id": "square-window",
+      "act": 2,
+      "from": 0.3507,
+      "to": 0.4403,
+      "template": ["square-window.tsx"],
+      "configKeys": ["paperBg", "shrinkDuration", "growAt", "growDuration", "squareFraction", "squareClips", "skyAsset", "squareLine", "skyLine"],
+      "rules": [4, 6, 8, 13],
+      "events": [
+        { "at": 0.0, "to": 0.36, "what": "Full-frame picture shrinks cleanly (expoOut + MotionBlur) to a centered 63% square on #FDFDFA paper white" },
+        { "at": 0.36, "to": 3.08, "what": "Four cyan-aged archival clips of hands clicking mouse, CRT static, and console faders hard-cut inside the square while music dips and bold white line reveals over soft dark scrim" },
+        { "at": 3.08, "to": 6.00, "what": "Square grows back smoothly (easeInOut + MotionBlur) into full-frame moody portrait of a person speaking into a microphone" }
+      ]
+    },
+    {
+      "id": "lab-nightvision-montage",
+      "act": 2,
+      "from": 0.4403,
+      "to": 0.5410,
+      "template": ["archive-montage.tsx"],
+      "configKeys": ["shots", "lines"],
+      "rules": [1, 2, 9, 10],
+      "events": [
+        { "at": 0.0, "to": 1.45, "what": "Macro cinema camera lens in crimson lab optics lighting ('Cameras changed.')" },
+        { "at": 1.45, "to": 2.60, "what": "Dark control room full of glowing screens ('Screens changed.')" },
+        { "at": 2.60, "to": 3.50, "what": "Vintage B&W FIG. 2 optical gate / splicer patent plate ('The timeline')" },
+        { "at": 3.50, "to": 4.45, "what": "High-contrast B&W 16mm mechanical transport sprockets ('did not.')" },
+        { "at": 4.45, "to": 5.58, "what": "Phosphor night-vision green hand & light burst" },
+        { "at": 5.58, "to": 6.75, "what": "Warm VHS mechanical pulleys into 0.58 s hard silence drop before the neon turn" }
+      ]
+    },
+    {
+      "id": "neon-wireframe-turn",
+      "act": 3,
+      "from": 0.5410,
+      "to": 0.7799,
+      "template": ["neon-diagram.tsx"],
+      "configKeys": ["bg", "accent", "beamColor", "wireCore", "promptText", "stage1Label", "stage2Label", "stage3Label", "stage4Label", "track1Label", "track2Label", "track3Label", "tScanStart", "tCutStart", "tPullbackStart", "duration"],
+      "rules": [3, 4, 7, 8, 11],
+      "events": [
+        { "at": 0.0, "to": 4.35, "what": "Stage 1 (Voice Input): Studio condenser microphone on parallax perspective grid floor; spoken sentence becomes live oscilloscope wave and fires travelling dotted beam rightward" },
+        { "at": 4.35, "to": 8.40, "what": "Stage 2 (Footage Archive): Camera glides right following dotted beam across 3 long shelves of 35mm film strips; frames light up sequentially and one found moment stops, flares, and locks" },
+        { "at": 8.40, "to": 12.15, "what": "Stage 3 (Timeline Cut): Camera glides to multi-track timeline; vertical blade drops to slice found piece, clip lifts & drops into Track 1 with a click while neighbours close up, then Caption & Color strips land on Tracks 2 & 3" },
+        { "at": 12.15, "to": 16.00, "what": "Stage 4 (Projector Output): Camera pulls back showing the timeline becoming a continuous film strip feeding a dual-reel cinema projector whose bright light cone carries into Scene 7" }
+      ]
+    },
+    {
+      "id": "hands-return",
+      "act": 4,
+      "from": 0.7799,
+      "to": 0.8582,
+      "template": ["archive-montage.tsx"],
+      "configKeys": ["shots", "lines"],
+      "rules": [10, 12, 14],
+      "events": [
+        { "at": 0.0, "to": 1.85, "what": "Dark cyan-graded hands working studio console keys & faders" },
+        { "at": 1.85, "to": 3.55, "what": "Warm sepia macro hand turning tactile rotary dials" },
+        { "at": 3.55, "to": 5.25, "what": "Dark studio console switches under 'trim or change anything by hand'" }
+      ]
+    },
+    {
+      "id": "earth-and-mark",
+      "act": 4,
+      "from": 0.8582,
+      "to": 1.0,
+      "template": ["earth-endcard.tsx"],
+      "configKeys": ["bg", "accent", "brandName", "tagline", "markPath", "duration", "limbAt", "markInAt", "earthDimStart", "earthDimEnd", "fadeOutStart", "closingLine"],
+      "rules": [4, 9, 12, 13],
+      "events": [
+        { "at": 0.0, "to": 3.80, "what": "Dark orbital Earth drifting gently with bold centered callback line answering Scene 1 ('one cut at a time')" },
+        { "at": 3.80, "to": 6.50, "what": "Smooth crossfade to curved blue-white Earth limb across bottom 22% of black space; flat white brand mark + wordmark fades in at center" },
+        { "at": 6.50, "to": 9.50, "what": "Earth limb dims smoothly into pure black, holding the crisp white mark alone as music decays to silence" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 24, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}
