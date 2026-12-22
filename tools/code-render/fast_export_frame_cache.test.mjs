@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -99,4 +99,15 @@ test("warm plan cache refreshes fallback mtimes and rebuilds if pruned", { timeo
   const rebuilt = runManifest(manifest);
   assert.equal(rebuilt.stats.planCacheHit, false, "must not return a plan pointing to a pruned PNG");
   assert.ok(existsSync(pngPath), "missing fallback PNG must be redrawn");
+});
+
+// The exporter once compared its own path as text and did nothing when Plastic ran from a linked folder.
+test("the exporter runs through a linked folder", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-linked-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  symlinkSync(here, path.join(dir, "code-render"));
+  const manifest = path.join(dir, "manifest.json");
+  writeFileSync(manifest, JSON.stringify({ width: 16, height: 16, fps: 30, cacheDir: path.join(dir, "cache"), workers: 1, segments: [], clips: [], jobs: [] }));
+  const res = spawnSync(process.execPath, [path.join(dir, "code-render", "fast-export.mjs"), "--manifest", manifest], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(JSON.parse(res.stdout.trim().split("\n").at(-1)).ok, true, res.stderr);
 });

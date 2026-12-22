@@ -29,7 +29,7 @@ threads the eye across every cut.
 - Build one believable trip with matching daylight and terrain (coastal cliffs, turquoise cove, sunset viewpoint,
   daylight travel friends looking at the camera, POV scooter road).
 - Search Pexels with concrete framing words (`plastic stock "<subject action setting>" --video --aspect wide --sheet ...`),
-  inspect every contact sheet before choosing, and save every credit line in `credits.txt`.
+  inspect every contact sheet before choosing, and save every credit line in `work/credits.txt`.
 - **Daylight friends clip:** `talkingClip` (and the matching `centerClip` tile on the wall) must show real daylight
   travel friends smiling or talking toward the camera — never a dark bar or indoor nightlife clip.
 - **Living unique wall:** bind at least 8 distinct looping video clips on the wall (`centerClip`, `viewpointClip`,

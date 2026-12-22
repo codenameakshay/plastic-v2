@@ -124,6 +124,12 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
                 "reel.retro-explainer must slide the title words in by 3.0 s"
             );
         }
+        let own_look = ["reel.app-journey", "reel.motion-design", "reel.visual-essay"];
+        if recipe.id.starts_with("launch.") || own_look.contains(&recipe.id.as_str()) {
+            let (at, limit) = ("1.0", 18.);
+            let difference = mean_difference(&frame(&sample, at)?, &frame(&rendered.path, at)?);
+            assert!(difference > limit, "{} must cover the sample, differs by {difference}", recipe.id);
+        }
         if recipe.id == "reel.recreate-reference" {
             assert!(
                 mean_difference(&sample_pixels, &pixels) > 0.3,

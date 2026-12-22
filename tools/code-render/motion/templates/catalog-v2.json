@@ -282,8 +282,7 @@
         "waveColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Radial pulse wave dot color in #RRGGBB form."},
         "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
         "columns": {"type": "integer", "default": 44, "minimum": 18, "maximum": 60, "description": "Horizontal dot count across the grid."},
-        "pulses": {"type": "integer", "default": 2, "minimum": 1, "maximum": 4, "description": "Number of radial wave pulses."},
-        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed."}
+        "pulses": {"type": "integer", "default": 2, "minimum": 1, "maximum": 4, "description": "Number of radial wave pulses."}
       }
     }
   },
@@ -377,8 +376,7 @@
         "inkColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Primary headline, rule and credit color in #RRGGBB form."},
         "accentColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Italic accent and bouncing dot color in #RRGGBB form."},
         "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
-        "showRule": {"type": "boolean", "default": true, "description": "Draw the hairline horizontal rule above the credits."},
-        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed."}
+        "showRule": {"type": "boolean", "default": true, "description": "Draw the hairline horizontal rule above the credits."}
       }
     }
   }
