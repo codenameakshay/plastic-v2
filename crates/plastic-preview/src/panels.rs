@@ -692,15 +692,8 @@ impl Cut<'_> {
         if cap < step { cap } else { Time(cap.0 / step.0 * step.0) }
     }
 
-    fn accepts(self, preset: &str) -> bool {
-        preset != "mask-glitch" || matches!(self.incoming.content, Content::Video { .. })
-    }
-
     fn edits(self, mut transition: Option<Transition>) -> Vec<Op> {
         if let Some(tr) = &mut transition {
-            if !self.accepts(&tr.preset) {
-                return Vec::new();
-            }
             let duration = tr.duration.unwrap_or_else(|| transition_default(&tr.preset));
             tr.duration = Some(duration.min(self.maximum(&tr.preset)));
         }
@@ -2002,11 +1995,6 @@ impl Preview {
             tr.duration = Some(Time::from_secs_ms((seconds + f64::from(delta) * step).clamp(step, 10.)));
         } else {
             tr.preset = cycle(&TRANSITIONS, &tr.preset, delta).into();
-            if tr.preset == "mask-glitch"
-                && cut_for(&self.project, item, incoming).is_some_and(|cut| !cut.accepts(&tr.preset))
-            {
-                tr.preset = cycle(&TRANSITIONS, &tr.preset, delta).into();
-            }
         }
         self.set_transition(incoming, (tr.preset != "none").then_some(tr));
     }
@@ -2029,13 +2017,12 @@ impl Preview {
     fn grouped_transition_choices(&self, item: &Item, incoming: bool, cx: &Context<Self>) -> gpui::Div {
         let edge = usize::from(!incoming);
         let current = transition_at(&self.project, item, incoming);
-        let cut = cut_for(&self.project, item, incoming);
         let locked = crate::editing::track_locked(&self.project, &item.id);
         let mut choices = div().flex().flex_col().gap(px(t::SM));
         for &(group, presets) in transition_groups() {
             let mut buttons = flex_row().flex_wrap();
             for &(preset, label) in presets {
-                let supported = !locked && (preset != "mask-glitch" || cut.is_some_and(|cut| cut.accepts(preset)));
+                let supported = !locked;
                 let active = current.as_ref().is_some_and(|tr| {
                     tr.preset == preset || matches!((preset, tr.preset.as_str()),
                         ("push", "push-left" | "push-right" | "push-up" | "push-down")
@@ -2322,8 +2309,8 @@ impl Preview {
                         options = options.child(div().w_full().truncate().child(format!(
                             "{} → {}", cut.outgoing.name, cut.incoming.name
                         )));
-                        if let Some(tr) = &tr {
-                            let count = cuts(&self.project).filter(|cut| cut.accepts(&tr.preset)).count();
+                        if tr.is_some() {
+                            let count = cuts(&self.project).count();
                             if count > 1 {
                                 let id = if incoming { "transition_in_apply_all" } else { "transition_out_apply_all" };
                                 options = options.child(measure.editor_action(t::keyboard_button(button(id, format!("Use on all {count} cuts"))),

@@ -420,7 +420,7 @@ impl Preview {
         self.chrome.help = true;
         self.chrome.project_page = None;
         self.chrome.help_query = editing::TextField::new(query.unwrap_or_default(), false);
-        self.chrome.help_selected = 0;
+        self.chrome.select_command(0);
         window.focus(&self.focus);
     }
 
@@ -434,7 +434,7 @@ impl Preview {
 
     pub(crate) fn run_palette_action(&mut self, action: PaletteAction, window: &mut Window, cx: &mut Context<Self>) {
         self.chrome.help = false;
-        self.chrome.help_selected = 0;
+        self.chrome.select_command(0);
         window.focus(&self.focus);
         match action {
             PaletteAction::Command(command) => self.run_configured_shortcut(command, window),
@@ -464,11 +464,8 @@ impl Preview {
         if !m.platform && !m.alt && !m.control && matches!(key.key.as_str(), "up" | "down") {
             let count = palette_matches(cx.global::<Bindings>(), &self.chrome.help_query.text).count();
             if count > 0 {
-                self.chrome.help_selected = if key.key == "up" {
-                    self.chrome.help_selected.saturating_sub(1)
-                } else {
-                    (self.chrome.help_selected + 1).min(count - 1)
-                };
+                let selected = self.chrome.help_selected;
+                self.chrome.select_command(if key.key == "up" { selected.saturating_sub(1) } else { (selected + 1).min(count - 1) });
             }
             return true;
         }
@@ -490,9 +487,9 @@ impl Preview {
                     self.run_palette_action(row.action, window, cx);
                 }
             }
-            FieldKey::Edited => self.chrome.help_selected = 0,
+            FieldKey::Edited => self.chrome.select_command(0),
             FieldKey::Copy(text) => {
-                self.chrome.help_selected = 0;
+                self.chrome.select_command(0);
                 crate::text_commands::copy(cx, text);
             }
             _ => {}

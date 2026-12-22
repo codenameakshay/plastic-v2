@@ -120,3 +120,10 @@ fn lane_context_actions_toggle_easing_copy_paste_and_refuse_locked_tracks() {
     assert!(workflow::paste_keyframes_op(&project, &id, &copied, ms(1300)).is_none());
     assert!(workflow::delete_key_op(&project, &sel).is_none());
 }
+
+#[test]
+fn every_diamond_keeps_its_own_place_in_the_lane() {
+    let measured = crate::chrome::Measured::default();
+    let mut diamond = placed(&measured, gpui::div().id("key"), "key".into(), 40.);
+    assert_eq!(diamond.style().position, Some(gpui::Position::Absolute), "relative diamonds stack below the lane");
+}

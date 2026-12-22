@@ -78,6 +78,12 @@ fn clamped_drag_frames(
         .map(|_| candidate)
 }
 
+/// Puts a diamond at `left` in its lane. `Measured::target` makes its element relative, so the
+/// placement has to come after it, or every diamond but the first lands below the lane.
+fn placed(measured: &crate::chrome::Measured, marker: gpui::Stateful<Div>, target: String, left: f32) -> gpui::Stateful<Div> {
+    measured.target(marker, target).absolute().left(px(left)).top(px(3.5))
+}
+
 /// Frame on the timeline that a keyframe at `key_time` inside `item` seeks to.
 fn keyframe_seek_frame(item: &Item, key_time: Time, fps: u32) -> u64 {
     (item.start + key_time).frame_ceil(fps)
@@ -495,9 +501,6 @@ impl Preview {
                         .tooltip(t::tip(tip))
                         .child(diamond(rgb(color))),
                 )
-                .absolute()
-                .left(px(x - t::LABEL_W - 8.))
-                .top(px(3.5))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.default_global::<LaneInteraction>().menu = None;
                     this.chrome.clip_menu = None;
@@ -543,7 +546,7 @@ impl Preview {
                     cx.notify();
                 }));
 
-                markers = markers.child(self.chrome.measured.target(marker, target));
+                markers = markers.child(placed(&self.chrome.measured, marker, target, x - t::LABEL_W - 8.));
                 if dragging_this.is_some() {
                     markers = markers.child(self.key_drag_events(cx));
                 }

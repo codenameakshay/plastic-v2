@@ -110,7 +110,7 @@ fn u1_inspector_apply_all_matches_bundles_cut_eligibility_and_default_duration()
     let edited = prepare_project_edit(&mixed, &apply_all_cuts(&mixed, preset.clone())).unwrap().project;
     assert_eq!(look_of(&edited.tracks[0].items[0]).unwrap().transition_out, Some(preset.clone()));
     assert_eq!(look_of(&edited.tracks[0].items[1]).unwrap().transition_in, Some(preset));
-    assert_eq!(edited.tracks[1], mixed.tracks[1], "Mask Glitch skips cuts into images");
+    assert_ne!(edited.tracks[1], mixed.tracks[1], "Mask Glitch works on cuts into images too");
 }
 
 #[test]

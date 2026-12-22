@@ -299,6 +299,7 @@ pub struct Chrome {
     pub help: bool,
     pub(crate) help_query: editing::TextField,
     pub(crate) help_selected: usize,
+    pub(crate) help_scroll: gpui::ScrollHandle,
     pub(crate) project_page: Option<crate::project_menus::ProjectMenu>,
     pub(crate) menu_picker_open: bool,
     pub(crate) proof_menu: Option<(crate::project_menus::ProjectMenu, Vec<PathBuf>, Option<String>)>,
@@ -441,6 +442,12 @@ impl Panels {
 }
 
 impl Chrome {
+    /// Highlights a command and brings its row into view. Three elements come before the rows.
+    pub(crate) fn select_command(&mut self, index: usize) {
+        self.help_selected = index;
+        self.help_scroll.scroll_to_item(if index == 0 { 0 } else { index + 3 });
+    }
+
     pub fn new(fonts: t::Fonts) -> Self {
         Self {
             fonts,
@@ -499,6 +506,7 @@ impl Chrome {
             help: false,
             help_query: editing::TextField::new("", false),
             help_selected: 0,
+            help_scroll: gpui::ScrollHandle::new(),
             project_page: None,
             menu_picker_open: false,
             proof_menu: None,
@@ -1009,7 +1017,7 @@ impl Preview {
         ).collect();
         let selected = self.chrome.help_selected.min(matches.len().saturating_sub(1));
         div()
-            .id("keyboard-shortcuts").absolute().top(t::ui(t::TITLE_H + t::SM))
+            .id("keyboard-shortcuts").track_scroll(&self.chrome.help_scroll).absolute().top(t::ui(t::TITLE_H + t::SM))
             .right(t::ui(t::MD)).w(t::ui(370.)).max_h(t::ui(490.)).overflow_y_scroll()
             .occlude().shadow_lg().rounded(t::ui(t::MD)).border_1()
             .border_color(gpui::rgba(t::BORDER_STRONG))
@@ -1051,7 +1059,7 @@ impl Preview {
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(t::RAISED)))
                         .active(|s| s.bg(rgb(t::ACCENT)))
-                        .child(div().text_color(rgb(t::SECONDARY)).min_w(t::ui(95.)).child(row.group))
+                        .child(div().text_color(rgb(t::SECONDARY)).min_w(t::ui(110.)).child(row.group))
                         .child(div().flex_1().min_w(px(0.)).truncate().text_color(rgb(t::TEXT)).child(row.label))
                         .when(row.key != "Unassigned", |el| {
                             el.child(div().flex_none().text_color(rgb(t::SECONDARY)).child(row.key))
