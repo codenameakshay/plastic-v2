@@ -488,6 +488,9 @@ impl<'a> VideoJob<'a> {
         if hdr {
             src.use_p010();
         }
+        if self.times.len() > 2 {
+            src.keep_recent();
+        }
         self.times.iter().map(|&at| {
             let (index, data) = src.frame_at_with_index(at)?;
             Ok(((self.media, at), VideoFrame {

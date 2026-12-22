@@ -2,6 +2,7 @@ use crate::encode::read_stderr_tail;
 use crate::probe::{PtsIndex, probe, pts_index_cached, pts_index_preview};
 use anyhow::{Context, Result, bail, ensure};
 use plastic_core::time::Time;
+use std::collections::VecDeque;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -27,6 +28,18 @@ enum Decode {
 
 /// One decoded NV12 frame: a full-size Y plane followed by an interleaved half-size UV plane.
 pub type Nv12 = Arc<Vec<u8>>;
+
+/// 60 frames at 1080p.
+const RECENT_BYTES: usize = 192 << 20;
+
+fn remember(recent: &mut VecDeque<(usize, Nv12)>, i: usize, frame: Nv12) {
+    if recent.iter().any(|(j, _)| *j == i) { return; }
+    let keep = (RECENT_BYTES / frame.len().max(1)).max(1);
+    while recent.len() >= keep {
+        recent.pop_front();
+    }
+    recent.push_back((i, frame));
+}
 
 struct Decoder {
     child: Child,
@@ -134,6 +147,8 @@ pub struct VideoSource {
     pair: Vec<(usize, Nv12)>,
     /// Last decoded frame by exact source index, for O(1) Arc reuse on 30fps->60fps duplicate lookups.
     last_frame: Option<(usize, Nv12)>,
+    /// Decoded frames kept for a caller that reads several moments per output frame, oldest first.
+    recent: Option<VecDeque<(usize, Nv12)>>,
 }
 
 /// The two source frames around a time, and how far the time lies from the first to the second.
@@ -266,6 +281,7 @@ impl VideoSource {
             p010: false,
             pair: Vec::new(),
             last_frame: None,
+            recent: None,
         })
     }
 
@@ -308,6 +324,7 @@ impl VideoSource {
             self.decoders.clear();
             self.pair.clear();
             self.last_frame = None;
+            self.recent = self.recent.take().map(|_| VecDeque::new());
         }
         Ok(())
     }
@@ -326,6 +343,12 @@ impl VideoSource {
         Ok(Pair { index: i, p010: self.p010, first, second, weight })
     }
 
+    /// Keep up to `RECENT_BYTES` of decoded frames from now on. An echo asks for moments that were
+    /// just shown; without this, every output frame seeks back for them.
+    pub fn keep_recent(&mut self) {
+        self.recent.get_or_insert_default();
+    }
+
     pub fn frame(&mut self, i: usize) -> Result<Nv12> {
         ensure!(
             i < self.index.len(),
@@ -338,6 +361,9 @@ impl VideoSource {
             return Ok(frame.clone());
         }
         if let Some((_, frame)) = self.pair.iter().find(|(j, _)| *j == i) {
+            return Ok(frame.clone());
+        }
+        if let Some((_, frame)) = self.recent.iter().flatten().find(|(j, _)| *j == i) {
             return Ok(frame.clone());
         }
         self.tick += 1;
@@ -397,7 +423,10 @@ impl VideoSource {
         let mut buf: Option<Vec<u8>> = None;
         while d.next <= i {
             if let Some(skipped) = buf.take() {
-                d.frames.recycle(skipped);
+                match &mut self.recent {
+                    Some(recent) => remember(recent, d.next - 1, Arc::new(skipped)),
+                    None => d.frames.recycle(skipped),
+                }
             }
             let read = d.frames.recv();
             if let Err(e) = read.map(|frame| buf = Some(frame)) {
@@ -412,6 +441,9 @@ impl VideoSource {
             d.next += 1;
         }
         let frame = Arc::new(buf.unwrap_or_default());
+        if let Some(recent) = &mut self.recent {
+            remember(recent, i, frame.clone());
+        }
         d.last = Some((i, frame.clone()));
         Ok(frame)
     }
@@ -960,6 +992,25 @@ mod tests {
         let error = src.frame(0).unwrap_err().to_string();
         assert!(error.contains("No such file or directory"), "{error}");
         assert!(src.decoders.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn moments_an_echo_asks_for_again_do_not_seek() {
+        let dir = scratch("recent");
+        let path = make_clip(&dir);
+        let mut src = VideoSource::open(&path).unwrap();
+        src.keep_recent();
+        for i in 40..100 {
+            for back in [0, 12, 8, 4] {
+                let got = src.frame(i - back).unwrap();
+                if i % 20 == 0 {
+                    let want = reference(&path, src.index.time(i - back).secs() - 0.0005, src.width, src.height);
+                    assert!(got.as_slice() == want.as_slice(), "frame {} differs", i - back);
+                }
+            }
+        }
+        assert!(src.restarts <= 2, "{} seeks", src.restarts);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
