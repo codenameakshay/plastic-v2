@@ -184,5 +184,202 @@
         "accent": {"type": "string", "default": "#efb268", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Accent color in #RRGGBB form."}
       }
     }
+  },
+  {
+    "id": "bounce-ball-v2",
+    "recommended": true,
+    "description": "Bouncing ball with squash and stretch, dotted trail, impact ticks and a rippling floor line.",
+    "defaultDuration": 2.5,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop color in #RRGGBB form."},
+        "ballColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Ball color in #RRGGBB form."},
+        "lineColor": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Floor, trail and impact tick color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "bounces": {"type": "integer", "default": 3, "minimum": 1, "maximum": 6, "description": "Number of bounces after the first drop."},
+        "fillExit": {"type": "boolean", "default": false, "description": "Expand the ball into a full-frame color wipe on exit."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for tick angles."}
+      }
+    }
+  },
+  {
+    "id": "type-slam-v2",
+    "recommended": true,
+    "description": "Huge heavy words filling the frame, with letters flying in with motion blur and weight.",
+    "defaultDuration": 2.5,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "line1": {"type": "string", "default": "MAKE", "minLength": 1, "maxLength": 16, "description": "First heavy word on the top row."},
+        "accentWord": {"type": "string", "default": "IT", "maxLength": 10, "description": "Contrasting accent word beside line1."},
+        "line2": {"type": "string", "default": "MOVE", "minLength": 1, "maxLength": 16, "description": "Bottom row word whose letters slam in horizontally."},
+        "punctuation": {"type": "string", "default": ".", "maxLength": 2, "description": "End punctuation mark (use '.' for a circular dot)."},
+        "background": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop color in #RRGGBB form."},
+        "textColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Primary word color in #RRGGBB form."},
+        "accentColor": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Accent word and punctuation color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "zoomDotExit": {"type": "boolean", "default": false, "description": "Zoom into the punctuation dot at exit to fill the frame."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for letter travel jitter."}
+      }
+    }
+  },
+  {
+    "id": "shape-morph-v2",
+    "recommended": true,
+    "description": "Geometric shape morphing between circle, square, triangle, star and hexagon with offset shadows and live measurements.",
+    "defaultDuration": 3,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop color in #RRGGBB form."},
+        "shapeColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Primary shape color in #RRGGBB form."},
+        "shadowA": {"type": "string", "default": "#1b35f5", "pattern": "^#[0-9a-fA-F]{6}$", "description": "First lagged offset shadow color in #RRGGBB form."},
+        "shadowB": {"type": "string", "default": "#ffc928", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Second lagged offset shadow color in #RRGGBB form."},
+        "inkColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Bounding box, grid and readout color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "shapes": {"type": "integer", "default": 5, "minimum": 3, "maximum": 7, "description": "Number of shapes in the morph sequence (5 or 7)."},
+        "showGrid": {"type": "boolean", "default": true, "description": "Show the subtle crosshair registration grid."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for initial angle offset."}
+      }
+    }
+  },
+  {
+    "id": "split-cube-v2",
+    "recommended": true,
+    "description": "3D cube that turns, splits into eight sub-cubes, twists layers and bursts outward.",
+    "defaultDuration": 3,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {"type": "string", "default": "#1b35f5", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop color in #RRGGBB form."},
+        "frontColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Front face color in #RRGGBB form."},
+        "rightColor": {"type": "string", "default": "#feaec9", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Right face color in #RRGGBB form."},
+        "topColor": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Top face color in #RRGGBB form."},
+        "accentColor": {"type": "string", "default": "#ffc928", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Hidden face accent color in #RRGGBB form."},
+        "coreColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Inner core and seam color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "twists": {"type": "integer", "default": 3, "minimum": 1, "maximum": 4, "description": "Number of 90-degree layer twists before the burst."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for burst trajectories."}
+      }
+    }
+  },
+  {
+    "id": "halftone-pulse-v2",
+    "recommended": true,
+    "description": "Fine dot grid shaded by a lit, turning 3D torus that sends out colored radial waves.",
+    "defaultDuration": 3,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop color in #RRGGBB form."},
+        "dotColor": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Primary torus and grid dot color in #RRGGBB form."},
+        "waveColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Radial pulse wave dot color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "columns": {"type": "integer", "default": 44, "minimum": 18, "maximum": 60, "description": "Horizontal dot count across the grid."},
+        "pulses": {"type": "integer", "default": 2, "minimum": 1, "maximum": 4, "description": "Number of radial wave pulses."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed."}
+      }
+    }
+  },
+  {
+    "id": "ribbons-v2",
+    "recommended": true,
+    "description": "Striped tubes drawing looping paths that weave over and under each other.",
+    "defaultDuration": 3,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop color in #RRGGBB form."},
+        "ribbonA": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "First ribbon primary color in #RRGGBB form."},
+        "ribbonB": {"type": "string", "default": "#1b35f5", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Second ribbon primary color in #RRGGBB form."},
+        "ribbonC": {"type": "string", "default": "#ffc928", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Third ribbon primary color in #RRGGBB form."},
+        "stripeLight": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Light inner stripe color in #RRGGBB form."},
+        "stripePink": {"type": "string", "default": "#feaec9", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Secondary inner stripe color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "count": {"type": "integer", "default": 3, "minimum": 1, "maximum": 4, "description": "Number of interwoven ribbons."},
+        "knobWipeExit": {"type": "boolean", "default": false, "description": "Grow a light circle wipe on exit to transition into a toggle."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for path variation."}
+      }
+    }
+  },
+  {
+    "id": "toggle-dashboard-v2",
+    "recommended": true,
+    "description": "Cursor clicks a toggle with impact ticks, then shrinks it into a bento dashboard with counter, bars and easing curve.",
+    "defaultDuration": 3,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop and knob color in #RRGGBB form."},
+        "darkColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Dark card and ink color in #RRGGBB form."},
+        "accentColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Toggle ON and counter card color in #RRGGBB form."},
+        "blueColor": {"type": "string", "default": "#1b35f5", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Bar chart card color in #RRGGBB form."},
+        "pinkColor": {"type": "string", "default": "#feaec9", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Easing curve card color in #RRGGBB form."},
+        "yellowColor": {"type": "string", "default": "#ffc928", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Highlight bar color in #RRGGBB form."},
+        "toggleLabel": {"type": "string", "default": "MOTION BLUR", "minLength": 1, "maxLength": 24, "description": "Label in the toggle card."},
+        "metricLabel": {"type": "string", "default": "RENDER", "minLength": 1, "maxLength": 24, "description": "Label in the counter card."},
+        "chartLabel": {"type": "string", "default": "OUTPUT / WEEK", "minLength": 1, "maxLength": 28, "description": "Label in the bar chart card."},
+        "chartDelta": {"type": "string", "default": "+207%", "maxLength": 12, "description": "Delta badge in the bar chart card."},
+        "targetValue": {"type": "integer", "default": 100, "minimum": 1, "maximum": 999, "description": "Final counter number."},
+        "unit": {"type": "string", "default": "%", "maxLength": 4, "description": "Counter unit suffix."},
+        "barCount": {"type": "integer", "default": 10, "minimum": 4, "maximum": 14, "description": "Number of bars in the chart card."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for bar heights."}
+      }
+    }
+  },
+  {
+    "id": "rhythm-shapes-v2",
+    "recommended": true,
+    "description": "Hard-cut geometric beats (burst, dot matrix, orbit, speed lines and more) locked around one constant center disc.",
+    "defaultDuration": 2,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "redColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Red accent color in #RRGGBB form."},
+        "blueColor": {"type": "string", "default": "#1b35f5", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Blue accent color in #RRGGBB form."},
+        "yellowColor": {"type": "string", "default": "#ffc928", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Yellow accent color in #RRGGBB form."},
+        "pinkColor": {"type": "string", "default": "#feaec9", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Pink accent color in #RRGGBB form."},
+        "darkColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Off-black ink and vinyl color in #RRGGBB form."},
+        "paperColor": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Warm paper color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the solid per-beat backdrops for overlay use."},
+        "beats": {"type": "integer", "default": 4, "minimum": 4, "maximum": 8, "description": "Number of hard-cut beats (4 core or up to 8 full sequence)."},
+        "finalWord": {"type": "string", "default": "G", "maxLength": 6, "description": "Prefix letter before the center disc on the 8th beat."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for speed lines."}
+      }
+    }
+  },
+  {
+    "id": "title-lockup-v2",
+    "recommended": true,
+    "description": "Two stacked heavy lines, an italic serif accent word, a bouncing period dot, hairline rule and mono credits.",
+    "defaultDuration": 3,
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "line1": {"type": "string", "default": "MOTION", "minLength": 1, "maxLength": 18, "description": "Top stacked heavy display line."},
+        "line2": {"type": "string", "default": "REEL", "minLength": 1, "maxLength": 16, "description": "Bottom left heavy display word."},
+        "accent": {"type": "string", "default": "'26", "maxLength": 12, "description": "Italic serif accent word or year."},
+        "creditLeft": {"type": "string", "default": "DESIGN — ANIMATION — DIRECTION", "maxLength": 48, "description": "Left credit line below the rule."},
+        "creditCenter": {"type": "string", "default": "15 SEC / 900 FRAMES / 60 FPS", "maxLength": 48, "description": "Center credit line below the rule."},
+        "creditRight": {"type": "string", "default": "AVAILABLE FOR NEW PROJECTS", "maxLength": 48, "description": "Right credit line below the rule."},
+        "background": {"type": "string", "default": "#efe9dd", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Backdrop color in #RRGGBB form."},
+        "inkColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Primary headline, rule and credit color in #RRGGBB form."},
+        "accentColor": {"type": "string", "default": "#fe4a1d", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Italic accent and bouncing dot color in #RRGGBB form."},
+        "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
+        "showRule": {"type": "boolean", "default": true, "description": "Draw the hairline horizontal rule above the credits."},
+        "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed."}
+      }
+    }
   }
 ]

@@ -24,7 +24,7 @@ Write five lines in `work/glue.md` and check every scene against them. An edit f
 
 - **Start each move early and land it on the beat.** The end of the move hits the beat, not the start. For a 0.4 s move and a beat at 2.0 s, start at 1.6 s.
 - **Stop the motion on the accent.** When a horn, a drop or a hard consonant hits, everything stops with it.
-- **Keep one beat across uneven cuts.** Shots can be long and short, but the sound under them keeps one pulse. Find it with `plastic audio beats`.
+- **Keep one beat across uneven cuts.** Shots can be long and short, but the sound under them keeps one pulse. Find it with the beats command in [audio](../commands/audio.md).
 
 ### Camera
 

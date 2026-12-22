@@ -14,8 +14,8 @@ import { parallel, timeline } from "../timeline.mjs";
 
 test("templates use shared motion tokens instead of hard-coded colors", async () => {
   const dir = new URL("../templates/v2/", import.meta.url);
-  const fixtures = (await readdir(dir)).filter(name => name.endsWith(".tsx"));
-  assert.equal(fixtures.length, 6);
+  // The kinetic templates take their colors as parameters instead.
+  const fixtures = ["bar-race", "code-diff", "code-walkthrough", "equation-derivation", "explainer-title", "function-plot"].map(name => name + ".tsx");
   for (const file of fixtures) {
     const source = await readFile(new URL(file, dir), "utf8");
     assert.match(source, /const \{ editorial: e \} = Scene/);

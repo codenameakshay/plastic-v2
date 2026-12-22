@@ -27,6 +27,17 @@ plastic motion new function-plot-v2 ./demo.plastic --param 'expression=sin(x) + 
 | `bar-race-v2` | `title`, `series` (a `label` and one nonnegative value per snapshot, in order), `emphasis` (a zero-based index or an exact label), optional `snapshots` (one label per snapshot) and `unit`. |
 | `equation-derivation-v2` | `title`, `steps` (one to twelve objects with `latex` and an optional `caption`), `highlight` (`#RRGGBB`). Defaults to 6 seconds. |
 | `explainer-title-v2` | `title`, `subtitle`, `accent` (`#RRGGBB`). |
+| `bounce-ball-v2` | `background`, `ballColor`, `lineColor`, `transparent`, `bounces` (1–6), `fillExit`, `seed`. Defaults to 2.5 s. |
+| `type-slam-v2` | `line1`, `accentWord`, `line2`, `punctuation`, `background`, `textColor`, `accentColor`, `transparent`, `zoomDotExit`, `seed`. Defaults to 2.5 s. |
+| `shape-morph-v2` | `background`, `shapeColor`, `shadowA`, `shadowB`, `inkColor`, `transparent`, `shapes` (3–7), `showGrid`, `seed`. Defaults to 3 s. |
+| `split-cube-v2` | `background`, `frontColor`, `rightColor`, `topColor`, `accentColor`, `coreColor`, `transparent`, `twists` (1–4), `seed`. Defaults to 3 s. |
+| `halftone-pulse-v2` | `background`, `dotColor`, `waveColor`, `transparent`, `columns` (14–44), `pulses` (1–4), `seed`. Defaults to 3 s. |
+| `ribbons-v2` | `background`, `ribbonA`, `ribbonB`, `ribbonC`, `stripeLight`, `stripePink`, `transparent`, `count` (1–4), `knobWipeExit`, `seed`. Defaults to 3 s. |
+| `toggle-dashboard-v2` | `background`, `darkColor`, `accentColor`, `blueColor`, `pinkColor`, `yellowColor`, `toggleLabel`, `metricLabel`, `chartLabel`, `chartDelta`, `targetValue`, `unit`, `barCount`, `transparent`, `seed`. Defaults to 3 s. |
+| `rhythm-shapes-v2` | `redColor`, `blueColor`, `yellowColor`, `pinkColor`, `darkColor`, `paperColor`, `transparent`, `beats` (4–8), `finalWord`, `seed`. Defaults to 2 s. |
+| `title-lockup-v2` | `line1`, `line2`, `accent`, `creditLeft`, `creditCenter`, `creditRight`, `background`, `inkColor`, `accentColor`, `transparent`, `showRule`, `seed`. Defaults to 3 s. |
+
+The nine kinetic templates (`bounce-ball-v2` through `title-lockup-v2`) work at 16:9, 9:16 and 1:1 from 1 to 10 seconds, support `transparent=true` for overlays, and use a deterministic `seed` instead of random numbers. Install `Archivo Black`, `Playfair Display` and `JetBrains Mono` with [fonts](fonts.md) for the exact display faces; each falls back to bundled `Inter`, `Georgia` and `Plastic Editorial Mono` if missing.
 
 `function-plot` accepts `x`, `pi`, `e`, arithmetic, parentheses, and the functions `sin`, `cos`, `tan`, `sqrt`, `abs`, `log`, and `exp`. Use `^` for a power and `*` for multiplication. Expressions are math, not JavaScript.
 
