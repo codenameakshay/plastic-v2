@@ -120,6 +120,7 @@ pub fn placed(project: &Project, k: u64, painters: &mut Painters) -> Vec<Placed>
                     box_radius: anim.radius,
                     blur: 0.,
                     border_progress: None,
+                    letters: None,
                 };
                 let r = painters.text.paint(text, style, width, height, options);
                 (

@@ -402,6 +402,20 @@ fn transition(c: vec4<f32>, coord: vec2<f32>) -> vec4<f32> {
         let a = max(sr.a, max(sg.a, sb.a));
         return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(HEADROOM)) * a, a);
     }
+    if (mode == 6) {
+        // Blocks and strips of the new shot flicker in, more of them each step.
+        let tick = floor(p * 11.0);
+        let strip = hash21(vec2<f32>(floor(coord.y * 26.0), tick + 3.1));
+        let block = hash21(floor(coord * vec2<f32>(7.0, 9.0)) + vec2<f32>(tick * 5.3, tick));
+        let shown = step(min(strip, block), p * p * 1.02) * step(1e-4, p);
+        let shift = (strip - 0.5) * 0.08 * (1.0 - p);
+        let split = 0.012 * (1.0 - p);
+        let at = clamp(coord + vec2<f32>(shift, 0.0), vec2<f32>(0.0), vec2<f32>(1.0));
+        let mid = source(at);
+        let red = source(clamp(at + vec2<f32>(split, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
+        let blue = source(clamp(at - vec2<f32>(split, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
+        return vec4<f32>(straight(red).r, straight(mid).g, straight(blue).b, 1.0) * mid.a * shown;
+    }
     let aspect = vec2<f32>(abs(L.size.x) / max(abs(L.size.y), 1e-3), 1.0);
     if (mode >= 7 && mode <= 9) {
         var mask = 0.0;
@@ -433,6 +447,46 @@ fn transition(c: vec4<f32>, coord: vec2<f32>) -> vec4<f32> {
             sum += source_lod(vec2<f32>(1.0) - abs(fract(q * 0.5) * 2.0 - vec2<f32>(1.0)), away * 5.0);
         }
         return sum / 24.0;
+    }
+    if (mode == 13) {
+        // Bright parts of the new shot arrive first.
+        let luma = dot(c.rgb / max(c.a, 1e-4), vec3<f32>(0.2126, 0.7152, 0.0722));
+        let at = (1.0 - clamp(luma, 0.0, 1.0)) * 0.8;
+        return c * smoothstep(at, at + 0.2, p);
+    }
+    if (mode == 14) {
+        let d = (coord - vec2<f32>(0.5)) * aspect;
+        let wave = sin(length(d) * 38.0 - p * 14.0) * 0.035 * (1.0 - p);
+        let q = coord + d / max(length(d), 1e-3) / aspect * wave;
+        return source_lod(vec2<f32>(1.0) - abs(fract(q * 0.5) * 2.0 - vec2<f32>(1.0)), 0.0);
+    }
+    if (mode == 15) {
+        // The page rolls around a cylinder that crosses the picture. `d` is the distance past its axis.
+        let n = normalize(vec2<f32>(1.0, 0.35));
+        let radius = 0.16;
+        let edge = dot(aspect * 0.5, n);
+        let fold = mix(edge, -edge - radius, p);
+        let d = dot((coord - vec2<f32>(0.5)) * aspect, n) - fold;
+        let turn = asin(clamp(d / radius, 0.0, 1.0));
+        // Where the paper seen here lies on the flat page: its back on top, its front below.
+        let back = coord + n * (select(3.14159265 * radius - 2.0 * d, radius * (3.14159265 - turn) - d, d > 0.0)) / aspect;
+        let front = coord + n * (select(0.0, radius * turn - d, d > 0.0)) / aspect;
+        let has_back = d < radius && all(back >= vec2<f32>(0.0)) && all(back <= vec2<f32>(1.0));
+        let has_front = d < radius && all(front >= vec2<f32>(0.0)) && all(front <= vec2<f32>(1.0));
+        if (L.s3.w < 0.5) {
+            // The new shot, with the roll's shadow on it.
+            let shadow = 1.0 - 0.45 * (1.0 - smoothstep(radius, radius * 2.2, d)) * step(1e-4, p) * step(p, 0.9999);
+            return select(vec4<f32>(c.rgb * shadow, c.a), vec4<f32>(0.0), has_back || has_front);
+        }
+        if (has_back) {
+            let paper = source_lod(back, 2.0);
+            let light = 0.72 + 0.28 * sin(clamp(0.5 + d / radius * 0.5, 0.0, 1.0) * 3.14159265);
+            return vec4<f32>(mix(paper.rgb, vec3<f32>(0.93) * paper.a, 0.8) * light, paper.a);
+        }
+        if (has_front) {
+            return source_lod(front, 0.0) * vec4<f32>(vec3<f32>(1.0 - 0.35 * clamp(d / radius, 0.0, 1.0)), 1.0);
+        }
+        return vec4<f32>(0.0);
     }
     return c;
 }

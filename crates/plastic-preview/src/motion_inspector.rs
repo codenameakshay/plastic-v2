@@ -19,9 +19,10 @@ mod tests;
 type AnimationGroup = (&'static str, &'static [(&'static str, &'static str)]);
 const TITLE_ANIMATIONS: &[AnimationGroup] = &[
     ("Basics", &[("none", "None"), ("fade", "Fade"), ("blur", "Blur In")]),
-    ("Reveal", &[("typewriter", "Typewriter"), ("per-word", "Word by Word"), ("tracking-in", "Tracking In"), ("glitch", "Glitch")]),
+    ("Reveal", &[("typewriter", "Typewriter"), ("per-word", "Word by Word"), ("per-letter", "Letter by Letter"),
+        ("tracking-in", "Tracking In"), ("scramble", "Scramble"), ("glitch", "Glitch")]),
     ("Move", &[("rise", "Rise Up"), ("drop", "Drop In"), ("slide-left", "Slide In Left"),
-        ("slide-right", "Slide In Right"), ("settle-up", "Settle Up"), ("settle-down", "Settle Down")]),
+        ("slide-right", "Slide In Right"), ("settle-up", "Settle Up"), ("settle-down", "Settle Down"), ("wave", "Wave")]),
     ("Scale & Spin", &[("zoom-in", "Zoom In"), ("zoom-out", "Zoom Out"), ("pop", "Pop In"), ("bounce", "Bounce In"),
         ("focus-pop", "Focus Pop"), ("rotate-in", "Rotate In")]),
 ];

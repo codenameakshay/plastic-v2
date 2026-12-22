@@ -120,7 +120,7 @@ fn r1_render_look_skips_only_active_invalid_shaders_and_export_refuses_them() {
 fn r1_render_catalog_presets_compile_round_trip_and_repaint() {
     let dir = Scratch::new();
     let catalog = shader_presets::catalog();
-    assert_eq!(catalog.len(), 41);
+    assert_eq!(catalog.len(), 50);
     let mut seen = BTreeSet::new();
     for preset in catalog {
         assert!(seen.insert(&preset.id));

@@ -190,6 +190,52 @@ fn connected_reveals_never_show_black_and_a_wipe_keeps_the_crop() {
 }
 
 #[test]
+fn the_page_curl_ripple_and_luma_wipe_go_from_one_shot_to_the_other_without_holes() {
+    let dir = dir("curl");
+    for preset in ["page-curl", "ripple", "luma-wipe", "mask-glitch"] {
+        let p = project(&dir, &format!(r#"<track id="a"><image src="red" start={{0}} end={{1}} transitionOut={{{{presetId:"{preset}",duration:0.5,easing:"linear"}}}} />
+            <image src="blue" start={{1}} end={{2}} transitionIn={{{{presetId:"{preset}",duration:0.5,easing:"linear"}}}} /></track>"#));
+        let mut frames = frames(&dir, p);
+        let mut blue_before = 0;
+        for k in [15, 18, 21, 24, 27, 29] {
+            let frame = frames.render(k).unwrap();
+            let mut blue = 0;
+            for (x, y) in (0..H).flat_map(|y| (0..W).map(move |x| (x, y))) {
+                let [r, _, b] = px(frame, x, y);
+                assert!(r + b >= 100, "{preset}: hole at {x},{y} of frame {k}");
+                blue += i32::from(b > 120 && r < 120);
+            }
+            // Glitch blocks jump about, so only the end counts there.
+            assert!(blue >= blue_before || preset == "mask-glitch", "{preset}: the new shot shrank at frame {k}");
+            blue_before = blue;
+        }
+        assert!(blue_before > (W * H) as i32 * 8 / 10, "{preset}: {blue_before}");
+        near(px(frames.render(40).unwrap(), 32, 18), BLUE);
+    }
+}
+
+#[test]
+fn letters_arrive_in_order_and_end_as_the_plain_title() {
+    let dir = dir("letters");
+    let render = |attrs: &str, k: u64| {
+        let p = project(&dir, &format!(r##"<track id="a"><text start={{0}} end={{2}} textContent="MMMM" fontSize={{300}} fontWeight={{900}} {attrs} /></track>"##));
+        frames(&dir, p).render(k).unwrap().to_vec()
+    };
+    let ink = |frame: &[u8], from: usize, to: usize| (0..H as usize).flat_map(|y| (from..to).map(move |x| (x, y)))
+        .map(|(x, y)| u64::from(frame[(y * W as usize + x) * 4])).sum::<u64>();
+    let half = W as usize / 2;
+    let plain = render("", 45);
+    for preset in ["per-letter", "wave"] {
+        let attrs = format!(r#"textAnimation={{{{preset:"{preset}",duration:1}}}}"#);
+        let early = render(&attrs, 6);
+        assert!(ink(&early, 0, half) > ink(&early, half, half * 2) + 500, "{preset}: the first letters come first");
+        assert_eq!(render(&attrs, 45), plain, "{preset} settles on the plain title");
+    }
+    assert_ne!(render(r#"textAnimation={{preset:"scramble",duration:1}}"#, 6), plain);
+    assert_eq!(render(r#"textAnimation={{preset:"scramble",duration:1}}"#, 45), plain);
+}
+
+#[test]
 fn a_text_exit_fades_the_title_out() {
     let dir = dir("exit");
     let p = project(&dir, r##"<track id="a"><text start={0} end={1} textContent="MMMM" fontSize={600} fontWeight={900} textAnimationOut={{preset:"fade",duration:0.5}} /></track>"##);

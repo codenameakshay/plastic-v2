@@ -168,7 +168,6 @@ pub struct TransitionFx {
     pub shader: u32,
     pub shader_progress: f32,
     pub shader_invert: bool,
-    pub mask_glitch: bool,
 }
 
 impl TransitionFx {
@@ -188,19 +187,19 @@ impl TransitionFx {
         shader: 0,
         shader_progress: 0.0,
         shader_invert: false,
-        mask_glitch: false,
     };
 }
 
 /// Every transition the renderer draws. `push`, `wipe` and `whip-pan` also take a direction suffix.
-pub const TRANSITIONS: [&str; 22] = [
+pub const TRANSITIONS: [&str; 25] = [
     "fade", "dissolve", "fly", "push", "wipe", "zoom", "cross-zoom", "light-leak", "film-burn", "chromatic-aberration",
     "ink-bleed", "radial-wipe", "glitch", "mask-glitch", "morph-cut", "whip-pan", "spin", "flash", "iris", "clock-wipe",
-    "blinds", "pixelate",
+    "blinds", "pixelate", "luma-wipe", "ripple", "page-curl",
 ];
-pub const TEXT_ANIMATIONS: [&str; 19] = [
+pub const TEXT_ANIMATIONS: [&str; 22] = [
     "none", "typewriter", "fade", "blur", "rise", "drop", "slide-left", "slide-right", "settle-up", "settle-down", "zoom-in",
     "zoom-out", "pop", "focus-pop", "rotate-in", "glitch", "bounce", "per-word", "tracking-in",
+    "per-letter", "wave", "scramble",
 ];
 
 fn known_transition(preset: &str) -> bool {
@@ -256,7 +255,7 @@ impl Item {
         let tr = look.transition_in.as_ref()?;
         let base = tr.preset.split('-').next()?;
         let reveals = matches!(tr.preset.as_str(), "dissolve" | "fly" | "cross-zoom" | "light-leak" | "film-burn" | "chromatic-aberration"
-            | "ink-bleed" | "radial-wipe" | "glitch" | "mask-glitch" | "iris" | "clock-wipe" | "blinds") || matches!(base, "push" | "wipe");
+            | "ink-bleed" | "radial-wipe" | "glitch" | "mask-glitch" | "iris" | "clock-wipe" | "blinds" | "luma-wipe" | "ripple" | "page-curl") || matches!(base, "push" | "wipe");
         let track = project.tracks.iter().find(|t| t.items.iter().any(|i| i.id == self.id))?;
         let previous = track.items.iter().find(|i| i.id != self.id && !i.hidden && (i.end - self.start).0.abs() <= Time::from_millis(1).0)?;
         // Anything drawn under the clip shows instead of black, and that can be the intent.
@@ -439,16 +438,31 @@ fn effect(tr: &Transition, incoming: bool, e: f32, c: f32, w: f32, h: f32) -> Tr
             fx.shader = 10;
             fx.shader_progress = e;
         }
+        // The new shot fills in from its brightest parts, over the old one.
+        "luma-wipe" if incoming => {
+            fx.shader = 13;
+            fx.shader_progress = e;
+        }
+        "ripple" => {
+            fx.opacity = if incoming { e } else { 1.0 };
+            fx.shader = 14;
+            fx.shader_progress = e;
+        }
+        // Both sides work out the same curl: the old shot draws the page, the new one the uncovered part.
+        "page-curl" => {
+            fx.shader = 15;
+            fx.shader_progress = if incoming { e } else { 1.0 - e };
+            fx.shader_invert = !incoming;
+        }
         "whip-pan" | "whip-pan-left" | "whip-pan-right" | "whip-pan-up" | "whip-pan-down" => {
             fx.shader = match dir { Dir::Left | Dir::Right => 11, Dir::Top | Dir::Bottom => 12 };
             fx.shader_progress = e;
             fx.shader_invert = matches!(dir, Dir::Right | Dir::Bottom) == incoming;
         }
         "mask-glitch" if incoming => {
-            fx.opacity = if ((e * 11.0).floor() as i64) % 2 == 0 { 1.0 } else { 0.0 };
+            // The new shot breaks in block by block over the old one.
             fx.shader = 6;
             fx.shader_progress = c;
-            fx.mask_glitch = true;
         }
         _ => {}
     }
@@ -616,6 +630,32 @@ pub struct TextFx {
     pub border_progress: Option<f32>,
     /// Extra letter spacing, in font sizes.
     pub tracking: f32,
+    pub letters: Option<Letters>,
+}
+
+/// Letters that move one after another. `p` is the progress of the whole title.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Letters {
+    pub wave: bool,
+    pub p: f32,
+}
+
+impl Letters {
+    /// The furthest a letter leaves its line, in font sizes.
+    pub const REACH: f32 = 0.45;
+
+    /// Opacity and downward offset (in font sizes) of letter `n` of `total`.
+    pub fn at(self, n: usize, total: usize) -> (f32, f32) {
+        let place = n as f32 / total.max(1) as f32;
+        let p = self.p.clamp(0.0, 1.0);
+        if self.wave {
+            let shown = ((p - place * 0.3) / 0.15).clamp(0.0, 1.0);
+            let swing = (std::f32::consts::TAU * (p * 2.0 - n as f32 * 0.12)).sin();
+            return (shown, -0.3 * (1.0 - smoothstep(0.5, 1.0, p)) * swing);
+        }
+        let left = 1.0 - ((p - place * 0.6) / 0.4).clamp(0.0, 1.0);
+        (1.0 - left * left, Self::REACH * left * left * left)
+    }
 }
 
 impl TextFx {
@@ -629,7 +669,7 @@ impl TextFx {
 }
 
 pub fn glitch_text(text: &str, anim: &TextAnimation, local: Time) -> String {
-    if anim.preset != "glitch" || text.is_empty() {
+    if !matches!(anim.preset.as_str(), "glitch" | "scramble") || text.is_empty() {
         return text.to_owned();
     }
     let elapsed = local.secs().max(0.0);
@@ -673,9 +713,10 @@ pub fn text_fx(anim: &TextAnimation, local: Time) -> TextFx {
     let smooth = if easing.is_some() { p } else { 1.0 - inv * inv * inv };
     let q = p - 1.0;
     let settle = 1.0 + 2.70158 * q * q * q + 1.70158 * q * q;
-    let mut fx = TextFx { opacity: 1.0, dx: 0.0, dy: 0.0, scale: 1.0, rotation: 0.0, blur: 0.0, chars: None, border_progress: (anim.preset != "none").then_some(smooth), tracking: 0.0 };
+    let mut fx = TextFx { opacity: 1.0, dx: 0.0, dy: 0.0, scale: 1.0, rotation: 0.0, blur: 0.0, chars: None, border_progress: (anim.preset != "none").then_some(smooth), tracking: 0.0, letters: None };
     match anim.preset.as_str() {
         "typewriter" | "per-word" => fx.chars = Some(p),
+        "per-letter" | "wave" => fx.letters = Some(Letters { wave: anim.preset == "wave", p }),
         "bounce" => {
             fx.opacity = (progress * 5.0).min(1.0);
             fx.dy = -160.0 * (1.0 - ease(easing.unwrap_or(Easing::BounceOut), progress));
@@ -790,6 +831,11 @@ pub fn text_frame(text: &str, style: &TextStyle, local: Time, duration: Time) ->
                 chars: min(current.chars, next.chars),
                 border_progress: min(current.border_progress, next.border_progress),
                 tracking: current.tracking + next.tracking,
+                // Entrance and exit share one letter move: the one that is less finished.
+                letters: match (current.letters, next.letters) {
+                    (Some(a), Some(b)) => Some(if b.p < a.p { b } else { a }),
+                    (a, b) => a.or(b),
+                },
             },
         });
     }
@@ -1065,21 +1111,18 @@ mod tests {
     }
 
     #[test]
-    fn radial_and_mask_glitch_expose_shader_effects() {
+    fn a_radial_wipe_exposes_its_shader() {
         let look = Look { transition_in: Some(tr("radial-wipe", Some(1000), None)), ..Look::default() };
         let radial = transition(&look, Time::ZERO, Time::from_millis(4000), Time::from_millis(250), 1920, 1080);
         assert_eq!((radial.shader, radial.shader_progress), (4, 0.125));
-        let mask = Look { transition_in: Some(tr("mask-glitch", Some(1000), None)), ..Look::default() };
-        assert!(transition(&mask, Time::ZERO, Time::from_millis(4000), Time::from_millis(250), 1920, 1080).mask_glitch);
-        assert!(!transition(&mask, Time::ZERO, Time::from_millis(4000), Time::from_millis(1000), 1920, 1080).mask_glitch);
     }
 
     #[test]
-    fn mask_glitch_shader_uses_linear_time_and_requires_matte() {
+    fn mask_glitch_shader_uses_linear_time() {
         let look = Look { transition_in: Some(tr("mask-glitch", Some(1000), Some(Easing::EaseIn))), ..Look::default() };
         let fx = transition(&look, Time::ZERO, Time::from_millis(4000), Time::from_millis(250), 1920, 1080);
         assert_eq!(fx.shader_progress, 0.25);
-        assert_eq!((fx.mask_glitch, fx.opacity), (true, 1.0));
+        assert_eq!((fx.shader, fx.opacity), (6, 1.0));
     }
 
     #[test]

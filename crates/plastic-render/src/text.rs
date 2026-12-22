@@ -4,6 +4,7 @@ use cosmic_text::{
     Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight, Wrap, fontdb,
 };
 use plastic_core::model::{TextAlign, TextDecoration, TextStyle};
+use plastic_core::motion::Letters;
 use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
 
 const BUNDLED: &[&[u8]] = &[
@@ -41,6 +42,7 @@ pub struct TextPaintOptions {
     pub box_radius: f32,
     pub blur: f32,
     pub border_progress: Option<f32>,
+    pub letters: Option<Letters>,
 }
 
 pub struct TextPainter {
@@ -177,6 +179,8 @@ impl TextPainter {
         let total = text.chars().count();
         let shown = chars.map_or(total, |c| (total as f32 * c.clamp(0.0, 1.0)).floor() as usize);
         let shown_end = text.char_indices().nth(shown).map_or(text.len(), |(index, _)| index);
+        let letter_total = text.chars().filter(|c| !c.is_whitespace()).count();
+        let mut letter = 0;
         let mut cov = vec![0f32; w * h];
         let (cw, ch) = (w as i32, h as i32);
         let mut offset = 0usize;
@@ -214,6 +218,27 @@ impl TextPainter {
                 (laid.content_w - width).max(0.0) / line.matches(' ').count().max(1) as f32
             };
             let draw_width = line_width(draw_buf, size.ls) + gap_positions.len() as f32 * expansion;
+            if let Some(letters) = options.letters {
+                for run in draw_buf.layout_runs() {
+                    for glyph in run.glyphs {
+                        if run.text[glyph.start..glyph.end].trim().is_empty() {
+                            continue;
+                        }
+                        let (alpha, down) = letters.at(letter, letter_total);
+                        letter += 1;
+                        let gap = gap_positions.partition_point(|&gap| gap < glyph.x) as f32 * expansion;
+                        let placed = glyph.physical((gap, down * size.f), 1.0);
+                        self.swash.with_pixels(&mut self.font_system, placed.cache_key, Color::rgba(255, 255, 255, 255), |x, y, color| {
+                            let (px, py) = (ox + placed.x + x, oy + run.line_y as i32 + placed.y + y);
+                            if px >= 0 && py >= 0 && px < cw && py < ch {
+                                let a = color.a() as f32 / 255.0 * alpha;
+                                let c = &mut cov[(py * cw + px) as usize];
+                                *c += a - *c * a;
+                            }
+                        });
+                    }
+                }
+            } else {
             draw_buf.draw(
                 &mut self.font_system,
                 &mut self.swash,
@@ -233,6 +258,7 @@ impl TextPainter {
                     }
                 },
             );
+            }
             let y = match style.decoration {
                 TextDecoration::Underline => Some(baseline + size.f * 0.09),
                 TextDecoration::LineThrough => Some(baseline - size.f * 0.27),
@@ -391,7 +417,7 @@ impl TextPainter {
         let extra = f32::max(
             0.1 * size.f,
             style.stroke_width / 2.0 + shadow_extent,
-        ).max(2.0 * options.blur).ceil();
+        ).max(2.0 * options.blur).max(if options.letters.is_some() { Letters::REACH * size.f } else { 0.0 }).ceil();
         let w = (content_w + 2.0 * pad + 2.0 * extra).ceil() as u32;
         let h = (content_h + 2.0 * pad + 2.0 * extra).ceil() as u32;
         Laid {

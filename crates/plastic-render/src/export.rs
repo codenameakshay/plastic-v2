@@ -874,7 +874,7 @@ impl Frames {
             }
             masks
         };
-        let layers: Vec<_> = plan.into_iter().enumerate().filter_map(|(n, layer)| {
+        let layers: Vec<_> = plan.into_iter().enumerate().map(|(n, layer)| {
             let mut base = layer.look.cloned().unwrap_or_default();
             if !layer.transition_in_enabled {
                 base.transition_in = None;
@@ -883,7 +883,7 @@ impl Frames {
                 base.blend = plastic_core::model::BlendMode::Lighten;
             }
             let fx = motion::transition(&base, layer.transition_start, layer.item.end, layer.item.start + layer.local, cw, ch);
-            (!fx.mask_glitch).then_some((n, layer, base, fx))
+            (n, layer, base, fx)
         }).collect();
         self.skipped_code = false;
         let mut pending: Vec<Pending> = Vec::with_capacity(layers.len());
@@ -1149,9 +1149,9 @@ impl Frames {
                     let style = &*tfx.map_or(std::borrow::Cow::Borrowed(*style), |f| f.style(style));
                     let chars = tfx.and_then(|f| f.chars);
                     let shown = chars.map_or(u32::MAX, |c| (c * 10_000.0) as u32);
-                    let options = TextPaintOptions { chars, box_radius: base.radius_px, blur: tfx.map_or(0.0, |f| f.blur), border_progress: tfx.and_then(|f| f.border_progress) };
+                    let options = TextPaintOptions { chars, box_radius: base.radius_px, blur: tfx.map_or(0.0, |f| f.blur), border_progress: tfx.and_then(|f| f.border_progress), letters: tfx.and_then(|f| f.letters) };
                     let mut hash = std::collections::hash_map::DefaultHasher::new();
-                    (&resolved_text, serde_json::to_string(style)?, shown, options.box_radius.to_bits(), options.blur.to_bits(), options.border_progress.map(f32::to_bits)).hash(&mut hash);
+                    (&resolved_text, serde_json::to_string(style)?, shown, options.box_radius.to_bits(), options.blur.to_bits(), options.border_progress.map(f32::to_bits), options.letters.map(|l| (l.wave, l.p.to_bits()))).hash(&mut hash);
                     let cache_key = format!("{}#{}", item.id, hash.finish());
                     live_texts.insert(cache_key.clone());
                     let raster = match self.text_cache.get(&cache_key) {
@@ -2941,16 +2941,21 @@ mod tests {
     }
 
     #[test]
-    fn mask_glitch_without_subject_matte_skips_the_incoming_layer() {
+    fn mask_glitch_breaks_the_incoming_layer_in() {
         use plastic_core::model::{Content, Transition};
         let mut p = image_project();
         p.tracks[0].items.truncate(1);
         if let Content::Image { look, .. } = &mut p.tracks[0].items[0].content {
             look.transition_in = Some(Transition { preset: "mask-glitch".into(), duration: Some(Time::from_millis(500)), easing: None, direction: None });
         }
+        let fps = u64::from(p.canvas.fps);
         let mut frames = Frames::new(Arc::new(p), Path::new("."), 16, 16).unwrap();
         frames.images.insert("a".into(), Arc::new([255; 16 * 16 * 4].to_vec()));
-        assert_eq!(&frames.render(0).unwrap()[..4], &[0, 0, 0, 255]);
+        let mut lit = |k| frames.render(k).unwrap().iter().step_by(4).filter(|v| **v > 127).count();
+        assert_eq!(lit(0), 0);
+        let half = lit(fps * 2 / 5); // 80 % of the way through half a second
+        assert!((100..256).contains(&half), "{half} of 256 pixels");
+        assert_eq!(lit(fps), 256);
     }
 
     #[test]

@@ -1510,6 +1510,7 @@ fn run_segment_worker(
                         box_radius: base.radius_px,
                         blur: tfx.map_or(0.0, |f| f.blur),
                         border_progress: tfx.and_then(|f| f.border_progress),
+                        letters: tfx.and_then(|f| f.letters),
                     };
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
                     (
@@ -1519,6 +1520,7 @@ fn run_segment_worker(
                         options.box_radius.to_bits(),
                         options.blur.to_bits(),
                         options.border_progress.map(f32::to_bits),
+                        options.letters.map(|l| (l.wave, l.p.to_bits())),
                     )
                         .hash(&mut hasher);
                     let key_hash = hasher.finish();
