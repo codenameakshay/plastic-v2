@@ -105,7 +105,7 @@ A `layout` track holds timed layout and zoom windows. Put the camera and screen 
 </timeline>
 ```
 
-Before the first window, the camera uses its ordinary framing. Each slot fills its rectangle and clips the excess. Layout windows switch at `start` and stop at `end`. A layout change has a brief opacity dip. `split-vertical` puts slot 0 on top. PiP puts the background in slot 0 and the inset in slot 1. The selected corner can be `pip-bottom-right`, `pip-bottom-left`, `pip-top-right`, or `pip-top-left`.
+Before the first window, the camera uses its ordinary framing. Each slot fills its rectangle and clips the excess. Layout windows switch at `start` and stop at `end`. A layout change has a brief opacity dip. `split-horizontal` and `split-vertical` show two shots, `3up-horizontal`, `3up-vertical`, `4up-horizontal` and `4up-vertical` show three or four in a row or column, `grid-2x2` shows four in a grid, and `hero-top`, `hero-bottom`, `hero-left` and `hero-right` give one shot half the frame and two shots a quarter each. `split-vertical` puts slot 0 on top. PiP puts the background in slot 0 and the inset in slot 1. The selected corner can be `pip-bottom-right`, `pip-bottom-left`, `pip-top-right`, or `pip-top-left`.
 
 Zoom applies after layout and leaves captions fixed. `zoomScale` is a factor (default `1.5`). The focal coordinates default to `0` at the center and use `-1` and `1` at the edges of each axis. `zoomEaseDuration` gives seconds per ramp (default `0.75`, shortened for short windows).
 

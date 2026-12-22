@@ -205,6 +205,7 @@ pub(crate) fn names(item: &Item) -> Vec<&'static str> {
         for (on, name) in [
             (fx.pan != 0., "Pan"), (!fx.eq.is_empty(), "EQ"), (fx.de_esser.is_some(), "De-esser"),
             (fx.duck.is_some(), "Duck"), (fx.volume_keyframes.is_some(), "Volume keyframes"),
+            (fx.reverb.is_some(), "Reverb"), (fx.delay.is_some(), "Delay"), (fx.low_pass_keyframes.is_some(), "Low-pass sweep"),
         ] {
             if on { out.push(name); }
         }

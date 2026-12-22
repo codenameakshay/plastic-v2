@@ -813,9 +813,10 @@ fn cached_video_matte(args: crate::agent_cli::MatteArgs, source: &Path) -> Resul
     use sha2::{Digest, Sha256};
 
     let stamp = media_tools::source_stamp(source).context("matte source is not a file")?;
+    let subject = args.subject.into_matte_subject();
     let mut key = Sha256::new();
     key.update(serde_json::to_vec(&(
-        "video-mp4-v1", source, stamp, args.from.unwrap_or_default(), args.to, args.fast, args.occlusion,
+        "video-mp4-v1", source, stamp, args.from.unwrap_or_default(), args.to, args.fast, args.occlusion, subject,
     ))?);
     key.update(fs::read(crate::repo_root().join("tools/matte/matte.swift"))?);
     let cache = media_tools::state_dir(&args.project, "video-mattes", true)?
@@ -941,18 +942,19 @@ fn video_matte(mut args: crate::agent_cli::MatteArgs, source: &Path, out: &Path)
 }
 
 fn still_matte(args: crate::agent_cli::MatteArgs, source: &Path, width: u32, height: u32, project_delivery: bool) -> Result<Value> {
-    use plastic_media::matte::{MatteMode, make_still_matte};
+    use plastic_media::matte::{MatteMode, make_still_matte_with_subject};
     use sha2::{Digest, Sha256};
 
     ensure!(args.from.unwrap_or_default() == 0.0 && args.to.is_none(), "still images do not have a time range");
     let source = source.canonicalize().context("resolve still matte source")?;
     let stamp = media_tools::source_stamp(&source).context("matte source is not a file")?;
     let mode = MatteMode { fast: args.fast, occlusion: args.occlusion };
+    let subject = args.subject.into_matte_subject();
     let root = crate::repo_root();
     let mut key = Sha256::new();
     let lighter_still = mode.fast && !mode.occlusion;
     let cache_version = if lighter_still { "image-png-fast-v2" } else { "image-png-v1" };
-    key.update(serde_json::to_vec(&(cache_version, &source, stamp, mode))?);
+    key.update(serde_json::to_vec(&(cache_version, &source, stamp, mode, subject))?);
     key.update(fs::read(root.join("tools/matte/matte.swift")).context("read matte helper source")?);
     let key = hex::encode(key.finalize());
     let deliver = |out: Option<PathBuf>| {
@@ -992,7 +994,7 @@ fn still_matte(args: crate::agent_cli::MatteArgs, source: &Path, width: u32, hei
                 Path::new("-threads"), Path::new("1"), &clip,
             ])?;
             let lossless = stage.0.join("mask.mkv");
-            let made = make_still_matte(&root, &clip, &lossless, &Default::default(), mode)?;
+            let made = make_still_matte_with_subject(&root, &clip, &lossless, &Default::default(), mode, subject)?;
             let png = stage.0.join("mask.png");
             let mut crop = format!("scale=in_range=tv:out_range=pc,format=gray,crop={analysis_w}:{analysis_h}:0:0");
             if (analysis_w, analysis_h) != (width, height) {
@@ -1009,6 +1011,9 @@ fn still_matte(args: crate::agent_cli::MatteArgs, source: &Path, width: u32, hei
                 "fast": args.fast, "occlusion": args.occlusion,
                 "subjectShare": made.subject_frames.map(|n| n as f64 / made.frames as f64)
             });
+            if args.subject == crate::agent_cli::SubjectKind::Object {
+                report["subject"] = json!(args.subject.as_str());
+            }
             if lighter_still {
                 report["analysisSize"] = json!({"width": analysis_w, "height": analysis_h});
             }

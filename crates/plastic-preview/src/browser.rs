@@ -214,6 +214,9 @@ impl TransitionPreset {
             "iris" => (0x2d3f66, 0x5f7dae, "◎"),
             "clock-wipe" => (0x35506a, 0x6a7f9a, "◴"),
             "blinds" => (0x3b4a55, 0x6d8290, "▤"),
+            "luma-wipe" => (0x4a4a4a, 0xc9c9b8, "◐"),
+            "ripple" => (0x1f5a70, 0x4fa3b5, "≈"),
+            "page-curl" => (0x6a5f4c, 0xd8cdb4, "◥"),
             _ => (0x33453d, 0x637d52, "▧"),
         };
         div().size_full().relative().flex()
@@ -1079,7 +1082,7 @@ impl Preview {
                             .text_color(rgb(t::SECONDARY)).child("Wheels · Curves · LUTs"))
                         .child(tile_actions().child(add_grade)));
                 }
-                for group in ["Stylize", "Distort", "Backgrounds"] {
+                for group in ["Stylize", "Overlays", "Distort", "Backgrounds"] {
                     let tiles = plastic_core::shader_presets::catalog().iter()
                         .filter(|preset| preset.group == group && catalog_matches(&query, &[group, &preset.id, &preset.name, "effect shader"]))
                         .map(|preset| self.effect_card(preset.id.clone(), &preset.name, group, card_width,

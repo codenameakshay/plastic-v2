@@ -1,6 +1,6 @@
 // Subject matte for a video range or a normalized still with Apple Vision.
 // Usage: matte <input> <from-seconds> <to-seconds> <width> <height>
-// Writes one gray8 frame (width x height, 255 = person) per source frame in [from, to) to stdout,
+// Writes one gray8 frame (width x height, 255 = subject) per source frame in [from, to) to stdout,
 // in display orientation, and "first <seconds> frames <n>" to stderr when done.
 import AVFoundation
 import CoreImage
@@ -14,8 +14,18 @@ func fail(_ msg: String) -> Never {
 }
 
 let args = CommandLine.arguments
-guard args.count == 6, let from = Double(args[2]), let to = Double(args[3]), let outW = Int(args[4]), let outH = Int(args[5]),
-      to > from, outW > 0, outH > 0 else { fail("usage: matte <input> <from> <to> <width> <height>") }
+guard args.count == 6, let rangeStart = Double(args[2]), let rangeEnd = Double(args[3]), let outW = Int(args[4]), let outH = Int(args[5]),
+      rangeEnd > rangeStart, outW > 0, outH > 0 else { fail("usage: matte <input> <from> <to> <width> <height>") }
+
+/// Seconds of a leftover frame at the start of a clip that was trimmed inside a frame without re-encoding.
+/// Same as leftover.swift, which the embedded helpers use. AVFoundation returns that sliver first, at time 0. FFmpeg, and so the renderer, drops it and counts from
+/// the first whole frame. Zero when the trim falls on a frame.
+func leftover(_ track: AVAssetTrack) -> Double {
+    guard let start = track.segments.first(where: { !$0.isEmpty })?.timeMapping.source.start,
+          let cursor = track.makeSampleCursor(presentationTimeStamp: start),
+          cursor.presentationTimeStamp < start, cursor.stepInPresentationOrder(byCount: 1) == 1 else { return 0 }
+    return max(0, (cursor.presentationTimeStamp - start).seconds)
+}
 
 let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
 let sem = DispatchSemaphore(value: 0)
@@ -28,6 +38,12 @@ Task {
 }
 sem.wait()
 guard let track else { fail("no video track in \(args[1])") }
+
+// The range counts from the renderer's first frame; the reader's clock starts at the leftover one.
+let lead = leftover(track)
+let from = rangeStart + lead, to = rangeEnd + lead
+// The two clocks round differently, so a frame counts as inside the range from a millisecond before it.
+let slack = 0.001
 
 let reader: AVAssetReader
 do { reader = try AVAssetReader(asset: asset) } catch { fail("open: \(error)") }
@@ -43,14 +59,36 @@ guard reader.startReading() else { fail("read: \(String(describing: reader.error
 let env = ProcessInfo.processInfo.environment
 let occlusion = env["PLASTIC_MATTE_OCCLUSION"] == "1"
 let fast = env["PLASTIC_MATTE_FAST"] == "1"
-let still = env["PLASTIC_MATTE_STILL"] == "1" && !occlusion
+let subjectEnv = env["PLASTIC_MATTE_SUBJECT"] ?? "person"
+guard subjectEnv == "person" || subjectEnv == "object" else {
+    fail("invalid PLASTIC_MATTE_SUBJECT: \(subjectEnv) (expected person or object)")
+}
+let objectMode = subjectEnv == "object"
+let still = !objectMode && env["PLASTIC_MATTE_STILL"] == "1" && !occlusion
 let reportCuts = env["PLASTIC_MATTE_REPORT_CUTS"] == "1"
 let reportReuse = env["PLASTIC_MATTE_REPORT_REUSE"] == "1"
+if objectMode {
+    guard #available(macOS 14.0, *) else { fail("object mattes need macOS 14 or later") }
+}
 func personRequest() -> VNGeneratePersonSegmentationRequest {
     let request = VNGeneratePersonSegmentationRequest()
     request.qualityLevel = fast ? .fast : (occlusion ? .balanced : .accurate)
     request.outputPixelFormat = kCVPixelFormatType_OneComponent8
     return request
+}
+
+struct ObjectTracker {
+    var mask: [UInt8] = []
+    var width: Int = 0
+    var height: Int = 0
+    var area: Int = 0
+
+    mutating func reset() {
+        mask.removeAll(keepingCapacity: true)
+        width = 0
+        height = 0
+        area = 0
+    }
 }
 
 @available(macOS 14.0, *)
@@ -70,6 +108,107 @@ func foregroundMask(_ pixels: CVPixelBuffer) throws -> CVPixelBuffer? {
         for x in 0..<CVPixelBufferGetWidth(labels) { counts[Int(base[y * stride + x])] += 1 }
     }
     guard let main = result.allInstances.max(by: { counts[$0] < counts[$1] }) else { return nil }
+    let subject = IndexSet(integer: main)
+    if fast { return try result.generateMask(forInstances: subject) }
+    return try result.generateScaledMaskForImage(forInstances: subject, from: handler)
+}
+
+@available(macOS 14.0, *)
+func foregroundObjectMask(_ pixels: CVPixelBuffer, tracker: inout ObjectTracker) throws -> CVPixelBuffer? {
+    let handler = VNImageRequestHandler(cvPixelBuffer: pixels)
+    let request = VNGenerateForegroundInstanceMaskRequest()
+    try handler.perform([request])
+    guard let result = request.results?.first, !result.allInstances.isEmpty else { return nil }
+    let labels = result.instanceMask
+    CVPixelBufferLockBaseAddress(labels, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(labels, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(labels)?.assumingMemoryBound(to: UInt8.self)
+    else { return nil }
+    let w = CVPixelBufferGetWidth(labels)
+    let h = CVPixelBufferGetHeight(labels)
+    let stride = CVPixelBufferGetBytesPerRow(labels)
+    guard w > 0, h > 0 else { return nil }
+
+    let canMatch = tracker.area > 0 && tracker.width == w && tracker.height == h
+    var counts = [Int](repeating: 0, count: 256)
+    var sumX = [Double](repeating: 0, count: 256)
+    var sumY = [Double](repeating: 0, count: 256)
+    var overlap = [Int](repeating: 0, count: 256)
+
+    for y in 0..<h {
+        let row = base + y * stride
+        let maskRow = y * w
+        for x in 0..<w {
+            let label = Int(row[x])
+            if label == 0 { continue }
+            counts[label] += 1
+            sumX[label] += Double(x)
+            sumY[label] += Double(y)
+            if canMatch && tracker.mask[maskRow + x] != 0 {
+                overlap[label] += 1
+            }
+        }
+    }
+
+    var chosen: Int?
+    if canMatch {
+        var bestIoU = 0.0
+        var bestArea = 0
+        for id in result.allInstances where id > 0 && id < 256 {
+            let area = counts[id]
+            let inter = overlap[id]
+            guard area > 0 && inter > 0 else { continue }
+            let union = area + tracker.area - inter
+            let iou = Double(inter) / Double(union)
+            if iou > bestIoU || (iou == bestIoU && area > bestArea) {
+                bestIoU = iou
+                bestArea = area
+                chosen = id
+            }
+        }
+        if bestIoU < 0.05 {
+            chosen = nil
+        }
+    }
+
+    if chosen == nil {
+        let cx = Double(w - 1) * 0.5
+        let cy = Double(h - 1) * 0.5
+        let halfW = max(1.0, Double(w) * 0.5)
+        let halfH = max(1.0, Double(h) * 0.5)
+        var bestScore = -1.0
+        var bestArea = 0
+        for id in result.allInstances where id > 0 && id < 256 {
+            let area = counts[id]
+            guard area > 0 else { continue }
+            let dx = (sumX[id] / Double(area) - cx) / halfW
+            let dy = (sumY[id] / Double(area) - cy) / halfH
+            let centrality = 1.0 / (1.0 + dx * dx + dy * dy)
+            let score = Double(area) * centrality
+            if score > bestScore || (score == bestScore && area > bestArea) {
+                bestScore = score
+                bestArea = area
+                chosen = id
+            }
+        }
+    }
+
+    guard let main = chosen else { return nil }
+    let pixelCount = w * h
+    if tracker.mask.count != pixelCount {
+        tracker.mask = [UInt8](repeating: 0, count: pixelCount)
+    }
+    for y in 0..<h {
+        let row = base + y * stride
+        let maskRow = y * w
+        for x in 0..<w {
+            tracker.mask[maskRow + x] = (Int(row[x]) == main) ? 1 : 0
+        }
+    }
+    tracker.width = w
+    tracker.height = h
+    tracker.area = counts[main]
+
     let subject = IndexSet(integer: main)
     if fast { return try result.generateMask(forInstances: subject) }
     return try result.generateScaledMaskForImage(forInstances: subject, from: handler)
@@ -115,7 +254,7 @@ func videoMask(_ mask: CIImage, guidedBy source: CIImage) -> CIImage {
     let size = source.extent.size
     let scaled = mask.transformed(by: CGAffineTransform(scaleX: size.width / mask.extent.width,
                                                         y: size.height / mask.extent.height))
-    guard !still && !fast && !occlusion else { return scaled }
+    guard !still && !objectMode && !fast && !occlusion else { return scaled }
     var seed = scaled
     if mask.extent.size != size {
         let upsample = CIFilter.edgePreserveUpsample()
@@ -199,9 +338,11 @@ let out = FileHandle.standardOutput
 var frame = [UInt8](repeating: 0, count: outW * outH)
 var frames = 0
 var subjectFrames = 0
+var objectFrames = 0
 var first = -1.0
 var sequence = VNSequenceRequestHandler()
 var request = personRequest()
+var objectTracker = ObjectTracker()
 var previous: [UInt8]?
 var newShot = true
 var lastMattedPicture: CVPixelBuffer?
@@ -210,29 +351,37 @@ var reusedFrames = 0
 
 while let sample = output.copyNextSampleBuffer() {
     let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-    if pts >= to - 1e-6 { continue }
+    if pts < lead / 2 || pts >= to - slack { continue }
     guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+    if objectMode && pts < from - slack { continue }
     if !still {
         let current = shotSample(pixels)
-        if fast, pts >= from - 1e-6, current == previous,
+        if fast, pts >= from - slack, current == previous,
            let lastMattedPicture, samePicture(lastMattedPicture, pixels) {
             // Skip inference, not the frame. Keep the source clock and coverage count.
             out.write(Data(frame))
             frames += 1
-            if lastHadSubject { subjectFrames += 1 }
+            if lastHadSubject {
+                if occlusion { subjectFrames += 1 }
+                if objectMode { objectFrames += 1 }
+            }
             reusedFrames += 1
             continue
         }
         if let previous, isHardCut(previous, current) {
-            if reportCuts { FileHandle.standardError.write(Data("shot-cut \(pts)\n".utf8)) }
-            // Both the handler and the stateful request belong to the previous shot.
-            sequence = VNSequenceRequestHandler()
-            request = personRequest()
-            newShot = true
+            if reportCuts { FileHandle.standardError.write(Data("shot-cut \(pts - lead)\n".utf8)) }
+            if objectMode {
+                objectTracker.reset()
+            } else {
+                // Both the handler and the stateful request belong to the previous shot.
+                sequence = VNSequenceRequestHandler()
+                request = personRequest()
+                newShot = true
+            }
         }
         previous = current
     }
-    if pts < from - 1e-6 {
+    if pts < from - slack {
         if !still {
             autoreleasepool { _ = try? sequence.perform([request], on: pixels) }
             newShot = false
@@ -240,14 +389,17 @@ while let sample = output.copyNextSampleBuffer() {
         continue
     }
     if first < 0 { first = pts }
-    if !still && newShot {
+    if !still && !objectMode && newShot {
         for _ in 0..<2 { autoreleasepool { _ = try? sequence.perform([request], on: pixels) } }
         newShot = false
     }
     autoreleasepool {
         let mask: CVPixelBuffer?
         do {
-            if still {
+            if objectMode {
+                guard #available(macOS 14.0, *) else { fail("object mattes need macOS 14 or later") }
+                mask = try foregroundObjectMask(pixels, tracker: &objectTracker)
+            } else if still {
                 guard #available(macOS 14.0, *) else { fail("still foreground mattes need macOS 14 or later") }
                 mask = try foregroundMask(pixels)
             } else {
@@ -257,7 +409,9 @@ while let sample = output.copyNextSampleBuffer() {
             }
         } catch { fail("vision: \(error)") }
         guard let mask else {
-            out.write(Data(count: outW * outH))
+            for i in frame.indices { frame[i] = 0 }
+            lastHadSubject = false
+            out.write(Data(frame))
             frames += 1
             return
         }
@@ -293,12 +447,23 @@ while let sample = output.copyNextSampleBuffer() {
                 lastHadSubject = false
             }
         }
+        if objectMode {
+            if occlusion {
+                if lastHadSubject { objectFrames += 1 }
+            } else if frame.contains(where: { $0 > 0 }) {
+                objectFrames += 1
+                lastHadSubject = true
+            } else {
+                lastHadSubject = false
+            }
+        }
         out.write(Data(frame))
         frames += 1
     }
     if fast && !still { lastMattedPicture = pixels }
 }
 if reader.status == .failed { fail("read: \(String(describing: reader.error))") }
+if objectMode && objectFrames == 0 { fail("no foreground object found") }
 if reportReuse { FileHandle.standardError.write(Data("reused \(reusedFrames)\n".utf8)) }
 let subjects = occlusion ? " subjects \(subjectFrames)" : ""
-FileHandle.standardError.write("first \(first) frames \(frames)\(subjects)\n".data(using: .utf8)!)
+FileHandle.standardError.write("first \(max(0, first - lead)) frames \(frames)\(subjects)\n".data(using: .utf8)!)

@@ -14,6 +14,9 @@ use std::process::Command;
 
 const POINT_HELPER: &str = include_str!("../../../tools/vision/track_point.swift");
 const FACE_HELPER: &str = include_str!("../../../tools/vision/faces.swift");
+/// These name the saved tracks. Replace one when its helper gives other numbers for the same video.
+const POINT_TRACKS: &str = "844c4ee53a6185a75713c6ce7051c0a014da510ea75fdfe05dbbbf5fbf304eae";
+const FACE_TRACKS: &str = "15cdf81bde169b2c5c6ee247a0bd62112e0187a5fbdf6597935e485f9f1a5537";
 /// A face missing for at most this many frames between detections keeps the earlier boxes.
 const FACE_GAP: usize = 6;
 
@@ -131,16 +134,12 @@ fn fill_gaps(frames: &mut [FaceLine]) {
     }
 }
 
-fn version(text: &str) -> String {
-    blake3::hash(text.as_bytes()).to_hex().to_string()
-}
-
-fn cache_path(project: &Path, source: &Path, kind: &str, helper: &str, settings: &str) -> Result<PathBuf> {
-    cache_path_with(project, source, kind, helper, settings, false)
+fn cache_path(project: &Path, source: &Path, kind: &str, version: &str, settings: &str) -> Result<PathBuf> {
+    cache_path_with(project, source, kind, version, settings, false)
 }
 
 /// `legacy` rebuilds the key used before stamps dropped the device number, with the current device.
-fn cache_path_with(project: &Path, source: &Path, kind: &str, helper: &str, settings: &str, legacy: bool) -> Result<PathBuf> {
+fn cache_path_with(project: &Path, source: &Path, kind: &str, version: &str, settings: &str, legacy: bool) -> Result<PathBuf> {
     let abs = source.canonicalize().context("resolve tracking source")?;
     let mut stamp = serde_json::to_string(&SourceStamp::read(&abs)?)?;
     if legacy {
@@ -148,7 +147,7 @@ fn cache_path_with(project: &Path, source: &Path, kind: &str, helper: &str, sett
         stamp = format!("{{\"device\":{device},{}", &stamp[1..]);
     }
     let mut key = blake3::Hasher::new();
-    for part in [version(helper).as_bytes(), abs.as_os_str().as_encoded_bytes(), stamp.as_bytes(), settings.as_bytes()] {
+    for part in [version.as_bytes(), abs.as_os_str().as_encoded_bytes(), stamp.as_bytes(), settings.as_bytes()] {
         key.update(&(part.len() as u64).to_le_bytes());
         key.update(part);
     }
@@ -158,11 +157,11 @@ fn cache_path_with(project: &Path, source: &Path, kind: &str, helper: &str, sett
 /// Reads a cached track. A track saved under the key from before stamps dropped the device number
 /// still loads, and is copied to the current key so it survives the next volume renumber.
 fn read_tracked<T: Serialize + DeserializeOwned>(
-    project: &Path, source: &Path, kind: &str, helper: &str, settings: &str,
+    project: &Path, source: &Path, kind: &str, version: &str, settings: &str,
 ) -> Result<T> {
-    let path = cache_path(project, source, kind, helper, settings)?;
+    let path = cache_path(project, source, kind, version, settings)?;
     read_cache(&path).or_else(|error| {
-        let legacy: T = read_cache(&cache_path_with(project, source, kind, helper, settings, true)?).map_err(|_| error)?;
+        let legacy: T = read_cache(&cache_path_with(project, source, kind, version, settings, true)?).map_err(|_| error)?;
         let _ = publish(project, &path, &legacy);
         Ok(legacy)
     })
@@ -201,14 +200,14 @@ pub fn track_point(
     project: &Path, source: &Path, seed: PointRef, refresh: bool, cancel: &Cancel, progress: impl FnMut(usize, usize),
 ) -> Result<PointTrack> {
     check_seed(&seed)?;
-    let path = cache_path(project, source, "point", POINT_HELPER, &seed_key(&seed))?;
-    if !refresh && let Ok(track) = read_tracked::<PointTrack>(project, source, "point", POINT_HELPER, &seed_key(&seed))
+    let path = cache_path(project, source, "point", POINT_TRACKS, &seed_key(&seed))?;
+    if !refresh && let Ok(track) = read_tracked::<PointTrack>(project, source, "point", POINT_TRACKS, &seed_key(&seed))
         && track.valid()
     {
         return Ok(track);
     }
     let index = pts_index_cached(source)?;
-    let bin = compile_helper("tracking", &format!("point-{}", version(POINT_HELPER)), POINT_HELPER, cancel)?;
+    let bin = compile_helper("tracking", "point", POINT_HELPER, cancel)?;
     let mut command = Command::new(bin);
     command.arg(source).arg(seed.at.secs().to_string()).arg(seed.x.to_string()).arg(seed.y.to_string()).arg(seed.size.to_string());
     let frames = lines(&mut command, &index, cancel, progress)?;
@@ -220,7 +219,7 @@ pub fn track_point(
 
 pub fn load_point(project: &Path, source: &Path, seed: &PointRef) -> Result<PointTrack> {
     let read = || -> Result<PointTrack> {
-        let track: PointTrack = read_tracked(project, source, "point", POINT_HELPER, &seed_key(seed))?;
+        let track: PointTrack = read_tracked(project, source, "point", POINT_TRACKS, &seed_key(seed))?;
         ensure!(track.valid(), "invalid point track");
         Ok(track)
     };
@@ -231,12 +230,12 @@ pub fn load_point(project: &Path, source: &Path, seed: &PointRef) -> Result<Poin
 
 /// Detects faces on every frame of `source`, or reads the cached boxes.
 pub fn track_faces(project: &Path, source: &Path, refresh: bool, cancel: &Cancel, progress: impl FnMut(usize, usize)) -> Result<Faces> {
-    let path = cache_path(project, source, "faces", FACE_HELPER, "")?;
-    if !refresh && let Ok(faces) = read_tracked::<Faces>(project, source, "faces", FACE_HELPER, "") && faces.valid() {
+    let path = cache_path(project, source, "faces", FACE_TRACKS, "")?;
+    if !refresh && let Ok(faces) = read_tracked::<Faces>(project, source, "faces", FACE_TRACKS, "") && faces.valid() {
         return Ok(faces);
     }
     let index = pts_index_cached(source)?;
-    let bin = compile_helper("tracking", &format!("faces-{}", version(FACE_HELPER)), FACE_HELPER, cancel)?;
+    let bin = compile_helper("tracking", "faces", FACE_HELPER, cancel)?;
     let frames = lines(Command::new(bin).arg(source), &index, cancel, progress)?;
     let mut faces = Faces { index, frames };
     ensure!(faces.valid(), "face detection returned invalid boxes");
@@ -247,7 +246,7 @@ pub fn track_faces(project: &Path, source: &Path, refresh: bool, cancel: &Cancel
 
 pub fn load_faces(project: &Path, source: &Path) -> Result<Faces> {
     let read = || -> Result<Faces> {
-        let faces: Faces = read_tracked(project, source, "faces", FACE_HELPER, "")?;
+        let faces: Faces = read_tracked(project, source, "faces", FACE_TRACKS, "")?;
         ensure!(faces.valid(), "invalid face track");
         Ok(faces)
     };
@@ -258,6 +257,37 @@ pub fn load_faces(project: &Path, source: &Path) -> Result<Faces> {
 mod tests {
     use super::*;
     use std::process::Stdio;
+
+    /// A trim inside a frame, without re-encoding, leaves a sliver of the frame before it. The sliver can be
+    /// nearly a whole frame or far less than a millisecond.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn helpers_start_a_trimmed_clip_on_the_renderers_first_frame() {
+        use crate::matte::{MatteMode, make_matte_with_mode};
+        let dir = std::env::temp_dir().join(format!("plastic-leftover-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let ffmpeg = |args: &[&str]| assert!(std::process::Command::new("ffmpeg").current_dir(&dir).args(["-nostdin", "-v", "error", "-y"]).args(args).status().unwrap().success());
+        ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "60", "whole.mp4"]);
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cancel = Cancel::new();
+        for at in ["0", "0.7", "1.0335", "1.0664"] {
+            ffmpeg(&["-ss", at, "-i", "whole.mp4", "-t", "2", "-c", "copy", "trim.mp4"]);
+            let clip = dir.join("trim.mp4");
+            let index = crate::probe::pts_index(&clip).unwrap();
+            // `lines` compares every frame count and time with the renderer's.
+            let faces: Vec<Vec<[f64; 4]>> = lines(std::process::Command::new(compile_helper("tracking", "faces", FACE_HELPER, &cancel).unwrap()).arg(&clip), &index, &cancel, |_, _| {})
+                .map(|frames: Vec<FaceLine>| frames.into_iter().map(|f| f.faces).collect()).unwrap_or_else(|e| panic!("trim at {at}: {e:#}"));
+            assert_eq!(faces.len(), index.len(), "trim at {at}");
+            for (from, to, frames) in [(0.0, 0.2, 7), (0.5, 0.7, 7)] {
+                let matte = make_matte_with_mode(&repo, &clip, from, to, &dir.join("m.mkv"), &cancel, MatteMode { fast: true, ..MatteMode::default() })
+                    .unwrap_or_else(|e| panic!("trim at {at}, matte from {from}: {e:#}"));
+                assert_eq!(matte.frames, frames);
+                assert!((matte.first - index.time(index.nearest(plastic_core::time::Time::try_from_secs(from).unwrap())).secs()).abs() < 0.002, "trim at {at}: {}", matte.first);
+            }
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_face_the_detector_misses_keeps_its_box_while_another_face_stays() {
@@ -316,8 +346,8 @@ mod tests {
         assert_eq!(cached.lost(), track.lost());
         assert!(load_point(&dir.0, &clip, &PointRef { x: 0.2, ..seed }).is_err());
         // A track saved before stamps dropped the device number still loads, and moves to the new key.
-        let current = cache_path(&dir.0, &clip, "point", POINT_HELPER, &seed_key(&seed)).unwrap();
-        fs::rename(&current, cache_path_with(&dir.0, &clip, "point", POINT_HELPER, &seed_key(&seed), true).unwrap()).unwrap();
+        let current = cache_path(&dir.0, &clip, "point", POINT_TRACKS, &seed_key(&seed)).unwrap();
+        fs::rename(&current, cache_path_with(&dir.0, &clip, "point", POINT_TRACKS, &seed_key(&seed), true).unwrap()).unwrap();
         assert_eq!(load_point(&dir.0, &clip, &seed).unwrap().lost(), track.lost());
         assert!(current.is_file(), "the old track was not copied to the current key");
     }

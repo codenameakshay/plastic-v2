@@ -45,3 +45,22 @@ Scale, rotation and stretch turn around the item's centre. `transform={{anchor:{
 A property of an effect needs that effect on the item. Keys for `maskW` do nothing without a `mask`.
 
 Splitting or cutting an item keeps its motion: the second piece continues where the first one stops. A curve cut in the middle can leave a key before 0 or after the end. Keep it, because it holds the shape of the curve.
+
+## Animate a title
+
+`textAnimation` brings a text item in, and `textAnimationOut` takes it out with the same presets. Both take `preset`, `duration` in seconds (0.6 if you leave it out), `delay` and `easing`.
+
+```tsx title-in-out.tsx
+<timeline aspect="16:9"><track id="t" kind="video">
+	<text start={0} end={2} textContent="NEVER STOP" fontSize={190} fontWeight={900} textAnimation={{preset:"per-letter",duration:0.8}} textAnimationOut={{preset:"fade",duration:0.3}} />
+</track></timeline>
+```
+
+| Preset | What the title does |
+| --- | --- |
+| `typewriter`, `per-word`, `per-letter` | Appears character by character, in whole words, or as letters that rise into place one after another |
+| `wave` | Letters swing up and down along the line, then settle |
+| `scramble`, `glitch` | Random characters turn into the text; `glitch` also shakes |
+| `fade`, `blur`, `tracking-in` | Fades in, sharpens, or closes up its letter spacing |
+| `rise`, `drop`, `slide-left`, `slide-right`, `settle-up`, `settle-down`, `bounce` | Moves into place |
+| `zoom-in`, `zoom-out`, `pop`, `focus-pop`, `rotate-in` | Scales or turns into place |

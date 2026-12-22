@@ -179,7 +179,7 @@ fn property_visible_in_keys(look: &Look, property: KeyProp) -> bool {
         }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeySelection {
     item: String,
     property: KeyProp,
@@ -187,7 +187,27 @@ pub struct KeySelection {
 }
 
 impl KeySelection {
-    fn indices(&self, item: &Item) -> Option<(usize, usize)> {
+    pub(crate) fn new(item: String, property: KeyProp, time: Time) -> Self {
+        Self { item, property, time }
+    }
+
+    pub(crate) fn item(&self) -> &str {
+        &self.item
+    }
+
+    pub(crate) fn property(&self) -> KeyProp {
+        self.property
+    }
+
+    pub(crate) fn time(&self) -> Time {
+        self.time
+    }
+
+    pub(crate) fn matches(&self, item: &str, property: KeyProp, time: Time) -> bool {
+        self.item == item && self.property == property && self.time == time
+    }
+
+    pub(crate) fn indices(&self, item: &Item) -> Option<(usize, usize)> {
         if self.item != item.id {
             return None;
         }
@@ -196,6 +216,181 @@ impl KeySelection {
         let key = keys.keyframes.iter().position(|key| key.time == self.time)?;
         Some((track, key))
     }
+}
+
+/// Whole-frame drag delta from pixel offset `dx` at timeline `zoom` (px/sec).
+pub(crate) fn drag_frame_delta(dx: f32, zoom: f32, fps: u32) -> i64 {
+    if !dx.is_finite() || !zoom.is_finite() || zoom <= 0.0 || fps == 0 {
+        return 0;
+    }
+    ((f64::from(dx) / f64::from(zoom)) * f64::from(fps)).round() as i64
+}
+
+/// Moves `selection` by `frames` whole frames using `move_key`, refusing locked tracks,
+/// collisions, and times outside the clip.
+pub(crate) fn move_key_by_frames(
+    project: &Project,
+    selection: &KeySelection,
+    frames: i64,
+    fps: u32,
+) -> Result<(Op, KeySelection)> {
+    let (row, index) = ops::find(project, selection.item()).context("keyframe clip no longer exists")?;
+    anyhow::ensure!(!project.tracks[row].locked, "Track is locked.");
+    let item = &project.tracks[row].items[index];
+    let (track_idx, key_idx) = selection.indices(item).context("keyframe no longer exists")?;
+    let step = Time::of_frame(1, fps).0;
+    let delta = Time(step.checked_mul(frames).context("key time overflow")?);
+    let set = move_key(item, track_idx, key_idx, delta)?;
+    let new_time = Time(selection.time().0.checked_add(delta.0).context("key time overflow")?);
+    Ok((
+        Op::Patch { item: item.id.clone(), set },
+        KeySelection::new(selection.item().to_owned(), selection.property(), new_time),
+    ))
+}
+
+/// Builds one `Op::Patch` that removes `selection` from an unlocked track.
+pub(crate) fn delete_key_op(project: &Project, selection: &KeySelection) -> Option<Op> {
+    let (row, index) = ops::find(project, selection.item())?;
+    if project.tracks[row].locked {
+        return None;
+    }
+    let item = &project.tracks[row].items[index];
+    let (track_idx, key_idx) = selection.indices(item)?;
+    let mut tracks = look_of(item)?.keyframes.clone();
+    tracks.get_mut(track_idx)?.keyframes.remove(key_idx);
+    if tracks[track_idx].keyframes.is_empty() {
+        tracks.remove(track_idx);
+    }
+    Some(Op::Patch {
+        item: item.id.clone(),
+        set: serde_json::json!({"look":{"keyframes":tracks}}),
+    })
+}
+
+/// Switches a property lane cleanly between Linear and Ease in and out.
+pub(crate) fn lane_easing_op(
+    project: &Project,
+    item_id: &str,
+    property: KeyProp,
+    ease: Easing,
+) -> Option<Op> {
+    let (row, index) = ops::find(project, item_id)?;
+    if project.tracks[row].locked {
+        return None;
+    }
+    let item = &project.tracks[row].items[index];
+    let look = look_of(item)?;
+    if !look.keyframes.iter().any(|track| track.property == property && !track.keyframes.is_empty()) {
+        return None;
+    }
+    let mut tracks = look.keyframes.clone();
+    for track in tracks.iter_mut().filter(|track| track.property == property) {
+        if matches!(ease, Easing::Linear | Easing::EaseInOut) {
+            track.ease_in_out = ease == Easing::EaseInOut;
+            for key in &mut track.keyframes {
+                key.ease = None;
+            }
+        } else {
+            for key in &mut track.keyframes {
+                key.ease = Some(ease);
+            }
+        }
+    }
+    Some(Op::Patch {
+        item: item.id.clone(),
+        set: serde_json::json!({"look":{"keyframes":tracks}}),
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopiedKeyframes {
+    pub property: KeyProp,
+    pub ease_in_out: bool,
+    pub repeat: Option<Repeat>,
+    /// Keyframes shifted so the earliest key is at `Time::ZERO`.
+    pub keyframes: Vec<Keyframe>,
+}
+
+impl gpui::Global for CopiedKeyframes {}
+
+/// Copies every keyframe in `property` on `item`, keeping relative timing from the first key.
+pub fn copy_keyframes(item: &Item, property: KeyProp) -> Option<CopiedKeyframes> {
+    let track = look_of(item)?.keyframes.iter().find(|t| t.property == property)?;
+    if track.keyframes.is_empty() {
+        return None;
+    }
+    let mut keys = track.keyframes.clone();
+    keys.sort_by_key(|k| k.time);
+    let origin = keys[0].time;
+    for key in &mut keys {
+        key.time = Time(key.time.0.checked_sub(origin.0)?);
+    }
+    Some(CopiedKeyframes {
+        property,
+        ease_in_out: track.ease_in_out,
+        repeat: track.repeat,
+        keyframes: keys,
+    })
+}
+
+/// Pastes `copied` onto `item_id` anchored at `playhead` (clamped inside the clip).
+/// Keys falling past the clip's end are omitted; keys on an existing timestamp replace it.
+pub fn paste_keyframes_op(
+    project: &Project,
+    item_id: &str,
+    copied: &CopiedKeyframes,
+    playhead: Time,
+) -> Option<Op> {
+    let (row, index) = ops::find(project, item_id)?;
+    if project.tracks[row].locked || copied.keyframes.is_empty() {
+        return None;
+    }
+    let item = &project.tracks[row].items[index];
+    let look = look_of(item)?;
+    let len = Time(item.end.0.checked_sub(item.start.0)?);
+    if len < Time::ZERO {
+        return None;
+    }
+    let at = crate::keyed_edit::local_time(item, playhead);
+    let mut tracks = look.keyframes.clone();
+    let track_idx = match tracks.iter().position(|t| t.property == copied.property) {
+        Some(i) => i,
+        None => {
+            tracks.push(plastic_core::model::KeyframeTrack {
+                property: copied.property,
+                keyframes: Vec::new(),
+                ease_in_out: copied.ease_in_out,
+                repeat: copied.repeat,
+            });
+            tracks.len() - 1
+        }
+    };
+    let target = &mut tracks[track_idx];
+    let target_default = if target.ease_in_out { Easing::EaseInOut } else { Easing::Linear };
+    let source_default = if copied.ease_in_out { Easing::EaseInOut } else { Easing::Linear };
+    let mut pasted = 0usize;
+    for key in &copied.keyframes {
+        let Some(time) = at.0.checked_add(key.time.0).map(Time) else { continue };
+        if time < Time::ZERO || time > len {
+            continue;
+        }
+        let ease = key.ease.or_else(|| (source_default != target_default).then_some(source_default));
+        let incoming = Keyframe { time, value: key.value, ease };
+        if let Some(existing) = target.keyframes.iter_mut().find(|k| k.time == time) {
+            *existing = incoming;
+        } else {
+            target.keyframes.push(incoming);
+        }
+        pasted += 1;
+    }
+    if pasted == 0 {
+        return None;
+    }
+    target.keyframes.sort_by_key(|k| k.time);
+    Some(Op::Patch {
+        item: item.id.clone(),
+        set: serde_json::json!({"look":{"keyframes":tracks}}),
+    })
 }
 
 pub fn move_key(item: &Item, track: usize, key: usize, delta: Time) -> Result<serde_json::Value> {
@@ -687,10 +882,40 @@ impl Preview {
         if let Some(t) = tracks.get_mut(track) {
             if action == "delete" && key < t.keyframes.len() {
                 t.keyframes.remove(key);
+                if t.keyframes.is_empty() {
+                    tracks.remove(track);
+                }
                 self.key_cursor = None;
             }
         }
         self.patch_selected(serde_json::json!({"look":{"keyframes":tracks}}));
+    }
+
+    /// Removes the selected keyframe before any clip delete can run. Returns `true` when
+    /// a keyframe was selected (handled or refused because its track is locked).
+    pub(crate) fn delete_selected_keyframe(&mut self, window: &mut Window) -> bool {
+        let Some(cursor) = self.key_cursor.clone() else {
+            return false;
+        };
+        let Some((row, index)) = ops::find(&self.project, cursor.item()) else {
+            self.key_cursor = None;
+            return false;
+        };
+        if cursor.indices(&self.project.tracks[row].items[index]).is_none() {
+            self.key_cursor = None;
+            return false;
+        }
+        if self.project.tracks[row].locked {
+            self.note = Some("Track is locked.".into());
+            return true;
+        }
+        if let Some(op) = delete_key_op(&self.project, &cursor) {
+            self.edit_with_selection(op, true);
+            self.key_cursor = None;
+            window.focus(&self.focus);
+            return true;
+        }
+        false
     }
 
     pub fn change_key_value(&mut self, id: &str, track: usize, key: usize, value: &str) {
@@ -1110,21 +1335,42 @@ impl Preview {
                         for (k, key) in track.keyframes.iter().enumerate() {
                             let cursor = KeySelection { item: item.id.clone(), property, time: key.time };
                             r = r.child(
-                                div()
-                                    .id(("select-key", t * 10000 + k))
-                                    .relative()
-                                    .child(measure.mark(format!("key_select_{t}_{k}")))
-                                    .px_2()
-                                    .bg(rgb(if selected_key == Some((t, k)) {
-                                        t::ACCENT
-                                    } else {
-                                        t::RAISED
-                                    }))
-                                    .child(format!("{:.3}s: {:.2}", key.time.secs(), key.value))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.key_cursor = Some(cursor.clone());
+                                t::keyboard_button(
+                                    div()
+                                        .id(("select-key", t * 10000 + k))
+                                        .relative()
+                                        .child(measure.mark(format!("key_select_{t}_{k}")))
+                                        .px_2()
+                                        .bg(rgb(if selected_key == Some((t, k)) {
+                                            t::ACCENT
+                                        } else {
+                                            t::RAISED
+                                        }))
+                                        .child(format!("{:.3}s: {:.2}", key.time.secs(), key.value)),
+                                )
+                                .on_action(cx.listener(|this, action: &crate::w2_timeline_wiring::Shortcut, window, cx| {
+                                    if *action == crate::w2_timeline_wiring::Shortcut::Delete
+                                        && this.delete_selected_keyframe(window)
+                                    {
                                         cx.notify();
-                                    })),
+                                    } else {
+                                        cx.propagate();
+                                    }
+                                }))
+                                .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+                                    let m = &ev.keystroke.modifiers;
+                                    if !m.platform && !m.alt && !m.control && !m.shift
+                                        && matches!(ev.keystroke.key.as_str(), "delete" | "backspace")
+                                        && this.delete_selected_keyframe(window)
+                                    {
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }
+                                }))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.key_cursor = Some(cursor.clone());
+                                    cx.notify();
+                                })),
                             );
                         }
                     }
@@ -1533,6 +1779,87 @@ mod tests {
         }
         item.end = Time(i64::MAX);
         assert!(move_key(&item, 0, 1, Time(2)).is_err());
+    }
+
+    #[test]
+    fn move_key_by_frames_and_delete_key_op_enforce_whole_frames_bounds_and_locks() {
+        let title: Item = serde_json::from_value(json!({"id":"title","name":"Title","start":"1s","end":"3s","type":"text","text":"Hello","style":{},"look":{"transform":{"x":0,"y":0,"scale":1,"rotation":0},"opacity":1,"keyframes":[{"property":"opacity","ease_in_out":false,"keyframes":[{"time":0,"value":0},{"time":"1s","value":1}]}]}})).unwrap();
+        let mut p = project(title);
+        let sel = KeySelection::new("title".into(), KeyProp::Opacity, Time::from_millis(1000));
+
+        // Drag pixel offset rounds to whole frames.
+        assert_eq!(drag_frame_delta(10.0, 100.0, 30), 3);
+        assert_eq!(drag_frame_delta(-10.0, 100.0, 30), -3);
+        assert_eq!(drag_frame_delta(f32::NAN, 100.0, 30), 0);
+
+        // Move forward by 3 frames at 30 fps.
+        let (op, moved) = move_key_by_frames(&p, &sel, 3, 30).unwrap();
+        assert_eq!(moved.time(), Time::from_millis(1000) + Time(Time::of_frame(1, 30).0 * 3));
+        ops::apply(&mut p, &op).unwrap();
+        assert_eq!(moved.indices(&p.tracks[0].items[0]), Some((0, 1)));
+
+        // Refuses collision with existing key at 0 and times past clip end.
+        assert!(move_key_by_frames(&p, &moved, -33, 30).is_err());
+        assert!(move_key_by_frames(&p, &moved, 60, 30).is_err());
+
+        // Refuses locked tracks for both move and delete.
+        p.tracks[0].locked = true;
+        assert!(move_key_by_frames(&p, &moved, 1, 30).is_err());
+        assert!(delete_key_op(&p, &moved).is_none());
+        p.tracks[0].locked = false;
+
+        // Deleting the selected key removes only that key; clip remains intact.
+        let del = delete_key_op(&p, &moved).unwrap();
+        ops::apply(&mut p, &del).unwrap();
+        let keys = &look_of(&p.tracks[0].items[0]).unwrap().keyframes[0].keyframes;
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].time, Time::ZERO);
+
+        // Deleting the last remaining key removes the empty track too.
+        let first = KeySelection::new("title".into(), KeyProp::Opacity, Time::ZERO);
+        let del_last = delete_key_op(&p, &first).unwrap();
+        ops::apply(&mut p, &del_last).unwrap();
+        assert!(look_of(&p.tracks[0].items[0]).unwrap().keyframes.is_empty());
+
+        // Empty/missing selection never panics.
+        assert!(delete_key_op(&p, &KeySelection::new("".into(), KeyProp::Opacity, Time::ZERO)).is_none());
+    }
+
+    #[test]
+    fn copy_and_paste_keyframes_at_playhead_preserves_spacing_curves_and_locks() {
+        let a: Item = serde_json::from_value(json!({"id":"a","name":"A","start":0,"end":"2s","type":"text","text":"A","style":{},"look":{"transform":{"x":0,"y":0,"scale":1,"rotation":0},"opacity":1,"keyframes":[{"property":"scale","ease_in_out":true,"keyframes":[{"time":"0.5s","value":1.0},{"time":"1.0s","value":1.4}]}]}})).unwrap();
+        let b: Item = serde_json::from_value(json!({"id":"b","name":"B","start":"2s","end":"4s","type":"text","text":"B","style":{},"look":{"transform":{"x":0,"y":0,"scale":1,"rotation":0},"opacity":1}})).unwrap();
+        let mut p = project(a);
+        p.tracks[0].items.push(b);
+
+        let copied = copy_keyframes(&p.tracks[0].items[0], KeyProp::Scale).unwrap();
+        assert_eq!(copied.keyframes.len(), 2);
+        assert_eq!(copied.keyframes[0].time, Time::ZERO);
+        assert_eq!(copied.keyframes[1].time, Time::from_millis(500));
+        assert!(copied.ease_in_out);
+
+        // Paste onto clip B at playhead = 2.25s (local 0.25s) -> keys at 0.25s and 0.75s.
+        let paste = paste_keyframes_op(&p, "b", &copied, Time::from_millis(2250)).unwrap();
+        ops::apply(&mut p, &paste).unwrap();
+        let b_look = look_of(&p.tracks[0].items[1]).unwrap();
+        assert_eq!(b_look.keyframes.len(), 1);
+        assert!(b_look.keyframes[0].ease_in_out);
+        assert_eq!(b_look.keyframes[0].keyframes[0].time, Time::from_millis(250));
+        assert_eq!(b_look.keyframes[0].keyframes[1].time, Time::from_millis(750));
+        assert!((plastic_core::motion::animate(b_look, Time::from_millis(500)).scale - 1.2).abs() < 1e-4);
+
+        // Lane easing switch changes ease_in_out cleanly and round-trips through TSX.
+        let linear = lane_easing_op(&p, "b", KeyProp::Scale, Easing::Linear).unwrap();
+        ops::apply(&mut p, &linear).unwrap();
+        assert!(!look_of(&p.tracks[0].items[1]).unwrap().keyframes[0].ease_in_out);
+        let ease = lane_easing_op(&p, "b", KeyProp::Scale, Easing::EaseInOut).unwrap();
+        ops::apply(&mut p, &ease).unwrap();
+        assert!(look_of(&p.tracks[0].items[1]).unwrap().keyframes[0].ease_in_out);
+
+        // Locked tracks refuse paste and easing edits.
+        p.tracks[0].locked = true;
+        assert!(paste_keyframes_op(&p, "b", &copied, Time::from_millis(2500)).is_none());
+        assert!(lane_easing_op(&p, "b", KeyProp::Scale, Easing::Linear).is_none());
     }
 
     #[test]

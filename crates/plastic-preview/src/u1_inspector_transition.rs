@@ -109,8 +109,53 @@ fn u1_inspector_apply_all_matches_bundles_cut_eligibility_and_default_duration()
         direction: None, easing: None };
     let edited = prepare_project_edit(&mixed, &apply_all_cuts(&mixed, preset.clone())).unwrap().project;
     assert_eq!(look_of(&edited.tracks[0].items[0]).unwrap().transition_out, Some(preset.clone()));
-    assert_eq!(look_of(&edited.tracks[0].items[1]).unwrap().transition_in, Some(preset));
-    assert_eq!(edited.tracks[1], mixed.tracks[1], "Mask Glitch skips cuts into images");
+    assert_eq!(look_of(&edited.tracks[0].items[1]).unwrap().transition_in, Some(preset.clone()));
+    assert_eq!(look_of(&edited.tracks[1].items[0]).unwrap().transition_out, Some(preset.clone()));
+    assert_eq!(look_of(&edited.tracks[1].items[1]).unwrap().transition_in, Some(preset));
+}
+
+#[test]
+fn u1_inspector_mask_glitch_applies_to_image_text_video_and_skips_locked_tracks() {
+    let project = fixture(json!([
+        {"id":"v","name":"Video","kind":"video","visible":true,"muted":false,"items":[
+            {"id":"vid","name":"Vid","type":"video","media":"movie","src_in":0,"look":Look::default(),
+                "start":0,"end":Time::from_millis(2000)},
+            {"id":"img","name":"Img","type":"image","media":"plate","look":Look::default(),
+                "start":Time::from_millis(2000),"end":Time::from_millis(4000)},
+            {"id":"txt","name":"Txt","type":"text","text":"Hi","style":{},"look":Look::default(),
+                "start":Time::from_millis(4000),"end":Time::from_millis(6000)},
+            {"id":"gfx","name":"Gfx","type":"code","media":"graphic","src_in":0,"look":Look::default(),
+                "start":Time::from_millis(6000),"end":Time::from_millis(8000)}
+        ]},
+        {"id":"l","name":"Locked","kind":"video","visible":true,"muted":false,"locked":true,"items":[
+            {"id":"la","name":"LA","type":"image","media":"plate","look":Look::default(),
+                "start":0,"end":Time::from_millis(2000)},
+            {"id":"lb","name":"LB","type":"image","media":"plate","look":Look::default(),
+                "start":Time::from_millis(2000),"end":Time::from_millis(4000)}
+        ]}
+    ]), json!({
+        "plate":{"name":"Plate","type":"image","width":96,"height":54,"path":"plate.png"},
+        "movie":{"name":"Movie","type":"video","width":96,"height":54,"path":"movie.mov","duration":Time::from_millis(4000),"has_audio":false},
+        "graphic":{"name":"Graphic","type":"code","width":96,"height":54,"path":"g.tsx","source":""}
+    }));
+    let preset = Transition { preset: "mask-glitch".into(), duration: Some(Time::from_millis(220)),
+        direction: None, easing: None };
+    let edited = prepare_project_edit(&project, &apply_all_cuts(&project, preset.clone())).unwrap().project;
+    let items = &edited.tracks[0].items;
+    assert_eq!(look_of(&items[0]).unwrap().transition_out, Some(preset.clone()));
+    assert_eq!(look_of(&items[1]).unwrap().transition_in, Some(preset.clone()));
+    assert_eq!(look_of(&items[1]).unwrap().transition_out, Some(preset.clone()));
+    assert_eq!(look_of(&items[2]).unwrap().transition_in, Some(preset.clone()));
+    // Code items are excluded from cuts (same as all transitions), but accept a standalone transition edit.
+    assert!(cut_for(&project, &project.tracks[0].items[3], true).is_none());
+    let code_op = transition_edit(&project.tracks[0].items[3], true, Some(&preset));
+    let code_edited = prepare_project_edit(&project, &code_op).unwrap().project;
+    assert_eq!(look_of(&code_edited.tracks[0].items[3]).unwrap().transition_in, Some(preset));
+    // Locked tracks are skipped by apply-all and refuse standalone edits.
+    assert_eq!(edited.tracks[1], project.tracks[1]);
+    assert!(cut_for(&project, &project.tracks[1].items[1], true).is_none());
+    let locked_op = transition_edit(&project.tracks[1].items[1], true, None);
+    assert!(prepare_project_edit(&project, &locked_op).is_err());
 }
 
 #[test]

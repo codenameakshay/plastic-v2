@@ -874,7 +874,7 @@ impl Frames {
             }
             masks
         };
-        let layers: Vec<_> = plan.into_iter().enumerate().filter_map(|(n, layer)| {
+        let layers: Vec<_> = plan.into_iter().enumerate().map(|(n, layer)| {
             let mut base = layer.look.cloned().unwrap_or_default();
             if !layer.transition_in_enabled {
                 base.transition_in = None;
@@ -883,7 +883,7 @@ impl Frames {
                 base.blend = plastic_core::model::BlendMode::Lighten;
             }
             let fx = motion::transition(&base, layer.transition_start, layer.item.end, layer.item.start + layer.local, cw, ch);
-            (!fx.mask_glitch).then_some((n, layer, base, fx))
+            (n, layer, base, fx)
         }).collect();
         self.skipped_code = false;
         let mut pending: Vec<Pending> = Vec::with_capacity(layers.len());
@@ -1149,9 +1149,9 @@ impl Frames {
                     let style = &*tfx.map_or(std::borrow::Cow::Borrowed(*style), |f| f.style(style));
                     let chars = tfx.and_then(|f| f.chars);
                     let shown = chars.map_or(u32::MAX, |c| (c * 10_000.0) as u32);
-                    let options = TextPaintOptions { chars, box_radius: base.radius_px, blur: tfx.map_or(0.0, |f| f.blur), border_progress: tfx.and_then(|f| f.border_progress) };
+                    let options = TextPaintOptions { chars, box_radius: base.radius_px, blur: tfx.map_or(0.0, |f| f.blur), border_progress: tfx.and_then(|f| f.border_progress), letters: tfx.and_then(|f| f.letters) };
                     let mut hash = std::collections::hash_map::DefaultHasher::new();
-                    (&resolved_text, serde_json::to_string(style)?, shown, options.box_radius.to_bits(), options.blur.to_bits(), options.border_progress.map(f32::to_bits)).hash(&mut hash);
+                    (&resolved_text, serde_json::to_string(style)?, shown, options.box_radius.to_bits(), options.blur.to_bits(), options.border_progress.map(f32::to_bits), options.letters.map(|l| (l.wave, l.p.to_bits()))).hash(&mut hash);
                     let cache_key = format!("{}#{}", item.id, hash.finish());
                     live_texts.insert(cache_key.clone());
                     let raster = match self.text_cache.get(&cache_key) {
@@ -2416,7 +2416,13 @@ fn render_file(
     let mix_audio = |report: &mut dyn FnMut(u64)| {
         let segs = audio_segments(p);
         let media_path = |m: &str| p.media_path(dir, m);
-        if review_proxies.is_none() && segs.iter().any(|s| s.dst_end > a && s.dst_start < b && (!s.fx.is_none() || s.speed.ramp.is_some())) {
+        if review_proxies.is_none()
+            && segs.iter().any(|s| {
+                s.dst_end.saturating_add(plastic_media::audio::tail_samples(&s.fx, sr)) > a
+                    && s.dst_start < b
+                    && (!s.fx.is_none() || s.speed.ramp.is_some())
+            })
+        {
             plastic_media::audio::mix_range_to_wav(&segs, &media_path, a..b, sr, &wav, report, &opts.cancel)
         } else {
             let segs = shift_segments(segs, a, b);
@@ -2913,6 +2919,62 @@ mod tests {
     }
 
     #[test]
+    fn range_export_starting_inside_reverb_tail_keeps_tail_audio() {
+        let dir = std::env::temp_dir().join(format!("plastic-export-tail-range-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("bg.png");
+        let mut enc = png::Encoder::new(std::fs::File::create(&img).unwrap(), 16, 16);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&[100u8; 16 * 16 * 3]).unwrap();
+        let wav = dir.join("tone.wav");
+        assert!(std::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=0.5", "-c:a", "pcm_f32le"])
+            .arg(&wav).status().unwrap().success());
+        let p: Project = serde_json::from_value(serde_json::json!({
+            "id": "tail", "name": "tail",
+            "canvas": {"width": 16, "height": 16, "fps": 30, "sample_rate": 48000},
+            "media": {
+                "bg": {"name": "bg.png", "path": "bg.png", "type": "image", "width": 16, "height": 16},
+                "tone": {"name": "tone.wav", "path": "tone.wav", "type": "audio", "duration": "0.5s"}
+            },
+            "tracks": [
+                {"id": "v", "name": "V", "kind": "video", "visible": true, "muted": false, "items": [
+                    {"id": "i", "name": "i", "type": "image", "media": "bg", "start": 0, "end": "2s",
+                     "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}, "opacity": 1}}
+                ]},
+                {"id": "a", "name": "A", "kind": "audio", "visible": true, "muted": false, "items": [
+                    {"id": "s", "name": "s", "type": "audio", "media": "tone", "start": 0, "end": "0.5s", "src_in": 0,
+                     "gain": {"volume": 100, "fx": {"reverb": {"mix": 0.5, "decay": 1.5}}}}
+                ]}
+            ]
+        })).unwrap();
+        let out = dir.join("range.mp4");
+        let opts = ExportOptions {
+            out: out.clone(),
+            frames: Some(24..48), // 0.8s..1.6s, completely inside the reverb tail after 0.5s out-point
+            bitrate_mbps: 2,
+            repo_root: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            code_workers: 1,
+            cancel: Default::default(),
+            codec: plastic_media::encode::Codec::H264,
+            size: None,
+            fps: None,
+        };
+        export(&p, &dir, &opts, &mut |_, _, _| {}).unwrap();
+        let decoded = std::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-i"]).arg(&out)
+            .args(["-vn", "-f", "f32le", "-ac", "2", "-ar", "48000", "pipe:1"])
+            .output().unwrap();
+        assert!(decoded.status.success());
+        let samples: Vec<f32> = decoded.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let rms = (samples.iter().map(|&x| f64::from(x) * f64::from(x)).sum::<f64>() / samples.len().max(1) as f64).sqrt();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(rms > 0.005, "range export starting inside reverb tail produced silence (rms={rms})");
+    }
+
+    #[test]
     fn adjustment_preset_precedes_farther_adjustment_sliders() {
         use plastic_core::color::Sliders;
         let mut frames = Frames::new(Arc::new(image_project()), Path::new("."), 16, 16).unwrap();
@@ -2941,16 +3003,21 @@ mod tests {
     }
 
     #[test]
-    fn mask_glitch_without_subject_matte_skips_the_incoming_layer() {
+    fn mask_glitch_breaks_the_incoming_layer_in() {
         use plastic_core::model::{Content, Transition};
         let mut p = image_project();
         p.tracks[0].items.truncate(1);
         if let Content::Image { look, .. } = &mut p.tracks[0].items[0].content {
             look.transition_in = Some(Transition { preset: "mask-glitch".into(), duration: Some(Time::from_millis(500)), easing: None, direction: None });
         }
+        let fps = u64::from(p.canvas.fps);
         let mut frames = Frames::new(Arc::new(p), Path::new("."), 16, 16).unwrap();
         frames.images.insert("a".into(), Arc::new([255; 16 * 16 * 4].to_vec()));
-        assert_eq!(&frames.render(0).unwrap()[..4], &[0, 0, 0, 255]);
+        let mut lit = |k| frames.render(k).unwrap().iter().step_by(4).filter(|v| **v > 127).count();
+        assert_eq!(lit(0), 0);
+        let half = lit(fps * 2 / 5); // 80 % of the way through half a second
+        assert!((100..256).contains(&half), "{half} of 256 pixels");
+        assert_eq!(lit(fps), 256);
     }
 
     #[test]

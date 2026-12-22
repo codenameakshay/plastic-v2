@@ -372,7 +372,9 @@ pub(super) fn mix(
     mut segments: Vec<AudioSeg>,
     samples: Range<u64>,
 ) -> Result<Vec<[f32; 2]>> {
-    segments.retain(|seg| seg.dst_start < samples.end && seg.dst_end > samples.start);
+    let sr = project.canvas.sample_rate;
+    segments.retain(|seg| seg.dst_start < samples.end
+        && seg.dst_end.saturating_add(plastic_media::audio::tail_samples(&seg.fx, sr)) > samples.start);
     segments.sort_by_key(|seg| seg.dst_start);
     let paths = |media: &str| project.media_path(dir, media);
     let mut mixer = Mixer::new(
@@ -524,4 +526,34 @@ pub(super) fn splice_overload(pcm: &[[f32; 2]], fade: Range<usize>) -> bool {
     let overlap = peak(&pcm[fade.clone()]);
     let flank = peak(&pcm[..fade.start]).max(peak(&pcm[fade.end..]));
     overlap > 1.0 && (flank <= 1.0 || overlap > 1.05 * flank)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mix_window_starting_inside_reverb_tail_keeps_tail_audio() {
+        let dir = std::env::temp_dir().join(format!("plastic-join-tail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("tone.wav");
+        assert!(std::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=0.5", "-c:a", "pcm_f32le"])
+            .arg(&wav).status().unwrap().success());
+        let p: Project = serde_json::from_value(serde_json::json!({
+            "id": "p", "name": "p",
+            "canvas": {"width": 640, "height": 360, "fps": 30, "sample_rate": 48000},
+            "media": {"tone": {"name": "tone.wav", "path": "tone.wav", "type": "audio", "duration": "0.5s"}},
+            "tracks": [{"id": "a", "name": "A", "kind": "audio", "visible": true, "muted": false, "items": [
+                {"id": "s", "name": "s", "type": "audio", "media": "tone", "start": 0, "end": "0.5s", "src_in": 0,
+                 "gain": {"volume": 100, "fx": {"reverb": {"mix": 0.5, "decay": 1.5}}}}
+            ]}]
+        })).unwrap();
+        let segs = plastic_core::plan::audio_segments(&p);
+        let pcm = mix(&p, &dir, segs, 36_000..48_000).unwrap(); // 0.75s..1.0s inside tail after 0.5s out-point
+        let peak = pcm.iter().flatten().map(|v| v.abs()).fold(0.0_f32, f32::max);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(peak > 0.01, "join_signal::mix dropped reverb tail (peak={peak})");
+    }
 }

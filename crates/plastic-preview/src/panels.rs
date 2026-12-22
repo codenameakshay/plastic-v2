@@ -22,6 +22,8 @@ pub(crate) fn transcript_matches_phrase(text: &str, query: &str) -> bool {
 mod caption_presets;
 #[path = "motion_inspector.rs"]
 mod motion_inspector;
+#[path = "motion_presets.rs"]
+mod motion_presets;
 
 #[cfg(test)]
 #[path = "u1_inspector_color.rs"]
@@ -533,7 +535,7 @@ impl ExportOutcome {
     }
 }
 
-const TRANSITIONS: [&str; 24] = [
+const TRANSITIONS: [&str; 27] = [
     "none",
     "fade",
     "dissolve",
@@ -557,6 +559,9 @@ const TRANSITIONS: [&str; 24] = [
     "clock-wipe",
     "blinds",
     "pixelate",
+    "luma-wipe",
+    "ripple",
+    "page-curl",
     "ink-bleed",
 ];
 
@@ -569,9 +574,10 @@ pub(crate) fn transition_groups() -> &'static [(&'static str, TransitionChoices)
         ("Stylized", &[("light-leak", "Light Leak"), ("film-burn", "Film Burn"),
             ("glitch", "Glitch"), ("chromatic-aberration", "Chromatic"),
             ("ink-bleed", "Ink Bleed"), ("radial-wipe", "Radial Wipe"), ("mask-glitch", "Mask Glitch"),
-            ("flash", "Flash"), ("pixelate", "Pixelate")]),
+            ("flash", "Flash"), ("pixelate", "Pixelate"), ("ripple", "Ripple")]),
         ("Camera", &[("whip-pan", "Whip Pan"), ("spin", "Spin"), ("cross-zoom", "Cross Zoom")]),
-        ("Shapes", &[("iris", "Iris"), ("clock-wipe", "Clock Wipe"), ("blinds", "Blinds")]),
+        ("Shapes", &[("iris", "Iris"), ("clock-wipe", "Clock Wipe"), ("blinds", "Blinds"),
+            ("luma-wipe", "Luma Wipe"), ("page-curl", "Page Curl")]),
     ]
 }
 
@@ -582,7 +588,7 @@ fn u6c_transition_groups_offer_simple_and_stylized_presets() {
     assert_eq!(groups.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Simple", "Stylized", "Camera", "Shapes"]);
     assert_eq!(ids(groups[0].1), ["dissolve", "fade", "push", "wipe", "zoom", "fly"]);
     assert_eq!(ids(groups[1].1), ["light-leak", "film-burn", "glitch", "chromatic-aberration",
-        "ink-bleed", "radial-wipe", "mask-glitch", "flash", "pixelate"]);
+        "ink-bleed", "radial-wipe", "mask-glitch", "flash", "pixelate", "ripple"]);
     for preset in plastic_core::motion::TRANSITIONS.into_iter().filter(|preset| *preset != "morph-cut") {
         assert!(groups.iter().any(|(_, choices)| ids(choices).contains(&preset)), "{preset} has no button");
         assert!(TRANSITIONS.iter().any(|known| known.strip_suffix("-left").unwrap_or(known) == preset), "{preset} is not in the cycle");
@@ -686,15 +692,8 @@ impl Cut<'_> {
         if cap < step { cap } else { Time(cap.0 / step.0 * step.0) }
     }
 
-    fn accepts(self, preset: &str) -> bool {
-        preset != "mask-glitch" || matches!(self.incoming.content, Content::Video { .. })
-    }
-
     fn edits(self, mut transition: Option<Transition>) -> Vec<Op> {
         if let Some(tr) = &mut transition {
-            if !self.accepts(&tr.preset) {
-                return Vec::new();
-            }
             let duration = tr.duration.unwrap_or_else(|| transition_default(&tr.preset));
             tr.duration = Some(duration.min(self.maximum(&tr.preset)));
         }
@@ -750,7 +749,7 @@ pub(crate) fn transition_catalog_edit(project: &Project, row: usize, at: Time, t
     let ops = cut.edits(Some(Transition { preset: preset.into(), duration: None, direction: None, easing: None }));
     let duration = transition_default(preset).min(cut.maximum(preset));
     let sample_at = cut.incoming.start - Time(duration.0 / 2);
-    (!ops.is_empty()).then_some((Op::Batch { ops }, sample_at))
+    Some((Op::Batch { ops }, sample_at))
 }
 
 fn cut_for<'a>(project: &'a Project, item: &Item, incoming: bool) -> Option<Cut<'a>> {
@@ -1996,11 +1995,6 @@ impl Preview {
             tr.duration = Some(Time::from_secs_ms((seconds + f64::from(delta) * step).clamp(step, 10.)));
         } else {
             tr.preset = cycle(&TRANSITIONS, &tr.preset, delta).into();
-            if tr.preset == "mask-glitch"
-                && cut_for(&self.project, item, incoming).is_some_and(|cut| !cut.accepts(&tr.preset))
-            {
-                tr.preset = cycle(&TRANSITIONS, &tr.preset, delta).into();
-            }
         }
         self.set_transition(incoming, (tr.preset != "none").then_some(tr));
     }
@@ -2008,12 +2002,7 @@ impl Preview {
     fn set_transition(&mut self, incoming: bool, transition: Option<Transition>) {
         let Some(item) = self.selected_item().filter(|item| look_of(item).is_some()) else { return };
         let op = if let Some(cut) = cut_for(&self.project, item, incoming) {
-            let ops = cut.edits(transition);
-            if ops.is_empty() {
-                self.note = Some("Mask Glitch needs an incoming video".into());
-                return;
-            }
-            Op::Batch { ops }
+            Op::Batch { ops: cut.edits(transition) }
         } else {
             transition_edit(item, incoming, transition.as_ref())
         };
@@ -2023,13 +2012,12 @@ impl Preview {
     fn grouped_transition_choices(&self, item: &Item, incoming: bool, cx: &Context<Self>) -> gpui::Div {
         let edge = usize::from(!incoming);
         let current = transition_at(&self.project, item, incoming);
-        let cut = cut_for(&self.project, item, incoming);
         let locked = crate::editing::track_locked(&self.project, &item.id);
         let mut choices = div().flex().flex_col().gap(px(t::SM));
         for &(group, presets) in transition_groups() {
             let mut buttons = flex_row().flex_wrap();
             for &(preset, label) in presets {
-                let supported = !locked && (preset != "mask-glitch" || cut.is_some_and(|cut| cut.accepts(preset)));
+                let supported = !locked;
                 let active = current.as_ref().is_some_and(|tr| {
                     tr.preset == preset || matches!((preset, tr.preset.as_str()),
                         ("push", "push-left" | "push-right" | "push-up" | "push-down")
@@ -2256,6 +2244,9 @@ impl Preview {
                             ),
                         ),
                 );
+                if let Some(presets) = motion_presets::motion_presets_section(self, item, cx) {
+                    body = body.child(presets);
+                }
                 for (n, incoming) in [(0usize, true), (1usize, false)] {
                     let tr = transition_at(&self.project, item, incoming);
                     let cut = cut_for(&self.project, item, incoming);
@@ -2313,8 +2304,8 @@ impl Preview {
                         options = options.child(div().w_full().truncate().child(format!(
                             "{} → {}", cut.outgoing.name, cut.incoming.name
                         )));
-                        if let Some(tr) = &tr {
-                            let count = cuts(&self.project).filter(|cut| cut.accepts(&tr.preset)).count();
+                        if tr.is_some() {
+                            let count = cuts(&self.project).count();
                             if count > 1 {
                                 let id = if incoming { "transition_in_apply_all" } else { "transition_out_apply_all" };
                                 options = options.child(measure.editor_action(t::keyboard_button(button(id, format!("Use on all {count} cuts"))),

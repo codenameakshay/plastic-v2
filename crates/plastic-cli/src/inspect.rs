@@ -257,11 +257,11 @@ impl TextRender {
                 let fx = motion::transition(base, block.draw_start, block.item.end, t, w, h);
                 let (shown, tf) = motion::text_frame(text, style, local, block.item.end - block.item.start);
                 let style = &*tf.map_or(std::borrow::Cow::Borrowed(style), |f| f.style(style));
-                if anim.opacity * fx.opacity * tf.map_or(1.0, |f| f.opacity) <= 0.0 || fx.mask_glitch {
+                if anim.opacity * fx.opacity * tf.map_or(1.0, |f| f.opacity) <= 0.0 {
                     return None;
                 }
                 let opts = TextPaintOptions { chars: tf.and_then(|f| f.chars), box_radius: anim.radius,
-                    blur: tf.map_or(0.0, |f| f.blur), border_progress: tf.and_then(|f| f.border_progress) };
+                    blur: tf.map_or(0.0, |f| f.blur), border_progress: tf.and_then(|f| f.border_progress), letters: tf.and_then(|f| f.letters) };
                 let raster = self.titles.get_or_insert_with(TextPainter::new).paint(&shown, style, w, h, opts);
                 let mut transform = Transform {
                     x: anim.x + (fx.dx + tf.map_or(0.0, |f| f.dx)) / design,
@@ -1243,7 +1243,12 @@ fn black_gaps_in(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
 #[derive(Debug, PartialEq, Eq)]
 enum Coverage { None, Overlay, Inset, Background, Fullscreen }
 
+/// The helpers every bundled preset carries. Only `pixel()` reads the layers below, and generators never call it.
+const SHADER_HELPERS: &str = include_str!("../../../assets/shaders/common.glsl");
+
 fn shader_reads_input(source: &str) -> bool {
+    let shipped_helpers = source.contains(SHADER_HELPERS);
+    let source = source.replacen(SHADER_HELPERS, "", 1);
     let bytes = source.as_bytes();
     let mut stripped = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -1278,7 +1283,7 @@ fn shader_reads_input(source: &str) -> bool {
                 j += 1;
             }
             let ident = &stripped[start..j];
-            if ident == b"u_input" || ident == b"pl_input_tex" {
+            if ident == b"u_input" || ident == b"pl_input_tex" || (shipped_helpers && ident == b"pixel") {
                 return true;
             }
         } else {
@@ -1355,7 +1360,7 @@ fn coverage<'a>(p: &'a Project, window: &DrawWindow<'_>, track: &str, t: Time, c
         &without_in
     };
     let fx = motion::transition(base, window.span.start, window.item.end, t, canvas.0, canvas.1);
-    if fx.mask_glitch || anim.opacity * fx.opacity <= 0. {
+    if anim.opacity * fx.opacity <= 0. {
         return Coverage::None;
     }
     let frame = frame.get_or_insert_with(|| Frame::at(p, t));
@@ -1786,6 +1791,16 @@ mod tests {
             eval(solid("/* ignores u_input and pl_input_tex and ## */\nvoid main() { fragColor = vec4(1.0); }"), 500),
             Coverage::Background,
         );
+    }
+
+    #[test]
+    fn bundled_generators_read_no_input_but_filters_do() {
+        let source = |id: &str| plastic_core::shader_presets::get(id).unwrap().shader().source;
+        // The shared helpers mention u_input inside pixel(); only a call to pixel() reads the layers below.
+        assert!(!shader_reads_input(&source("stripes")));
+        assert!(!shader_reads_input(&source("aurora")));
+        assert!(shader_reads_input(&source("vhs")));
+        assert!(shader_reads_input(&source("halftone")));
     }
 
     #[test]

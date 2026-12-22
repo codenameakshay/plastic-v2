@@ -22,6 +22,12 @@ mod tests;
 
 const HELPER: &str = include_str!("../../../tools/matte/stabilize.swift");
 const PERSPECTIVE_HELPER: &str = include_str!("../../../tools/matte/stabilize_perspective.swift");
+/// Compiled in front of every embedded helper.
+const LEFTOVER: &str = include_str!("../../../tools/matte/leftover.swift");
+/// These name the saved paths, so projects keep their analysis when a helper changes without measuring
+/// differently. Replace one when its helper gives other numbers for the same video.
+const PATHS: &str = "eae41bac6ff973a7b958dd23cd6645a4c375ec7f5a149f682918301d1620dfb9";
+const PERSPECTIVE_PATHS: &str = "e52c592c5a583671d949323d584e41926682078993b8ffc2826468b379f1976b";
 const POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
@@ -116,8 +122,8 @@ impl Cache {
 
     fn data_for(&self, model: StabilizeModel, key: &str) -> PathBuf {
         match model {
-            StabilizeModel::Similarity => self.root.join(format!("path-v1-{}-{key}.json", helper_version())),
-            StabilizeModel::Perspective => self.root.join(format!("perspective-v1-{}-{key}.json", perspective_version())),
+            StabilizeModel::Similarity => self.root.join(format!("path-v1-{PATHS}-{key}.json")),
+            StabilizeModel::Perspective => self.root.join(format!("perspective-v1-{PERSPECTIVE_PATHS}-{key}.json")),
         }
     }
 
@@ -252,16 +258,6 @@ pub fn analyze_model(
     Ok(analysis)
 }
 
-fn helper_version() -> &'static str {
-    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    VERSION.get_or_init(|| blake3::hash(HELPER.as_bytes()).to_hex().to_string())
-}
-
-fn perspective_version() -> &'static str {
-    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    VERSION.get_or_init(|| blake3::hash(PERSPECTIVE_HELPER.as_bytes()).to_hex().to_string())
-}
-
 struct Worker(Child);
 
 impl Worker {
@@ -290,19 +286,20 @@ fn helper(cancel: &Cancel) -> Result<PathBuf> {
 
 fn helper_for(model: StabilizeModel, cancel: &Cancel) -> Result<PathBuf> {
     let (name, text) = match model {
-        StabilizeModel::Similarity => (format!("tracker-{}", helper_version()), HELPER),
-        StabilizeModel::Perspective => (format!("perspective-{}", perspective_version()), PERSPECTIVE_HELPER),
+        StabilizeModel::Similarity => ("tracker", HELPER),
+        StabilizeModel::Perspective => ("perspective", PERSPECTIVE_HELPER),
     };
-    compile_helper("stabilize", &name, text, cancel)
+    compile_helper("stabilize", name, text, cancel)
 }
 
-/// Compiles an embedded Swift helper once into `~/Library/Caches/plastic/<group>/<name>`.
+/// Compiles an embedded Swift helper once into `~/Library/Caches/plastic/<group>/<name>-<hash of its source>`.
 pub(crate) fn compile_helper(group: &str, name: &str, text: &str, cancel: &Cancel) -> Result<PathBuf> {
     ensure!(cfg!(target_os = "macos"), "Tracking requires macOS.");
     let home = std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).context("Set HOME to an absolute path.")?;
     let dir = home.join("Library/Caches/plastic").join(group);
     private_dir(&dir, true)?;
-    let bin = dir.join(name);
+    let text = format!("{LEFTOVER}{text}");
+    let bin = dir.join(format!("{name}-{}", blake3::hash(text.as_bytes()).to_hex()));
     if bin.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() > 0 && m.permissions().mode() & 0o122 == 0o100) {
         return Ok(bin);
     }

@@ -4263,7 +4263,7 @@ impl Render for Preview {
                     cx.notify();
                     return;
                 }
-                if this.chrome.help && this.help_key(&ev.keystroke, cx) {
+                if this.chrome.help && this.help_key(&ev.keystroke, window, cx) {
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -4385,11 +4385,17 @@ impl Render for Preview {
                     return;
                 }
                 if let Some(command) = cx.global::<x2_bindings::Bindings>().command(&ev.keystroke) {
-                    this.run_configured_shortcut(command, window);
-                    cx.notify();
+                    if !matches!(command, x2_bindings::Command::Timeline(_)) {
+                        this.run_configured_shortcut(command, window);
+                        cx.notify();
+                    }
                     return;
                 }
                 match ev.keystroke.key.as_str() {
+                    "k" if m.platform && !m.shift && !m.alt && !m.control => {
+                        this.toggle_command_palette(window);
+                        cx.stop_propagation();
+                    }
                     "f" if !m.platform && !m.alt && !m.control && !m.shift
                         && this.export.is_none() && this.export_outcome.is_none() => {
                         if !ev.is_held {
@@ -4419,8 +4425,8 @@ impl Render for Preview {
                         window.focus(&this.focus);
 
                     }
-                    "?" => this.chrome.help = !this.chrome.help,
-                    "/" if m.shift => this.chrome.help = !this.chrome.help,
+                    "?" => this.toggle_command_palette(window),
+                    "/" if m.shift => this.toggle_command_palette(window),
                     "tab" if !m.platform && !m.alt && !m.control => {
                         if m.shift { window.focus_prev(); } else { window.focus_next(); }
                     }

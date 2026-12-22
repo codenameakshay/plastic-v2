@@ -1292,8 +1292,10 @@ impl<'a> Scan<'a> {
                 if signal::splice_artifact(&pcm, fade.clone()) {
                     return Ok(true);
                 }
+                let sr = self.project.canvas.sample_rate;
+                let tail_end = |seg: &AudioSeg| seg.dst_end.saturating_add(plastic_media::audio::tail_samples(&seg.fx, sr));
                 if audio.iter().filter(|seg| seg.dst_start < blend.samples.end
-                    && seg.dst_end > blend.samples.start).take(3).count() < 3
+                    && tail_end(seg) > blend.samples.start).take(3).count() < 3
                 {
                     return Ok(false);
                 }
@@ -1301,7 +1303,7 @@ impl<'a> Scan<'a> {
                 if let Some(&overload) = mix_overloads.get(&key) {
                     return Ok(overload);
                 }
-                let segments = audio.iter().filter(|seg| seg.dst_start < last && seg.dst_end > first)
+                let segments = audio.iter().filter(|seg| seg.dst_start < last && tail_end(seg) > first)
                     .cloned().collect();
                 let pcm = signal::mix(self.project, self.dir, segments, first..last)?;
                 let overload = signal::splice_overload(&pcm, fade);
@@ -1331,9 +1333,11 @@ impl<'a> Scan<'a> {
         let lo = bounds.0.max(at - RADIUS).max(0.0);
         let hi = bounds.1.min(at + RADIUS).min(self.project.duration().secs());
         let audio = self.audio.get_or_insert_with(|| audio_clips_with_solo(self.project));
-        let sr = f64::from(self.project.canvas.sample_rate);
+        let sr_u32 = self.project.canvas.sample_rate;
+        let sr = f64::from(sr_u32);
         let segments = audio.iter().filter(|seg|
-            seg.dst_start as f64 / sr <= hi && seg.dst_end as f64 / sr >= lo)
+            seg.dst_start as f64 / sr <= hi
+                && seg.dst_end.saturating_add(plastic_media::audio::tail_samples(&seg.fx, sr_u32)) as f64 / sr >= lo)
             .cloned().collect();
         signal::energy_dip(self.project, self.dir, segments, at, lo, hi, into_cut)
     }

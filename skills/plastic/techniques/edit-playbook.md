@@ -85,6 +85,10 @@ Ways to cut a reel, a montage, an essay or an ad, and how to build each one in P
 
 **Text behind a person.** See [behind-subject compositing](behind-subject-compositing.md).
 
+**Object sticker.** Cut out a product, car or pet with `plastic cutout ./demo.plastic clip --subject object`, then give it a white `stroke` and a hard `dropShadow`. See [behind-subject compositing](behind-subject-compositing.md).
+
+**Four at once.** The `grid-2x2` layout shows four tracks in a grid. Start with one shot full frame, then switch to the grid on the drop. See layouts in [source](../commands/source.md).
+
 **Double exposure.** A silhouette shot below, a texture or skyline above it with `blendMode:"screen"` for a dark silhouette or `"lighten"`. Remove colour from one of the two.
 
 **Object wipe.** Draw a mask along the edge of something that crosses the frame, and show the next shot behind it. See the mask path in [effects](../commands/effects.md).
@@ -139,6 +143,8 @@ Ways to cut a reel, a montage, an essay or an ad, and how to build each one in P
 
 **Chapter card.** `tracking-in` in, `fade` out, two seconds, with the room tone running through it.
 
+**Letters one by one.** `per-letter` for a calm title, `wave` for a playful one, `scramble` for tech and data. See the list in [keyframes](../commands/keyframes.md).
+
 **Bouncing sticker word.** `bounce-out` on `y`, with `scaleX` and `scaleY` squashing on the frame it lands.
 
 ## Essays, documentaries and explainers
@@ -160,6 +166,30 @@ Ways to cut a reel, a montage, an essay or an ad, and how to build each one in P
 - **One colour stays:** a `secondary` with an inverted hue qualifier and saturation 0.
 - **Light leak between scenes:** footage on black with `blendMode="screen"`, brightest on the cut.
 
+## Light, particles and sound
+
+Popular reels add small overlays like these more often than any other effect, usually for under a second on a hit.
+
+**Glint.** A `light-sweep` shader over a logo, title or product, 0.6 to 0.9 s long. Add `sparkles` where it ends.
+
+```tsx glint.tsx
+<timeline aspect="16:9">
+	<track id="fx" kind="video">
+		<shader start={0.2} end={1} shaderComposition={{template:"preset:light-sweep",params:{angle:25,width:0.2}}} />
+		<shader start={1} end={2} shaderComposition={{template:"preset:sparkles",params:{density:0.5}}} />
+	</track>
+	<track id="v" kind="video"><clip src="./a.mp4" start={0} end={2} in={0} out={2} muted /></track>
+</timeline>
+```
+
+**Impact lines.** `speed-lines` for 0.3 to 0.5 s around a hit, with its `center` on the face or the ball. `light-streaks` suits cars and night shots, `dust` suits calm sunlit ones, and `confetti` suits a win.
+
+**Pulse with the music.** `plastic audio beats ./demo.plastic music --every 2 --pulse clip --amount 0.08`. Use it on one layer, not on all of them.
+
+**Muffled, then open.** Music starts as if from the next room and opens on the drop: `lowPassKeyframes={[{time:0,value:300},{time:3.8,value:500},{time:4,value:18000}]}` on the music, with the last key on the beat.
+
+**Ring out.** Cut the music hard on the last word and give that word `reverb={{mix:0.4,decay:2.5}}`. Leave two seconds of picture after it. See [audio](../commands/audio.md).
+
 ## Beyond Plastic for now
 
-Plan around these, or prepare them in another tool: melting frames (datamosh), sliding time across the picture (slit scan), a camera solve that glues text into a moving 3D scene, tracking a flat surface with rotation and scale, cutting out objects that are not people, filling the hole behind a cut-out, and reverb tails.
+Plan around these, or prepare them in another tool: melting frames (datamosh), sliding time across the picture (slit scan), a camera solve that glues text into a moving 3D scene, tracking a flat surface with rotation and scale, and filling the hole behind a cut-out.
