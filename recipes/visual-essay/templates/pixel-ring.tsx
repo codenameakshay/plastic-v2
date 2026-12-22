@@ -221,7 +221,7 @@ const A = { position: 'absolute' };
 const grainBg = 'radial-gradient(ellipse at 50% 48%, rgba(255,255,255,0.22) 0%, rgba(185,178,186,0.08) 55%, rgba(92,84,92,0.32) 100%)';
 
 const renderSprite = (name, size) => {
-  const sp = C.sprites[name];
+  const sp = typeof name === 'string' ? (C.sprites && C.sprites[name]) : name;
   if (!sp) return null;
   const h = sp.rows.length;
   const w = sp.rows[0].length;

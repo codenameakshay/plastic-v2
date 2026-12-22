@@ -25,7 +25,7 @@
     {
       "id": "opening-question",
       "from": 0.0,
-      "to": 0.192,
+      "to": 0.1922,
       "template": ["opening-question.tsx"],
       "configKeys": ["accent", "flashGold", "starAccent", "starGlow", "heroWord", "heroNext", "words", "floatSprites", "sprites"],
       "events": [
@@ -39,8 +39,8 @@
     },
     {
       "id": "thermal-person",
-      "from": 0.192,
-      "to": 0.323,
+      "from": 0.1922,
+      "to": 0.3231,
       "template": ["thermal-subject.tsx"],
       "configKeys": ["mode", "phrase1", "pivotAt", "phrase2", "dayReturnStart", "dayReturnEnd", "burnWipeStart", "burnWipeEnd", "flipX", "subjectScale"],
       "events": [
@@ -52,8 +52,8 @@
     },
     {
       "id": "pixel-ring-orbit",
-      "from": 0.323,
-      "to": 0.409,
+      "from": 0.3231,
+      "to": 0.4090,
       "template": ["pixel-ring.tsx"],
       "configKeys": ["mode", "accent", "order", "sprites"],
       "events": [
@@ -62,8 +62,8 @@
     },
     {
       "id": "keyword-1",
-      "from": 0.409,
-      "to": 0.450,
+      "from": 0.4090,
+      "to": 0.4499,
       "template": ["keyword-card.tsx"],
       "configKeys": ["word", "wordAt", "sprite", "sprites", "accent", "accentShape", "spin", "tiltEnd"],
       "events": [
@@ -72,8 +72,8 @@
     },
     {
       "id": "ring-carousel-1",
-      "from": 0.450,
-      "to": 0.489,
+      "from": 0.4499,
+      "to": 0.4888,
       "template": ["pixel-ring.tsx"],
       "configKeys": ["mode", "accent", "order", "sprites"],
       "events": [
@@ -82,8 +82,8 @@
     },
     {
       "id": "keyword-2",
-      "from": 0.489,
-      "to": 0.519,
+      "from": 0.4888,
+      "to": 0.5194,
       "template": ["keyword-card.tsx"],
       "configKeys": ["word", "wordAt", "sprite", "sprites", "accent", "accentShape", "spin", "tiltEnd"],
       "events": [
@@ -92,8 +92,8 @@
     },
     {
       "id": "ring-carousel-2",
-      "from": 0.519,
-      "to": 0.544,
+      "from": 0.5194,
+      "to": 0.5440,
       "template": ["pixel-ring.tsx"],
       "configKeys": ["mode", "accent", "order", "sprites"],
       "events": [
@@ -102,8 +102,8 @@
     },
     {
       "id": "keyword-3",
-      "from": 0.544,
-      "to": 0.587,
+      "from": 0.5440,
+      "to": 0.5869,
       "template": ["keyword-card.tsx"],
       "configKeys": ["word", "wordAt", "sprite", "sprites", "accent", "accentShape", "spin", "tiltEnd"],
       "events": [
@@ -112,8 +112,8 @@
     },
     {
       "id": "ring-dissolve",
-      "from": 0.587,
-      "to": 0.679,
+      "from": 0.5869,
+      "to": 0.6789,
       "template": ["pixel-ring.tsx"],
       "configKeys": ["mode", "accent", "order", "sprites", "explodeAt", "swirlAt", "duration"],
       "events": [
@@ -124,8 +124,8 @@
     },
     {
       "id": "thermal-hand",
-      "from": 0.679,
-      "to": 0.781,
+      "from": 0.6789,
+      "to": 0.7812,
       "template": ["thermal-subject.tsx"],
       "configKeys": ["mode", "leftWords", "rightWords", "handWarmEndStart", "handWarmEnd", "subjectScale"],
       "events": [
@@ -136,8 +136,8 @@
     },
     {
       "id": "final-word-objects",
-      "from": 0.781,
-      "to": 0.847,
+      "from": 0.7812,
+      "to": 0.8466,
       "template": ["letter-objects.tsx"],
       "configKeys": ["word", "accent", "accentText", "beats", "sprites"],
       "events": [
@@ -149,7 +149,7 @@
     },
     {
       "id": "scatter-outro",
-      "from": 0.847,
+      "from": 0.8466,
       "to": 1.0,
       "template": ["scatter-outro.tsx"],
       "configKeys": ["word", "accent", "whipEnd", "scribbleStart", "collapseStart", "duration"],

@@ -48,44 +48,44 @@ Real stock photos and stock video from Pexels via `plastic stock` only. Never us
 
 Cut on exact 30 fps frame boundaries (`f30 / 30`, full JS float precision — exact for 60 fps too). Cuts start ultra-fast (`2f = 0.067 s`) and decelerate smoothly up to `16f = 0.533 s`, followed by a `34f = 1.133 s` blackout hold.
 
-| # | From | To | Dur (s) | Bright ("bright") | One colour ("one-colour") | Template | Editing rules used |
+| # | From | To | Dur (s) | Bright ("bright") | One colour ("one-colour") | Template | Editing principles used |
 |---|---|---|---|---|---|---|---|
-| S01 | 0.000 | 0.009 | 0.067 | 6-band rainbow wave + rainbow mark | White UI strip + accent badge mark | `wave-hub.tsx` / `mark-lockup.tsx` | 2 Beat sync, 5 Match cut, 10 Rhythm |
-| S02 | 0.009 | 0.019 | 0.067 | Architectural construction circles + grid | Dithered accent-to-white sky horizon | `radial-orbit.tsx` / `stock-stage.tsx` | 2 Beat sync, 5 Match cut, 8 Colour |
-| S03 | 0.019 | 0.028 | 0.067 | Cursive "hello" + rainbow mark | Rounded prompt input bar | `mark-lockup.tsx` | 2 Beat sync, 5 Match cut |
-| S04 | 0.028 | 0.038 | 0.067 | `[mark] Cut` clean lockup | Segmented pill navigation bar | `mark-lockup.tsx` | 2 Beat sync, 5 Match cut |
-| S05 | 0.038 | 0.047 | 0.067 | Concentric rainbow C-arcs rotating | Deep obsidian `[mark] name` | `radial-orbit.tsx` / `mark-lockup.tsx` | 2 Beat sync, 7 Motion design |
-| S06 | 0.047 | 0.057 | 0.067 | Accent precision dial ticks + accent mark | Dithered accent sky + dark shortcut dock | `radial-orbit.tsx` / `mark-lockup.tsx` | 2 Beat sync, 5 Match cut, 8 Colour |
-| S07 | 0.057 | 0.066 | 0.067 | Fine staggered dot grid drifting | Dark accent ASCII data matrix | `pattern-wall.tsx` | 2 Beat sync, 10 Rhythm |
-| S08 | 0.066 | 0.076 | 0.067 | Multi-colour mini-mark wallpaper | Giant cropped dark-accent marquee | `pattern-wall.tsx` / `marquee-crop.tsx` | 2 Beat sync, 5 Match cut, 8 Colour |
-| S09 | 0.076 | 0.090 | 0.100 | `Edit [mark] Export` flanked lockup | Curved horizontal monochrome scanlines | `mark-lockup.tsx` / `wave-hub.tsx` | 2 Beat sync, 5 Match cut |
-| S10 | 0.090 | 0.104 | 0.100 | Translucent accent sine ribbon | Brand accent `[mark] Cut` | `wave-hub.tsx` / `mark-lockup.tsx` | 2 Beat sync, 5 Match cut (pin & swap) |
-| S11 | 0.104 | 0.118 | 0.100 | Giant stacked `Cut / [mark] / Cut` | Obsidian `[mark] Grade` | `mark-lockup.tsx` | 2 Beat sync, 5 Match cut (pin & swap) |
-| S12 | 0.118 | 0.137 | 0.133 | 8-petal translucent rainbow rosette | Crisp white `[mark] Review` | `radial-orbit.tsx` / `mark-lockup.tsx` | 2 Beat sync, 5 Match cut (pin & swap) |
-| S13 | 0.137 | 0.156 | 0.133 | Mac keyboard shortcut row (mark = key) | Brand accent `[mark] Export` | `mark-lockup.tsx` | 2 Beat sync, 5 Match cut (pin & swap) |
-| S14 | 0.156 | 0.175 | 0.133 | Twisting wireframe squircle web | Vivid electric accent ASCII waterfall | `radial-orbit.tsx` / `pattern-wall.tsx` | 2 Beat sync, 7 Motion design |
-| S15 | 0.175 | 0.199 | 0.167 | Stock studio phone back + silver mark | Stock dark forest/night landscape in brand-accent duotone | `stock-stage.tsx` | 4 Camera (push-in), 5 Match cut, 8 Colour |
-| S16 | 0.199 | 0.223 | 0.167 | Vertical rolling feature list | Brand accent vertical rolling feature list | `rolling-list.tsx` | 5 Match cut, 6 Speed ramps (ease-out) |
-| S17 | 0.223 | 0.246 | 0.167 | Matte charcoal `[mark] STUDIO` | Ring of 8 orbiting geometric accent shapes | `mark-lockup.tsx` / `radial-orbit.tsx` | 2 Beat sync, 7 Motion design |
-| S18 | 0.246 | 0.275 | 0.200 | 3 glowing concentric progress rings | Curved CRT terminal behind scanlines | `radial-orbit.tsx` / `terminal-crt.tsx` | 2 Beat sync, 7 Motion design |
-| S19 | 0.275 | 0.308 | 0.233 | Stock black camera lens iris rotating | Dark UI notification stack (active row = mark) | `stock-stage.tsx` / `rolling-list.tsx` | 4 Camera (push-in), 5 Match cut |
-| S20 | 0.308 | 0.341 | 0.233 | Stock dark texture + accent badge | Brand accent `[mark] name` | `stock-stage.tsx` / `mark-lockup.tsx` | 2 Beat sync, 8 Colour |
-| S21 | 0.341 | 0.379 | 0.267 | Vivid gradient `[mark] Audio` | Light phone profile #1 (`WorkGrid`, mark = avatar) | `mark-lockup.tsx` / `phone-profile.tsx` | 3 Product demos, 5 Match cut |
-| S22 | 0.379 | 0.422 | 0.300 | Deep wine pulsing waveform | Dark phone community #2 (`Threadboard`, on brand accent) | `wave-hub.tsx` / `phone-profile.tsx` | 2 Beat sync, 5 Match cut |
-| S23 | 0.422 | 0.464 | 0.300 | Giant light-silver cropped marquee | Dithered accent-white sky horizon (callback S02) | `marquee-crop.tsx` / `stock-stage.tsx` | 6 Speed ramps, 12 Callbacks |
-| S24 | 0.464 | 0.517 | 0.367 | Stock hands holding plain colored card | Stock moving clouds tinted vivid brand accent | `stock-stage.tsx` | 4 Camera, 8 Colour |
-| S25 | 0.517 | 0.569 | 0.367 | 24 concentric chartreuse contour squares | Dark phone social #3 (`Pulse`, stock night banner) | `radial-orbit.tsx` / `phone-profile.tsx` | 5 Match cut, 7 Motion design |
-| S26 | 0.569 | 0.630 | 0.433 | Stock aerial forest video pulling back | Dark dot-grid tagline card | `stock-stage.tsx` / `mark-lockup.tsx` | 4 Camera (pull-back for scale), 6 Slow to read |
-| S27 | 0.630 | 0.692 | 0.433 | 6 thick colourful curved radiating splines (`2.5%` unit width) | Giant cropped marquee (callback S08) | `wave-hub.tsx` / `marquee-crop.tsx` | 7 Motion design, 12 Callbacks |
-| S28 | 0.692 | 0.763 | 0.500 | Tall vertical rolling feature list | Two-phase broken-letter tile wall (uneven widths) | `rolling-list.tsx` / `pattern-wall.tsx` | 6 Speed ramps, 10 Rhythm |
-| S29 | 0.763 | 0.839 | 0.533 | 6 thick rainbow ribbons (`2.5%` unit width) zipping into mark (`MotionBlur`) | Brand accent vertical rolling list slowing down (callback S16) | `wave-hub.tsx` / `rolling-list.tsx` | 6 Carry motion across cut, 9 Silence before reveal, 12 Callbacks |
-| S30 | 0.839 | 1.000 | 1.133 | Pure black, white mark held still | Deep obsidian hold (0.27 s) then name writes out from mark | `black-reveal.tsx` | 2 Stop on hit, 7 Build logo from pieces, 13 Hold the big word |
+| S01 | 0.000 | 0.009 | 0.067 | 6-band rainbow wave + rainbow mark | White UI strip + accent badge mark | `wave-hub.tsx` / `mark-lockup.tsx` | Land on the beat, Match the shape across the cut, Keep one beat |
+| S02 | 0.009 | 0.019 | 0.067 | Architectural construction circles + grid | Dithered accent-to-white sky horizon | `radial-orbit.tsx` / `stock-stage.tsx` | Land on the beat, Match the shape across the cut, Lead the eye with one color |
+| S03 | 0.019 | 0.028 | 0.067 | Cursive "hello" + rainbow mark | Rounded prompt input bar | `mark-lockup.tsx` | Land on the beat, Match the shape across the cut |
+| S04 | 0.028 | 0.038 | 0.067 | `[mark] Cut` clean lockup | Segmented pill navigation bar | `mark-lockup.tsx` | Land on the beat, Match the shape across the cut |
+| S05 | 0.038 | 0.047 | 0.067 | Concentric rainbow C-arcs rotating | Deep obsidian `[mark] name` | `radial-orbit.tsx` / `mark-lockup.tsx` | Land on the beat, Change the shape / keep the material |
+| S06 | 0.047 | 0.057 | 0.067 | Accent precision dial ticks + accent mark | Dithered accent sky + dark shortcut dock | `radial-orbit.tsx` / `mark-lockup.tsx` | Land on the beat, Match the shape across the cut, Lead the eye with one color |
+| S07 | 0.057 | 0.066 | 0.067 | Fine staggered dot grid drifting | Dark accent ASCII data matrix | `pattern-wall.tsx` | Land on the beat, Keep one beat |
+| S08 | 0.066 | 0.076 | 0.067 | Multi-colour mini-mark wallpaper | Giant cropped dark-accent marquee | `pattern-wall.tsx` / `marquee-crop.tsx` | Land on the beat, Match the shape across the cut, Lead the eye with one color |
+| S09 | 0.076 | 0.090 | 0.100 | `Edit [mark] Export` flanked lockup | Curved horizontal monochrome scanlines | `mark-lockup.tsx` / `wave-hub.tsx` | Land on the beat, Match the shape across the cut |
+| S10 | 0.090 | 0.104 | 0.100 | Translucent accent sine ribbon | Brand accent `[mark] Cut` | `wave-hub.tsx` / `mark-lockup.tsx` | Land on the beat, Match the shape across the cut (pin & swap) |
+| S11 | 0.104 | 0.118 | 0.100 | Giant stacked `Cut / [mark] / Cut` | Obsidian `[mark] Grade` | `mark-lockup.tsx` | Land on the beat, Match the shape across the cut (pin & swap) |
+| S12 | 0.118 | 0.137 | 0.133 | 8-petal translucent rainbow rosette | Crisp white `[mark] Review` | `radial-orbit.tsx` / `mark-lockup.tsx` | Land on the beat, Match the shape across the cut (pin & swap) |
+| S13 | 0.137 | 0.156 | 0.133 | Mac keyboard shortcut row (mark = key) | Brand accent `[mark] Export` | `mark-lockup.tsx` | Land on the beat, Match the shape across the cut (pin & swap) |
+| S14 | 0.156 | 0.175 | 0.133 | Twisting wireframe squircle web | Vivid electric accent ASCII waterfall | `radial-orbit.tsx` / `pattern-wall.tsx` | Land on the beat, Change the shape / keep the material |
+| S15 | 0.175 | 0.199 | 0.167 | Stock studio phone back + silver mark | Stock dark forest/night landscape in brand-accent duotone | `stock-stage.tsx` | Push in for scale, Match the shape across the cut, Lead the eye with one color |
+| S16 | 0.199 | 0.223 | 0.167 | Vertical rolling feature list | Brand accent vertical rolling feature list | `rolling-list.tsx` | Match the shape across the cut, Speed ramps (ease-out) |
+| S17 | 0.223 | 0.246 | 0.167 | Matte charcoal `[mark] STUDIO` | Ring of 8 orbiting geometric accent shapes | `mark-lockup.tsx` / `radial-orbit.tsx` | Land on the beat, Change the shape / keep the material |
+| S18 | 0.246 | 0.275 | 0.200 | 3 glowing concentric progress rings | Curved CRT terminal behind scanlines | `radial-orbit.tsx` / `terminal-crt.tsx` | Land on the beat, Change the shape / keep the material |
+| S19 | 0.275 | 0.308 | 0.233 | Stock black camera lens iris rotating | Dark UI notification stack (active row = mark) | `stock-stage.tsx` / `rolling-list.tsx` | Push in for scale, Match the shape across the cut |
+| S20 | 0.308 | 0.341 | 0.233 | Stock dark texture + accent badge | Brand accent `[mark] name` | `stock-stage.tsx` / `mark-lockup.tsx` | Land on the beat, Lead the eye with one color |
+| S21 | 0.341 | 0.379 | 0.267 | Vivid gradient `[mark] Audio` | Light phone profile #1 (`WorkGrid`, mark = avatar) | `mark-lockup.tsx` / `phone-profile.tsx` | Show the UI, Match the shape across the cut |
+| S22 | 0.379 | 0.422 | 0.300 | Deep wine pulsing waveform | Dark phone community #2 (`Threadboard`, on brand accent) | `wave-hub.tsx` / `phone-profile.tsx` | Land on the beat, Match the shape across the cut |
+| S23 | 0.422 | 0.464 | 0.300 | Giant light-silver cropped marquee | Dithered accent-white sky horizon (callback S02) | `marquee-crop.tsx` / `stock-stage.tsx` | Speed ramps, Frame the offer / callback |
+| S24 | 0.464 | 0.517 | 0.367 | Stock hands holding plain colored card | Stock moving clouds tinted vivid brand accent | `stock-stage.tsx` | Push in for scale, Lead the eye with one color |
+| S25 | 0.517 | 0.569 | 0.367 | 24 concentric chartreuse contour squares | Dark phone social #3 (`Pulse`, stock night banner) | `radial-orbit.tsx` / `phone-profile.tsx` | Match the shape across the cut, Change the shape / keep the material |
+| S26 | 0.569 | 0.630 | 0.433 | Stock aerial forest video pulling back | Dark dot-grid tagline card | `stock-stage.tsx` / `mark-lockup.tsx` | Pull back for scale, Slow down to let words read |
+| S27 | 0.630 | 0.692 | 0.433 | 6 thick colourful curved radiating splines (`2.5%` unit width) | Giant cropped marquee (callback S08) | `wave-hub.tsx` / `marquee-crop.tsx` | Change the shape / keep the material, Frame the offer / callback |
+| S28 | 0.692 | 0.763 | 0.500 | Tall vertical rolling feature list | Two-phase broken-letter tile wall (uneven widths) | `rolling-list.tsx` / `pattern-wall.tsx` | Speed ramps, Keep one beat |
+| S29 | 0.763 | 0.839 | 0.533 | 6 thick rainbow ribbons (`2.5%` unit width) zipping into mark (`MotionBlur`) | Brand accent vertical rolling list slowing down (callback S16) | `wave-hub.tsx` / `rolling-list.tsx` | Carry motion across the cut, Drop the sound before the reveal, Callback |
+| S30 | 0.839 | 1.000 | 1.133 | Pure black, white mark held still | Deep obsidian hold (0.27 s) then name writes out from mark | `black-reveal.tsx` | Land on the beat, Build the logo from the mark, Hold the big word for a beat |
 
 ## Motion rules
 
 - **Mark immobility**: Never apply camera shake, scale jitter, or translate drift to the mark container during S01–S29 (and S30's initial hold). Everything around the mark moves; the mark itself stays within `<= 1.0 px` of `(width/2, height/2)`.
-- **No static frames**: Even in 0.067 s–0.100 s scenes, the surrounding world has smooth cubic `ease-out` (`1 - (1 - u)^3`) motion — rotating arcs, drifting grids, scrolling lists, subtle 2–8% camera pushes/pulls on stock, pulsing waveforms. Only S30's final hold is deliberately still (Rule 13).
-- **Convergence with real blur**: In Bright S29 (`converging-ribbons`), the 6 ribbons zip inward over the final `0.31 s` (`retractAt: 0.22`, `u^2.1`) wrapped in `MotionBlur` (`samples={14}`, `fps={60}`), vanishing cleanly on the cut to S30.
+- **No static frames**: Even in 0.067 s–0.100 s scenes, the surrounding world has smooth cubic `ease-out` (`1 - (1 - u)^3`) motion — rotating arcs, drifting grids, scrolling lists, subtle 2–8% camera pushes/pulls on stock, pulsing waveforms. Only S30's final hold is deliberately still.
+- **Convergence with real blur**: In Bright S29 (`converging-ribbons`), the 6 ribbons zip inward over the final `0.31 s` (`retractAt: 0.22`, `u^2.1`; `wave-hub.tsx` defaults `retractAt` to `0.35`, so override `retractAt: 0.22` for Bright S29) wrapped in `MotionBlur` (`samples={14}`, `fps={60}`), vanishing cleanly on the cut to S30.
 - **Name write-out**: In One-Colour S30 (`black-reveal.tsx`, `mode: 'write-out'`), hold the mark dead-center for `0.267 s` (8 frames at 30 fps) so the drop lands hard, then glide the mark left with cubic `ease-out` over `0.30 s` while revealing the brand name letter-by-letter, holding the finished lockup for the final `0.567 s`.
 - **Hard cuts only**: Zero crossfades. Every transition is a frame-exact hard cut locked to the percussive pulse.
 
@@ -93,7 +93,7 @@ Cut on exact 30 fps frame boundaries (`f30 / 30`, full JS float precision — ex
 
 - **Pulse on every cut (S01–S29)**: One dry percussive hit/click on every cut start (`f30 / 30`), panning gently left/right for kinetic width. Keep each hit shorter than `70%` of its scene gap so crisp micro-silences open up between the slower late cuts (S24–S29).
 - **Sub-punch build**: Layer a tight low kick underneath hits from S11/S15 onward so the decelerating rhythm gains weight.
-- **Silence drop before reveal (Rule 9)**: End the S29 hit cleanly by `5.74 s`, leaving a `~0.16 s` near-silent tension breath (or soft rising shimmer in Bright) right before `5.90 s`.
+- **Silence drop before reveal**: End the S29 hit cleanly by `5.74 s`, leaving a `~0.16 s` near-silent tension breath (or soft rising shimmer in Bright) right before `5.90 s`.
 - **Reveal drop (S30, 5.900 s)**: One deep resonant sub-drop + warm chord chime right on frame 177 (`5.900 s`), decaying naturally to silence by `7.033 s`. In One-Colour mode, add crisp quiet key ticks synced to each revealed letter during `6.17–6.47 s`.
 - **Master**: Target `-14 LUFS`, true peak <= `-1.0 dBTP`.
 

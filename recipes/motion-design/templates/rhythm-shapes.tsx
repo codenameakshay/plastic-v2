@@ -150,13 +150,18 @@ export default function Graphic({ time, width, height }) {
           </g>
         )}
 
-        {kind === "go" && (
-          <g>
-            <circle cx={cx} cy={cy} r={discR * (1.1 + 3.1 * easeOutExpo(local))} fill="none" stroke={CONFIG.darkColor} opacity={0.14 * (1 - local * 0.4)}  style={{ strokeWidth: minDim * 0.035 * (1 - local * 0.65) }} />
-            <text x={cx - discR * 1.15 - (1 - easeOutExpo(local / 0.45)) * width * 0.18} y={cy + discR * 0.96} fill={CONFIG.darkColor} style={{ textAnchor: "end", fontFamily: displayFont, fontWeight: 900, fontSize: discR * 2.65, letterSpacing: "-0.04em" }}>{CONFIG.finalWord}</text>
-            <circle cx={cx} cy={cy} r={discR} fill={discColorMap[kind]} />
-          </g>
-        )}
+        {kind === "go" && (() => {
+          const availLeft = Math.max(discR, cx - discR * 1.15 - width * 0.04);
+          const wordSize = Math.min(discR * 2.65, availLeft / Math.max(0.85, CONFIG.finalWord.length * 0.85));
+          const wordY = wordSize < discR * 2.65 ? cy + wordSize * 0.36 : cy + discR * 0.96;
+          return (
+            <g>
+              <circle cx={cx} cy={cy} r={discR * (1.1 + 3.1 * easeOutExpo(local))} fill="none" stroke={CONFIG.darkColor} opacity={0.14 * (1 - local * 0.4)} style={{ strokeWidth: minDim * 0.035 * (1 - local * 0.65) }} />
+              <text x={cx - discR * 1.15 - (1 - easeOutExpo(local / 0.45)) * width * 0.18} y={wordY} fill={CONFIG.darkColor} style={{ textAnchor: "end", fontFamily: displayFont, fontWeight: 900, fontSize: wordSize, letterSpacing: "-0.04em" }}>{CONFIG.finalWord}</text>
+              <circle cx={cx} cy={cy} r={discR} fill={discColorMap[kind]} />
+            </g>
+          );
+        })()}
       </svg>
     </div>
   );

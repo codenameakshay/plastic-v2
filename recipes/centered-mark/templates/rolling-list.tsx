@@ -103,12 +103,15 @@ return (
           const rel = idx - 2; // idx 2 sits dead-center on the mark
           const y = cy + rel * rowStep + (rel === 0 ? 0 : driftY * 0.6);
           const isCenter = rel === 0;
-          const cardW = Math.min(width * 0.46, unit * 0.68);
+          const padL = Math.round(markSize * 1.44);
+          const padR = 24;
+          const cardLeft = cx - markSize * 0.68;
+          const cardW = Math.min(width * 0.46, unit * 0.68, Math.max(120, width - cardLeft - padL - padR - 32));
           const cardH = Math.round(markSize * 1.24);
           return (
             <div key={`nt-${idx}`} style={{
               ...A,
-              left: cx - markSize * 0.68,
+              left: cardLeft,
               top: y - cardH / 2,
               width: cardW,
               height: cardH,
@@ -117,8 +120,8 @@ return (
               border: isCenter ? '1px solid rgba(255,255,255,0.12)' : 'none',
               display: 'flex',
               alignItems: 'center',
-              paddingLeft: Math.round(markSize * 1.44),
-              paddingRight: 24,
+              paddingLeft: padL,
+              paddingRight: padR,
               opacity: isCenter ? 1 : Math.max(0.54, 0.88 - Math.abs(rel) * 0.16),
             }}>
               {!isCenter ? (

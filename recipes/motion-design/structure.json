@@ -21,7 +21,7 @@
       "id": "timing",
       "label": "01  TIMING",
       "from": 0.0,
-      "to": 0.1022,
+      "to": 0.1044,
       "motionTemplate": "bounce-ball-v2",
       "template": ["bounce-ball.tsx"],
       "events": [
@@ -36,7 +36,7 @@
     {
       "id": "type",
       "label": "02  TYPE",
-      "from": 0.1022,
+      "from": 0.1044,
       "to": 0.1989,
       "motionTemplate": "type-slam-v2",
       "template": ["type-slam.tsx"],

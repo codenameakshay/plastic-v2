@@ -5,7 +5,7 @@ Read `plastic docs editing-principles` first and lock the five lines in `work/gl
 A calm Mac-app interface that unfolds into a real coastal trip (1920x1080, 30 fps, 36.8 s; templates also adapt to
 1080x1920). A paper-white calendar opens on a soft wobbling accent date blob, pulls back to a close-framed calendar whose
 large numbers run off the edges, slides the accent dot across four days while a real top-track barrel-lens shader
-(`templates/lens-warp.glsl`) bends the whole picture outward, and opens the chosen day into a tilted square trip photo.
+(`shaders/lens-warp.glsl`) bends the whole picture outward, and opens the chosen day into a tilted square trip photo.
 A dark "Most Visited places" list slides in, whip-pans to a big coastal preview, and swaps to a bold hero Place Card
 with a daylight talking clip of travel friends and an accent highlighter sweep. The card shrinks into one square on thin
 grid lines, pops into a living wall of unique clips (at least 8 moving, none repeated) with macOS traffic-light dots,
@@ -68,9 +68,9 @@ Install both families before rendering so Chromium never falls back to system fo
 | Brand route/pin accent | `#0472fb` | Lead-eye colour across `clip-wall`, `route-ribbon`, and `social-post` (`CONFIG.accent`; lighter ribbon, glossy puck dome, shadow, and verified badge derive automatically from `CONFIG.accent`) |
 | Destination glow accent | `#96f016` | Final glow on the next destination (`social-post.tsx` `CONFIG.glowAccent`; bright text tint derives automatically) |
 
-## Curved lens shader (`templates/lens-warp.glsl`)
+## Curved lens shader (`shaders/lens-warp.glsl`)
 
-Put `<shader>` items on the **top video track** (`id="lens"`) above the scenes track using `template: "shaders/lens-warp.glsl"` with `params: { strength: ... }` and `paramKeyframes` (see `plastic docs shader`). The shader applies radial barrel distortion normalized to the frame corners so everything underneath — grid lines, numerals, clip tiles, viewpoint window, accent ribbon, and speed lines — bends outward strongest at the edges with zero black borders:
+Copy both `lens-warp.glsl` and `shaders.json` from `<project>/recipe/templates/` into your project's `shaders/` folder. Put `<shader>` items on the **top video track** (`id="lens"`) above the scenes track using `template: "shaders/lens-warp.glsl"` with `params: { strength: 0 }` (also supplied as defaults by `shaders/shaders.json`) and `paramKeyframes` (see `plastic docs shader`). The shader applies radial barrel distortion normalized to the frame corners so everything underneath — grid lines, numerals, clip tiles, viewpoint window, accent ribbon, and speed lines — bends outward strongest at the edges with zero black borders:
 
 | Placement | Global time (s) | Fraction of D | `strength` ramp (item-local seconds) | Visual target |
 |---|---:|---:|---|---|
@@ -100,7 +100,7 @@ Put `<shader>` items on the **top video track** (`id="lens"`) above the scenes t
 - **Real directional `MotionBlur` only on fast moves.** Wrap scenes in `<MotionBlur time={time} shutter={fastMove ? 180 : 0} samples={8} />`
   so fast slides, whip-pans, card shrinks, pin flights, and ribbon launches smear naturally while calm moments stay razor sharp.
 - **Real GPU barrel distortion via `<shader>`.** Author calendar, wall, and ribbon geometry cleanly flat in TSX and let
-  top-track `templates/lens-warp.glsl` bend the entire composite uniformly. Account for the shader's corner-safe center
+  top-track `shaders/lens-warp.glsl` bend the entire composite uniformly. Account for the shader's corner-safe center
   magnification (`1 + 0.5 * strength`) when calibrating font and cell scales.
 - **Coin-flat puck on 3D road.** Keep the traveller/puck in a screen-space layer over the 3D tilted road and squash it
   orthographically (`scaleY: 1.0 -> 0.42`) while orbiting the directional arrow to `-90 deg`, avoiding close-plane CSS
@@ -118,11 +118,11 @@ No voiceover. Rhythm comes from one clear musical pulse plus tactile UI sounds:
 
 ## Templates & CONFIG keys to set
 
-Copy templates from `recipes/app-journey/templates/` into your project's `work/` and `shaders/` folders, edit only `CONFIG`, and test each with `plastic code check <file> --width <W> --height <H> --fps 30 --duration <D> --sheet <png>` (omit `--frames`, which must be at least 6, or pass `--at`). When inspecting rendered frames with `plastic look --at`, always pass mid-frame times `(frame + 0.5) / 30` so timestamps never floor down to the previous frame.
+Copy the 5 TSX templates from `<project>/recipe/templates/` into your project's `work/` folder and both `lens-warp.glsl` and `shaders.json` into `shaders/`, edit only `CONFIG`, and test each TSX file with `plastic code check <file> --width <W> --height <H> --fps 30 --duration <D> --sheet <png>` (omit `--frames`, which must be at least 6, or pass `--at`). When assembling `timeline.tsx`, write exact 9-decimal floats (`frame / 30`, e.g. `4.866666667`, `14.733333333`) or pass `--eval` to `plastic source check` / `plastic source apply` if using arithmetic expressions like `146 / 30`. When inspecting rendered frames with `plastic look --at`, always pass mid-frame times `(frame + 0.5) / 30` so timestamps never floor down to the previous frame.
 
 | Template | Role | Required `CONFIG` keys | Assets / Params |
 |---|---|---|---|
-| `lens-warp.glsl` | Top-track barrel-lens distortion shader bending everything underneath | — | `strength` (`0.0` flat to `1.35` bulge) |
+| `lens-warp.glsl` + `shaders.json` | Top-track barrel-lens distortion shader and its default param manifest | — | `strength` (`0.0` flat to `1.35` bulge) |
 | `calendar-lens.tsx` | Wobbling accent blob, close-framed calendar, dot slide, tilted photo settle | `accent`, `dateHeader`, `weekdayHeader`, `weekdays`, `rows`, `startCol`, `targetCol` | `dayPhoto` |
 | `places-card.tsx` | Dark sidebar, whip-pan preview, Place Card swap, talking clip, highlighter, shrink | `accent`, `sidebarTitle`, `saveLabel`, `savedLabel`, `directionsLabel`, `thingsToDoLabel`, `weekdays`, `rows`, `targetCol`, `places`, `previewIndex`, `heroIndex`, `heroTitle`, `heroSubtitle`, `heroDist` | `dayPhoto`, `thumb0..3`, `avatar`, `talkingClip` |
 | `clip-wall.tsx` | White grid lines, unique clip wall (`>=8` moving videos), flying accent pin lands as `o`, viewpoint push, whip-pan | `accent`, `recLabel`, `placePrefix`, `oWordBefore`, `oWordAfter` | `centerClip`, `viewpointClip`, `clip1..12` |
@@ -131,7 +131,7 @@ Copy templates from `recipes/app-journey/templates/` into your project's `work/`
 
 ## Checklist of common failures
 
-- **Flat picture missing the curved lens.** Place `templates/lens-warp.glsl` on the top video track at `2.5–8 s`, `20–23 s`, and `23–28 s`; run `plastic source check` to verify GLSL preflight.
+- **Flat picture missing the curved lens.** Copy both `lens-warp.glsl` and `shaders.json` into `shaders/` and place `shaders/lens-warp.glsl` on the top video track at `2.5–8 s`, `20–23 s`, and `23–28 s` (with `params: { strength: 0 }` and `paramKeyframes`); run `plastic source check` to verify GLSL preflight.
 - **Repeated or static wall tiles.** Every tile slot (`centerClip`, `viewpointClip`, `clip1..clip12`) must bind a distinct media asset, with at least 8 looping videos (`{ src, in, loop: true }`).
 - **Dark nightlife talking clip.** Verify `talkingClip` shows bright daylight travel friends looking toward the camera.
 - **Tall egg puck on 3D tilt.** Never put the circular puck inside a steep low-perspective `rotateX` container; flatten it orthographically (`scaleY 1.0 -> 0.42`) in screen space so it lies flat like a coin on the road.

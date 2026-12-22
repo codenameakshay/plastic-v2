@@ -49,32 +49,31 @@ plastic fonts install "JetBrains Mono" --styles 400,500,700
 
 `structure.json` holds the same slots as data. At `D = 13.000 s` and `60 fps`, every join lands on an exact frame (`n / 60`).
 
-| # | Scene | From | To | Duration (s) | Mode | What happens | Template | Rules used |
-|---|---|---|---|---|---|---|---|---|
-| 1 | Token dial | `0.000` | `0.1462` | `1.90` | Colour -> X-ray at `0.78 s` | Oversized tilted 3D dial of 8 round feature tokens sweeps past the small clapperboard character (only the active token is sharp; neighbors fall rapidly into bokeh). Flips to accent X-ray on fast spin; in the final 6 frames (`1.80–1.90 s`), tokens break off the ring at speed toward lower-right. | `token-dial.tsx` | 1, 2, 6, 7, 8, 10, 11 |
-| 2 | Phone orbit | `0.1462` | `0.2654` | `1.55` | Colour | Snaps to full colour: tokens arrive from upper-left moving down-right in the first 8 frames (`0.00–0.133 s`) into a shallow-DOF orbit around a thick metallic glass phone (~80% frame width, completely inside frame); clapperboard hops across and claps on landing; chat pill enters. | `phone-orbit.tsx` | 2, 4, 5, 6, 8 |
-| 3 | X-ray spin & chat | `0.2654` | `0.4000` | `1.75` | X-ray -> Colour at `0.65 s` | Accent wireframe chat bubble and thick phone top bezel spin upright; snaps to full colour for user prompt + AI reply with talking clapperboard character; prompt whips off top leaving character + action token. | `xray-chat.tsx` | 2, 3, 5, 6, 11, 13 |
-| 4 | X-ray drop & screen | `0.4000` | `0.6038` | `2.65` | X-ray -> Colour at `0.88 s` | Action token and clapperboard drop into the thick tilted X-ray phone card slot; snaps to full colour as the enlarged phone (~94% height, metallic frame, high-contrast labels) pulls back, odometer rolls up, accent waveform draws and steps list fades in; phone whips down into 4 centered tokens. | `xray-drop-screen.tsx` | 1, 2, 3, 4, 7, 8, 11 |
-| 5 | Tilted token type | `0.6038` | `0.6846` | `1.05` | Colour | 4 centered tokens tilt `-30 deg` into heavy white display type whose trailing letters are cycling tokens before snapping cleanly into bold letters on the beat (`0.35 s`) and holding `0.70 s`. | `tilted-tokens-type.tsx` | 2, 5, 7, 13 |
-| 6 | Character fly-through | `0.6846` | `0.8077` | `1.60` | X-ray -> Colour at `0.38 s` | Tilted accent X-ray word unwinds flat; line splits open while mini tokens flash in the gap; clapperboard character blasts through on two thin flickering accent light streaks (~1.45 body lengths) as camera closes in (`2.46x`) and banks (`-44 deg`) with directional motion smear on both words. | `mascot-flythrough.tsx` | 4, 6, 7, 8, 11 |
-| 7 | Tagline & wordmark | `0.8077` | `1.0000` | `2.50` | X-ray -> Colour at `0.60 s` | Tilted accent X-ray tagline sweeps level; music drops for a calm `0.90 s` hold on the centered white tagline + accent badge; hard cut on beat (`1.50 s`) to the centered bold wordmark. | `tagline-wordmark.tsx` | 2, 8, 9, 12, 13 |
+| # | Scene | From | To | Duration (s) | Mode | What happens | Template |
+|---|---|---|---|---|---|---|---|
+| 1 | Token dial | `0.000` | `0.1462` | `1.90` | Colour -> X-ray at `0.78 s` | Oversized tilted 3D dial of 8 round feature tokens sweeps past the small clapperboard character (only the active token is sharp; neighbors fall rapidly into bokeh). Flips to accent X-ray on fast spin; in the final 6 frames (`1.80–1.90 s`), tokens break off the ring at speed toward lower-right. | `token-dial.tsx` |
+| 2 | Phone orbit | `0.1462` | `0.2654` | `1.55` | Colour | Snaps to full colour: tokens arrive from upper-left moving down-right in the first 8 frames (`0.00–0.133 s`) into a shallow-DOF orbit around a thick metallic glass phone (~80% frame width, completely inside frame); clapperboard hops across and claps on landing; chat pill enters. | `phone-orbit.tsx` |
+| 3 | X-ray spin & chat | `0.2654` | `0.4000` | `1.75` | X-ray -> Colour at `0.65 s` | Accent wireframe chat bubble and thick phone top bezel spin upright; snaps to full colour for user prompt + AI reply with talking clapperboard character; prompt whips off top leaving character + action token. | `xray-chat.tsx` |
+| 4 | X-ray drop & screen | `0.4000` | `0.6038` | `2.65` | X-ray -> Colour at `0.88 s` | Action token and clapperboard drop into the thick tilted X-ray phone card slot; snaps to full colour as the enlarged phone (~94% height, metallic frame, high-contrast labels) pulls back, odometer rolls up, accent waveform draws and steps list fades in; phone whips down into 4 centered tokens. | `xray-drop-screen.tsx` |
+| 5 | Tilted token type | `0.6038` | `0.6846` | `1.05` | Colour | 4 centered tokens tilt `-30 deg` into heavy white display type whose trailing letters are cycling tokens before snapping cleanly into bold letters on the beat (`0.35 s`) and holding `0.70 s`. | `tilted-tokens-type.tsx` |
+| 6 | Character fly-through | `0.6846` | `0.8077` | `1.60` | X-ray -> Colour at `0.38 s` | Tilted accent X-ray word unwinds flat; line splits open while mini tokens flash in the gap; clapperboard character blasts through on two thin flickering accent light streaks (~1.45 body lengths) as camera closes in (`2.46x`) and banks (`-44 deg`) with directional motion smear on both words. | `mascot-flythrough.tsx` |
+| 7 | Tagline & wordmark | `0.8077` | `1.0000` | `2.50` | X-ray -> Colour at `0.60 s` | Tilted accent X-ray tagline sweeps level; music drops for a calm `0.90 s` hold on the centered white tagline + accent badge; hard cut on beat (`1.50 s`) to the centered bold wordmark. | `tagline-wordmark.tsx` |
 
-### How the 14 editing rules map to this style
+### How the editing principles map to this style
 
-1. **Pacing (Scenes 1, 4):** Skip menus and setup; jump straight from dial selection to finished project stats.
-2. **Beat sync (Scenes 1–5, 7):** Every X-ray spin starts early and lands flat in full colour on a 125 BPM beat; motion halts cleanly on the hit.
-3. **Product demos (Scenes 3, 4):** Show the chat prompt and reply before the live project screen result.
-4. **Camera (Scenes 2, 4, 6):** Frame the tilted phone at ~80% width, pull back from the hero card to ~94% phone height, and push tight (`2.46x`) into the `-44 deg` chase bank beside the flying character.
-5. **Match cuts (Scenes 2, 3, 5):** The incoming white chat pill carries from Scene 2 into Scene 3; character + token carry from Scene 3 into Scene 4; the 4 exit tokens carry from Scene 4 into Scene 5.
-6. **Speed ramps (Scenes 1, 2, 3, 6):** Tokens accelerate off the dial in the final 6 frames (`1.80–1.90 s`) and decelerate from the same direction into orbit across the first 8 frames (`1.90–2.03 s`); fast X-ray spins stop flat when words need reading.
-7. **Motion design (Scenes 1, 4, 5, 6):** One clapperboard character (`CONFIG.character`) and one set of 8 circular tokens transform across every scene while keeping the same material.
-8. **Colour (Scenes 1, 2, 4, 6, 7):** One bright brand accent (`CONFIG.accent`, default `#1CF572`) leads the eye on pure `#000000` black with tight, controlled glow.
-9. **Silence (Scene 7):** Drop the beat at `11.08 s` before the calm centered tagline, then hit once on the final wordmark at `12.00 s`.
-10. **Rhythm (Scene 1):** Uneven scene lengths (`1.05 s` to `2.65 s`) all lock to one steady 125 BPM pulse (`0.48 s` per beat).
-11. **Sound bridges (Scenes 1, 3, 4, 6):** Filtered X-ray whooshes pan across each spin and resolve right on the colour snap.
-12. **Callbacks (Scene 7):** The closing wordmark answers the glowing brand icon on the glass phone from Scene 2.
-13. **Hold a shot (Scenes 3, 5, 7):** Hold the chat exchange (`0.85 s`), the heavy tilted headline (`0.70 s`), the calm tagline (`0.90 s`) and the wordmark (`1.00 s`) so every line reads once at normal speed.
-14. **J-cut:** Not used (this style has no spoken narration; sound bridges play the same anticipatory role).
+- **Cut long tasks (Scenes 1, 4):** Skip menus and setup; jump straight from dial selection to finished project stats.
+- **Land on the beat (Scenes 1–5, 7):** Every X-ray spin starts early and lands flat in full colour on a 125 BPM beat; motion halts cleanly on the hit.
+- **Show the click then result (Scenes 3, 4):** Show the chat prompt and reply before the live project screen result.
+- **Push in / pull back for scale (Scenes 2, 4, 6):** Frame the tilted phone at ~80% width, pull back from the hero card to ~94% phone height, and push tight (`2.46x`) into the `-44 deg` chase bank beside the flying character.
+- **Match the shape across the cut (Scenes 2, 3, 5):** The incoming white chat pill carries from Scene 2 into Scene 3; character + token carry from Scene 3 into Scene 4; the 4 exit tokens carry from Scene 4 into Scene 5.
+- **Speed ramps (Scenes 1, 2, 3, 6):** Tokens accelerate off the dial in the final 6 frames (`1.80–1.90 s`) and decelerate from the same direction into orbit across the first 8 frames (`1.90–2.03 s`); fast X-ray spins stop flat when words need reading.
+- **Change the shape, keep the material (Scenes 1, 4, 5, 6):** One clapperboard character (`CONFIG.character`) and one set of 8 circular tokens transform across every scene while keeping the same material.
+- **Lead the eye with one color (Scenes 1, 2, 4, 6, 7):** One bright brand accent (`CONFIG.accent`, default `#1CF572`) leads the eye on pure `#000000` black with tight, controlled glow.
+- **Drop the sound before the reveal (Scene 7):** Drop the beat at `11.08 s` before the calm centered tagline, then hit once on the final wordmark at `12.00 s`.
+- **Keep one beat (Scene 1):** Uneven scene lengths (`1.05 s` to `2.65 s`) all lock to one steady 125 BPM pulse (`0.48 s` per beat).
+- **Move the sound with the object (Scenes 1, 3, 4, 6):** Filtered X-ray whooshes pan across each spin and resolve right on the colour snap.
+- **Frame the offer with the first shot (Scene 7):** The closing wordmark answers the glowing brand icon on the glass phone from Scene 2.
+- **Hold the big word for a beat (Scenes 3, 5, 7):** Hold the chat exchange (`0.85 s`), the heavy tilted headline (`0.70 s`), the calm tagline (`0.90 s`) and the wordmark (`1.00 s`) so every line reads once at normal speed.
 
 ## Motion rules
 

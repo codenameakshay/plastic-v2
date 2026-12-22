@@ -47,8 +47,14 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   const impactXs = [];
   let xAcc = startX + (endX - startX) * 0.10;
   impactXs.push(xAcc);
+  const stepFracs = [];
   for (let i = 1; i <= bounces; i++) {
-    xAcc += (endX - startX) * (0.42 * Math.pow(0.60, i - 1));
+    stepFracs.push(0.42 * Math.pow(0.60, i - 1));
+  }
+  const stepSum = stepFracs.reduce((a, b) => a + b, 0);
+  const stepScale = stepSum > 0.90 ? 0.90 / stepSum : 1;
+  for (let i = 1; i <= bounces; i++) {
+    xAcc += (endX - startX) * stepFracs[i - 1] * stepScale;
     impactXs.push(Math.min(endX, xAcc));
   }
   for (let i = 0; i < weights.length; i++) {

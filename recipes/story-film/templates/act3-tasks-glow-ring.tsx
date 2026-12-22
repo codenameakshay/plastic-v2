@@ -401,8 +401,9 @@ export default function Graphic({ time, width, height, assets }) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                gap: 10 * s,
               }}>
-                <div>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 18 * s, fontWeight: 700, color: '#0f172a', letterSpacing: '-0.02em' }}>{activeCard.label}</div>
                   <div style={{ fontSize: 12 * s, color: '#64748b', marginTop: 2 * s }}>{activeCard.note}</div>
                 </div>
@@ -413,6 +414,8 @@ export default function Graphic({ time, width, height, assets }) {
                   color: '#ffffff',
                   fontSize: 13 * s,
                   fontWeight: 600,
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
                 }}>
                   {activeCard.status} ✓
                 </div>

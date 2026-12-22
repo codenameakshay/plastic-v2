@@ -295,12 +295,12 @@ const renderScene = (t) => {
   const uiFade = clamp(1 - (t - (C.flingStart - 0.02)) / 0.085);
 
   // Oversized ring centered off upper-right so a sweeping tilted arc fills the frame
-  const camScale = (isPortrait ? 0.66 : 0.98) * (1 + 0.015 * Math.sin(t * 1.4));
+  const camScale = (isPortrait ? 0.88 : 0.98) * (1 + 0.015 * Math.sin(t * 1.4));
   const camRotX = 54 - 4 * flingE;
   const camRotY = -8;
   const camRotZ = -18 - 6 * flingE;
-  const cx = width * (isPortrait ? 1.22 : 0.98);
-  const cy = -height * (isPortrait ? 0.20 : 0.34);
+  const cx = width * (isPortrait ? 1.04 : 0.98);
+  const cy = isPortrait ? height * 0.20 : -height * 0.34;
 
   const tokenR = 885 * scale;
   const labelR = 1095 * scale;
@@ -379,7 +379,9 @@ const renderScene = (t) => {
 
     const tokBg = tok.bg === 'accent' ? C.accent : tok.bg;
     const tokFg = tok.fg === 'accentDark' ? accentDarkInk : tok.fg;
-    const labelFs = Math.min(30 * scale, (148 * scale) / Math.max(1, String(tok.label || '').length * 0.65));
+    const labelLen = String(tok.label || '').length;
+    const labelSpan = labelLen > 7 ? 124 * scale : 148 * scale;
+    const labelFs = Math.min(30 * scale, labelSpan / Math.max(1, labelLen * 0.65));
 
     tokenNodes.push(
       <div key={`tok-${k}-${idx}`} style={{ ...A, left: 0, top: 0 }}>

@@ -54,11 +54,13 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   const D = Math.max(0.1, CONFIG.duration);
   const u = clamp(time / D);
   const portrait = height > width * 1.1;
+  const square = !portrait && width < height * 1.25;
   const displayFont = '"Archivo Black", "Inter", sans-serif';
 
   const w1 = CONFIG.line1.trim().toUpperCase();
   const wAcc = CONFIG.accentWord.trim().toUpperCase();
   const w2 = CONFIG.line2.trim().toUpperCase();
+  const punct = CONFIG.punctuation;
   const trackEm = -0.045;
   const capRatio = 0.712;
 
@@ -68,13 +70,14 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   const wAccEm = measureEm(wAcc, trackEm);
   const w2Em = measureEm(w2, trackEm);
   const hasAcc = wAcc.length > 0;
-  const hasPunct = CONFIG.punctuation.length > 0;
+  const hasPunct = punct.length > 0;
 
   // Target huge cap height matching reference (~365px at 1080p) while guaranteeing clean fit for any words
   const wordGapMinEm = hasAcc ? 0.18 : 0;
-  const dotDiaEm = hasPunct ? 0.215 : 0;
+  const isDotPunct = punct === ".";
+  const dotDiaEm = !hasPunct ? 0 : isDotPunct ? 0.215 : measureEm(punct, trackEm);
   const dotGapEm = hasPunct ? 0.09 : 0;
-  const maxByH = height * (portrait ? 0.23 : 0.485);
+  const maxByH = height * (portrait ? 0.23 : square ? 0.34 : 0.485);
   // Allow slight horizontal squeeze (up to 0.76x) on Row 1 once IT pushes in, matching the reference squeeze
   const maxByRow1 = usableW / Math.max(1.2, w1Em * 0.76 + wordGapMinEm + wAccEm * 0.76);
   const maxByRow2 = usableW / Math.max(1.2, w2Em * 0.92 + dotGapEm + dotDiaEm);
@@ -95,8 +98,8 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   const wordGapPx = hasAcc ? Math.max(fontSize * 0.15, usableW * 0.042) : 0;
   const accScaleX = hasAcc ? clamp((usableW * 0.22) / Math.max(1, wAccNatPx), 0.68, 0.92) : 1;
   const accFinalW = hasAcc ? wAccNatPx * accScaleX : 0;
-  const makeTargetW = hasAcc ? Math.max(usableW * 0.42, usableW - accFinalW - wordGapPx) : usableW;
-  const makeSqueezedScaleX = clamp(makeTargetW / Math.max(1, w1NatPx), 0.55, makeFullScaleX);
+  const makeTargetW = hasAcc ? Math.max(0, usableW - accFinalW - wordGapPx) : usableW;
+  const makeSqueezedScaleX = Math.max(0.25, Math.min(makeFullScaleX, makeTargetW / Math.max(1, w1NatPx)));
 
   // Row 2 layout: MOVE starts at left margin at the same fontSize and fills the line to the period dot
   const w2NatPx = w2Em * fontSize;
@@ -237,30 +240,42 @@ export default function Graphic({ time, width, height, fps = 60 }) {
           </div>
 
           {hasPunct && (
-            <div
-              style={{
-                position: "absolute",
-                right: 0,
-                top: capH - dotSize + clipPad,
-                width: dotSize,
-                height: dotSize,
-                borderRadius: CONFIG.punctuation === "." ? "50%" : "0%",
-                background: CONFIG.punctuation === "." ? CONFIG.accentColor : "transparent",
-                color: CONFIG.accentColor,
-                fontFamily: displayFont,
-                fontWeight: 900,
-                fontSize,
-                lineHeight: 0.85,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: clamp((tu - 0.63) / 0.04),
-                transform: `scale(${Math.max(0.01, pDot).toFixed(3)}, ${Math.max(0.01, pDot * (tu < 0.70 ? 0.76 + 0.24 * pDot : 1)).toFixed(3)})`,
-                transformOrigin: "50% 85%",
-              }}
-            >
-              {CONFIG.punctuation === "." ? "" : CONFIG.punctuation}
-            </div>
+            isDotPunct ? (
+              <div
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  top: capH - dotSize + clipPad,
+                  width: dotSize,
+                  height: dotSize,
+                  borderRadius: "50%",
+                  background: CONFIG.accentColor,
+                  opacity: clamp((tu - 0.63) / 0.04),
+                  transform: `scale(${Math.max(0.01, pDot).toFixed(3)}, ${Math.max(0.01, pDot * (tu < 0.70 ? 0.76 + 0.24 * pDot : 1)).toFixed(3)})`,
+                  transformOrigin: "50% 85%",
+                }}
+              />
+            ) : (
+              <div
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  top: textTopShift,
+                  fontFamily: displayFont,
+                  fontWeight: 900,
+                  fontSize,
+                  lineHeight: 1,
+                  letterSpacing: `${trackEm}em`,
+                  color: CONFIG.accentColor,
+                  whiteSpace: "nowrap",
+                  opacity: clamp((tu - 0.63) / 0.04),
+                  transform: `scale(${Math.max(0.01, pDot).toFixed(3)}, ${Math.max(0.01, pDot * (tu < 0.70 ? 0.76 + 0.24 * pDot : 1)).toFixed(3)})`,
+                  transformOrigin: "50% 85%",
+                }}
+              >
+                {punct}
+              </div>
+            )
           )}
         </div>
       </div>
@@ -284,7 +299,7 @@ export default function Graphic({ time, width, height, fps = 60 }) {
     shutter = 140;
   }
 
-  const fullCreamEnd = CONFIG.zoomDotExit && u >= 0.992;
+  const fullCreamEnd = CONFIG.zoomDotExit && isDotPunct && u >= 0.992;
 
   return (
     <div style={{ position: "relative", width, height, overflow: "hidden", background: fullCreamEnd ? CONFIG.accentColor : CONFIG.background }}>
