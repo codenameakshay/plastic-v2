@@ -2074,6 +2074,8 @@ pub(crate) fn video_asset_frames(
                 let mut enc = png::Encoder::new(std::io::BufWriter::new(file), src.width, src.height);
                 enc.set_color(png::ColorType::Rgba);
                 enc.set_depth(png::BitDepth::Eight);
+                // Read once by the browser, then deleted.
+                enc.set_compression(png::Compression::Fast);
                 enc.write_header()?.write_image_data(&rgba).with_context(|| format!("write {}", png_path.display()))?;
                 frames.insert(name.clone(), png_path);
             }
