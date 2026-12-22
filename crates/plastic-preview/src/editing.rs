@@ -615,6 +615,90 @@ fn cut_op(project: &Project, ids: &[String]) -> Option<Op> {
     (!ops.is_empty()).then_some(Op::Batch { ops })
 }
 
+/// The new clips when `op` only adds clips: a paste or a duplicate selects its copies.
+pub(crate) fn added_items(before: &Project, after: &Project, op: &Op) -> Option<std::collections::BTreeSet<String>> {
+    let Op::Batch { ops } = op else { return None };
+    if !ops.iter().any(|op| matches!(op, Op::Insert { .. }))
+        || !ops.iter().all(|op| matches!(op, Op::Insert { .. } | Op::AddTrack { .. }))
+    {
+        return None;
+    }
+    let old: std::collections::BTreeSet<_> = before.tracks.iter().flat_map(|track| &track.items).map(|item| &item.id).collect();
+    Some(after.tracks.iter().flat_map(|track| &track.items).map(|item| &item.id)
+        .filter(|id| !old.contains(id)).cloned().collect())
+}
+
+const ALL_LOCKED: &str = "These clips are on a locked track.";
+
+/// Deletes the clips on unlocked tracks. Also returns how many locked clips stay.
+fn delete_selection(project: &Project, ids: &[String]) -> Result<(Op, usize), &'static str> {
+    let locked = ids.iter().filter(|id| track_locked(project, id)).count();
+    cut_op(project, ids).map(|op| (op, locked)).ok_or(ALL_LOCKED)
+}
+
+/// Splits every selected clip on an unlocked track that `at` falls inside.
+fn split_selection(project: &Project, ids: &[String], at: Time) -> Result<Op, &'static str> {
+    let under: Vec<_> = ids.iter().filter(|id| ops::find(project, id).is_some_and(|(t, i)| {
+        let item = &project.tracks[t].items[i];
+        item.start < at && at < item.end
+    })).collect();
+    if under.is_empty() { return Err("No selected clip is under the playhead."); }
+    let ops: Vec<_> = under.into_iter().filter(|id| !track_locked(project, id))
+        .map(|item| Op::Split { item: item.clone(), at }).collect();
+    if ops.is_empty() { Err(ALL_LOCKED) } else { Ok(Op::Batch { ops }) }
+}
+
+/// Splits a clip at every marker inside it, last first because the left piece keeps the clip's id.
+pub(crate) fn split_at_markers_op(project: &Project, id: &str) -> Option<Op> {
+    let (t, i) = ops::find(project, id).filter(|(t, _)| !project.tracks[*t].locked)?;
+    let item = &project.tracks[t].items[i];
+    let frame = Time::of_frame(1, project.canvas.fps);
+    let mut times: Vec<_> = project.markers.iter().map(|marker| marker.at).collect();
+    times.sort_unstable();
+    let mut cuts: Vec<Time> = Vec::new();
+    for at in times {
+        if at - cuts.last().copied().unwrap_or(item.start) > frame && item.end - at > frame { cuts.push(at); }
+    }
+    (!cuts.is_empty()).then(|| Op::Batch {
+        ops: cuts.into_iter().rev().map(|at| Op::Split { item: id.to_owned(), at }).collect(),
+    })
+}
+
+/// Replaces the effects, grade, opacity, blend, blur and corners of `ids` with those of `source`.
+/// What belongs to one clip stays: position, crop, keyframes, transitions, mattes, pins and mask tracking.
+/// Also returns how many clips change.
+fn paste_effects_op(project: &Project, source: &plastic_core::model::Item, ids: &[String]) -> Option<(Op, usize)> {
+    use crate::fx_inspector::{Root, fx_json};
+    use serde_json::json;
+    const OWN: [&str; 2] = ["pin", "trackMatte"];
+    let look = crate::panels::look_of(source)?;
+    let mut fx = fx_json(source, Root::Look)?.1;
+    let effects = fx.as_object_mut()?;
+    effects.retain(|name, _| !OWN.contains(&name.as_str()));
+    if let Some(mask) = effects.get_mut("mask").and_then(serde_json::Value::as_object_mut) { mask.remove("track"); }
+    if let Some(shake) = effects.get_mut("shake").and_then(serde_json::Value::as_object_mut) { shake.remove("offset"); }
+    let mut ops = Vec::new();
+    let mut clips = 0;
+    for item in project.tracks.iter().filter(|track| !track.locked).flat_map(|track| &track.items)
+        .filter(|item| ids.contains(&item.id))
+    {
+        let Some((_, old)) = fx_json(item, Root::Look) else { continue };
+        clips += 1;
+        let patch = |look: serde_json::Value| Op::Patch { item: item.id.clone(), set: json!({"look": look}) };
+        // A patch merges objects, so clear the old effects first.
+        let cleared: serde_json::Map<_, _> = old.as_object()?.keys().filter(|name| !OWN.contains(&name.as_str()))
+            .map(|name| (name.clone(), serde_json::Value::Null)).collect();
+        ops.push(patch(json!({"fx": cleared})));
+        ops.extend(crate::panels::paste_grade(look, item));
+        ops.push(patch(json!({"fx": fx, "opacity": look.opacity, "blend": look.blend, "blur": look.blur, "radius_px": look.radius_px})));
+    }
+    (clips > 0).then_some((Op::Batch { ops }, clips))
+}
+
+pub(crate) fn count(n: usize, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+}
+
 impl Preview {
     pub fn ask(
         &mut self,
@@ -930,20 +1014,69 @@ impl Preview {
 
     pub fn copy_selection(&mut self) {
         self.clipboard = copy_items(&self.project, &self.selection_ids());
-        self.note = Some(format!("copied {} item(s)", self.clipboard.len()));
+        self.note = Some(format!("Copied {}", count(self.clipboard.len(), "clip")));
+    }
+
+    pub(crate) fn paste_effects(&mut self, ids: &[String]) {
+        let Some((_, source)) = self.clipboard.first() else {
+            self.note = Some("Copy a clip first, then paste its effects.".into());
+            return;
+        };
+        if crate::fx_inspector::fx_json(source, crate::fx_inspector::Root::Look).is_none() {
+            self.note = Some("Copy a video or image clip first, then paste its effects.".into());
+            return;
+        }
+        let name = source.name.clone();
+        let Some((op, clips)) = paste_effects_op(&self.project, source, ids) else {
+            self.note = Some("Select a video or image clip on an unlocked track.".into());
+            return;
+        };
+        self.edit_with_selection(op, true);
+        self.note.get_or_insert(format!("Effects from \"{name}\" pasted to {}", count(clips, "clip")));
+    }
+
+    pub(crate) fn split_at_markers(&mut self, id: &str) {
+        let Some(op) = split_at_markers_op(&self.project, id) else { return };
+        let pieces = if let Op::Batch { ops } = &op { ops.len() + 1 } else { 0 };
+        self.edit_with_selection(op, true);
+        self.note.get_or_insert(format!("Split into {pieces} clips at markers"));
+    }
+
+    pub(crate) fn split_selection_at(&mut self, at: Time) {
+        match split_selection(&self.project, &self.selection_ids(), at) {
+            Ok(op) => self.edit(op),
+            Err(note) => self.note = Some(note.into()),
+        }
+    }
+
+    pub(crate) fn delete_selection(&mut self) {
+        let ids = self.selection_ids();
+        match delete_selection(&self.project, &ids) {
+            Ok((op, kept)) => {
+                self.edit(op);
+                if kept > 0 && self.note.is_none() {
+                    self.note = Some(format!("Deleted {}. {} {} kept.", count(ids.len() - kept, "clip"),
+                        count(kept, "locked clip"), if kept == 1 { "was" } else { "were" }));
+                }
+            }
+            Err(note) => self.note = Some(note.into()),
+        }
     }
 
     pub fn cut_selection(&mut self) {
         self.copy_selection();
-        if let Some(op) = cut_op(&self.project, &self.selection_ids()) {
-            self.edit(op);
+        let ids = self.selection_ids();
+        match cut_op(&self.project, &ids) {
+            Some(op) => self.edit(op),
+            None if !ids.is_empty() => self.note = Some(ALL_LOCKED.into()),
+            None => {}
         }
     }
 
     pub fn paste(&mut self) {
         match paste_op(&self.project, &self.clipboard, self.playhead()) {
             Some(op) => self.edit(op),
-            None => self.note = Some("nothing to paste".into()),
+            None => self.note = Some("Nothing to paste. Copy a clip first.".into()),
         }
     }
 
@@ -1089,8 +1222,9 @@ impl Preview {
                 .map(|m| m.at)
                 .max()
         };
-        if let Some(at) = target {
-            self.seek(at.frame_ceil(self.fps));
+        match target {
+            Some(at) => self.seek(at.frame_ceil(self.fps)),
+            None => self.note = Some("No more markers in this direction.".into()),
         }
     }
 }
@@ -1337,6 +1471,85 @@ mod tests {
         ops::apply(&mut p, &op).unwrap();
         assert_eq!(spans(&p, 0), [(100, 200), (200, 300)]);
         assert_eq!(spans(&p, 1), [(0, 500)]);
+    }
+
+    #[test]
+    fn split_at_markers_cuts_once_per_marker_inside_the_clip() {
+        use crate::fx_inspector::tests::{commit, project};
+        let mut p = project();
+        for (n, ms) in [250, 500, 750, 0, 1500].into_iter().enumerate() {
+            p.markers.push(Marker { id: format!("m{n}"), at: Time::from_millis(ms), name: "Beat".into() });
+        }
+        let split = commit(&p, &split_at_markers_op(&p, "a").unwrap());
+        let ends: Vec<_> = split.tracks[0].items.iter().take(4).map(|item| item.end).collect();
+        assert_eq!(ends, [250, 500, 750, 1000].map(Time::from_millis));
+        assert_eq!(split.tracks[0].items.len(), p.tracks[0].items.len() + 3);
+        assert!(split_at_markers_op(&p, "img").is_none(), "no marker inside");
+        assert!(split_at_markers_op(&p, "locked").is_none());
+    }
+
+    #[test]
+    fn paste_effects_replaces_the_look_but_keeps_what_belongs_to_the_clip() {
+        use crate::fx_inspector::tests::{commit, fx, project};
+        use serde_json::json;
+        let patch = |id: &str, look: serde_json::Value| Op::Patch { item: id.into(), set: json!({"look": look}) };
+        let glow = json!({"color": "#FFD27A", "radius": 20.0, "intensity": 0.8});
+        let mut p = commit(&project(), &patch("a", json!({"opacity": 0.5, "blend": "screen", "transform": {"x": 90.0},
+            "color": {"sliders": {"exposure": 0.5}}, "fx": {"glow": glow,
+            "pin": {"clip": "b", "point": {"at": 0, "x": 0.5, "y": 0.5, "size": 0.1}}}})));
+        p = commit(&p, &patch("b", json!({"fx": {"stroke": {"color": "#FFFFFF", "width": 4.0}}})));
+        let (source, targets) = (p.tracks[0].items[0].clone(), ["b", "img", "locked"].map(String::from));
+        let (op, clips) = paste_effects_op(&p, &source, &targets).unwrap();
+        let pasted = commit(&p, &op);
+        assert_eq!(clips, 2);
+        for id in ["b", "img"] {
+            assert_eq!(fx(&pasted, id), json!({"glow": glow}));
+            let (t, i) = ops::find(&pasted, id).unwrap();
+            let look = crate::panels::look_of(&pasted.tracks[t].items[i]).unwrap();
+            assert_eq!((look.opacity, look.transform.x), (0.5, 0.));
+            assert_eq!(look.blend, plastic_core::model::BlendMode::Screen);
+            assert_eq!(look.color.sliders.as_ref().unwrap().exposure, 0.5);
+        }
+        assert_eq!(pasted.tracks[1], p.tracks[1]);
+        assert!(paste_effects_op(&p, &source, &targets[2..]).is_none());
+    }
+
+    #[test]
+    fn delete_skips_locked_clips_and_counts_them() {
+        let (mut p, ids) = mixed_selection();
+        let (op, kept) = delete_selection(&p, &ids).unwrap();
+        ops::apply(&mut p, &op).unwrap();
+        assert_eq!((spans(&p, 0), spans(&p, 1), kept), (vec![], vec![(0, 500)], 1));
+        assert_eq!(delete_selection(&p, &ids[1..]), Err(ALL_LOCKED));
+    }
+
+    #[test]
+    fn split_skips_locked_clips_and_says_why_nothing_split() {
+        let (mut p, ids) = mixed_selection();
+        let at = |second: i64| Time::from_millis(second * 1000);
+        (p.tracks[0].items[0].start, p.tracks[0].items[0].end) = (at(1), at(3));
+        p.tracks[1].items[0].end = at(5);
+        assert_eq!(split_selection(&p, &ids, at(7)), Err("No selected clip is under the playhead."));
+        assert_eq!(split_selection(&p, &ids, at(4)), Err(ALL_LOCKED));
+        let op = split_selection(&p, &ids, at(2)).unwrap();
+        ops::apply(&mut p, &op).unwrap();
+        assert_eq!((spans(&p, 0), spans(&p, 1)),
+            (vec![(at(1).0, at(2).0), (at(2).0, at(3).0)], vec![(0, at(5).0)]));
+    }
+
+    #[test]
+    fn paste_and_duplicate_select_only_the_new_clips() {
+        let (mut p, ids) = mixed_selection();
+        p.tracks[1].locked = false;
+        for op in [paste_op(&p, &copy_items(&p, &ids), Time(600)).unwrap(), duplicate_op(&p, &ids).unwrap()] {
+            let mut after = p.clone();
+            ops::apply(&mut after, &op).unwrap();
+            let added = added_items(&p, &after, &op).expect("an insert batch selects its clips");
+            assert_eq!(added.len(), 2);
+            assert!(ids.iter().all(|id| !added.contains(id)));
+        }
+        let delete = Op::Batch { ops: vec![Op::Delete { item: "a".into() }] };
+        assert_eq!(added_items(&p, &p, &delete), None);
     }
 
     #[test]

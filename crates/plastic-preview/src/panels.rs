@@ -4,7 +4,7 @@ use crate::icons::Icon;
 use crate::theme as t;
 use plastic_core::color::{Lut, LutStage};
 use plastic_core::layout::{Binding, Preset};
-use plastic_core::model::{BlendMode, CaptionPosition, CaptionStyle, ColorWork, Content, Easing, Grade, Item, KeyProp, Keyframe, KeyframeTrack, Look, TextAlign, TextDecoration, Track, TrackKind, Transition, Word};
+use plastic_core::model::{BlendMode, CaptionPosition, CaptionStyle, ColorWork, Content, Easing, Grade, Item, KeyProp, Look, TextAlign, TextDecoration, Track, TrackKind, Transition, Word};
 use plastic_core::time::Time;
 use plastic_media::encode::Codec;
 use std::borrow::Cow;
@@ -82,6 +82,21 @@ impl GradeClipboard {
     }
 }
 
+/// Replaces the grade of `item` with the one in `look`.
+pub(crate) fn paste_grade(look: &Look, item: &Item) -> Option<Op> {
+    GradeClipboard::from_look(look).replace(item)
+}
+
+fn grade_targets<'a>(project: &'a Project, selection: &'a std::collections::BTreeSet<String>, primary: &'a str) -> impl Iterator<Item = &'a Item> {
+    crate::fx_inspector::targets(project, selection, primary)
+        .filter(move |item| color_look(item).is_some() && (selection.len() < 2 || !matches!(item.content, Content::Adjustment { .. })))
+}
+
+/// `grade` on every selected clip that takes one, as one undo step.
+fn grade_edit(project: &Project, selection: &std::collections::BTreeSet<String>, primary: &str, grade: &GradeClipboard) -> Op {
+    Op::Batch { ops: grade_targets(project, selection, primary).filter_map(|item| grade.replace(item)).collect() }
+}
+
 impl CopiedGrade {
     fn for_project(&self, project: &std::path::Path) -> GradeClipboard {
         let mut grade = self.grade.clone();
@@ -134,7 +149,7 @@ fn replace_lut_path(id: &str, adjustment: bool, lut: Option<Lut>) -> Op {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Panel {
     Caption,
     Colour,
@@ -518,7 +533,7 @@ impl ExportOutcome {
     }
 }
 
-const TRANSITIONS: [&str; 17] = [
+const TRANSITIONS: [&str; 24] = [
     "none",
     "fade",
     "dissolve",
@@ -535,6 +550,13 @@ const TRANSITIONS: [&str; 17] = [
     "glitch",
     "radial-wipe",
     "mask-glitch",
+    "whip-pan",
+    "spin",
+    "flash",
+    "iris",
+    "clock-wipe",
+    "blinds",
+    "pixelate",
     "ink-bleed",
 ];
 
@@ -546,7 +568,10 @@ pub(crate) fn transition_groups() -> &'static [(&'static str, TransitionChoices)
             ("wipe", "Wipe"), ("zoom", "Zoom"), ("fly", "Fly")]),
         ("Stylized", &[("light-leak", "Light Leak"), ("film-burn", "Film Burn"),
             ("glitch", "Glitch"), ("chromatic-aberration", "Chromatic"),
-            ("ink-bleed", "Ink Bleed"), ("radial-wipe", "Radial Wipe"), ("mask-glitch", "Mask Glitch")]),
+            ("ink-bleed", "Ink Bleed"), ("radial-wipe", "Radial Wipe"), ("mask-glitch", "Mask Glitch"),
+            ("flash", "Flash"), ("pixelate", "Pixelate")]),
+        ("Camera", &[("whip-pan", "Whip Pan"), ("spin", "Spin"), ("cross-zoom", "Cross Zoom")]),
+        ("Shapes", &[("iris", "Iris"), ("clock-wipe", "Clock Wipe"), ("blinds", "Blinds")]),
     ]
 }
 
@@ -554,10 +579,14 @@ pub(crate) fn transition_groups() -> &'static [(&'static str, TransitionChoices)
 fn u6c_transition_groups_offer_simple_and_stylized_presets() {
     let groups = transition_groups();
     let ids = |choices: TransitionChoices| choices.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-    assert_eq!(groups.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Simple", "Stylized"]);
+    assert_eq!(groups.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Simple", "Stylized", "Camera", "Shapes"]);
     assert_eq!(ids(groups[0].1), ["dissolve", "fade", "push", "wipe", "zoom", "fly"]);
     assert_eq!(ids(groups[1].1), ["light-leak", "film-burn", "glitch", "chromatic-aberration",
-        "ink-bleed", "radial-wipe", "mask-glitch"]);
+        "ink-bleed", "radial-wipe", "mask-glitch", "flash", "pixelate"]);
+    for preset in plastic_core::motion::TRANSITIONS.into_iter().filter(|preset| *preset != "morph-cut") {
+        assert!(groups.iter().any(|(_, choices)| ids(choices).contains(&preset)), "{preset} has no button");
+        assert!(TRANSITIONS.iter().any(|known| known.strip_suffix("-left").unwrap_or(known) == preset), "{preset} is not in the cycle");
+    }
 }
 const SLIDERS: [&str; 7] = [
     "exposure",
@@ -895,36 +924,14 @@ fn title_style_to_tracks(project: &Project, source: &Item, selection: &[String])
     (!ops.is_empty()).then_some(Op::Batch { ops })
 }
 
-/// Upsert four local-time keyframes without disturbing other animation tracks.
+/// Keys what shows at the playhead on four properties, without disturbing other animation tracks.
 pub fn keyframes(item: &Item, at: plastic_core::time::Time) -> Option<serde_json::Value> {
     let look = look_of(item)?;
-    let len = item.end.0.checked_sub(item.start.0)?;
-    if len < 0 {
-        return None;
-    }
-    let local = plastic_core::time::Time(at.0.saturating_sub(item.start.0).clamp(0, len));
+    if item.end < item.start { return None; }
+    let local = crate::keyed_edit::local_time(item, at);
     let mut tracks = look.keyframes.clone();
-    for (property, value) in [
-        (KeyProp::X, look.transform.x),
-        (KeyProp::Y, look.transform.y),
-        (KeyProp::Scale, look.transform.scale),
-        (KeyProp::Opacity, look.opacity),
-    ] {
-        if let Some(track) = tracks.iter_mut().find(|t| t.property == property) {
-            if let Some(key) = track.keyframes.iter_mut().find(|k| k.time == local) {
-                key.value = value;
-            } else {
-                track.keyframes.push(Keyframe { time: local, value, ease: None });
-            }
-            track.keyframes.sort_by_key(|k| k.time);
-        } else {
-            tracks.push(KeyframeTrack {
-                property,
-                keyframes: vec![Keyframe { time: local, value, ease: None }],
-                ease_in_out: false,
-                repeat: None,
-            });
-        }
+    for property in [KeyProp::X, KeyProp::Y, KeyProp::Scale, KeyProp::Opacity] {
+        crate::keyed_edit::set_key(&mut tracks, property, local, crate::keyed_edit::shown_value(look, property, local));
     }
     Some(serde_json::json!({"look":{"keyframes": tracks}}))
 }
@@ -984,6 +991,10 @@ fn clip_time_fields(start: Time, end: Time) -> [(&'static str, String); 3] {
     let (start, end) = (ms(start), ms(end));
     let label = crate::chrome::timecode_millis;
     [("Start", label(start)), ("End", label(end)), ("Duration", label(end.saturating_sub(start)))]
+}
+
+fn panel_owns_key(panel: Panel, key: &str) -> bool {
+    panel == Panel::Caption && matches!(key, "-" | "+" | "=" | "p")
 }
 
 impl Preview {
@@ -1050,17 +1061,16 @@ impl Preview {
         }
         banner.into_any_element()
     }
-    /// Arrow keys act on the open panel; Esc restores timeline navigation.
-    pub fn panel_key(&mut self, key: &str, shift: bool) -> bool {
-        let active = self.panel.filter(|panel| self.selected_item().is_some_and(|item| panel.applies_to(item)));
-        match (active, key) {
-            (Some(Panel::Caption | Panel::CaptionPresets), "left" | "right") => {
-                self.caption_preset(if key == "left" { -1 } else { 1 })
-            }
-            (Some(Panel::Caption), "-" | "+" | "=") => {
-                self.caption_words(if key == "-" { -1 } else { 1 })
-            }
-            (Some(Panel::Caption), "p") => {
+    /// Keys the open tab takes before the shortcuts.
+    pub fn panel_key(&mut self, key: &str) -> bool {
+        if !self.panel.is_some_and(|panel| panel_owns_key(panel, key)
+            && self.selected_item().is_some_and(|item| panel.applies_to(item)))
+        {
+            return false;
+        }
+        match key {
+            "-" | "+" | "=" => self.caption_words(if key == "-" { -1 } else { 1 }),
+            _ => {
                 use plastic_core::model::CaptionPosition;
                 let Some(Item {
                     content: Content::Caption { style, .. },
@@ -1076,20 +1086,6 @@ impl Preview {
                 };
                 self.patch_selected(serde_json::json!({"style":{"position":position}}));
             }
-            (Some(Panel::Colour), "up" | "down") if self.u6d_color_tool == crate::u6d_color::Tool::Adjust => {
-                self.panel_cursor = (self.panel_cursor as i32 + if key == "up" { -1 } else { 1 })
-                    .rem_euclid(7) as usize
-            }
-            (Some(Panel::Colour), "left" | "right") if self.u6d_color_tool == crate::u6d_color::Tool::Adjust => {
-                self.colour_nudge(self.panel_cursor, if key == "left" { -1. } else { 1. })
-            }
-            (Some(Panel::Motion), "left" | "right") => {
-                self.transition_change(!shift, if key == "left" { -1 } else { 1 }, false)
-            }
-            (Some(Panel::Motion), "-" | "+" | "=") => {
-                self.transition_change(!shift, if key == "-" { -1 } else { 1 }, true)
-            }
-            _ => return false,
         }
         true
     }
@@ -1257,6 +1253,8 @@ impl Preview {
             return panel.child(wrap_scroll(scroll.child(self.detail_panel(item, active, width, cx)))).into_any_element();
         }
 
+        let shown = crate::keyed_edit::shown_item(item, self.playhead());
+        let item = shown.as_ref();
         let fields = fields_of(item);
         let batch_titles = self.selection.len() > 1
             && self.project.tracks.iter().flat_map(|track| &track.items)
@@ -1287,7 +1285,7 @@ impl Preview {
         let mut groups = [
             ("Typography", &["Size", "Line height", "Letter spacing"][..]),
             ("Transform", &["X", "Y", "Scale", "Rotate"][..]),
-            ("Look", &["Opacity", "Corner radius"][..]),
+            ("Look", &["Opacity", "Blur", "Corner radius"][..]),
             ("Audio", &["Volume", "Fade in", "Fade out"][..]),
             ("Text colors", &["Background opacity"][..]),
             ("Outline", &["Outline width"][..]),
@@ -1322,6 +1320,7 @@ impl Preview {
                 let (id, slider) = match f.label {
                     "Scale" => ("scale", true),
                     "Opacity" => ("opacity", true),
+                    "Blur" => ("blur", true),
                     "X" => ("transform_x", false),
                     "Y" => ("transform_y", false),
                     "Rotate" => ("rotation", false),
@@ -1349,6 +1348,16 @@ impl Preview {
                 show = true;
             }
             if show {
+                if title == "Transform" && matches!(item.content, Content::Video { .. } | Content::Image { .. })
+                    && let Some(look) = look_of(item)
+                {
+                    let flip = !look.transform.flip_x;
+                    group = group.child(self.stabilize_button("transform_flip", "Flip horizontally", !flip, self.fx_disabled(item), cx,
+                        move |this| if let Some(id) = this.selected.clone() {
+                            this.edit_inspector_property(&id, &["look", "transform", "flip_x"],
+                                serde_json::json!({"look":{"transform":{"flip_x": flip}}}));
+                        }));
+                }
                 if title == "Transform" && let Some(anchor) = self.anchor_control(item, cx) {
                     group = group.child(anchor);
                 }
@@ -1370,16 +1379,17 @@ impl Preview {
                     }
                 }
                 if title == "Look" && let Some(look) = look_of(item) {
-                    let at = BlendMode::ALL.iter().position(|(mode, _)| *mode == look.blend).unwrap_or(0);
-                    let (label, next) = (BlendMode::ALL[at].1, BlendMode::ALL[(at + 1) % BlendMode::ALL.len()].0);
-                    group = group.child(measure.target(button("blend-mode", format!("Blend: {label} ›")), "clip_blend")
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    let current = BlendMode::ALL.iter().find(|(mode, _)| *mode == look.blend).map_or("Normal", |(_, label)| label);
+                    let choices = BlendMode::ALL.into_iter().map(|(mode, label)| {
+                        let action: crate::fx_inspector::Action = std::rc::Rc::new(move |this: &mut Preview| {
                             if let Some(id) = this.selected.clone() {
-                                let set = serde_json::json!({"look":{"blend":next}});
-                                this.edit_inspector_property(&id, &["look", "blend"], set);
+                                this.edit_inspector_property(&id, &["look", "blend"], serde_json::json!({"look":{"blend":mode}}));
                             }
-                            cx.notify();
-                        })));
+                        });
+                        (label.to_owned(), mode == look.blend, action)
+                    }).collect();
+                    group = group.child(self.choice_menu("clip_blend".into(), format!("Blend: {current}"),
+                        "How the clip mixes with the picture below it", choices, self.fx_disabled(item), cx));
                 }
                 properties = properties.child(group);
             }
@@ -1508,6 +1518,42 @@ impl Preview {
         if let Some(id) = self.selected.clone() {
             self.edit(Op::Patch { item: id, set });
         }
+    }
+
+    /// A button that opens a list, for choices too many to show as buttons.
+    pub(crate) fn choice_menu(&self, id: String, label: String, tip: &str, choices: Vec<(String, bool, crate::fx_inspector::Action)>,
+        disabled: bool, cx: &Context<Self>) -> gpui::Div
+    {
+        let measure = &self.chrome.measured;
+        let button = text_button(gpui::SharedString::from(id.clone()), format!("{label} ▾"));
+        if disabled { return div().child(button.opacity(0.45).cursor_default()); }
+        let trigger_id = id.clone();
+        let trigger = measure.editor_action(t::keyboard_button(button).tooltip(t::tip(tip.to_owned())), id.clone(), cx, move |this, _, cx| {
+            this.chrome.open_choice = (this.chrome.open_choice.as_ref() != Some(&trigger_id)).then(|| trigger_id.clone());
+            cx.notify();
+        });
+        let root = div().relative().flex_none().child(trigger);
+        if self.chrome.open_choice.as_ref() != Some(&id) { return root; }
+        let outside = id.clone();
+        let popup = crate::chrome::menu_surface("choice-menu").max_h(px(420.)).overflow_y_scroll()
+            .on_mouse_down_out(cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                if !this.chrome.measured.contains(&outside, &ev.position) {
+                    this.chrome.open_choice = None;
+                    cx.notify();
+                }
+            }))
+            .children(choices.into_iter().enumerate().map(|(n, (label, active, action))| {
+                measure.editor_action(text_button(("choice", n), "").flex_none().w_full().h(t::ui(t::MENU_ROW)).justify_between()
+                    .child(label.clone()).child(if active { "✓" } else { "" }),
+                    format!("{id}:{label}"), cx, move |this, window, cx| {
+                        this.chrome.open_choice = None;
+                        action(this);
+                        window.focus(&this.focus);
+                        cx.notify();
+                    })
+            }));
+        root.child(div().absolute().left_0().top_full().size(px(0.)).child(gpui::deferred(
+            gpui::anchored().snap_to_window_with_margin(px(t::MD)).child(popup)).priority(1)))
     }
 
     pub(crate) fn style_colour(
@@ -1855,12 +1901,6 @@ impl Preview {
         div().flex().flex_col().flex_1().min_h(px(0.)).child(search).child(list).into_any_element()
     }
 
-    fn caption_preset(&mut self, delta: i32) {
-        if let Some(choice) = caption_presets::adjacent(self.selected_item(), delta) {
-            let _ = self.apply_caption_preset(choice);
-        }
-    }
-
     fn caption_style_targets<'a>(&'a self, style: &'a CaptionStyle, behind: bool) -> impl Iterator<Item = &'a Item> {
         use plastic_render::caption::effective_style_at_raster;
         let h = self.project.canvas.height;
@@ -1934,21 +1974,10 @@ impl Preview {
         self.patch_selected(serde_json::json!({"words": words, "style":{"segments":segments}}));
     }
 
-    fn colour_nudge(&mut self, n: usize, delta: f64) {
-        let Some(item) = self.selected_item() else { return };
-        let Some(look) = color_look(item) else {
-            return;
-        };
-        let field = colour_fields(item, &look)[n];
-        self.patch_selected(field.patch(field.offset(delta)));
-    }
-
     pub fn add_keyframe(&mut self) {
-        if let Some(set) = self
-            .selected_item()
-            .and_then(|i| keyframes(i, self.playhead()))
-        {
-            self.patch_selected(set);
+        match self.selected_item().and_then(|item| keyframes(item, self.playhead())) {
+            Some(set) => self.patch_selected(set),
+            None => self.note = Some("Select a clip to add a keyframe.".into()),
         }
     }
 
@@ -2002,7 +2031,8 @@ impl Preview {
                 let active = current.as_ref().is_some_and(|tr| {
                     tr.preset == preset || matches!((preset, tr.preset.as_str()),
                         ("push", "push-left" | "push-right" | "push-up" | "push-down")
-                        | ("wipe", "wipe-left" | "wipe-right" | "wipe-up" | "wipe-down"))
+                        | ("wipe", "wipe-left" | "wipe-right" | "wipe-up" | "wipe-down")
+                        | ("whip-pan", "whip-pan-left" | "whip-pan-right" | "whip-pan-up" | "whip-pan-down"))
                 });
                 let control = text_button((preset, edge), label).when(active, |button| button.bg(rgb(t::ACCENT)));
                 let button = if supported {
@@ -2180,6 +2210,8 @@ impl Preview {
                         measure: self.chrome.measured.clone(),
                     });
                     body = body.child(self.colour_lut(item, &look, cx));
+                } else {
+                    body = body.child(self.colour_actions(item, &look, cx));
                 }
                 let mut tools = flex_row().gap(px(t::XS)).flex_wrap();
                 for tool in crate::u6d_color::Tool::ALL {
@@ -2193,8 +2225,7 @@ impl Preview {
                 match self.u6d_color_tool {
                     crate::u6d_color::Tool::Adjust => {
                         for (n, field) in colour_fields(item, &look).into_iter().enumerate() {
-                            body = body.child(self.numeric_row(item, field, COLOUR_TARGETS[n], true, cx)
-                                .when(n == self.panel_cursor, |row| row.bg(rgb(t::TRACK))));
+                            body = body.child(self.numeric_row(item, field, COLOUR_TARGETS[n], true, cx));
                         }
                     }
                     crate::u6d_color::Tool::Wheels if self.selection.len() == 1 => {
@@ -2214,7 +2245,8 @@ impl Preview {
                     row()
                         .child(
                             measure.target(button("keyframe", "+ Keyframe at playhead"), "motion_keyframe")
-                                .tooltip(t::tip("Add keyframe at playhead (K)")).on_click(
+                                .tooltip(t::tip(format!("Add position, scale and opacity keyframes at the playhead ({})",
+                                    cx.global::<crate::x2_bindings::Bindings>().label(crate::x2_bindings::Command::Keyframe)))).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.add_keyframe();
                                     cx.notify();
@@ -2234,13 +2266,13 @@ impl Preview {
                     let direction = tr.as_ref()
                         .and_then(|t| t.direction.as_deref())
                         .and_then(transition_direction)
-                        .or_else(|| preset.split_once('-').and_then(|(_, suffix)| transition_direction(suffix)))
+                        .or_else(|| preset.rsplit_once('-').and_then(|(_, suffix)| transition_direction(suffix)))
                         .unwrap_or(if preset == "fly" { "bottom" } else { "left" });
                     let easing = tr.as_ref().and_then(|t| t.easing)
                         .and_then(|value| serde_json::to_value(value).ok());
                     let easing = easing.as_ref().and_then(|v| v.as_str())
                         .unwrap_or(if matches!(preset, "glitch" | "mask-glitch") { "linear" } else { "ease-in-out" });
-                    let directional = matches!(preset.split('-').next(), Some("fly" | "push" | "wipe"));
+                    let directional = matches!(preset.split('-').next(), Some("fly" | "push" | "wipe" | "whip"));
                     let mut options = flex_row().flex_wrap();
                     for (key, label, current, choices, available) in [
                         ("direction", "Direction", Some(direction),
@@ -2343,12 +2375,16 @@ impl Preview {
     fn colour_actions(&self, item: &Item, look: &Look, cx: &Context<Self>) -> gpui::Div {
         let grade = GradeClipboard::from_look(look);
         let graded = grade != GradeClipboard::default();
-        let editable = !crate::editing::track_locked(&self.project, &item.id);
+        let many = self.selection.len() > 1;
+        let clips = grade_targets(&self.project, &self.selection, &item.id).count();
+        let editable = clips > 0;
+        let any_graded = grade_targets(&self.project, &self.selection, &item.id)
+            .any(|item| color_look(item).is_some_and(|look| GradeClipboard::from_look(&look) != GradeClipboard::default()));
         let item_id = item.id.clone();
         let menu_open = self.chrome.grade_menu.as_deref() == Some(&item.id);
         let measure = &self.chrome.measured;
         let mut actions = row().h_auto().flex_wrap().justify_between();
-        if graded {
+        if graded && !many {
             let label = if self.grade_compare.is_some() { "Original" } else { "Hold to compare" };
             actions = actions.child(self.chrome.measured.editor_hold_action(
                 t::keyboard_button(button("compare-grade", label)).w(px(130.)),
@@ -2371,38 +2407,34 @@ impl Preview {
             }));
         let adjustment = matches!(item.content, Content::Adjustment { .. });
         for (id, label, icon, enabled) in [
-            ("colour_copy", "Copy grade", Icon::Copy, graded && !adjustment),
-            ("colour_paste", "Paste grade", Icon::Download, editable && !adjustment && cx.try_global::<CopiedGrade>().is_some()),
-            ("colour_reset", "Reset all", Icon::Undo, editable && graded),
+            ("colour_copy", "Copy grade".to_owned(), Icon::Copy, graded && !adjustment && !many),
+            ("colour_paste", if many { format!("Paste grade to {}", crate::editing::count(clips, "clip")) } else { "Paste grade".into() },
+                Icon::Download, editable && (many || !adjustment) && cx.try_global::<CopiedGrade>().is_some()),
+            ("colour_reset", if many { format!("Reset grade on {}", crate::editing::count(clips, "clip")) } else { "Reset all".into() },
+                Icon::Undo, editable && any_graded),
         ] {
             if id == "colour_reset" { entries = entries.child(crate::chrome::menu_separator()); }
-            let control = crate::chrome::menu_row(id, icon, label, "", id == "colour_reset");
+            let control = crate::chrome::menu_row(id, icon, &label, "", id == "colour_reset");
             entries = entries.child(if enabled {
                 self.chrome.measured.editor_action(t::keyboard_button(control), id, cx,
                     move |this, window, cx| {
                         this.chrome.grade_menu = None;
-                        if let Some(item) = single_inspector_target(this.selected_item(), this.selection.len()) {
-                            match id {
-                                "colour_copy" => {
-                                    if let Some(look) = color_look(item) {
-                                        cx.set_global(CopiedGrade {
-                                            project: this.dir.clone(), grade: GradeClipboard::from_look(&look),
-                                        });
-                                    }
-                                }
-                                "colour_paste" => {
-                                    if let Some(op) = cx.try_global::<CopiedGrade>()
-                                        .and_then(|copied| copied.for_project(&this.dir).replace(item))
-                                    {
-                                        this.edit_with_selection(op, true);
-                                    }
-                                }
-                                _ => {
-                                    if let Some(op) = GradeClipboard::default().replace(item) {
-                                        window.focus(&this.focus);
-                                        this.edit_with_selection(op, true);
-                                    }
-                                }
+                        if id == "colour_copy" {
+                            if let Some(look) = single_inspector_target(this.selected_item(), this.selection.len()).and_then(color_look) {
+                                cx.set_global(CopiedGrade {
+                                    project: this.dir.clone(), grade: GradeClipboard::from_look(&look),
+                                });
+                            }
+                        } else if let Some(primary) = this.selected.clone() {
+                            let grade = if id == "colour_reset" {
+                                window.focus(&this.focus);
+                                Some(GradeClipboard::default())
+                            } else {
+                                cx.try_global::<CopiedGrade>().map(|copied| copied.for_project(&this.dir))
+                            };
+                            if let Some(grade) = grade {
+                                let op = grade_edit(&this.project, &this.selection, &primary, &grade);
+                                this.edit_with_selection(op, true);
                             }
                         }
                         cx.notify();
@@ -3170,6 +3202,7 @@ fn export_path_keeps_the_destination_component_and_elides_long_ancestors() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plastic_core::model::{Keyframe, KeyframeTrack};
     use plastic_core::time::Time;
     use serde_json::json;
 
@@ -3275,9 +3308,35 @@ mod tests {
         let updated = keyframes(&item, Time::from_millis(2500)).unwrap();
         assert_eq!(
             updated["look"]["keyframes"][0]["keyframes"],
-            json!([{"time":352800000,"value":90.}])
+            json!([{"time":352800000,"value":30.}]),
+            "the base value does not show once the property is animated"
         );
         assert_eq!(updated["look"]["keyframes"].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn add_keyframe_records_the_animated_value_not_the_base() {
+        let mut item = item();
+        if let Content::Text { look, .. } = &mut item.content {
+            look.keyframes = serde_json::from_value(json!([{"property":"scale","ease_in_out":false,
+                "keyframes":[{"time":0,"value":1},{"time":"1s","value":3}]}])).unwrap();
+        }
+        let patch = keyframes(&item, Time::from_millis(2500)).unwrap();
+        let tracks: Vec<KeyframeTrack> = serde_json::from_value(patch["look"]["keyframes"].clone()).unwrap();
+        assert_eq!(tracks[0].keyframes.iter().map(|key| key.value).collect::<Vec<_>>(), [1., 2., 3.]);
+    }
+
+    #[test]
+    fn only_the_caption_style_tab_takes_keys_from_the_timeline() {
+        for panel in [Panel::Motion, Panel::Colour, Panel::Caption, Panel::CaptionPresets] {
+            for key in ["left", "right", "up", "down"] {
+                assert!(!panel_owns_key(panel, key), "{panel:?} takes {key}");
+            }
+        }
+        for key in ["-", "=", "+"] {
+            assert!(!panel_owns_key(Panel::Motion, key));
+            assert!(panel_owns_key(Panel::Caption, key));
+        }
     }
 
     #[test]

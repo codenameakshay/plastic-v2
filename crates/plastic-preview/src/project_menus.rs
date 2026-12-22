@@ -365,6 +365,7 @@ const EDITOR_SHORTCUTS: &[(&str, &str, &[Command])] = &[
     ("Timeline", "Select all", &[SelectAll]),
     ("Timeline", "Undo / redo", &[Undo, Redo]),
     ("Timeline", "Cut / copy / paste", &[Cut, Copy, Paste]),
+    ("Timeline", "Paste effects", &[PasteEffects]),
     ("Timeline", "Duplicate selection", &[Duplicate]),
     ("Timeline", "Nudge selection", &[NudgeBack, NudgeForward]),
     ("Tools", "Add title", &[Title]),

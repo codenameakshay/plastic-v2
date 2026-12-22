@@ -3,6 +3,7 @@ use crate::chrome::{flex_row, heading, text_button};
 use crate::theme as t;
 use gpui::{AnyElement, Div, Pixels, Point, relative};
 use plastic_core::model::{Content, Item, ShaderControl, ShaderFormat, ShaderItem, TrackKind};
+use plastic_core::time::Time;
 use serde_json::{Value, json};
 
 const APP_DOCS: &str = plastic_core::format_ids::APP_CLI;
@@ -10,7 +11,7 @@ const SLIDER_W: f32 = 51.;
 const PAD_W: f32 = 97.;
 const PAD_H: f32 = 44.;
 
-const BUILT_INS: [(&str, &str); 5] = [
+pub(crate) const BUILT_INS: [(&str, &str); 5] = [
     ("grain", "Grain"), ("vignette", "Vignette"), ("halation", "Halation"),
     ("tile-shift", "Tile Shift"),
     ("paper-cutout", "Paper Cutout"),
@@ -24,6 +25,77 @@ const PAPER_FIELDS: &[EffectFieldSpec] = &[
     ("paper_entry", "Entry Duration", &["effects", "paper-cutout", "entryDuration"], 0.1, 10., 0.1),
     ("paper_exit", "Exit Duration", &["effects", "paper-cutout", "exitDuration"], 0.1, 10., 0.1),
 ];
+
+/// The clip a new effect goes with: the selected one, or the top picture under the playhead from there on.
+fn effect_target(project: &Project, at: Time, selected: Option<&str>) -> Option<Item> {
+    let picture = |item: &Item| !item.hidden && (crate::panels::look_of(item).is_some() || matches!(item.content, Content::Shader(_)));
+    let visible = || project.tracks.iter().filter(|track| track.visible).flat_map(|track| &track.items).filter(|item| picture(item));
+    if let Some(item) = visible().find(|item| Some(item.id.as_str()) == selected) { return Some(item.clone()); }
+    let mut item = visible().find(|item| item.start <= at && at < item.end)?.clone();
+    item.start = at;
+    Some(item)
+}
+
+/// A bundled shader as a layer above its clip, or below it for a background.
+/// Returns the edit, a time that shows it, and where it went.
+pub(crate) fn shader_layer(project: &Project, at: Time, selected: Option<&str>, preset: &plastic_core::shader_presets::Preset) -> Option<(Op, Time, String)> {
+    let background = preset.group == "Backgrounds";
+    let target = effect_target(project, at, selected);
+    if target.is_none() && !background { return None; }
+    let (index, place) = match &target {
+        Some(item) => {
+            let (row, _) = ops::find(project, &item.id)?;
+            (row + usize::from(background), format!("{} added {} \"{}\"", preset.name, if background { "below" } else { "above" }, item.name))
+        }
+        None => (usize::MAX, format!("{} added", preset.name)),
+    };
+    let (start, end) = target.as_ref().map_or((at, at + Time::from_secs_ms(5.)), |item| (item.start, item.end));
+    let mut item = Item { id: String::new(), name: preset.name.clone(), start, end,
+        content: Content::Adjustment { grade: Default::default(), effects: Vec::new() }, hidden: false,
+        z_index: target.map_or(0., |item| item.z_index), unsupported: Default::default() };
+    preset.replace_on(&mut item);
+    let track = (1..).map(|n| format!("{}-fx-{n}", preset.id))
+        .find(|id| !project.tracks.iter().any(|track| &track.id == id))?;
+    let op = Op::Batch { ops: vec![
+        Op::AddTrack { id: track.clone(), name: preset.name.clone(), kind: TrackKind::Video, index },
+        Op::Insert { track, item: Box::new(item) },
+    ] };
+    Some((op, if start <= at && at < end { at } else { start }, place))
+}
+
+/// Grain, Vignette and the other built-in effects, from the library.
+pub(crate) fn effect_layer(project: &Project, at: Time, selected: Option<&str>, kind: &str, name: &str) -> Option<(Op, Time, String)> {
+    let target = effect_target(project, at, selected)?;
+    let time = if target.start <= at && at < target.end { at } else { target.start };
+    Some((insert_effect(project, &target, kind, name)?, time, format!("{name} added above \"{}\"", target.name)))
+}
+
+#[cfg(test)]
+#[test]
+fn library_shaders_go_above_the_clip_and_backgrounds_below() {
+    use crate::fx_inspector::tests::{commit, project};
+    use plastic_core::shader_presets::{catalog, get};
+    let base = project();
+    let track_of = |project: &Project, name: &str| project.tracks.iter().position(|track| track.name == name).unwrap();
+    let (op, at, place) = shader_layer(&base, Time::ZERO, Some("b"), get("vhs").unwrap()).unwrap();
+    let above = commit(&base, &op);
+    let row = track_of(&above, "VHS");
+    let item = &above.tracks[row].items[0];
+    assert_eq!((row, track_of(&above, "V1")), (0, 1));
+    assert_eq!((item.start, item.end, at), (Time::from_millis(1000), Time::from_millis(2000), Time::from_millis(1000)));
+    assert_eq!(place, "VHS added above \"b\"");
+    let half = Time::from_millis(500);
+    let (op, at, _) = shader_layer(&base, half, None, get("aurora").unwrap()).unwrap();
+    let below = commit(&base, &op);
+    let row = track_of(&below, "Aurora");
+    assert_eq!((track_of(&below, "V1"), row), (0, 1));
+    assert_eq!((below.tracks[row].items[0].start, below.tracks[row].items[0].end, at), (half, Time::from_millis(1000), half));
+    let empty = Time::from_millis(9000);
+    assert!(shader_layer(&base, empty, None, get("vhs").unwrap()).is_none(), "an effect needs a picture");
+    assert!(shader_layer(&base, empty, None, get("aurora").unwrap()).is_some());
+    assert!(effect_layer(&base, half, None, "grain", "Grain").is_some());
+    for preset in catalog() { assert!(shader_layer(&base, half, None, preset).is_some(), "{}", preset.id); }
+}
 
 fn insert_effect(project: &Project, source: &Item, kind: &str, name: &str) -> Option<Op> {
     let (index, _) = ops::find(project, &source.id)?;

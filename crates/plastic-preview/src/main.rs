@@ -30,6 +30,7 @@ mod graphic_edit;
 mod graphics;
 mod icons;
 mod inspector_control;
+mod keyed_edit;
 mod layout_slots;
 mod live_cache;
 mod media_details;
@@ -1148,7 +1149,6 @@ struct Preview {
     grade_compare_focus: gpui::FocusHandle,
     stabilize: bf22_stabilize::State,
     fx: fx_sound::State,
-    panel_cursor: usize,
     u6d_color_tool: u6d_color::Tool,
     u6d_curve_channel: u6d_curves::Channel,
     u6d_title_exit: bool,
@@ -1230,6 +1230,7 @@ enum DialogEdit {
     Color(String),
     StyleColor(&'static [&'static str], String),
     TrackName(String),
+    MarkerName(String),
     Word(usize, String),
     WordTime(usize, bool, String),
     KeyValue(usize, usize, String),
@@ -1314,6 +1315,16 @@ fn fields_of(item: &plastic_core::model::Item) -> Vec<Field> {
             max: 1.0,
             path: &["look", "opacity"],
         });
+        if matches!(item.content, Content::Video { .. } | Content::Image { .. }) {
+            out.push(Field {
+                label: "Blur",
+                value: f64::from(l.blur),
+                step: 1.0,
+                min: 0.0,
+                max: 50.0,
+                path: &["look", "blur"],
+            });
+        }
         let radius_max = match item.content {
             Content::Video { .. } | Content::Image { .. } => Some(500.0),
             Content::Text { .. } => Some(50.0),
@@ -1813,6 +1824,7 @@ impl Preview {
                 return;
             }
         };
+        let added = if keep_selection { None } else { editing::added_items(&self.project, &next.project, &op) };
         let lint = graphic_edit::changed_sources(&self.project, &next.project);
         self.approve_graphic_edit(lint, move |this| {
             if keep_selection {
@@ -1823,6 +1835,8 @@ impl Preview {
             );
             if !keep_selection && !grouped {
                 this.selection = this.selected.iter().cloned().collect();
+            } else if let Some(added) = added {
+                this.selection = added;
             }
             this.note = None;
             this.blocked_edit = None;
@@ -1859,7 +1873,10 @@ impl Preview {
         if self.refuse_read_only() { return; }
         self.set_grade_compare(false);
         let from = if undo { &self.history } else { &self.future };
-        let Some(next) = from.last() else { return };
+        let Some(next) = from.last() else {
+            self.note = Some(if undo { "Nothing to undo." } else { "Nothing to redo." }.into());
+            return;
+        };
         if !locked_items_unchanged(&self.project, &next.project) {
             let action = if undo { "undo" } else { "redo" };
             self.note = Some(format!("{action} refused: it would change a locked track"));
@@ -2298,7 +2315,9 @@ impl Preview {
                 (it.start, it.end)
             })
             .collect::<Vec<_>>();
-        if !ranges.is_empty() {
+        if ranges.is_empty() {
+            self.note = Some("Select a clip to ripple delete.".into());
+        } else {
             self.edit(Op::RippleDelete { ranges });
         }
     }
@@ -2867,6 +2886,15 @@ impl Preview {
             });
             return;
         }
+        if let DialogEdit::MarkerName(name) = edit {
+            let name = name.trim();
+            match self.project.markers.iter().find(|marker| marker.id == id) {
+                Some(_) if name.is_empty() => self.note = Some("Type a name for the marker.".into()),
+                Some(marker) => self.edit(Op::Marker { marker: plastic_core::model::Marker { name: name.into(), ..marker.clone() } }),
+                None => self.note = Some("This marker was deleted.".into()),
+            }
+            return;
+        }
         match edit {
             DialogEdit::ExportPath(path) => {
                 let path = PathBuf::from(path.trim());
@@ -2956,7 +2984,7 @@ impl Preview {
             _ => {}
         }
         let set = match edit {
-            DialogEdit::TrackName(_)
+            DialogEdit::TrackName(_) | DialogEdit::MarkerName(_)
             | DialogEdit::Word(..)
             | DialogEdit::WordTime(..)
             | DialogEdit::KeyValue(..)
@@ -3003,18 +3031,7 @@ impl Preview {
     fn split_at_playhead(&mut self) {
         let at = self.playhead();
         if self.selection_ids().len() > 1 {
-            let ops = self
-                .selection_ids()
-                .into_iter()
-                .filter(|id| {
-                    ops::find(&self.project, id).is_some_and(|(t, i)| {
-                        let it = &self.project.tracks[t].items[i];
-                        it.start < at && at < it.end
-                    })
-                })
-                .map(|item| Op::Split { item, at })
-                .collect();
-            self.edit(Op::Batch { ops });
+            self.split_selection_at(at);
             return;
         }
         let item = self.selected.clone().or_else(|| {
@@ -3031,19 +3048,13 @@ impl Preview {
         });
         match item {
             Some(item) => self.edit(Op::Split { item, at }),
-            None => self.note = Some("nothing under the playhead to split".into()),
+            None => self.note = Some("Nothing to split. Put the playhead inside a clip.".into()),
         }
     }
 
     fn delete_selected(&mut self) {
         if self.selection_ids().len() > 1 {
-            self.edit(Op::Batch {
-                ops: self
-                    .selection_ids()
-                    .into_iter()
-                    .map(|item| Op::Delete { item })
-                    .collect(),
-            });
+            self.delete_selection();
             return;
         }
         if let Some(op) = delete_op(&self.selected) {
@@ -3109,7 +3120,7 @@ impl Preview {
         if let Some(d) = self.drag.as_mut() {
             d.dx = x - d.origin_x;
             self.chrome.snap_edge = if self.chrome.snap {
-                timeline::snap(d, &self.view, project, playhead)
+                timeline::snap(d, &self.view, project, playhead, &self.selection)
             } else { None };
             if let Some(row) = row {
                 d.row = row;
@@ -4241,7 +4252,7 @@ impl Render for Preview {
                     return;
                 }
                 if ev.keystroke.key == "escape"
-                    && (this.chrome.clip_menu.take().is_some() || this.chrome.gap_menu.take().is_some()
+                    && (this.chrome.clip_menu.take().is_some() || this.chrome.marker_menu.take().is_some() || this.chrome.open_choice.take().is_some() || this.chrome.gap_menu.take().is_some()
                         || this.chrome.track_menu.take().is_some() || this.chrome.selected_gap.take().is_some())
                 {
                     cx.notify();
@@ -4368,7 +4379,7 @@ impl Render for Preview {
                 }
                 if !m.platform && !m.alt && !(m.shift && matches!(ev.keystroke.key.as_str(), "left" | "right"))
                     && this.chrome.panel_open(chrome::SidePanel::Inspector, f32::from(window.viewport_size().width))
-                    && this.panel_key(&ev.keystroke.key, m.shift)
+                    && this.panel_key(&ev.keystroke.key)
                 {
                     cx.notify();
                     return;
@@ -4515,6 +4526,7 @@ impl Render for Preview {
             .child(self.status_notice(info, window_width, window_height, cx))
             .children(self.empty_tracks_popover(window_height, cx))
             .children(self.clip_menu(window_width, window_height, cx))
+            .children(self.marker_menu(window_width, window_height, cx))
             .children(self.populated_track_menu(window_width, window_height, cx)
                 .or_else(|| self.timeline_action_menu(window_width, window_height, cx)))
             .child(self.help_bar(cx))
@@ -4868,7 +4880,6 @@ fn main() -> Result<()> {
                         panel: None,
                         f4_layout_slot: None,
                         f4_preset_preview: Default::default(),
-                        panel_cursor: 0,
                         u6d_color_tool: u6d_color::Tool::default(),
                         u6d_curve_channel: u6d_curves::Channel::default(),
                         u6d_title_exit: false,
