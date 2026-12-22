@@ -14,6 +14,7 @@ use plastic_core::model::{Content, Gain, Item, Look, MediaKind, TextAlign, TextS
 use plastic_core::time::Time;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::rc::Rc;
 
 #[cfg(test)]
 #[path = "f4_preset_tests.rs"]
@@ -813,6 +814,8 @@ fn place_browser_media(
     )
 }
 
+type EffectLayer = Rc<dyn Fn(&Project, Time, Option<&str>) -> Option<(Op, Time, String)>>;
+
 fn color_grade_layer(project: &Project, at: Time) -> Option<Op> {
     let base = project.tracks.iter().enumerate()
         .filter(|(_, track)| track.visible)
@@ -999,6 +1002,7 @@ impl Preview {
         let card_width = ((self.chrome.layout_width(width) - 2. * t::LG - t::SM) / 2.).max(1.);
         let mut cards = Vec::new();
         let mut motion = None;
+        let mut effects: Vec<(&str, Vec<gpui::Div>)> = Vec::new();
         let (hint, empty, description) = match filter {
             LibraryFilter::Titles => {
                 for (index, preset) in title_catalog(&self.chrome.search.text).enumerate() {
@@ -1068,10 +1072,26 @@ impl Preview {
                         }
                         cx.notify();
                     });
-                cards.push(catalog_tile(card_width, "Color grade", "Wheels, curves, and LUTs on a new layer",
-                    div().size_full().flex().items_center().justify_center().bg(rgb(t::RAIL))
-                        .text_color(rgb(t::SECONDARY)).child("Wheels · Curves · LUTs"))
-                    .child(tile_actions().child(add_grade)));
+                let query = self.chrome.search.text.to_lowercase();
+                if catalog_matches(&query, &["Color grade", "Wheels, curves, and LUTs"]) {
+                    cards.push(catalog_tile(card_width, "Color grade", "Wheels, curves, and LUTs on a new layer",
+                        div().size_full().flex().items_center().justify_center().bg(rgb(t::RAIL))
+                            .text_color(rgb(t::SECONDARY)).child("Wheels · Curves · LUTs"))
+                        .child(tile_actions().child(add_grade)));
+                }
+                for group in ["Stylize", "Distort", "Backgrounds"] {
+                    let tiles = plastic_core::shader_presets::catalog().iter()
+                        .filter(|preset| preset.group == group && catalog_matches(&query, &[group, &preset.id, &preset.name, "effect shader"]))
+                        .map(|preset| self.effect_card(preset.id.clone(), &preset.name, group, card_width,
+                            Rc::new(move |project, at, selected| crate::shader_ui::shader_layer(project, at, selected, preset)), cx))
+                        .collect::<Vec<_>>();
+                    effects.push((group, tiles));
+                }
+                effects.push(("Film and texture", crate::shader_ui::BUILT_INS.into_iter()
+                    .filter(|(kind, name)| catalog_matches(&query, &["Film and texture", kind, name, "effect"]))
+                    .map(|(kind, name)| self.effect_card(kind.into(), name, "Film and texture", card_width,
+                        Rc::new(move |project, at, selected| crate::shader_ui::effect_layer(project, at, selected, kind, name)), cx))
+                    .collect()));
                 for preset in crate::f4_presets::looks(&self.chrome.search.text) {
                     let preview = self.chrome.measured.editor_action(
                         tile_button(gpui::SharedString::from(format!("look-preview-{}", preset.id)), "Preview"),
@@ -1091,7 +1111,7 @@ impl Preview {
                     cards.push(catalog_tile(card_width, preset.label, preset.description, preset.swatch())
                         .child(tile_actions().child(preview).child(apply)));
                 }
-                ("Search color looks…", "No looks match.", "Preview and apply color looks")
+                ("Search effects and looks…", "No effects match.", "Add effects, backgrounds and color looks")
             }
             LibraryFilter::Layouts => {
                 let query = self.chrome.search.text.to_lowercase();
@@ -1109,10 +1129,11 @@ impl Preview {
             }
             _ => unreachable!("non-catalog library filter"),
         };
-        let has_cards = !cards.is_empty();
+        effects.retain(|(_, tiles)| !tiles.is_empty());
+        let has_cards = !cards.is_empty() || !effects.is_empty();
         let mut results = div().id("catalog-results").flex_1().min_h(px(0.)).overflow_y_scroll()
             .px(t::ui(t::LG)).pb(t::ui(t::LG)).flex().flex_col().gap(t::ui(t::SM));
-        if filter == LibraryFilter::Looks {
+        if filter == LibraryFilter::Looks && !cards.is_empty() {
             results = results.child(heading("Color looks"));
         }
         if filter == LibraryFilter::Layouts && has_cards {
@@ -1121,6 +1142,13 @@ impl Preview {
         let mut cards = cards.into_iter();
         while let Some(left) = cards.next() {
             results = results.child(div().flex().gap(t::ui(t::SM)).child(left).children(cards.next()));
+        }
+        for (group, tiles) in effects {
+            results = results.child(heading(group));
+            let mut tiles = tiles.into_iter();
+            while let Some(left) = tiles.next() {
+                results = results.child(div().flex().gap(t::ui(t::SM)).child(left).children(tiles.next()));
+            }
         }
         if let Some(card) = motion {
             results = results.child(heading("Camera motion")).child(card);
@@ -1150,6 +1178,34 @@ impl Preview {
                 .when(!self.chrome.search.text.is_empty(), |row| row.child(clear)))
             .children(self.preset_preview_card(cx))
             .child(results).into_any_element()
+    }
+
+    fn effect_card(&self, id: String, name: &'static str, group: &'static str, width: f32, layer: EffectLayer, cx: &Context<Self>) -> gpui::Div {
+        const NO_TARGET: &str = "Select a clip or put the playhead over one.";
+        let add = layer.clone();
+        let preview = self.chrome.measured.editor_action(tile_button(gpui::SharedString::from(format!("effect-preview-{id}")), "Preview"),
+            format!("effect_preview_{id}"), cx, move |this, window, cx| {
+                let edit = layer(&this.project, this.playhead(), this.selected.as_deref()).map(|(op, at, _)| (op, at));
+                this.preview_preset(name, edit, NO_TARGET, window, cx);
+                cx.notify();
+            });
+        let apply = self.chrome.measured.editor_action(tile_button(gpui::SharedString::from(format!("effect-apply-{id}")), "Apply")
+            .tooltip(t::tip(if group == "Backgrounds" { "Adds a layer below the clip" } else { "Adds an effect layer above the clip" })),
+            format!("effect_apply_{id}"), cx, move |this, window, cx| {
+                this.close_preset_preview(window);
+                this.chrome.search_active = false;
+                match add(&this.project, this.playhead(), this.selected.as_deref()) {
+                    Some((op, _, place)) => {
+                        this.edit(op);
+                        this.note.get_or_insert(place);
+                    }
+                    None => this.note = Some(NO_TARGET.into()),
+                }
+                cx.notify();
+            });
+        catalog_tile(width, name, group, div().size_full().flex().items_center().justify_center().bg(rgb(t::RAIL))
+            .child(Icon::Effects.draw(rgb(t::SECONDARY), 19.)))
+            .child(tile_actions().child(preview).child(apply))
     }
 
     fn layout_preset_card(&self, choice: LayoutChoice, index: usize, detail: &'static str, width: f32,

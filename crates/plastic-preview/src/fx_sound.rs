@@ -5,8 +5,8 @@ use crate::chrome::{flex_row, meta_text};
 use crate::fx_inspector::{Action, Root, effect_action, field, label_cell, note_row, targets};
 use crate::theme as t;
 use gpui::Div;
-use plastic_core::fx::{Band, BandKind, DeEss, Duck, Interpolation};
-use plastic_core::model::{Content, Item, Speed};
+use plastic_core::fx::{Band, BandKind, DeEss, Duck, Interpolation, Keys};
+use plastic_core::model::{Content, Item, Keyframe, MediaKind, Speed};
 use plastic_core::time::Time;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -23,6 +23,7 @@ impl Default for State {
     }
 }
 
+pub(crate) const RATE: &[&str] = &["editor", "speedRate"];
 pub(crate) const HOLD: &[&str] = &["editor", "freezeHold"];
 
 /// The hold length when `path` is the freeze-hold field.
@@ -63,6 +64,66 @@ pub(crate) fn clear_ramp_edit(project: &Project, selection: &BTreeSet<String>, p
         Some(Op::Patch { item: item.id.clone(), set })
     }).collect();
     Op::Batch { ops }
+}
+
+const RAMPS: [(&str, &str, &[(f64, f32)]); 4] = [
+    ("fx_ramp_into_slow", "Ease into slow", &[(0., 1.), (0.35, 1.), (0.65, 0.3)]),
+    ("fx_ramp_out_of_slow", "Ease out of slow", &[(0., 0.3), (0.35, 0.3), (0.65, 1.)]),
+    ("fx_ramp_hero", "Hero", &[(0., 1.), (0.3, 1.), (0.45, 0.25), (0.6, 0.25), (0.75, 1.)]),
+    ("fx_ramp_bump", "Speed bump", &[(0., 1.), (0.3, 1.), (0.45, 3.), (0.6, 3.), (0.75, 1.)]),
+];
+
+#[derive(Clone, Copy)]
+pub(crate) enum Pace {
+    Constant(f32),
+    /// An index in `RAMPS`.
+    Ramp(usize),
+}
+
+/// The patch that plays `item` at `pace`. The clip keeps its length and its first frame, so the
+/// source it uses changes. None when the source is too short.
+// ponytail: mirrors `set_ramp` in plastic-cli; share it once it lives in plastic-core.
+fn retimed(project: &Project, item: &Item, pace: Pace) -> Option<Op> {
+    let (Content::Video { media, src_in, speed, .. } | Content::Audio { media, src_in, speed, .. }) = &item.content else { return None };
+    let available = match project.media.get(media).map(|media| &media.kind) {
+        Some(MediaKind::Video { duration, .. } | MediaKind::Audio { duration }) => Some(*duration),
+        _ => None,
+    };
+    let len = item.end - item.start;
+    let mut next = Speed { ramp: None, ..*speed };
+    match pace {
+        Pace::Constant(rate) => next.rate = rate,
+        Pace::Ramp(n) => {
+            let keys: Vec<_> = RAMPS[n].2.iter()
+                .map(|&(at, value)| Keyframe { time: Time((len.0 as f64 * at).round() as i64), value, ease: None }).collect();
+            next.ramp = Some(Keys::new(&keys).ok()?);
+            next.rate = next.mean_rate(len) as f32;
+        }
+    }
+    let played = next.source_offset(len);
+    let (start, end) = if speed.reverse {
+        let end = speed.source_end.unwrap_or(*src_in + speed.source_offset(len));
+        (end - played, end)
+    } else {
+        (*src_in, *src_in + played)
+    };
+    if start < Time::ZERO || available.is_some_and(|available| end > available) { return None; }
+    next.source_end = (next.ramp.is_some() || speed.source_end.is_some()).then_some(end);
+    if !slowed(&next) { next.interpolation = Interpolation::Nearest; }
+    // A patch merges objects, so name what the new speed no longer has.
+    let mut set = json!({"src_in": start, "speed": {"ramp": null, "source_end": null, "interpolation": next.interpolation}});
+    for (key, value) in json!(next).as_object()? { set["speed"][key] = value.clone(); }
+    Some(Op::Patch { item: item.id.clone(), set })
+}
+
+/// `pace` on every selected clip with a source clock, as one undo step.
+pub(crate) fn speed_edit(project: &Project, selection: &BTreeSet<String>, primary: &str, pace: Pace) -> Result<Op, String> {
+    let ops = targets(project, selection, primary).filter(|item| speed_of(item).is_some())
+        .map(|item| retimed(project, item, pace)).collect::<Option<Vec<_>>>();
+    ops.map(|ops| Op::Batch { ops }).ok_or_else(|| {
+        let name = match pace { Pace::Constant(rate) => format!("{rate}×"), Pace::Ramp(n) => RAMPS[n].1.to_owned() };
+        format!("Not enough footage for {name}. Shorten the clip or choose a slower speed.")
+    })
 }
 
 /// Holds the frame at timeline `at` for `hold` on every selected clip under it, as one undo step.
@@ -140,6 +201,14 @@ fn frequency_step(freq: f64) -> f64 {
 }
 
 impl Preview {
+    pub(crate) fn set_speed(&mut self, pace: Pace) {
+        let Some(primary) = self.selected.clone() else { return };
+        match speed_edit(&self.project, &self.selection, &primary, pace) {
+            Ok(op) => self.edit_with_selection(op, true),
+            Err(note) => self.note = Some(note),
+        }
+    }
+
     fn freeze_at_playhead(&mut self) {
         let Some(primary) = self.selected.clone() else { return };
         let at = self.playhead();
@@ -154,10 +223,18 @@ impl Preview {
     pub(crate) fn speed_section(&self, item: &Item, cx: &mut Context<Self>) -> Option<Div> {
         let speed = *speed_of(item)?;
         let disabled = self.fx_disabled(item);
-        let mono = self.chrome.fonts.mono.clone();
-        let rate = format!("{:.2}×{}", speed.rate, if speed.ramp.is_some() { " average" } else { "" });
+        let pace = |pace: Pace| -> Action { Rc::new(move |this: &mut Preview| this.set_speed(pace)) };
+        let speeds = [("fx_speed_025", "0.25×", 0.25), ("fx_speed_05", "0.5×", 0.5), ("fx_speed_1", "1×", 1.), ("fx_speed_15", "1.5×", 1.5),
+            ("fx_speed_2", "2×", 2.), ("fx_speed_4", "4×", 4.)];
+        let rate = field(if speed.ramp.is_some() { "Average" } else { "Speed" }, speed.rate.into(), 0.25, 0.05, 16., RATE);
         let mut section = crate::panels::section("Speed").child(self.chrome.measured.mark("fx_speed"))
-            .child(flex_row().h(px(24.)).justify_between().child(meta_text("Rate")).child(crate::chrome::number(&mono, 140., rate)));
+            .child(self.choice_row(None, speeds.into_iter().map(|(id, label, rate)| {
+                (id, label, speed.ramp.is_none() && speed.rate == rate, pace(Pace::Constant(rate)))
+            }).collect(), disabled, cx))
+            .child(self.numeric_row(item, rate, "fx_speed_rate", false, cx))
+            .child(self.choice_row(Some("Ramp"), RAMPS.into_iter().enumerate()
+                .map(|(n, (id, label, _))| (id, label, false, pace(Pace::Ramp(n)))).collect(), disabled, cx))
+            .child(meta_text("The clip keeps its length. Faster speeds use more of the source."));
         // Interpolation makes frames between source frames, so only a slowed video has it.
         if matches!(item.content, Content::Video { .. }) && slowed(&speed) {
             let choice = |id: &'static str, name: &'static str, value: Interpolation| {
@@ -324,6 +401,37 @@ mod tests {
             "duck": {"amountDb": -15.0, "thresholdDb": -35.0, "attack": 0.15, "release": 0.4}}));
         let off = commit(&stronger, &effect_map(&stronger, &select(&["a", "b"]), "a", Root::Sound, "duck", |c| toggle(c, None)));
         assert_eq!((sound(&off, "a"), sound(&off, "b")), (json!({"deEsser": {"amount": 0.7, "freq": 6500.0}}), json!({})));
+    }
+
+    #[test]
+    fn speed_buttons_keep_the_length_and_refuse_missing_footage() {
+        let base = project();
+        let one = select(&["a"]);
+        let clip = |p: &Project| { let (t, i) = ops::find(p, "a").unwrap(); p.tracks[t].items[i].clone() };
+        let src_in = |item: &Item| match &item.content { Content::Video { src_in, .. } => *src_in, _ => panic!("not a video") };
+        let shown = |p: &Project, ms| {
+            let item = clip(p);
+            plastic_core::motion::source_time(*speed_of(&item).unwrap(), src_in(&item), item.start, item.end, Time::from_millis(ms)).secs()
+        };
+        let fast = commit(&base, &speed_edit(&base, &select(&["a", "b"]), "a", Pace::Constant(2.)).unwrap());
+        assert_eq!((clip(&fast).start, clip(&fast).end), (Time::ZERO, secs(1.)));
+        assert!((shown(&fast, 500) - 1.).abs() < 0.001, "2× plays twice the source");
+        assert_eq!(speed(&fast, "b")["rate"], json!(2.0));
+        let error = speed_edit(&base, &one, "a", Pace::Constant(5.)).unwrap_err();
+        assert_eq!(error, "Not enough footage for 5×. Shorten the clip or choose a slower speed.");
+
+        let reversed = commit(&base, &Op::Patch { item: "a".into(), set: json!({"src_in": secs(2.), "speed": {"rate": 1.0, "reverse": true}}) });
+        let quick = commit(&reversed, &speed_edit(&reversed, &one, "a", Pace::Constant(2.)).unwrap());
+        assert!((shown(&quick, 0) - shown(&reversed, 0)).abs() < 0.001, "a reversed clip keeps its first frame");
+        assert_eq!(src_in(&clip(&quick)), secs(1.));
+
+        let slow = commit(&base, &speed_edit(&base, &one, "a", Pace::Ramp(2)).unwrap());
+        assert_eq!(clip(&slow).end, secs(1.));
+        assert!(speed_of(&clip(&slow)).unwrap().ramp.is_some());
+        let blended = commit(&slow, &interpolation_edit(&slow, &one, "a", Interpolation::Blend));
+        let normal = commit(&blended, &speed_edit(&blended, &one, "a", Pace::Constant(1.)).unwrap());
+        assert_eq!(speed(&normal, "a"), json!({"rate": 1.0, "reverse": false, "source_end": secs(1.)}));
+        for ramp in 0..RAMPS.len() { commit(&base, &speed_edit(&base, &one, "a", Pace::Ramp(ramp)).unwrap()); }
     }
 
     #[test]

@@ -296,7 +296,7 @@ impl Field {
         match self.label {
             "Volume" => "%",
             "Rotate" | "Blur angle" | "Light angle" | "Tilt X" | "Tilt Y" | "Shake turn" => "°",
-            "Max zoom" | "Zoom level" | "Box scale" => "×",
+            "Max zoom" | "Zoom level" | "Box scale" | "Speed" | "Average" => "×",
             "X" | "Y" | "Corner radius" | "Letter spacing" | "Outline width" | "Shadow blur" | "Shadow X" | "Shadow Y"
                 | "Feather" | "Expand" | "Blur" | "Shake" | "Sharpen radius" | "Blur length" | "Distance" | "Thickness" | "Glow radius"
                 | "TL X" | "TL Y" | "TR X" | "TR Y" | "BR X" | "BR Y" | "BL X" | "BL Y" => " px",
@@ -555,6 +555,10 @@ impl Preview {
     pub(crate) fn edit_inspector_property(&mut self, id: &str, path: &[&str], set: serde_json::Value) {
         if let Some(hold) = crate::fx_sound::hold_value(path, &set) {
             self.fx.hold = hold;
+            return;
+        }
+        if path == crate::fx_sound::RATE {
+            if let Some(rate) = set["editor"]["speedRate"].as_f64() { self.set_speed(crate::fx_sound::Pace::Constant(rate as f32)); }
             return;
         }
         let at = self.playhead();

@@ -124,3 +124,12 @@ fn a_look_applies_to_every_selected_unlocked_clip_in_one_undo_step() {
     assert_eq!(edited.tracks[1], project.tracks[1]);
     assert!(look_edits(&project, &ids[3..], chosen, at).is_none());
 }
+
+#[test]
+fn a_library_shader_changes_the_picture_it_covers() {
+    let scratch = Scratch::new();
+    let project = plates(scratch.path());
+    let vhs = plastic_core::shader_presets::get("vhs").unwrap();
+    let (edit, at, _) = crate::shader_ui::shader_layer(&project, Time::from_millis(500), Some("red"), vhs).unwrap();
+    preview_then_reopen(&project, &scratch, &edit, at);
+}
