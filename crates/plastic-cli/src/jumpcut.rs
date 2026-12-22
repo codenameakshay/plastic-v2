@@ -410,7 +410,7 @@ pub fn run(options: Options, include_dead_air: bool) -> Result<Value> {
     if (!dry_run && after < before) || !replacements.is_empty() {
         let original = p.clone();
         if !ranges.is_empty() {
-            crate::joins::delete_ranges(&original, &mut p, ranges.clone())?;
+            crate::joins::delete_ranges(&mut p, ranges.clone())?;
             crate::joins::provenance::record(&original, &mut p, &ranges, &removals);
         }
         for (take, from, to, source) in replacements.into_iter().rev() {

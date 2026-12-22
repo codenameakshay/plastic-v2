@@ -326,8 +326,9 @@ fn text_findings(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
     let canvas = Bounds { left: -hw, top: -hh, right: hw, bottom: hh };
     let mut render = TextRender::default();
     let mut blocks = Vec::new();
+    let mattes = plastic_core::plan::mattes_in_use(p);
     for track in p.tracks.iter().filter(|t| t.visible && t.items.iter().any(text_item)) {
-        for window in visual::draw_windows(track).filter(|window| text_item(window.item)) {
+        for window in visual::draw_windows(track).filter(|window| text_item(window.item) && !mattes.iter().any(|m| m.uses(&window.item.id))) {
             let Some(in_range) = intersect(window.span.clone(), range) else { continue };
             let item = window.item;
             let kind = if matches!(item.content, Content::Caption { .. }) { "caption" } else { "text" };
@@ -604,7 +605,7 @@ fn opaque_video_size(p: &Project, item: &Item) -> Option<(u32, u32)> {
     if look.opacity < 1.0 || look.blend != BlendMode::Normal || look.radius_px > 0.0
         || look.matte.is_some() || look.source_mattes.is_some() || look.matte_binding.is_some()
         || !look.keyframes.is_empty() || look.transition_in.is_some() || look.transition_out.is_some()
-        || look.transform.rotation != 0.0 || look.crop != Crop::default() || look.blur > 0.0
+        || look.transform.rotation != 0.0 || look.crop != Crop::default() || look.blur > 0.0 || !look.fx.is_empty()
         || width == 0 || height == 0
     {
         return None;
@@ -1185,9 +1186,10 @@ fn black_gaps_in(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
     // Sweep only the items that can draw on this frame. Rebuilding the full
     // render plan for every frame scans the whole timeline, including audio
     // and color adjustments that cannot provide coverage.
+    let mattes = plastic_core::plan::mattes_in_use(p);
     let mut windows: Vec<_> = p.tracks.iter()
         .filter(|track| track.visible && matches!(track.kind, TrackKind::Video | TrackKind::Caption | TrackKind::Layout))
-        .flat_map(|track| visual::draw_windows(track).filter(|window| !window.item.hidden).map(|window| (track.id.as_str(), window)))
+        .flat_map(|track| visual::draw_windows(track).filter(|window| !window.item.hidden && !mattes.iter().any(|m| m.uses(&window.item.id))).map(|window| (track.id.as_str(), window)))
         .collect();
     windows.sort_unstable_by_key(|(_, window)| window.span.start);
     let mut upcoming = windows.iter().peekable();
@@ -1210,6 +1212,8 @@ fn black_gaps_in(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
             for (track, window) in &active {
                 match coverage(p, window, track, t, canvas, &mut frame) {
                     Coverage::None => {}
+                    // A matted layer shows only its shape.
+                    _ if visual::look(window.item).is_some_and(|look| look.fx.track_matte.is_some()) => visible = true,
                     Coverage::Overlay => visible = true,
                     Coverage::Inset => { visible = true; inset = true; }
                     Coverage::Background | Coverage::Fullscreen => { background = true; break; }
@@ -1702,6 +1706,23 @@ mod tests {
         };
         assert_eq!(gaps("void main() { fragColor = vec4(1.0, 1.0, 0.6, 1.0); }"), 0, "a solid card fills the frame");
         assert_eq!(gaps("void main() { fragColor = texture(u_input, v_uv); }"), 1, "a filter shader covers nothing by itself");
+    }
+
+    #[test]
+    fn a_matte_shape_does_not_fill_the_frame() {
+        let dir = test_dir("matte-coverage");
+        std::fs::write(dir.join("still.png"), b"x").unwrap();
+        let mut p = project(&dir, vec![
+            track("fill", TrackKind::Video, vec![item("fill", 0, 1000, image("still"))]),
+            track("shape", TrackKind::Video, vec![item("shape", 0, 1000, image("still"))]),
+        ]);
+        let gaps = |p: &Project| lint(p, &dir).iter().filter(|f| f.message.contains("black")).count();
+        assert_eq!(gaps(&p), 0);
+        let Content::Image { look, .. } = &mut p.tracks[0].items[0].content else { unreachable!() };
+        look.fx.track_matte = Some(plastic_core::fx::TrackMatte { item: "shape".into(), mode: Default::default(), invert: false });
+        p.tracks[0].items[0].end = Time::from_millis(500);
+        assert_eq!(gaps(&p), 1, "the shape alone draws nothing after 0.5 s");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

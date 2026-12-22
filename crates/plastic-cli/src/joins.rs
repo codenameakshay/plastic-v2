@@ -1483,7 +1483,7 @@ pub(crate) fn replace_retake(
         let old_out = ripple::source_out(old).context("the earlier take has no source range")?;
         ripple::insert(&mut next, &id, Side::Out, old_out + extra.secs() * take.left_rate, extra)?;
     } else if end < to {
-        delete_ranges(project, &mut next, vec![(end, to)])?;
+        delete_ranges(&mut next, vec![(end, to)])?;
     }
     let (ti, ii) = ops::find(&next, &id).context("earlier take disappeared")?;
     let id = if next.tracks[ti].items[ii].start == from {
@@ -2566,7 +2566,7 @@ fn trim_repeated_edges(project: &mut Project, report: &Report, repairs: &mut Rep
             }
             let mut next = project.clone();
             let cuts = [(cut.start, cut.end)];
-            ripple::delete_ranges(project, &mut next, cuts.to_vec())?;
+            ripple::delete_ranges(&mut next, cuts.to_vec())?;
             anyhow::ensure!(ripple::preserve_uncut_items(project, &mut next, &cuts, |_| false),
                 "the ripple would remove another item");
             let (ti, ii) = ops::find(&next, &join.item).context("trimmed clip disappeared")?;

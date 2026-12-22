@@ -75,8 +75,9 @@ fn track(onsets: &[f64]) -> Result<Beats> {
     // Neighbouring lags count too: a tempo that is not a whole number of frames smears over them.
     let smooth: Vec<f64> = (0..=longest * 2 + 1).map(|lag| if lag == 0 { 0.0 } else { match_at(lag) + 0.5 * (match_at(lag - 1) + match_at(lag + 1)) }).collect();
     let score = |lag: usize| {
-        // People tap near 120, which settles half-time against double-time.
-        let octaves = (RATE * 60.0 / lag as f64 / 120.0).log2();
+        // Prefer tempos near 135, which settles half-time against double-time towards the faster:
+        // `--every 2` can halve the beats, and nothing can add missing ones.
+        let octaves = (RATE * 60.0 / lag as f64 / 135.0).log2();
         (smooth[lag] + 0.5 * smooth[lag * 2]) * (-0.5 * (octaves / 0.9).powi(2)).exp()
     };
     let lag = (shortest..=longest).max_by(|&a, &b| score(a).total_cmp(&score(b))).unwrap();

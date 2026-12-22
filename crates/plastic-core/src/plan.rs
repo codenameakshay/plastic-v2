@@ -212,6 +212,15 @@ fn look_of(item: &Item) -> Option<&Look> {
     }
 }
 
+/// Every item reference that takes its item off screen: `trackMatte`, and a shader's `layer`.
+pub fn mattes_in_use(p: &Project) -> Vec<crate::fx::TrackMatte> {
+    p.tracks.iter().filter(|track| track.visible).flat_map(|track| &track.items).filter(|item| !item.hidden)
+        .filter_map(|item| match &item.content {
+            Content::Shader(shader) => shader.layer_ref(),
+            _ => look_of(item)?.fx.track_matte.clone(),
+        }).collect()
+}
+
 fn posterized(item: &Item) -> Option<f64> {
     look_of(item)?.fx.posterize_time.map(|p| p.fps).filter(|fps| *fps > 0.0)
 }
@@ -283,11 +292,7 @@ fn plan(
         v.sort_by_key(|(tj, _)| std::cmp::Reverse(*tj));
         v.into_iter().map(|(_, g)| g).collect()
     };
-    let mattes: Vec<_> = p.tracks.iter().filter(|track| track.visible).flat_map(|track| &track.items).filter(|item| !item.hidden)
-        .filter_map(|item| match &item.content {
-            Content::Shader(shader) => shader.layer_ref(),
-            _ => look_of(item)?.fx.track_matte.clone(),
-        }).collect();
+    let mattes = mattes_in_use(p);
     let mut cutouts = std::collections::HashSet::new();
     let mut layers: Vec<_> = found
         .into_iter()

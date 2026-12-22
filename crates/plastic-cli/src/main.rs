@@ -5576,6 +5576,32 @@ mod jumpcut_tests {
     }
 
     #[test]
+    fn audio_beats_marks_the_beats_a_trimmed_clip_plays() {
+        let dir = project_dir();
+        // 120 BPM: a decaying 60 Hz hit every half second.
+        let mut p = audio_project(&dir, "beat.wav", "aevalsrc=0.8*sin(2*PI*60*t)*exp(-20*mod(t\\,0.5)):s=48000:d=8");
+        let item = &mut p.tracks[0].items[0];
+        let Content::Audio { src_in, .. } = &mut item.content else { unreachable!() };
+        *src_in = Time::from_millis(1000);
+        (item.start, item.end) = (Time::from_millis(3000), Time::from_millis(5000));
+        p.markers.push(plastic_core::model::Marker { id: "mine".into(), at: Time::ZERO, name: "Intro".into() });
+        p.save(&dir).unwrap();
+        let beats = |every, markers| run(Cmd::Audio { cmd: AudioCmd::Beats { project: dir.clone(), media: "audio".into(), from: None, to: None, every, markers } }).unwrap();
+        let found = beats(1, false);
+        assert!((found["bpm"].as_f64().unwrap() - 120.0).abs() < 1.0, "{found}");
+        assert_eq!(Project::load(&dir).unwrap().markers.len(), 1);
+        for every in [1, 2] {
+            beats(every, true);
+            let p = Project::load(&dir).unwrap();
+            assert_eq!(p.markers[0].id, "mine");
+            let times: Vec<f64> = p.markers[1..].iter().map(|m| m.at.secs()).collect();
+            assert!((4 / every as usize).abs_diff(times.len()) <= 1, "{times:?}");
+            assert!(times.iter().all(|t| (3.0..5.0).contains(t) && ((t * 2.0).round() / 2.0 - t).abs() < 0.03), "{times:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn audio_source_takes_a_media_name_like_silence_does() {
         let dir = project_dir();
         let p = audio_project(&dir, "tone.wav", "sine=frequency=1000:sample_rate=48000:duration=1");

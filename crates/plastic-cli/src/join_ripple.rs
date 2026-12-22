@@ -612,12 +612,10 @@ fn ripple(
 }
 
 pub(crate) fn delete_ranges(
-    original: &Project,
     project: &mut Project,
     mut ranges: Vec<(Time, Time)>,
 ) -> Result<()> {
-    // The edit primitive allocates fragment IDs and preserves media clocks.
-    // Rebase the copied visual keys onto each fragment's original local clock.
+    // The edit primitive allocates fragment IDs and keeps each piece on its media and motion clock.
     ranges.retain(|(from, to)| from < to);
     ranges.sort_unstable();
     let mut merged: Vec<(Time, Time)> = Vec::new();
@@ -631,40 +629,7 @@ pub(crate) fn delete_ranges(
     for marker in &mut project.markers {
         marker.at = plastic_core::edit::map_time(&merged, marker.at);
     }
-    let retained_start = |mut time: Time| {
-        for &(from, to) in &merged {
-            if time < from {
-                break;
-            }
-            time = time + (to - from);
-        }
-        time
-    };
-    let old_items: HashMap<_, _> = original
-        .tracks
-        .iter()
-        .flat_map(|t| &t.items)
-        .map(|i| (i.id.as_str(), i.start))
-        .collect();
-    ops::apply(
-        project,
-        &Op::RippleDelete {
-            ranges: merged.clone(),
-        },
-    )?;
-    for item in project.tracks.iter_mut().flat_map(|track| &mut track.items) {
-        let start = old_items.get(item.id.as_str()).or_else(|| {
-            let (base, _) = item.id.rsplit_once('~')?;
-            old_items.get(base)
-        });
-        if let Some(start) = start
-            && item.bound_matte().is_none()
-            && let Some(look) = look_mut(&mut item.content)
-        {
-            let offset = retained_start(item.start) - *start;
-            offset_keys(look, |t| t - offset);
-        }
-    }
+    ops::apply(project, &Op::RippleDelete { ranges: merged })?;
     Ok(())
 }
 
@@ -806,11 +771,5 @@ fn look_mut(content: &mut Content) -> Option<&mut Look> {
         | Content::Code { look, .. }
         | Content::Text { look, .. } => Some(look),
         _ => None,
-    }
-}
-
-fn offset_keys(look: &mut Look, map: impl Fn(Time) -> Time) {
-    for key in look.keyframes.iter_mut().flat_map(|k| &mut k.keyframes) {
-        key.time = map(key.time);
     }
 }
