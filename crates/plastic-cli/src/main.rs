@@ -534,7 +534,7 @@ enum Cmd {
     Generate { #[command(subcommand)] cmd: generate::GenerateCmd },
     /// List, inspect or install a local recipe.
     Recipes { #[command(subcommand)] cmd: recipes::RecipesCmd },
-    /// Set or show pro effects on one item (keyer, mask, secondary grade, filters, styles).
+    /// Set or show pro effects on one item (keyer, mask, secondary grade, filters, styles, shake, echo, tilt, track matte).
     Fx { #[command(subcommand)] cmd: fx_cmd::FxCmd },
     /// Track a point or faces in a video item.
     Track(track_cmd::Args),

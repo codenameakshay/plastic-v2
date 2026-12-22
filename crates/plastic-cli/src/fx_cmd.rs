@@ -35,7 +35,7 @@ pub(crate) fn run(cmd: FxCmd) -> Result<Value> {
 }
 
 pub(crate) fn mcp_spec() -> Value {
-    crate::mcp::tool_spec("set_effects", "Set or clear pro effects on one item: keyer, mask, secondary grade, filters, corner pin, shadow, stroke, glow, motion blur, face blur and pin.", json!({
+    crate::mcp::tool_spec("set_effects", "Set or clear pro effects on one item: keyer, mask, secondary grade, filters, corner pin, shadow, stroke, glow, motion blur, face blur, pin, shake, echo, stepped time, 3D tilt, stretch and track matte. See docs topic effects.", json!({
         "item": { "type": "string", "description": "Item id" },
         "effects": { "type": "object", "description": "look.fx fields to merge; null clears one" }
     }), &["item", "effects"], Some(true))
