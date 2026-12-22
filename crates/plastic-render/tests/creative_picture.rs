@@ -114,6 +114,15 @@ fn new_blend_modes_match_their_formulas() {
 }
 
 #[test]
+fn a_new_blend_mode_on_the_bottom_layer_leaves_the_picture_as_it_is() {
+    let dir = dir("blend-bottom");
+    for mode in ["soft-light", "difference", "subtract", "color"] {
+        let p = project(&dir, &format!(r#"<track id="a"><image src="mix" start={{0}} end={{1}} blendMode="{mode}" /></track>"#));
+        near(px(frames(&dir, p).render(0).unwrap(), 30, 18), [200, 100, 50]);
+    }
+}
+
+#[test]
 fn echoes_trail_a_moving_layer_and_a_split_plays_them_from_its_own_start() {
     let dir = dir("echo");
     let render = |echo: &str| {

@@ -51,6 +51,13 @@ fn cutting_silence_preserves_animation_on_retained_frames() -> Result<()> {
     assert_eq!(parts.len(), 2);
     let Content::Video { look, .. } = &mut item.content else { unreachable!() };
     look.keyframes[0].ease_in_out = true;
-    assert!(clip_segments(item, &[(ms(500), ms(1000))]).is_err());
+    let eased = look.keyframes[0].clone();
+    for (part, start) in clip_segments(item, &[(ms(500), ms(1000))])?.iter().zip([0, 1000]) {
+        let Content::Video { look, .. } = &part.content else { unreachable!() };
+        for t in [0, 250, 450] {
+            let value = |track, at| plastic_core::motion::keyframe_value(track, ms(at)).unwrap();
+            assert!((value(&look.keyframes[0], t) - value(&eased, start + t)).abs() < 0.01);
+        }
+    }
     Ok(())
 }

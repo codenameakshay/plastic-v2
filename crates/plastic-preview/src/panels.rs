@@ -1527,13 +1527,15 @@ impl Preview {
         let measure = &self.chrome.measured;
         let button = text_button(gpui::SharedString::from(id.clone()), format!("{label} ▾"));
         if disabled { return div().child(button.opacity(0.45).cursor_default()); }
+        let open = self.chrome.open_choice.as_ref() == Some(&id);
         let trigger_id = id.clone();
-        let trigger = measure.editor_action(t::keyboard_button(button).tooltip(t::tip(tip.to_owned())), id.clone(), cx, move |this, _, cx| {
+        let button = t::keyboard_button(button).when(!open, |button| button.tooltip(t::tip(tip.to_owned())));
+        let trigger = measure.editor_action(button, id.clone(), cx, move |this, _, cx| {
             this.chrome.open_choice = (this.chrome.open_choice.as_ref() != Some(&trigger_id)).then(|| trigger_id.clone());
             cx.notify();
         });
         let root = div().relative().flex_none().child(trigger);
-        if self.chrome.open_choice.as_ref() != Some(&id) { return root; }
+        if !open { return root; }
         let outside = id.clone();
         let popup = crate::chrome::menu_surface("choice-menu").max_h(px(420.)).overflow_y_scroll()
             .on_mouse_down_out(cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
@@ -1543,8 +1545,8 @@ impl Preview {
                 }
             }))
             .children(choices.into_iter().enumerate().map(|(n, (label, active, action))| {
-                measure.editor_action(text_button(("choice", n), "").flex_none().w_full().h(t::ui(t::MENU_ROW)).justify_between()
-                    .child(label.clone()).child(if active { "✓" } else { "" }),
+                measure.editor_action(text_button(("choice", n), label.clone()).flex_none().w_full().h(t::ui(t::MENU_ROW)).justify_between()
+                    .child(if active { "✓" } else { "" }),
                     format!("{id}:{label}"), cx, move |this, window, cx| {
                         this.chrome.open_choice = None;
                         action(this);

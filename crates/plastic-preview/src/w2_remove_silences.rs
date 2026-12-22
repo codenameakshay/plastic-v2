@@ -1,5 +1,5 @@
 use super::*;
-use plastic_core::model::{Content, Item, Keyframe, MediaKind};
+use plastic_core::model::{Content, Item, MediaKind};
 use plastic_core::time::Time;
 use plastic_media::cancel::Cancel;
 use std::io::Read as _;
@@ -111,28 +111,7 @@ fn clip_segments(item: &Item, cuts: &[Range]) -> Result<Vec<Item>> {
             Content::Video { src_in, speed, audio, look, .. } => {
                 if !first { look.transition_in = None; }
                 if !last { look.transition_out = None; }
-                for lane in &mut look.keyframes {
-                    // Cropping a smooth curve and easing it again changes retained frames.
-                    let inside_curve = |at: Time| lane.keyframes.iter().any(|key| key.time < at)
-                        && lane.keyframes.iter().any(|key| key.time > at)
-                        && !lane.keyframes.iter().any(|key| key.time == at);
-                    anyhow::ensure!(!lane.ease_in_out || !(inside_curve(local) || inside_curve(local + length)),
-                        "Silence removal would change an eased keyframe curve.");
-                    let value = plastic_core::motion::keyframe_value(lane, local);
-                    let end_value = plastic_core::motion::keyframe_value(lane, local + length);
-                    lane.keyframes.retain(|key| local <= key.time && key.time <= local + length);
-                    for key in &mut lane.keyframes { key.time = key.time - local; }
-                    if let Some(value) = value
-                        && lane.keyframes.first().is_none_or(|key| key.time > Time::ZERO)
-                    {
-                        lane.keyframes.insert(0, Keyframe { time: Time::ZERO, value, ease: None });
-                    }
-                    if let Some(value) = end_value
-                        && !lane.keyframes.iter().any(|key| key.time == length)
-                    {
-                        lane.keyframes.push(Keyframe { time: length, value, ease: None });
-                    }
-                }
+                for lane in &mut look.keyframes { lane.window(local, length); }
                 (src_in, speed, audio.as_mut().unwrap())
             }
             Content::Audio { src_in, speed, gain, .. } => (src_in, speed, gain),

@@ -532,6 +532,10 @@ fn shade(v: VOut) -> vec4<f32> {
     if (mode >= 15) {
         f = blend_hsl(mode, bs, rgb);
     }
+    if (mode >= 8) {
+        // Over nothing, a layer shows as it is. The first seven modes keep the reference editor's black.
+        f = mix(rgb, f, bp.a);
+    }
     return vec4<f32>(f * styled.a + bp.rgb * (1.0 - styled.a), styled.a + bp.a * (1.0 - styled.a));
 }
 
