@@ -501,6 +501,10 @@ impl Preview {
                         .tooltip(t::tip(tip))
                         .child(diamond(rgb(color))),
                 )
+                // The shared focus ring is a filled box behind the button. With no background to cover it,
+                // it would hide the diamond, and a background would hide close neighbours.
+                .rounded(px(4.))
+                .focus(|style| style.border_color(rgb(t::RING)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.default_global::<LaneInteraction>().menu = None;
                     this.chrome.clip_menu = None;
