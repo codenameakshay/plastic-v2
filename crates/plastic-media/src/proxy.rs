@@ -263,7 +263,12 @@ pub fn needs_proxy(source: &Path, resolution: u32, fps: Option<u32>) -> Result<b
     if let Some(prior) = prior {
         max_gap = max_gap.max(last - prior);
     }
-    Ok((max_gap * 1000.0).round() / 1000.0 * video.avg_fps > 60.0)
+    Ok(gop_too_long((max_gap * 1000.0).round() / 1000.0, video.avg_fps, video.width, video.height))
+}
+
+/// Seeking decodes up to one GOP, so the cost scales with pixels: 60 frames at 1080p is the limit.
+fn gop_too_long(gap_secs: f64, fps: f64, width: u32, height: u32) -> bool {
+    gap_secs * fps * f64::from(width) * f64::from(height) > 60.0 * 1920.0 * 1080.0
 }
 
 fn cap_spacing(clock: &PtsIndex, fps: u32) -> Option<i64> {
@@ -612,5 +617,13 @@ mod tests {
                 .to_string()
                 .contains("all-intra")
         );
+    }
+
+    #[test]
+    fn gop_limit_scales_with_frame_size() {
+        assert!(!gop_too_long(2.0, 30.0, 1920, 1080), "60 frames at 1080p is still allowed");
+        assert!(gop_too_long(2.1, 30.0, 1920, 1080));
+        assert!(!gop_too_long(5.0, 30.0, 640, 360), "a 640x360 GOP 5 s apart seeks cheaply");
+        assert!(gop_too_long(5.0, 30.0, 3840, 2160));
     }
 }
