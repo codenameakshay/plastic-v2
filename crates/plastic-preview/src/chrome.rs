@@ -298,6 +298,7 @@ pub struct Chrome {
     pub(crate) grade_menu: Option<String>,
     pub help: bool,
     pub(crate) help_query: editing::TextField,
+    pub(crate) help_selected: usize,
     pub(crate) project_page: Option<crate::project_menus::ProjectMenu>,
     pub(crate) menu_picker_open: bool,
     pub(crate) proof_menu: Option<(crate::project_menus::ProjectMenu, Vec<PathBuf>, Option<String>)>,
@@ -497,6 +498,7 @@ impl Chrome {
             grade_menu: None,
             help: false,
             help_query: editing::TextField::new("", false),
+            help_selected: 0,
             project_page: None,
             menu_picker_open: false,
             proof_menu: None,
@@ -778,6 +780,19 @@ impl Preview {
         let chat_open = self.chrome.panel_open(SidePanel::Chat, width);
         let library_open = self.chrome.panel_open(SidePanel::Library, width);
         let export_percent = self.export.as_ref().map(|job| job.snapshot().percent);
+        let bindings = cx.global::<crate::x2_bindings::Bindings>();
+        let palette_tip = if bindings.command_palette_uses_cmd_k() {
+            "Commands (⌘K or ⌘/)"
+        } else {
+            "Commands (⌘/ or ?)"
+        };
+        let export_tip = bindings.tip("Export video", crate::x2_bindings::Command::Export);
+        let export_badge = bindings.is_bound(crate::x2_bindings::Command::Export)
+            .then(|| bindings.label(crate::x2_bindings::Command::Export));
+        let library_tip = bindings.tip(
+            if library_open { "Hide Library" } else { "Show Library" },
+            crate::x2_bindings::Command::ToggleLibrary,
+        );
         flex_row()
             .h(px(self.chrome.title_bar_height()))
             .flex_none()
@@ -843,9 +858,9 @@ impl Preview {
             .child(
                 self.chrome.measured.target(t::keyboard_button(t::icon_control(
                     "shortcut-help", Icon::Help, self.chrome.help,
-                )).tooltip(t::measured_tip("Keyboard shortcuts (⌘/ or ?)", &self.chrome.measured)), "shortcut_help")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.chrome.help = !this.chrome.help;
+                )).tooltip(t::measured_tip(palette_tip, &self.chrome.measured)), "shortcut_help")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_command_palette(window);
                     cx.notify();
                 })),
             )
@@ -863,16 +878,16 @@ impl Preview {
                     .when(!self.export_sheet_visible() && self.total > 0, |button| button.bg(rgb(t::PRIMARY_BUTTON))
                         .text_color(rgb(t::PRIMARY_INK)).hover(|s| s.bg(rgb(t::PRIMARY_HOVER)))
                         .active(|s| s.bg(rgb(t::PRIMARY_BUTTON))))
-                    .tooltip(t::measured_tip("Export video (⌘E)", &self.chrome.measured))
+                    .tooltip(t::measured_tip(&export_tip, &self.chrome.measured))
                     .child(if self.export.is_some() && !self.export_dialog { "Exporting…" }
                         else if self.export_outcome.is_some() && !self.export_dialog { "Export result" }
                         else { "Export" })
-                    .child(
+                    .when_some(export_badge, |button, key| button.child(
                         div()
                             .font_weight(FontWeight::NORMAL)
                             .text_size(t::ui(t::META))
-                            .child("⌘E"),
-                    )), "title_export")
+                            .child(key),
+                    ))), "title_export")
                     .on_click(cx.listener(|this, _, window, cx| {
                         window.focus(&this.focus);
                         this.toggle_export_dialog();
@@ -883,7 +898,7 @@ impl Preview {
             .child(
                 self.chrome.measured.target(dock_button(t::icon_control(
                     ("dock-library", usize::from(library_open)), Icon::Library, library_open,
-                ), library_open).tooltip(t::measured_tip(if library_open { "Hide Library" } else { "Show Library" }, &self.chrome.measured)), "toggle_library")
+                ), library_open).tooltip(t::measured_tip(&library_tip, &self.chrome.measured)), "toggle_library")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.toggle_dock(SidePanel::Library, window);
                         cx.notify();
@@ -983,10 +998,16 @@ impl Preview {
             .text_size(t::ui(t::META)).child(self.chrome.measured.mark("notice_detail_body")).child(detail.to_owned())
     }
 
-    pub fn help_bar(&self, cx: &App) -> AnyElement {
+    pub fn help_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.chrome.help {
             return div().into_any_element();
         }
+        let query = self.chrome.help_query.text.trim();
+        let matches: Vec<_> = crate::project_menus::palette_matches(
+            cx.global::<crate::x2_bindings::Bindings>(),
+            &self.chrome.help_query.text,
+        ).collect();
+        let selected = self.chrome.help_selected.min(matches.len().saturating_sub(1));
         div()
             .id("keyboard-shortcuts").absolute().top(t::ui(t::TITLE_H + t::SM))
             .right(t::ui(t::MD)).w(t::ui(370.)).max_h(t::ui(490.)).overflow_y_scroll()
@@ -997,21 +1018,56 @@ impl Preview {
             .py(t::ui(t::MD))
             .text_size(t::ui(t::UI))
             .child(self.chrome.measured.mark("shortcuts_body"))
-            .child(heading("Keyboard shortcuts"))
-            .child(div().relative().mb(t::ui(t::SM)).px(t::ui(t::SM)).py(t::ui(t::XS)).bg(rgb(t::SUNKEN))
-                .child(self.chrome.measured.mark("shortcut_search"))
-                .child(if self.chrome.help_query.text.is_empty() {
-                    "Search shortcuts (type to filter)".into()
-                } else {
-                    self.chrome.help_query.text.clone()
-                }))
-            .children(crate::project_menus::active_shortcut_matches(
-                cx.global::<crate::x2_bindings::Bindings>(), &self.chrome.help_query.text)
-                .map(|(group, label, key)| flex_row().relative().gap(t::ui(t::SM))
-                    .child(self.chrome.measured.mark(format!("shortcut:{label}")))
-                    .child(div().text_color(rgb(t::SECONDARY)).min_w(t::ui(95.)).child(group))
-                    .child(div().flex_1().child(label))
-                    .child(div().text_color(rgb(t::SECONDARY)).child(key))))
+            .child(heading("Commands"))
+            .child(
+                div().relative().mb(t::ui(t::SM)).px(t::ui(t::SM)).py(t::ui(t::XS))
+                    .rounded(t::ui(t::SM)).bg(rgb(t::SUNKEN))
+                    .border_1().border_color(rgb(t::FIELD_EDGE))
+                    .text_color(rgb(if self.chrome.help_query.text.is_empty() { t::SEARCH_HINT } else { t::TEXT }))
+                    .child(self.chrome.measured.mark("shortcut_search"))
+                    .child(if self.chrome.help_query.text.is_empty() {
+                        "Search commands…".into()
+                    } else {
+                        self.chrome.help_query.text.clone()
+                    }),
+            )
+            .when(matches.is_empty(), |panel| {
+                panel.child(
+                    div().py(t::ui(t::SM)).text_color(rgb(t::SECONDARY))
+                        .child(format!("No commands match \"{query}\".")),
+                )
+            })
+            .children(matches.into_iter().enumerate().map(|(index, row)| {
+                let active = index == selected;
+                let action = row.action;
+                let button = t::keyboard_button(
+                    flex_row()
+                        .id(("palette-row", index))
+                        .w_full()
+                        .min_h(t::ui(t::MENU_ROW))
+                        .px(t::ui(t::SM))
+                        .rounded(t::ui(t::SM))
+                        .gap(t::ui(t::SM))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(t::RAISED)))
+                        .active(|s| s.bg(rgb(t::ACCENT)))
+                        .child(div().text_color(rgb(t::SECONDARY)).min_w(t::ui(95.)).child(row.group))
+                        .child(div().flex_1().min_w(px(0.)).truncate().text_color(rgb(t::TEXT)).child(row.label))
+                        .when(row.key != "Unassigned", |el| {
+                            el.child(div().flex_none().text_color(rgb(t::SECONDARY)).child(row.key))
+                        }),
+                )
+                .when(active, |el| el.bg(rgb(t::INTERACTION_TINT)).border_color(rgb(t::SELECTION)));
+                self.chrome.measured.editor_action(
+                    button,
+                    format!("shortcut:{}", row.label),
+                    cx,
+                    move |this, window, cx| {
+                        this.run_palette_action(action, window, cx);
+                        cx.notify();
+                    },
+                )
+            }))
             .into_any_element()
     }
 

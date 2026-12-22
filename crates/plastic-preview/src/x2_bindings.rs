@@ -11,7 +11,7 @@ use crate::w2_timeline_wiring::Shortcut;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     Play, FasterPlayback, SlowerPlayback, SeekBack, SeekForward, FrameBack, FrameForward, Beginning, End,
-    Split, SplitMode, RippleDelete, ZoomIn, ZoomOut, Marker, Keyframe,
+    Split, SplitMode, TrimStart, TrimEnd, RippleDelete, ZoomIn, ZoomOut, Marker, Keyframe,
     SelectAll, Undo, Redo, Title, Captions, Colour, ToggleLibrary, Save, KeepLocal, Export,
     Copy, Cut, Paste, PasteEffects, Duplicate, TakeExternal, MarkerBack, MarkerForward,
     NudgeBack, NudgeForward,
@@ -31,10 +31,28 @@ pub(crate) struct ShortcutSpec {
 
 use Command::*;
 
+impl Command {
+    pub(crate) fn group(self) -> &'static str {
+        match self {
+            Play | FasterPlayback | SlowerPlayback | SeekBack | SeekForward
+            | FrameBack | FrameForward | Beginning | End | MarkerBack | MarkerForward
+            | JogReverse | JogStop | JogForward | PrevEdit | NextEdit | GoToTimecode
+            | MarkIn | MarkOut | ClearRange | PlayRange | ToggleLoop => "Playback",
+            Split | SplitMode | TrimStart | TrimEnd | Timeline(_) | RippleDelete
+            | ZoomIn | ZoomOut | Marker | Keyframe | SelectAll | Undo | Redo
+            | Copy | Cut | Paste | PasteEffects | Duplicate | NudgeBack | NudgeForward
+            | Tool(_) | Append | InsertEdit | Overwrite => "Timeline",
+            Title | Captions | Colour => "Tools",
+            ToggleLibrary | Workspace(_) | Guides | Scopes | Save | KeepLocal
+            | TakeExternal | Export => "Project and panels",
+        }
+    }
+}
+
 macro_rules! shortcuts {
-    ($(($command:expr, $id:literal, $name:literal, $($key:literal),+)),+ $(,)?) => {
+    ($(($command:expr, $id:literal, $name:literal $(, $key:literal)*)),+ $(,)?) => {
         pub(crate) const SHORTCUTS: &[ShortcutSpec] = &[
-            $(ShortcutSpec { command: $command, id: $id, name: $name, keys: &[$($key),+] }),+
+            $(ShortcutSpec { command: $command, id: $id, name: $name, keys: &[$($key),*] }),+
         ];
     };
 }
@@ -51,6 +69,8 @@ shortcuts![
     (End, "end", "Last frame", "end"),
     (Split, "split", "Split at playhead", "s"),
     (SplitMode, "split-mode", "Blade tool", "b"),
+    (TrimStart, "trim-start", "Trim start to playhead"),
+    (TrimEnd, "trim-end", "Trim end to playhead"),
     (Timeline(Shortcut::Delete), "delete", "Delete selection or gap", "backspace", "delete"),
     (RippleDelete, "ripple-delete", "Ripple delete selection", "shift-backspace", "shift-delete"),
     (ZoomIn, "zoom-in", "Zoom in", "=", "+"),
@@ -184,7 +204,8 @@ impl Bindings {
     }
 
     pub(crate) fn unbind(&self, spec: &ShortcutSpec) -> Result<Self> {
-        self.with_override(spec, Some(None))
+        let custom = (!self.preset.keys(spec).is_empty()).then_some(None);
+        self.with_override(spec, custom)
     }
 
     pub(crate) fn rebind(&self, spec: &ShortcutSpec, key: &Keystroke) -> Result<Self> {
@@ -233,6 +254,18 @@ impl Bindings {
 
     pub(crate) fn is_bound(&self, command: Command) -> bool {
         self.active.iter().any(|(active, _)| *active == command)
+    }
+
+    pub(crate) fn tip(&self, text: &str, command: Command) -> String {
+        if self.is_bound(command) {
+            format!("{text} ({})", self.label(command))
+        } else {
+            text.to_owned()
+        }
+    }
+
+    pub(crate) fn command_palette_uses_cmd_k(&self) -> bool {
+        Keystroke::parse("cmd-k").is_ok_and(|key| self.command(&key).is_none())
     }
 
     pub(crate) fn command(&self, key: &Keystroke) -> Option<Command> {
@@ -288,6 +321,10 @@ impl Bindings {
         crate::app::atomic_json(file, &json!({"preset": self.preset.id(), "overrides": self.overrides}))
             .context("Save keyboard shortcuts")
     }
+}
+
+pub(crate) fn tip_for(text: &str, command: Command, cx: &App) -> String {
+    cx.global::<Bindings>().tip(text, command)
 }
 
 pub(crate) fn settings_file() -> Result<PathBuf> {

@@ -36,61 +36,75 @@ pub(crate) fn connect(editor: &Entity<Preview>, window: &mut Window, cx: &mut Ap
     }).detach());
 }
 
+pub(crate) fn shortcut_handler(command: Command) -> Option<fn(&mut Preview, Command, &mut Window)> {
+    use Command::*;
+    let handler: fn(&mut Preview, Command, &mut Window) = match command {
+        Play => |this, _, _| this.toggle(),
+        FasterPlayback | SlowerPlayback => |this, command, _| this.step_playback_rate(command == FasterPlayback),
+        SeekBack => |this, _, _| this.seek(this.target.saturating_sub(this.fps as u64 * 5)),
+        SeekForward => |this, _, _| this.seek(this.target + this.fps as u64 * 5),
+        FrameBack => |this, _, _| this.seek(this.target.saturating_sub(1)),
+        FrameForward => |this, _, _| this.seek(this.target + 1),
+        Beginning => |this, _, _| this.seek(0),
+        End => |this, _, _| this.seek(this.total.saturating_sub(1)),
+        Split => |this, _, _| this.split_at_playhead(),
+        SplitMode => |this, _, _| this.toggle_split_mode(),
+        TrimStart | TrimEnd => |this, command, _| this.trim_to_head(command == TrimStart),
+        RippleDelete => |this, _, _| this.ripple_delete_selected(),
+        ZoomIn | ZoomOut => |this, command, window| {
+            let mid = timeline::LABEL_W + Preview::lane_width(window) / 2.0;
+            this.chrome.fit_previous = None;
+            this.view.zoom_at(if command == ZoomIn { 1.5 } else { 1.0 / 1.5 }, mid);
+        },
+        Marker => |this, _, _| this.add_marker(),
+        Keyframe => |this, _, _| this.add_keyframe(),
+        SelectAll => |this, _, _| this.select_all_items(),
+        Undo => |this, _, _| this.undo(),
+        Redo => |this, _, _| this.redo(),
+        Title => |this, _, _| this.add_title(),
+        Captions => |this, _, window| this.reveal_inspector(panels::Panel::Caption, window),
+        Colour => |this, _, window| this.reveal_inspector(panels::Panel::Colour, window),
+        ToggleLibrary => |this, _, window| this.toggle_dock(chrome::SidePanel::Library, window),
+        Save | KeepLocal => |this, command, _| this.save(command == KeepLocal),
+        Export => |this, _, window| {
+            this.toggle_export_dialog();
+            window.focus(&this.focus);
+        },
+        Copy => |this, _, _| this.copy_selection(),
+        Cut => |this, _, _| this.cut_selection(),
+        Paste => |this, _, _| this.paste(),
+        PasteEffects => |this, _, _| this.paste_effects(&this.selection_ids()),
+        Duplicate => |this, _, _| this.duplicate_selection(),
+        TakeExternal => |this, _, _| this.take_theirs(),
+        MarkerBack | MarkerForward => |this, command, _| this.jump_marker(command == MarkerForward),
+        NudgeBack | NudgeForward => |this, command, _| this.nudge_selection(if command == NudgeBack { -1 } else { 1 }),
+        JogReverse | JogStop | JogForward => |this, command, _| this.jog(command),
+        MarkIn | MarkOut => |this, command, _| this.mark(command == MarkOut),
+        ClearRange => |this, _, _| this.clear_range(),
+        PlayRange => |this, _, _| this.play_range(),
+        ToggleLoop => |this, _, _| this.toggle_loop(),
+        PrevEdit | NextEdit => |this, command, _| this.jump_edit(command == NextEdit),
+        GoToTimecode => |this, _, _| this.ask_timecode(),
+        Tool(_) => |this, command, _| {
+            if let Tool(tool) = command { this.set_tool(tool); }
+        },
+        Workspace(_) => |this, command, window| {
+            if let Workspace(workspace) = command { this.set_workspace(workspace, window); }
+        },
+        Guides => |this, _, _| this.toggle_guides(),
+        Scopes => |this, _, _| this.toggle_scopes(),
+        Append | InsertEdit | Overwrite => |this, command, _| this.source_edit(command),
+        Timeline(_) => |this, command, window| {
+            if let Timeline(action) = command { this.run_timeline_shortcut(action, window); }
+        },
+    };
+    Some(handler)
+}
+
 impl Preview {
     pub(crate) fn run_configured_shortcut(&mut self, command: Command, window: &mut Window) {
-        use Command::*;
-        match command {
-            Play => self.toggle(),
-            FasterPlayback | SlowerPlayback => self.step_playback_rate(command == FasterPlayback),
-            SeekBack => self.seek(self.target.saturating_sub(self.fps as u64 * 5)),
-            SeekForward => self.seek(self.target + self.fps as u64 * 5),
-            FrameBack => self.seek(self.target.saturating_sub(1)),
-            FrameForward => self.seek(self.target + 1),
-            Beginning => self.seek(0),
-            End => self.seek(self.total.saturating_sub(1)),
-            Split => self.split_at_playhead(),
-            SplitMode => self.toggle_split_mode(),
-            RippleDelete => self.ripple_delete_selected(),
-            ZoomIn | ZoomOut => {
-                let mid = timeline::LABEL_W + Self::lane_width(window) / 2.0;
-                self.chrome.fit_previous = None;
-                self.view.zoom_at(if command == ZoomIn { 1.5 } else { 1.0 / 1.5 }, mid);
-            }
-            Marker => self.add_marker(),
-            Keyframe => self.add_keyframe(),
-            SelectAll => self.select_all_items(),
-            Undo => self.undo(),
-            Redo => self.redo(),
-            Title => self.add_title(),
-            Captions => self.reveal_inspector(panels::Panel::Caption, window),
-            Colour => self.reveal_inspector(panels::Panel::Colour, window),
-            ToggleLibrary => self.toggle_dock(chrome::SidePanel::Library, window),
-            Save | KeepLocal => self.save(command == KeepLocal),
-            Export => {
-                self.toggle_export_dialog();
-                window.focus(&self.focus);
-            }
-            Copy => self.copy_selection(),
-            Cut => self.cut_selection(),
-            Paste => self.paste(),
-            PasteEffects => self.paste_effects(&self.selection_ids()),
-            Duplicate => self.duplicate_selection(),
-            TakeExternal => self.take_theirs(),
-            MarkerBack | MarkerForward => self.jump_marker(command == MarkerForward),
-            NudgeBack | NudgeForward => self.nudge_selection(if command == NudgeBack { -1 } else { 1 }),
-            JogReverse | JogStop | JogForward => self.jog(command),
-            MarkIn | MarkOut => self.mark(command == MarkOut),
-            ClearRange => self.clear_range(),
-            PlayRange => self.play_range(),
-            ToggleLoop => self.toggle_loop(),
-            PrevEdit | NextEdit => self.jump_edit(command == NextEdit),
-            GoToTimecode => self.ask_timecode(),
-            Tool(tool) => self.set_tool(tool),
-            Workspace(workspace) => self.set_workspace(workspace, window),
-            Guides => self.toggle_guides(),
-            Scopes => self.toggle_scopes(),
-            Append | InsertEdit | Overwrite => self.source_edit(command),
-            Timeline(_) => {}
+        if let Some(run) = shortcut_handler(command) {
+            run(self, command, window);
         }
     }
 

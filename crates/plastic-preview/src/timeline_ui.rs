@@ -636,7 +636,7 @@ impl Preview {
         }
     }
 
-    fn trim_to_head(&mut self, incoming: bool) {
+    pub(crate) fn trim_to_head(&mut self, incoming: bool) {
         let head = self.playhead();
         let Some(item) = self
             .selected_item()
@@ -708,6 +708,8 @@ impl Preview {
         let mute = clip_edits::mute_intent(&self.project, &self.selection_ids());
         let layout = self.toolbar_layout(width);
         let zoom_width = self.chrome.zoomed_ui_width(layout.zoom);
+        use crate::w2_timeline_wiring::Shortcut as TimelineShortcut;
+        use crate::x2_bindings::{Command as ShortcutCommand, tip_for};
         flex_row()
             .relative()
             .w_full()
@@ -721,28 +723,28 @@ impl Preview {
                     .child(divider())
                     .child(
                         self.chrome.measured.target(t::keyboard_button(t::icon_control("split", Icon::Split, false))
-                            .tooltip(t::measured_tip("Split at playhead (S)", &self.chrome.measured)), "split_tool")
+                            .tooltip(t::measured_tip(&tip_for("Split at playhead", ShortcutCommand::Split, cx), &self.chrome.measured)), "split_tool")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.split_at_playhead();
                                 cx.notify();
                             })),
                     )
                     .child(
-                        self.chrome.measured.target(t::icon_button("trim-start", Icon::TrimIn, "Trim start to playhead", false), "trim_start")
+                        self.chrome.measured.target(t::icon_button("trim-start", Icon::TrimIn, &tip_for("Trim start to playhead", ShortcutCommand::TrimStart, cx), false), "trim_start")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.trim_to_head(true);
                                 cx.notify();
                             })),
                     )
                     .child(
-                        self.chrome.measured.target(t::icon_button("trim-end", Icon::TrimOut, "Trim end to playhead", false), "trim_end")
+                        self.chrome.measured.target(t::icon_button("trim-end", Icon::TrimOut, &tip_for("Trim end to playhead", ShortcutCommand::TrimEnd, cx), false), "trim_end")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.trim_to_head(false);
                                 cx.notify();
                             })),
                     )
                     .child(
-                        t::icon_button("ripple", Icon::Ripple, "Ripple delete (⇧⌫)", false)
+                        t::icon_button("ripple", Icon::Ripple, &tip_for("Ripple delete", ShortcutCommand::RippleDelete, cx), false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.ripple_delete_selected();
                                 cx.notify();
@@ -758,14 +760,14 @@ impl Preview {
                             })),
                     )
                     .child(self.chrome.measured.editor_action(
-                        t::icon_button("cut-transition", Icon::Effects, "Add or edit transition at playhead (T)", false),
+                        t::icon_button("cut-transition", Icon::Effects, &tip_for("Add or edit transition at playhead", ShortcutCommand::Timeline(TimelineShortcut::Transition), cx), false),
                         "timeline_transition_at_playhead", cx, |this, window, cx| {
                             this.transition_at_playhead(window);
                             cx.notify();
                         },
                     ))
                     .when(keyframes, |row| row.child(self.chrome.measured.editor_action(
-                        t::icon_button("keyframe-lanes", Icon::Expand, "Toggle keyframe lanes (U)",
+                        t::icon_button("keyframe-lanes", Icon::Expand, &tip_for("Toggle keyframe lanes", ShortcutCommand::Timeline(TimelineShortcut::KeyframeLanes), cx),
                             !self.chrome.expanded_keyframes.is_empty()),
                         "timeline_keyframe_toggle", cx, |this, _, cx| {
                             this.toggle_keyframe_lanes();
@@ -775,7 +777,11 @@ impl Preview {
                     .children(mute.filter(|_| layout.mute).map(|mute| self.chrome.measured.editor_action(
                         t::keyboard_button(text_button("clip-mute", if mute { "Mute" } else { "Unmute" }))
                             .w(t::ui(MUTE_W)).justify_center()
-                            .tooltip(t::tip(if mute { "Mute selected clips (M)" } else { "Unmute selected clips (M)" })),
+                            .tooltip(t::tip(tip_for(
+                                if mute { "Mute selected clips" } else { "Unmute selected clips" },
+                                ShortcutCommand::Timeline(TimelineShortcut::Mute),
+                                cx,
+                            ))),
                         "timeline_mute_selected", cx, |this, _, cx| {
                             this.clip_audio_action(None, false);
                             cx.notify();
@@ -792,7 +798,7 @@ impl Preview {
             .child(
                 layout.group(1)
                     .child(
-                        t::icon_button("back", Icon::Previous, "Back 5 seconds (←)", false)
+                        t::icon_button("back", Icon::Previous, &tip_for("Back 5 seconds", ShortcutCommand::SeekBack, cx), false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.seek(this.target.saturating_sub(u64::from(this.fps) * 5));
                                 cx.notify();
@@ -802,11 +808,7 @@ impl Preview {
                         self.chrome.measured.target(t::icon_button(
                             "play",
                             if playing { Icon::Pause } else { Icon::Play },
-                            if playing {
-                                "Pause (Space)"
-                            } else {
-                                "Play (Space)"
-                            },
+                            &tip_for(if playing { "Pause" } else { "Play" }, ShortcutCommand::Play, cx),
                             false,
                         ), "timeline_play")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -816,7 +818,7 @@ impl Preview {
                     )
                     .child(self.rate_picker(cx))
                     .child(
-                        t::icon_button("forward", Icon::Next, "Forward 5 seconds (→)", false)
+                        t::icon_button("forward", Icon::Next, &tip_for("Forward 5 seconds", ShortcutCommand::SeekForward, cx), false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.seek(this.target + u64::from(this.fps) * 5);
                                 cx.notify();
@@ -827,7 +829,7 @@ impl Preview {
             .child(
                 layout.group(2)
                     .child(
-                        t::icon_button("zoom-out", Icon::Minus, "Zoom out (−)", false).on_click(
+                        t::icon_button("zoom-out", Icon::Minus, &tip_for("Zoom out", ShortcutCommand::ZoomOut, cx), false).on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.chrome.fit_previous = None;
                                 this.view.zoom_at(1. / 1.5, this.zoom_anchor(window));
@@ -850,7 +852,7 @@ impl Preview {
                             ),
                     )
                     .child(
-                        t::icon_button("zoom-in", Icon::Plus, "Zoom in (+)", false).on_click(
+                        t::icon_button("zoom-in", Icon::Plus, &tip_for("Zoom in", ShortcutCommand::ZoomIn, cx), false).on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.chrome.fit_previous = None;
                                 this.view.zoom_at(1.5, this.zoom_anchor(window));

@@ -87,3 +87,52 @@ fn shortcut_search_matches_category_label_and_binding() {
     assert!(shortcut_matches("playback").all(|(group, _, _)| group == "Playback"));
     assert!(shortcut_matches("not a shortcut").next().is_none());
 }
+
+#[test]
+fn silence_search_first_match_is_remove_silences() {
+    let first = palette_matches(&Bindings::default(), "silence")
+        .next()
+        .expect("silence search should match Remove silences");
+    assert_eq!(first.action, PaletteAction::Command(Command::Timeline(Shortcut::RemoveSilences)));
+    assert_eq!(first.label, "Remove silences");
+    assert_eq!(first.key, "⇧S");
+}
+
+#[test]
+fn every_shortcuts_entry_is_listed_and_has_a_route() {
+    let bindings = Bindings::default();
+    let rows: Vec<_> = palette_matches(&bindings, "").collect();
+    for spec in crate::x2_bindings::SHORTCUTS {
+        assert!(
+            crate::x2_binding_settings::shortcut_handler(spec.command).is_some(),
+            "missing execution route for {} ({:?})",
+            spec.id,
+            spec.command
+        );
+        let row = rows
+            .iter()
+            .find(|row| row.action == PaletteAction::Command(spec.command))
+            .unwrap_or_else(|| panic!("missing palette row for {} ({:?})", spec.id, spec.command));
+        assert_eq!(row.label, spec.name);
+        assert!(
+            palette_matches(&bindings, spec.name).any(|m| m.action == PaletteAction::Command(spec.command)),
+            "searching {:?} should match {}",
+            spec.name,
+            spec.id
+        );
+    }
+    assert!(rows.iter().any(|row| row.action == PaletteAction::Command(Command::TrimStart)));
+    assert!(rows.iter().any(|row| row.action == PaletteAction::Command(Command::TrimEnd)));
+}
+
+#[test]
+fn palette_commands_row_reflects_cmd_k_availability() {
+    let plastic = palette_matches(&Bindings::default(), "Commands")
+        .find(|row| row.label == "Commands")
+        .expect("Commands row in Plastic preset");
+    assert_eq!(plastic.key, "⌘K / ⌘/");
+    let premiere = palette_matches(&Bindings::for_preset(crate::x2_bindings::Preset::Premiere), "Commands")
+        .find(|row| row.label == "Commands")
+        .expect("Commands row in Premiere preset");
+    assert_eq!(premiere.key, "⌘/");
+}

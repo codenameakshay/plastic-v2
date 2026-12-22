@@ -22,6 +22,8 @@ pub(crate) fn transcript_matches_phrase(text: &str, query: &str) -> bool {
 mod caption_presets;
 #[path = "motion_inspector.rs"]
 mod motion_inspector;
+#[path = "motion_presets.rs"]
+mod motion_presets;
 
 #[cfg(test)]
 #[path = "u1_inspector_color.rs"]
@@ -533,7 +535,7 @@ impl ExportOutcome {
     }
 }
 
-const TRANSITIONS: [&str; 24] = [
+const TRANSITIONS: [&str; 27] = [
     "none",
     "fade",
     "dissolve",
@@ -557,6 +559,9 @@ const TRANSITIONS: [&str; 24] = [
     "clock-wipe",
     "blinds",
     "pixelate",
+    "luma-wipe",
+    "ripple",
+    "page-curl",
     "ink-bleed",
 ];
 
@@ -569,9 +574,10 @@ pub(crate) fn transition_groups() -> &'static [(&'static str, TransitionChoices)
         ("Stylized", &[("light-leak", "Light Leak"), ("film-burn", "Film Burn"),
             ("glitch", "Glitch"), ("chromatic-aberration", "Chromatic"),
             ("ink-bleed", "Ink Bleed"), ("radial-wipe", "Radial Wipe"), ("mask-glitch", "Mask Glitch"),
-            ("flash", "Flash"), ("pixelate", "Pixelate")]),
+            ("flash", "Flash"), ("pixelate", "Pixelate"), ("ripple", "Ripple")]),
         ("Camera", &[("whip-pan", "Whip Pan"), ("spin", "Spin"), ("cross-zoom", "Cross Zoom")]),
-        ("Shapes", &[("iris", "Iris"), ("clock-wipe", "Clock Wipe"), ("blinds", "Blinds")]),
+        ("Shapes", &[("iris", "Iris"), ("clock-wipe", "Clock Wipe"), ("blinds", "Blinds"),
+            ("luma-wipe", "Luma Wipe"), ("page-curl", "Page Curl")]),
     ]
 }
 
@@ -582,7 +588,7 @@ fn u6c_transition_groups_offer_simple_and_stylized_presets() {
     assert_eq!(groups.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Simple", "Stylized", "Camera", "Shapes"]);
     assert_eq!(ids(groups[0].1), ["dissolve", "fade", "push", "wipe", "zoom", "fly"]);
     assert_eq!(ids(groups[1].1), ["light-leak", "film-burn", "glitch", "chromatic-aberration",
-        "ink-bleed", "radial-wipe", "mask-glitch", "flash", "pixelate"]);
+        "ink-bleed", "radial-wipe", "mask-glitch", "flash", "pixelate", "ripple"]);
     for preset in plastic_core::motion::TRANSITIONS.into_iter().filter(|preset| *preset != "morph-cut") {
         assert!(groups.iter().any(|(_, choices)| ids(choices).contains(&preset)), "{preset} has no button");
         assert!(TRANSITIONS.iter().any(|known| known.strip_suffix("-left").unwrap_or(known) == preset), "{preset} is not in the cycle");
@@ -2256,6 +2262,9 @@ impl Preview {
                             ),
                         ),
                 );
+                if let Some(presets) = motion_presets::motion_presets_section(self, item, cx) {
+                    body = body.child(presets);
+                }
                 for (n, incoming) in [(0usize, true), (1usize, false)] {
                     let tr = transition_at(&self.project, item, incoming);
                     let cut = cut_for(&self.project, item, incoming);

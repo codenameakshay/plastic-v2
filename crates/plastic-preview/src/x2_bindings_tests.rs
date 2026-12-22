@@ -177,3 +177,52 @@ fn jog_keys_and_the_keyframe_binding_are_unambiguous() {
         assert_eq!(bindings.command(&press("alt-k")), Some(Keyframe), "{preset:?}");
     }
 }
+
+#[test]
+fn tip_reflects_premiere_preset_custom_trim_bindings_and_unbound_commands() -> Result<()> {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("keyboard-shortcuts.json");
+    let plastic = Bindings::default();
+    assert_eq!(plastic.tip("Split at playhead", Split), "Split at playhead (S)");
+    assert!(!plastic.is_bound(TrimStart));
+    assert!(!plastic.is_bound(TrimEnd));
+    assert_eq!(plastic.tip("Trim start to playhead", TrimStart), "Trim start to playhead");
+    assert_eq!(plastic.tip("Trim end to playhead", TrimEnd), "Trim end to playhead");
+
+    let premiere = Bindings::for_preset(Preset::Premiere);
+    assert_eq!(premiere.tip("Split at playhead", Split), "Split at playhead (⌘K)");
+    assert_eq!(premiere.tip("Toggle keyframe lanes", Timeline(Shortcut::KeyframeLanes)), "Toggle keyframe lanes (+)");
+    assert_eq!(premiere.tip("Zoom in", ZoomIn), "Zoom in (=)");
+
+    let unbound = premiere.unbind(spec("split"))?;
+    assert!(!unbound.is_bound(Split));
+    assert_eq!(unbound.tip("Split at playhead", Split), "Split at playhead");
+
+    let bound_trim = plastic
+        .rebind(spec("trim-start"), &press("alt-["))?
+        .rebind(spec("trim-end"), &press("alt-]"))?;
+    bound_trim.save(&file)?;
+    let reopened = Bindings::load(&file)?;
+    assert_eq!(reopened.command(&press("alt-[")), Some(TrimStart));
+    assert_eq!(reopened.command(&press("alt-]")), Some(TrimEnd));
+    assert_eq!(reopened.tip("Trim start to playhead", TrimStart), "Trim start to playhead (⌥[)");
+    assert_eq!(reopened.tip("Trim end to playhead", TrimEnd), "Trim end to playhead (⌥])");
+    let cleared = reopened.unbind(spec("trim-start"))?;
+    assert!(!cleared.is_bound(TrimStart));
+    assert!(!cleared.customized("trim-start"));
+    assert_eq!(cleared.tip("Trim start to playhead", TrimStart), "Trim start to playhead");
+    Ok(())
+}
+
+#[test]
+fn command_palette_cmd_k_yields_to_premiere_split() -> Result<()> {
+    for preset in Preset::ALL {
+        let bindings = Bindings::for_preset(preset);
+        assert_eq!(bindings.command_palette_uses_cmd_k(), preset != Preset::Premiere, "{preset:?}");
+    }
+    let premiere = Bindings::for_preset(Preset::Premiere);
+    assert_eq!(premiere.command(&press("cmd-k")), Some(Split));
+    let rebound = premiere.rebind(spec("split"), &press("f8"))?;
+    assert!(rebound.command_palette_uses_cmd_k());
+    Ok(())
+}

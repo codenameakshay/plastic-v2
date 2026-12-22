@@ -4,7 +4,8 @@ use std::ffi::OsString;
 use std::path::Path;
 use crate::theme as t;
 use crate::chrome::{flex_row, text_button};
-use crate::x2_bindings::{Bindings, Command};
+use crate::x2_bindings::{Bindings, Command, SHORTCUTS};
+#[cfg(test)]
 use crate::w2_timeline_wiring::Shortcut;
 
 #[derive(gpui::Action, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,11 +189,8 @@ impl Preview {
         }
         match action {
             Shortcuts => {
-                self.chrome.help = true;
-                self.chrome.project_page = None;
-                let query = proof.and_then(|(_, _, query)| query).unwrap_or_default();
-                self.chrome.help_query = editing::TextField::new(&query, false);
-                window.focus(&self.focus);
+                let query = proof.and_then(|(_, _, query)| query);
+                self.open_command_palette(query.as_deref(), window);
             }
             Dashboard | NewDashboard | Projects | Settings => {
                 self.chrome.help = false;
@@ -329,87 +327,69 @@ impl ProjectMenu {
     }
 }
 
-use Command::*;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaletteAction {
+    Command(Command),
+    Project(ProjectMenu),
+    ToggleInspector,
+    ToggleChat,
+    ClosePalette,
+}
 
-const EDITOR_SHORTCUTS: &[(&str, &str, &[Command])] = &[
-    ("Playback", "Play / pause", &[Play]),
-    ("Playback", "Faster playback", &[FasterPlayback]),
-    ("Playback", "Slower playback", &[SlowerPlayback]),
-    ("Playback", "Seek five seconds", &[SeekBack, SeekForward]),
-    ("Playback", "Step one frame", &[FrameBack, FrameForward]),
-    ("Playback", "First or last frame", &[Beginning, End]),
-    ("Playback", "Jump to marker", &[MarkerBack, MarkerForward]),
-    ("Playback", "Jog reverse / stop / forward", &[JogReverse, JogStop, JogForward]),
-    ("Playback", "Previous or next edit", &[PrevEdit, NextEdit]),
-    ("Playback", "Go to timecode", &[GoToTimecode]),
-    ("Playback", "Mark In / Out", &[MarkIn, MarkOut]),
-    ("Playback", "Clear In and Out", &[ClearRange]),
-    ("Playback", "Play In to Out", &[PlayRange]),
-    ("Playback", "Toggle loop", &[ToggleLoop]),
-    ("Timeline", "Split at playhead", &[Split]),
-    ("Timeline", "Blade tool", &[SplitMode]),
-    ("Timeline", "Select, ripple, roll, slip, hand and zoom tools", &[
-        Tool(crate::pro_tools::Tool::Select), Tool(crate::pro_tools::Tool::Ripple),
-        Tool(crate::pro_tools::Tool::Roll), Tool(crate::pro_tools::Tool::Slip),
-        Tool(crate::pro_tools::Tool::Hand), Tool(crate::pro_tools::Tool::Zoom)]),
-    ("Timeline", "Append, insert, overwrite source", &[Append, InsertEdit, Overwrite]),
-    ("Timeline", "Delete selection or gap", &[Timeline(Shortcut::Delete)]),
-    ("Timeline", "Ripple delete selection", &[RippleDelete]),
-    ("Timeline", "Zoom timeline", &[ZoomIn, ZoomOut]),
-    ("Timeline", "Add transition at playhead", &[Timeline(Shortcut::Transition)]),
-    ("Timeline", "Mute selected", &[Timeline(Shortcut::Mute)]),
-    ("Timeline", "Remove silences", &[Timeline(Shortcut::RemoveSilences)]),
-    ("Timeline", "Add marker", &[Marker]),
-    ("Timeline", "Add keyframe", &[Keyframe]),
-    ("Timeline", "Toggle keyframe lanes", &[Timeline(Shortcut::KeyframeLanes)]),
-    ("Timeline", "Select all", &[SelectAll]),
-    ("Timeline", "Undo / redo", &[Undo, Redo]),
-    ("Timeline", "Cut / copy / paste", &[Cut, Copy, Paste]),
-    ("Timeline", "Paste effects", &[PasteEffects]),
-    ("Timeline", "Duplicate selection", &[Duplicate]),
-    ("Timeline", "Nudge selection", &[NudgeBack, NudgeForward]),
-    ("Tools", "Add title", &[Title]),
-    ("Tools", "Captions", &[Captions]),
-    ("Tools", "Colour", &[Colour]),
-    ("Project and panels", "Toggle Library", &[ToggleLibrary]),
-    ("Project and panels", "Workspaces", &[
-        Workspace(crate::pro_workspace::Workspace::Edit), Workspace(crate::pro_workspace::Workspace::Colour),
-        Workspace(crate::pro_workspace::Workspace::Audio), Workspace(crate::pro_workspace::Workspace::Deliver)]),
-    ("Project and panels", "Viewer guides", &[Guides]),
-    ("Project and panels", "Scopes", &[Scopes]),
-    ("Project and panels", "Save", &[Save]),
-    ("Project and panels", "Resolve save conflicts", &[KeepLocal, TakeExternal]),
-    ("Project and panels", "Export", &[Export]),
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PaletteRow {
+    pub group: &'static str,
+    pub label: &'static str,
+    pub key: String,
+    pub action: PaletteAction,
+}
+
+const FIXED_SHORTCUTS: &[(&str, &str, &str, PaletteAction)] = &[
+    ("Project and panels", "New project", "⌘N", PaletteAction::Project(ProjectMenu::New)),
+    ("Project and panels", "Open project", "⌘O", PaletteAction::Project(ProjectMenu::Open)),
+    ("Project and panels", "Import media", "⌘I", PaletteAction::Project(ProjectMenu::Import)),
+    ("Project and panels", "Dashboard", "⌘1 / ⌘T", PaletteAction::Project(ProjectMenu::Dashboard)),
+    ("Project and panels", "Projects", "⇧⌘O", PaletteAction::Project(ProjectMenu::Projects)),
+    ("Project and panels", "Inspector", "⌘2", PaletteAction::ToggleInspector),
+    ("Project and panels", "Chat", "⇧⌘J", PaletteAction::ToggleChat),
+    ("Project and panels", "Settings", "⌘,", PaletteAction::Project(ProjectMenu::Settings)),
 ];
 
-const FIXED_SHORTCUTS: &[(&str, &str, &str)] = &[
-    ("Project and panels", "New project", "⌘N"),
-    ("Project and panels", "Open project", "⌘O"),
-    ("Project and panels", "Import media", "⌘I"),
-    ("Project and panels", "Dashboard", "⌘1 / ⌘T"),
-    ("Project and panels", "Projects", "⇧⌘O"),
-    ("Project and panels", "Inspector", "⌘2"),
-    ("Project and panels", "Chat", "⇧⌘J"),
-    ("Project and panels", "Settings", "⌘,"),
-    ("Project and panels", "Keyboard shortcuts", "⌘/"),
-];
-
-fn help_rows(bindings: &Bindings) -> impl Iterator<Item = (&'static str, &'static str, String)> + '_ {
-    EDITOR_SHORTCUTS.iter().map(|&(group, label, commands)| {
-        let keys = commands.iter().map(|command| bindings.label(*command)).collect::<Vec<_>>().join(" / ");
-        (group, label, keys)
-    }).chain(FIXED_SHORTCUTS.iter().map(|&(group, label, key)| (group, label, key.into())))
+fn palette_rows(bindings: &Bindings) -> impl Iterator<Item = PaletteRow> + '_ {
+    SHORTCUTS.iter().map(|spec| PaletteRow {
+        group: spec.command.group(),
+        label: spec.name,
+        key: bindings.label(spec.command),
+        action: PaletteAction::Command(spec.command),
+    }).chain(FIXED_SHORTCUTS.iter().map(|&(group, label, key, action)| PaletteRow {
+        group,
+        label,
+        key: key.into(),
+        action,
+    })).chain(std::iter::once(PaletteRow {
+        group: "Project and panels",
+        label: "Commands",
+        key: if bindings.command_palette_uses_cmd_k() { "⌘K / ⌘/".into() } else { "⌘/".into() },
+        action: PaletteAction::ClosePalette,
+    }))
 }
 
 fn row_matches(query: &str, group: &str, label: &str, key: &str) -> bool {
     query.is_empty() || [group, label, key].iter().any(|field| field.to_lowercase().contains(query))
 }
 
+pub(crate) fn palette_matches<'a>(
+    bindings: &'a Bindings, query: &str,
+) -> impl Iterator<Item = PaletteRow> + use<'a> {
+    let query = query.trim().to_lowercase();
+    palette_rows(bindings).filter(move |row| row_matches(&query, row.group, row.label, &row.key))
+}
+
+#[cfg(test)]
 pub(crate) fn active_shortcut_matches<'a>(
     bindings: &'a Bindings, query: &str,
 ) -> impl Iterator<Item = (&'static str, &'static str, String)> + use<'a> {
-    let query = query.trim().to_lowercase();
-    help_rows(bindings).filter(move |(group, label, key)| row_matches(&query, group, label, key))
+    palette_matches(bindings, query).map(|row| (row.group, row.label, row.key))
 }
 
 #[cfg(test)]
@@ -417,7 +397,9 @@ fn shortcut_matches(query: &str) -> impl Iterator<Item = (&'static str, &'static
     type Row = (&'static str, &'static str, String);
     static DEFAULT_ROWS: std::sync::OnceLock<Vec<Row>> = std::sync::OnceLock::new();
     let query = query.trim().to_lowercase();
-    DEFAULT_ROWS.get_or_init(|| help_rows(&Bindings::default()).collect()).iter()
+    DEFAULT_ROWS.get_or_init(|| {
+        palette_rows(&Bindings::default()).map(|row| (row.group, row.label, row.key)).collect()
+    }).iter()
         .filter(move |(group, label, key)| row_matches(&query, group, label, key))
         .map(|(group, label, key)| (*group, *label, key.as_str()))
 }
@@ -434,14 +416,85 @@ fn library_projects(root: &Path) -> Vec<(String, PathBuf)> {
 }
 
 impl Preview {
-    pub(crate) fn help_key(&mut self, key: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn open_command_palette(&mut self, query: Option<&str>, window: &mut Window) {
+        self.chrome.help = true;
+        self.chrome.project_page = None;
+        self.chrome.help_query = editing::TextField::new(query.unwrap_or_default(), false);
+        self.chrome.help_selected = 0;
+        window.focus(&self.focus);
+    }
+
+    pub(crate) fn toggle_command_palette(&mut self, window: &mut Window) {
+        if self.chrome.help {
+            self.chrome.help = false;
+        } else if !self.editor_modal_open() && self.prompt.is_none() && !self.close_prompt.visible() {
+            self.open_command_palette(None, window);
+        }
+    }
+
+    pub(crate) fn run_palette_action(&mut self, action: PaletteAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.chrome.help = false;
+        self.chrome.help_selected = 0;
+        window.focus(&self.focus);
+        match action {
+            PaletteAction::Command(command) => self.run_configured_shortcut(command, window),
+            PaletteAction::Project(menu) => self.project_menu(menu, window, cx),
+            PaletteAction::ToggleInspector => self.toggle_dock(chrome::SidePanel::Inspector, window),
+            PaletteAction::ToggleChat => self.toggle_chat(window, cx),
+            PaletteAction::ClosePalette => {}
+        }
+    }
+
+    pub(crate) fn help_key(&mut self, key: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         use editing::FieldKey;
-        if key.modifiers.platform && !matches!(key.key.as_str(), "a" | "c" | "v" | "x" | "z") {
+        let m = &key.modifiers;
+        if m.platform && !m.shift && !m.alt && !m.control && key.key == "k"
+            && cx.global::<Bindings>().command_palette_uses_cmd_k()
+        {
+            self.chrome.help = false;
+            return true;
+        }
+        if m.platform && !matches!(key.key.as_str(), "a" | "c" | "v" | "x" | "z") {
             return false;
+        }
+        if !m.platform && !m.alt && !m.control && key.key == "tab" {
+            if m.shift { window.focus_prev(); } else { window.focus_next(); }
+            return true;
+        }
+        if !m.platform && !m.alt && !m.control && matches!(key.key.as_str(), "up" | "down") {
+            let count = palette_matches(cx.global::<Bindings>(), &self.chrome.help_query.text).count();
+            if count > 0 {
+                self.chrome.help_selected = if key.key == "up" {
+                    self.chrome.help_selected.saturating_sub(1)
+                } else {
+                    (self.chrome.help_selected + 1).min(count - 1)
+                };
+            }
+            return true;
+        }
+        if !m.platform && !m.alt && !m.control && matches!(key.key.as_str(), "enter" | "return") {
+            if !self.focus.is_focused(window) {
+                return false;
+            }
+            let matches: Vec<_> = palette_matches(cx.global::<Bindings>(), &self.chrome.help_query.text).collect();
+            if let Some(row) = matches.get(self.chrome.help_selected).or_else(|| matches.first()) {
+                self.run_palette_action(row.action, window, cx);
+            }
+            return true;
         }
         match self.chrome.help_query.key(key, || crate::text_commands::paste(cx)) {
             FieldKey::Cancel => self.chrome.help = false,
-            FieldKey::Copy(text) => crate::text_commands::copy(cx, text),
+            FieldKey::Commit => {
+                let matches: Vec<_> = palette_matches(cx.global::<Bindings>(), &self.chrome.help_query.text).collect();
+                if let Some(row) = matches.get(self.chrome.help_selected).or_else(|| matches.first()) {
+                    self.run_palette_action(row.action, window, cx);
+                }
+            }
+            FieldKey::Edited => self.chrome.help_selected = 0,
+            FieldKey::Copy(text) => {
+                self.chrome.help_selected = 0;
+                crate::text_commands::copy(cx, text);
+            }
             _ => {}
         }
         true
