@@ -35,7 +35,7 @@ fn silence_fragments_keep_reverse_source_order_and_shift_only_their_lane() -> Re
 
 #[test]
 fn cutting_silence_preserves_animation_on_retained_frames() -> Result<()> {
-    use plastic_core::model::{KeyProp, KeyframeTrack};
+    use plastic_core::model::{KeyProp, Keyframe, KeyframeTrack};
     let mut project = crate::tests::project();
     let item = &mut project.tracks[0].items[0];
     let ms = Time::from_millis;
