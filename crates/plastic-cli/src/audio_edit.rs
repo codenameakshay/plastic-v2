@@ -350,6 +350,15 @@ pub struct FxArgs {
     /// Volume keys as JSON: seconds from the item start and percent, such as '[{"time":0,"value":100}]'; null clears them.
     #[arg(long = "volume-keys")]
     pub volume_keys: Option<String>,
+    /// Reverb as JSON, such as '{"mix":0.35,"decay":1.8}' (optional preDelay); null clears it.
+    #[arg(long)]
+    pub reverb: Option<String>,
+    /// Stereo delay as JSON, such as '{"time":0.25,"feedback":0.4,"mix":0.3}'; null clears it.
+    #[arg(long)]
+    pub delay: Option<String>,
+    /// Low-pass filter sweep keys as JSON: seconds from the item start and cutoff in Hz (20..20000); null clears them.
+    #[arg(long = "low-pass-keys")]
+    pub low_pass_keys: Option<String>,
 }
 
 /// Sets or shows the audio effects of one item.
@@ -358,7 +367,15 @@ pub fn fx(a: FxArgs) -> Result<Value> {
     if let Some(pan) = a.pan {
         changes.insert("pan".into(), json!(pan));
     }
-    for (field, flag, text) in [("eq", "eq", &a.eq), ("deEsser", "de-ess", &a.de_ess), ("duck", "duck", &a.duck), ("volumeKeyframes", "volume-keys", &a.volume_keys)] {
+    for (field, flag, text) in [
+        ("eq", "eq", &a.eq),
+        ("deEsser", "de-ess", &a.de_ess),
+        ("duck", "duck", &a.duck),
+        ("volumeKeyframes", "volume-keys", &a.volume_keys),
+        ("reverb", "reverb", &a.reverb),
+        ("delay", "delay", &a.delay),
+        ("lowPassKeyframes", "low-pass-keys", &a.low_pass_keys),
+    ] {
         if let Some(text) = text {
             changes.insert(field.into(), serde_json::from_str(text).with_context(|| format!("--{flag} must be JSON"))?);
         }
@@ -402,7 +419,7 @@ pub fn duck(a: DuckArgs) -> Result<Value> {
 
 pub(crate) fn mcp_spec() -> Value {
     let number = |description: &str| json!({ "type": "number", "description": description });
-    crate::mcp::tool_spec("audio_effects", "Set or clear audio effects on one item, or on every clip with sound on a track in one undo step: pan, EQ, de-esser, ducking under speech and volume keys. Values use the TSX shapes; null clears one. Without effect fields, report the current settings.", json!({
+    crate::mcp::tool_spec("audio_effects", "Set or clear audio effects on one item, or on every clip with sound on a track in one undo step: pan, EQ, de-esser, ducking under speech, volume keys, reverb, delay and low-pass sweep keys. Values use the TSX shapes; null clears one. Without effect fields, report the current settings.", json!({
         "item": { "type": "string", "description": "Item id" },
         "track": { "type": "string", "description": "Track id or name, or the id of an item on it; applies to every clip with sound on that track" },
         "pan": { "type": ["number", "null"], "minimum": -1, "maximum": 1, "description": "Balance, -1 left to 1 right" },
@@ -414,7 +431,15 @@ pub(crate) fn mcp_spec() -> Value {
             "amountDb": number("Gain under speech"), "thresholdDb": number("Speech level in dBFS RMS"), "attack": number("Seconds, 0 to 2"), "release": number("Seconds, 0 to 5") },
             "required": ["amountDb", "thresholdDb", "attack", "release"] },
         "volumeKeyframes": { "type": ["array", "null"], "description": "Volume automation", "items": { "type": "object", "properties": {
-            "time": number("Seconds from the item start"), "value": number("Percent, 0 to 200") }, "required": ["time", "value"] } }
+            "time": number("Seconds from the item start"), "value": number("Percent, 0 to 200") }, "required": ["time", "value"] } },
+        "reverb": { "type": ["object", "null"], "description": "Stereo reverb whose tail can ring past the out-point", "properties": {
+            "mix": number("Wet share, 0 to 1"), "decay": number("Decay seconds, 0.1 to 8"), "preDelay": number("Optional pre-delay seconds, 0 to 0.5") },
+            "required": ["mix", "decay"] },
+        "delay": { "type": ["object", "null"], "description": "Stereo feedback delay whose tail can ring past the out-point", "properties": {
+            "time": number("Echo time seconds, > 0 to 2"), "feedback": number("0 to 0.95"), "mix": number("Wet share, 0 to 1") },
+            "required": ["time", "feedback", "mix"] },
+        "lowPassKeyframes": { "type": ["array", "null"], "description": "Log-interpolated low-pass filter sweep", "items": { "type": "object", "properties": {
+            "time": number("Seconds from the item start"), "value": number("Cutoff in Hz, 20 to 20000") }, "required": ["time", "value"] } }
     }), &[], Some(true))
 }
 
@@ -429,7 +454,7 @@ pub(crate) fn mcp_call(args: &Value) -> Result<Vec<Value>> {
     Ok(crate::mcp::text(&edit_fx(&dir, target, &changes)?))
 }
 
-const FX_FIELDS: [&str; 5] = ["pan", "eq", "deEsser", "duck", "volumeKeyframes"];
+const FX_FIELDS: [&str; 8] = ["pan", "eq", "deEsser", "duck", "volumeKeyframes", "reverb", "delay", "lowPassKeyframes"];
 
 enum Target<'a> {
     Item(&'a str),
@@ -489,7 +514,11 @@ fn merged_fx(fx: &AudioFx, changes: &Map<String, Value>) -> Result<AudioFx> {
     let fields = value.as_object_mut().context("audio effects are an object")?;
     for (field, change) in changes {
         ensure!(FX_FIELDS.contains(&field.as_str()), "unknown audio effect {field}");
-        let change = if field == "volumeKeyframes" { keys_to_flicks(change)? } else { change.clone() };
+        let change = if matches!(field.as_str(), "volumeKeyframes" | "lowPassKeyframes") {
+            keys_to_flicks(field, change)?
+        } else {
+            change.clone()
+        };
         if change.is_null() {
             fields.remove(field);
         } else {
@@ -499,21 +528,23 @@ fn merged_fx(fx: &AudioFx, changes: &Map<String, Value>) -> Result<AudioFx> {
     serde_json::from_value(value).context("audio effects")
 }
 
-fn keys_to_flicks(keys: &Value) -> Result<Value> {
+fn keys_to_flicks(field: &str, keys: &Value) -> Result<Value> {
     if keys.is_null() {
         return Ok(Value::Null);
     }
-    keys.as_array().context("volumeKeyframes must be an array")?.iter().map(|key| {
-        let secs = key["time"].as_f64().context("each volume key needs a time in seconds")?;
-        let time = Time::try_from_secs(secs).context("volume key time is out of range")?;
+    keys.as_array().with_context(|| format!("{field} must be an array"))?.iter().map(|key| {
+        let secs = key["time"].as_f64().with_context(|| format!("each {field} key needs a time in seconds"))?;
+        let time = Time::try_from_secs(secs).with_context(|| format!("{field} key time is out of range"))?;
         Ok(json!({ "time": time.0, "value": key["value"] }))
     }).collect::<Result<Vec<_>>>().map(Value::Array)
 }
 
 fn shown_fx(fx: &AudioFx) -> Result<Value> {
     let mut value = serde_json::to_value(fx)?;
-    for key in value.get_mut("volumeKeyframes").and_then(Value::as_array_mut).into_iter().flatten() {
-        key["time"] = json!(Time(key["time"].as_i64().unwrap_or(0)).secs());
+    for field in ["volumeKeyframes", "lowPassKeyframes"] {
+        for key in value.get_mut(field).and_then(Value::as_array_mut).into_iter().flatten() {
+            key["time"] = json!(Time(key["time"].as_i64().unwrap_or(0)).secs());
+        }
     }
     Ok(value)
 }
@@ -589,5 +620,23 @@ mod tests {
         let error = apply_sync(&mut p, "a", "b", &measured, &BTreeMap::new()).unwrap_err();
         assert_eq!(error.to_string(), "clip a has a speed ramp; this command needs constant speed");
         assert_eq!(p, ramped);
+    }
+
+    #[test]
+    fn audio_fx_merges_and_shows_reverb_delay_and_low_pass_keys() {
+        let mut changes = Map::new();
+        changes.insert("reverb".into(), json!({"mix": 0.35, "decay": 1.8, "preDelay": 0.02}));
+        changes.insert("delay".into(), json!({"time": 0.25, "feedback": 0.4, "mix": 0.3}));
+        changes.insert("lowPassKeyframes".into(), json!([{"time": 0.0, "value": 300.0}, {"time": 1.5, "value": 16000.0}]));
+        let fx = merged_fx(&AudioFx::NONE, &changes).unwrap();
+        let shown = shown_fx(&fx).unwrap();
+        assert_eq!(shown["reverb"], json!({"mix": 0.35, "decay": 1.8, "preDelay": 0.02}));
+        assert_eq!(shown["delay"], json!({"time": 0.25, "feedback": 0.4, "mix": 0.3}));
+        assert_eq!(shown["lowPassKeyframes"], json!([{"time": 0.0, "value": 300.0}, {"time": 1.5, "value": 16000.0}]));
+        let clear = Map::from_iter([("reverb".into(), Value::Null), ("lowPassKeyframes".into(), Value::Null)]);
+        let cleared = merged_fx(&fx, &clear).unwrap();
+        assert!(cleared.reverb.is_none());
+        assert!(cleared.low_pass_keyframes.is_none());
+        assert!(cleared.delay.is_some());
     }
 }

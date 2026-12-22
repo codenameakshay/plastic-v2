@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, anyhow, bail};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use crate::cancel::Cancel;
-use plastic_core::fx::{AudioFx, BandKind, Duck};
+use plastic_core::fx::{AudioFx, BandKind, Delay, Duck, Keys, Reverb};
 use plastic_core::model::Keyframe;
 use plastic_core::plan::AudioSeg;
 use plastic_core::time::{FLICKS_PER_SEC, Time};
@@ -378,21 +378,64 @@ impl<'a> Mixer<'a> {
                 r.mix_into(out, start, end, &self.levels)?;
             }
         }
-        self.readers.retain(|r| r.seg.dst_end > end);
+        self.readers.retain(|r| r.tail_end > end);
         self.pos = end;
         Ok(())
     }
 }
 
-/// Samples to pre-render before a mid-timeline start: long enough for EQ and de-esser state
-/// and for every duck gain to forget where it started.
+/// Hard cap on reverb/delay tails so high feedback stays bounded in time and seek warm-up.
+const MAX_TAIL_SECS: f64 = 10.0;
+/// Short anti-click out-ramp on a hard-cut clip with a reverb or delay tail.
+const EDGE_FADE_SECS: f64 = 0.005;
+/// Short fade at the end of a ringing tail so stopping the reader never clicks.
+const TAIL_END_FADE_SECS: f64 = 0.02;
+
+fn delay_tail_secs(d: Delay) -> f64 {
+    if d.mix <= 0.0 || !d.time.is_finite() || d.time <= 0.0 {
+        return 0.0;
+    }
+    let repeats = if d.feedback <= 0.0 {
+        1.0
+    } else {
+        // Repeats until -60 dB (1e-3).
+        (-6.907755278982137 / d.feedback.min(0.95).ln()).ceil().max(1.0)
+    };
+    (repeats * d.time + TAIL_END_FADE_SECS).min(MAX_TAIL_SECS)
+}
+
+fn reverb_tail_secs(r: Reverb) -> f64 {
+    if r.mix <= 0.0 || !r.decay.is_finite() || r.decay <= 0.0 {
+        return 0.0;
+    }
+    // 1.25 * RT60 reaches -75 dB, plus pre-delay.
+    (r.pre_delay.max(0.0) + r.decay * 1.25).min(MAX_TAIL_SECS)
+}
+
+fn tail_secs(fx: &AudioFx) -> f64 {
+    let delay = fx.delay.map_or(0.0, delay_tail_secs);
+    let reverb = fx.reverb.map_or(0.0, reverb_tail_secs);
+    (delay + reverb).min(MAX_TAIL_SECS)
+}
+
+fn tail_samples(fx: &AudioFx, sample_rate: u32) -> u64 {
+    (tail_secs(fx) * f64::from(sample_rate)).ceil() as u64
+}
+
+/// Samples to pre-render before a mid-timeline start: long enough for EQ, de-esser, low-pass sweep,
+/// reverb/delay tail state, and every duck gain to forget where it started.
 fn warmup(segments: &[AudioSeg], sample_rate: u32) -> u64 {
     let secs = segments.iter().map(|s| {
-        let filters = if s.fx.eq.is_empty() && s.fx.de_esser.is_none() { 0.0 } else { FILTER_WARMUP_SECS };
+        let has_sweep = s.fx.low_pass_keyframes.is_some_and(|k| !k.is_empty());
+        let filters = if s.fx.eq.is_empty() && s.fx.de_esser.is_none() && !has_sweep { 0.0 } else { FILTER_WARMUP_SECS };
         let duck = s.fx.duck.map_or(0.0, |d| DUCK_WARMUP * d.attack.max(d.release) + 5.0 * DETECTOR_SECS);
-        filters.max(duck)
+        let tail = tail_secs(&s.fx);
+        let reverb_warm = s.fx.reverb.filter(|r| r.mix > 0.0).map_or(0.0, |r| r.pre_delay.max(0.0) + r.decay * 1.5);
+        let tail_warm = if tail > 0.0 { (tail * 1.25).max(reverb_warm) } else { 0.0 };
+        filters.max(duck).max(tail_warm)
     }).fold(0.0, f64::max);
-    // Validation caps attack at 2 s and release at 5 s, so the 16 s cap never shortens a duck warm-up.
+    // Validation caps attack at 2 s, release at 5 s, reverb decay at 8 s and tails at 10 s,
+    // so the 16 s cap never shortens a duck or tail warm-up.
     (secs.min(16.0) * f64::from(sample_rate)).ceil() as u64
 }
 
@@ -589,6 +632,8 @@ enum AudioBackend {
 
 struct Reader {
     seg: AudioSeg,
+    /// Sample position where the segment stops outputting, including any reverb/delay tail past `seg.dst_end`.
+    tail_end: u64,
     backend: AudioBackend,
     buf: Vec<u8>,
     /// Fractional read position: the drift resampler's running phase, or a ramp's start fraction.
@@ -615,6 +660,7 @@ impl Drop for TemporaryWav {
 impl Reader {
     fn open(seg: AudioSeg, phase: f64, path: PathBuf, sample_rate: u32) -> Result<Self> {
         let len = seg.dst_end - seg.dst_start;
+        let tail_end = seg.dst_end + tail_samples(&seg.fx, sample_rate);
         let dsp = Dsp::new(&seg.fx, sample_rate).with_context(|| format!("audio effects for media {}", seg.media))?;
         let ramp = seg.speed.ramp.is_some();
         let step = if ramp { 1.0 } else { drift_step(seg.rate) };
@@ -636,6 +682,7 @@ impl Reader {
         {
             return Ok(Self {
                 seg,
+                tail_end,
                 backend: AudioBackend::Wav(wav),
                 buf: Vec::new(),
                 phase,
@@ -692,6 +739,7 @@ impl Reader {
         let stderr = std::thread::spawn(move || stderr_text(&mut err));
         Ok(Self {
             seg,
+            tail_end,
             backend: AudioBackend::Ffmpeg {
                 child,
                 stdout,
@@ -714,37 +762,43 @@ impl Reader {
     /// passes `speech`, the speech level of each chunk frame; others pass an empty slice.
     fn mix_into(&mut self, chunk: &mut [f32], chunk_start: u64, chunk_end: u64, speech: &[f32]) -> Result<()> {
         let lo = chunk_start.max(self.seg.dst_start);
-        let hi = chunk_end.min(self.seg.dst_end);
+        let hi = chunk_end.min(self.tail_end);
         if lo >= hi {
             return Ok(());
         }
         let frames = (hi - lo) as usize;
+        let dry_hi = hi.min(self.seg.dst_end);
+        let dry_frames = dry_hi.saturating_sub(lo) as usize;
         let sr = self.sample_rate;
         let ramp = self.seg.speed.ramp.is_some();
         let step = if ramp { 1.0 } else { drift_step(self.seg.rate) };
-        let (consumed, needed, next) = if ramp {
+        let (consumed, needed, next) = if dry_frames == 0 {
+            (0, 0, self.phase)
+        } else if ramp {
             let origin = self.phase - self.base as f64;
             let first = self.seg.speed.offset_flicks(local(&self.seg, self.seg.dst_start, sr));
             self.positions.clear();
-            for f in lo..=hi {
+            for f in lo..=dry_hi {
                 let flicks = self.seg.speed.offset_flicks(local(&self.seg, f, sr)) - first;
                 self.positions.push(origin + flicks * f64::from(sr) / FLICKS_PER_SEC as f64);
             }
-            let consumed = self.positions[frames].floor().max(0.0) as usize;
-            (consumed, consumed.max(self.positions[frames - 1].floor() as usize + 2), 0.0)
+            let consumed = self.positions[dry_frames].floor().max(0.0) as usize;
+            (consumed, consumed.max(self.positions[dry_frames - 1].floor() as usize + 2), 0.0)
         } else {
-            let next = self.phase + frames as f64 * step;
+            let next = self.phase + dry_frames as f64 * step;
             let consumed = next.floor() as usize;
             let needed = if step == 1.0 {
-                frames
+                dry_frames
             } else {
-                consumed.max((self.phase + (frames - 1) as f64 * step).floor() as usize + 2)
+                consumed.max((self.phase + (dry_frames - 1) as f64 * step).floor() as usize + 2)
             };
             (consumed, needed, next)
         };
-        self.read_frames(needed)?;
+        if dry_frames > 0 {
+            self.read_frames(needed)?;
+        }
 
-        let Reader { seg, buf, positions, dsp, duck_gain, phase, .. } = self;
+        let Reader { seg, tail_end, buf, positions, dsp, duck_gain, phase, .. } = self;
         let pair = |index: usize| {
             let floats = buf.as_chunks::<4>().0;
             [f32::from_le_bytes(floats[index * 2]), f32::from_le_bytes(floats[index * 2 + 1])]
@@ -759,22 +813,51 @@ impl Reader {
         let pan = seg.fx.pan as f32;
         let (left, right) = if pan < 0.0 { (1.0, 1.0 + pan) } else { (1.0 - pan, 1.0) };
         let ducker = seg.fx.duck.filter(|_| !speech.is_empty()).map(|d| Ducker::new(d, sr));
+        let has_tail = dsp.as_ref().is_some_and(Dsp::has_tail);
+        let min_fade_out = if has_tail {
+            ((EDGE_FADE_SECS * f64::from(sr)).round() as u64).min(seg.fade_len / 2)
+        } else {
+            0
+        };
+        let tail_len = tail_end.saturating_sub(seg.dst_end);
+        let tail_fade = ((TAIL_END_FADE_SECS * f64::from(sr)).round() as u64).min(tail_len);
         for k in 0..frames {
             let f = lo + k as u64;
-            let n = f - seg.dst_start + seg.fade_offset;
-            let volume = seg.fx.volume_keyframes.as_ref().map_or(1.0, |keys| volume_at(keys.as_slice(), local(seg, f, sr)));
-            let mut g = seg.gain * fade(n, seg) * volume;
-            let mut sample = if ramp {
-                // Zero rate (a freeze) and reverse play silence.
-                if positions[k + 1] > positions[k] { lerp(positions[k]) } else { [0.0; 2] }
-            } else if step == 1.0 {
-                pair(k)
+            let mut g = 1.0_f32;
+            let mut sample = if k < dry_frames {
+                let n = f - seg.dst_start + seg.fade_offset;
+                let at = local(seg, f, sr);
+                let volume = seg.fx.volume_keyframes.as_ref().map_or(1.0, |keys| volume_at(keys.as_slice(), at));
+                let dry_g = seg.gain * fade_with_min_out(n, seg, min_fade_out) * volume;
+                let mut dry = if ramp {
+                    // Zero rate (a freeze) and reverse play silence.
+                    if positions[k + 1] > positions[k] { lerp(positions[k]) } else { [0.0; 2] }
+                } else if step == 1.0 {
+                    pair(k)
+                } else {
+                    lerp(*phase + k as f64 * step)
+                };
+                if let Some(dsp) = dsp.as_mut() {
+                    dry = dsp.run_tone(dry, at);
+                    anyhow::ensure!(dry.iter().all(|x| x.is_finite()), "audio effects produced a non-finite sample for media {}", seg.media);
+                }
+                if has_tail {
+                    [dry[0] * dry_g, dry[1] * dry_g]
+                } else {
+                    g = dry_g;
+                    dry
+                }
             } else {
-                lerp(*phase + k as f64 * step)
+                [0.0; 2]
             };
-            if let Some(dsp) = dsp.as_mut() {
-                sample = dsp.run(sample);
+            if has_tail && let Some(dsp) = dsp.as_mut() {
+                sample = dsp.run_tail(sample);
                 anyhow::ensure!(sample.iter().all(|x| x.is_finite()), "audio effects produced a non-finite sample for media {}", seg.media);
+                if tail_fade > 0 && f + tail_fade >= *tail_end {
+                    let u = tail_end.saturating_sub(f) as f32 / tail_fade as f32;
+                    let fade_tail = plastic_core::motion::ease(plastic_core::model::Easing::EaseInOut, u);
+                    sample = [sample[0] * fade_tail, sample[1] * fade_tail];
+                }
             }
             if let Some(ducker) = &ducker {
                 *duck_gain = ducker.next(*duck_gain, speech[(f - chunk_start) as usize]);
@@ -784,14 +867,16 @@ impl Reader {
             chunk[o] += sample[0] * g * left;
             chunk[o + 1] += sample[1] * g * right;
         }
-        if ramp || step != 1.0 {
-            self.buf.copy_within(consumed * 8..needed * 8, 0);
-            self.retained = needed - consumed;
-        }
-        if ramp {
-            self.base += consumed as u64;
-        } else if step != 1.0 {
-            self.phase = next - consumed as f64;
+        if dry_frames > 0 {
+            if ramp || step != 1.0 {
+                self.buf.copy_within(consumed * 8..needed * 8, 0);
+                self.retained = needed - consumed;
+            }
+            if ramp {
+                self.base += consumed as u64;
+            } else if step != 1.0 {
+                self.phase = next - consumed as f64;
+            }
         }
         Ok(())
     }
@@ -958,15 +1043,215 @@ impl DeEsser {
     }
 }
 
-/// A clip's EQ bands, then its de-esser.
+/// Two-pole Butterworth low-pass state-variable filter whose cutoff follows log-interpolated keys.
+/// Trapezoidal integration keeps the filter unconditionally stable during fast sweeps.
+struct LowPassSweep {
+    keys: Keys<32>,
+    sample_rate: f64,
+    ic1eq: [f64; 2],
+    ic2eq: [f64; 2],
+}
+
+impl LowPassSweep {
+    fn new(keys: Keys<32>, sample_rate: u32) -> Self {
+        Self { keys, sample_rate: f64::from(sample_rate.max(1)), ic1eq: [0.0; 2], ic2eq: [0.0; 2] }
+    }
+
+    fn run(&mut self, x: [f64; 2], at: Time) -> [f64; 2] {
+        let fc = self.keys.eval_log(at).unwrap_or(20_000.0).clamp(20.0, 0.45 * self.sample_rate);
+        let g = (std::f64::consts::PI * fc / self.sample_rate).tan();
+        let k = std::f64::consts::SQRT_2;
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let a2 = g * a1;
+        let a3 = g * a2;
+        let mut y = [0.0; 2];
+        for c in 0..2 {
+            let v3 = x[c] - self.ic2eq[c];
+            let v1 = a1 * self.ic1eq[c] + a2 * v3;
+            let v2 = self.ic2eq[c] + a2 * self.ic1eq[c] + a3 * v3;
+            self.ic1eq[c] = 2.0 * v1 - self.ic1eq[c];
+            self.ic2eq[c] = 2.0 * v2 - self.ic2eq[c];
+            y[c] = v2;
+        }
+        y
+    }
+}
+
+/// Stereo feedback delay line.
+struct DelayLine {
+    buf: Vec<[f64; 2]>,
+    idx: usize,
+    feedback: f64,
+    mix: f64,
+}
+
+impl DelayLine {
+    fn new(delay: Delay, sample_rate: u32) -> Result<Self> {
+        anyhow::ensure!(
+            delay.time.is_finite() && delay.time > 0.0 && delay.time <= 2.0
+                && delay.feedback.is_finite() && (0.0..=0.95).contains(&delay.feedback)
+                && delay.mix.is_finite() && (0.0..=1.0).contains(&delay.mix),
+            "invalid delay settings"
+        );
+        let len = ((delay.time * f64::from(sample_rate.max(1))).round() as usize).max(1);
+        Ok(Self { buf: vec![[0.0; 2]; len], idx: 0, feedback: delay.feedback, mix: delay.mix })
+    }
+
+    fn run(&mut self, x: [f64; 2]) -> [f64; 2] {
+        let delayed = self.buf[self.idx];
+        self.buf[self.idx] = [x[0] + delayed[0] * self.feedback, x[1] + delayed[1] * self.feedback];
+        self.idx += 1;
+        if self.idx == self.buf.len() {
+            self.idx = 0;
+        }
+        let dry = 1.0 - self.mix;
+        [x[0] * dry + delayed[0] * self.mix, x[1] * dry + delayed[1] * self.mix]
+    }
+}
+
+/// Low-pass-damped comb filter for Freeverb.
+struct Comb {
+    buf: Vec<f64>,
+    idx: usize,
+    feedback: f64,
+    damp1: f64,
+    damp2: f64,
+    store: f64,
+}
+
+impl Comb {
+    fn new(len: usize, decay: f64, sample_rate: f64) -> Self {
+        let len = len.max(1);
+        let feedback = 10f64.powf(-3.0 * len as f64 / (decay * sample_rate)).clamp(0.0, 0.999);
+        let damp1 = 0.25;
+        Self { buf: vec![0.0; len], idx: 0, feedback, damp1, damp2: 1.0 - damp1, store: 0.0 }
+    }
+
+    fn run(&mut self, input: f64) -> f64 {
+        let output = self.buf[self.idx];
+        self.store = output * self.damp2 + self.store * self.damp1;
+        self.buf[self.idx] = input + self.store * self.feedback;
+        self.idx += 1;
+        if self.idx == self.buf.len() {
+            self.idx = 0;
+        }
+        output
+    }
+}
+
+/// Unit-gain Schroeder allpass filter for Freeverb diffusion.
+struct Allpass {
+    buf: Vec<f64>,
+    idx: usize,
+}
+
+impl Allpass {
+    fn new(len: usize) -> Self {
+        Self { buf: vec![0.0; len.max(1)], idx: 0 }
+    }
+
+    fn run(&mut self, input: f64) -> f64 {
+        let bufout = self.buf[self.idx];
+        let v = input + 0.5 * bufout;
+        self.buf[self.idx] = v;
+        self.idx += 1;
+        if self.idx == self.buf.len() {
+            self.idx = 0;
+        }
+        bufout - 0.5 * v
+    }
+}
+
+const COMB_TUNINGS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+const ALLPASS_TUNINGS: [usize; 4] = [556, 441, 341, 225];
+const STEREO_SPREAD: usize = 23;
+
+/// Stereo Schroeder/Freeverb network: optional pre-delay, 8 damped combs and 4 allpasses per channel.
+struct ReverbDsp {
+    pre_delay: Vec<[f64; 2]>,
+    pre_idx: usize,
+    combs: [[Comb; 8]; 2],
+    allpasses: [[Allpass; 4]; 2],
+    wet_gain: f64,
+    mix: f64,
+}
+
+impl ReverbDsp {
+    fn new(reverb: Reverb, sample_rate: u32) -> Result<Self> {
+        anyhow::ensure!(
+            reverb.mix.is_finite() && (0.0..=1.0).contains(&reverb.mix)
+                && reverb.decay.is_finite() && (0.1..=8.0).contains(&reverb.decay)
+                && reverb.pre_delay.is_finite() && (0.0..=0.5).contains(&reverb.pre_delay),
+            "invalid reverb settings"
+        );
+        let sr = f64::from(sample_rate.max(1));
+        let scale = |n: usize| ((n as f64 * sr) / 44_100.0).round().max(1.0) as usize;
+        let make_combs = |spread: usize| -> [Comb; 8] {
+            std::array::from_fn(|i| Comb::new(scale(COMB_TUNINGS[i] + spread), reverb.decay, sr))
+        };
+        let make_allpasses = |spread: usize| -> [Allpass; 4] {
+            std::array::from_fn(|i| Allpass::new(scale(ALLPASS_TUNINGS[i] + spread)))
+        };
+        let combs = [make_combs(0), make_combs(STEREO_SPREAD)];
+        let allpasses = [make_allpasses(0), make_allpasses(STEREO_SPREAD)];
+        let mean_g = combs[0].iter().map(|c| c.feedback).sum::<f64>() / 8.0;
+        let wet_gain = (1.0 - mean_g * mean_g).max(1e-4).sqrt() / 8.0_f64.sqrt();
+        let pre_len = (reverb.pre_delay * sr).round() as usize;
+        Ok(Self {
+            pre_delay: vec![[0.0; 2]; pre_len],
+            pre_idx: 0,
+            combs,
+            allpasses,
+            wet_gain,
+            mix: reverb.mix,
+        })
+    }
+
+    fn run(&mut self, x: [f64; 2]) -> [f64; 2] {
+        let send = if self.pre_delay.is_empty() {
+            x
+        } else {
+            let out = self.pre_delay[self.pre_idx];
+            self.pre_delay[self.pre_idx] = x;
+            self.pre_idx += 1;
+            if self.pre_idx == self.pre_delay.len() {
+                self.pre_idx = 0;
+            }
+            out
+        };
+        let inputs = [send[0] * 0.8 + send[1] * 0.2, send[1] * 0.8 + send[0] * 0.2];
+        let mut wet = [0.0; 2];
+        for c in 0..2 {
+            let mut sum = 0.0;
+            for comb in &mut self.combs[c] {
+                sum += comb.run(inputs[c]);
+            }
+            let mut diffused = sum * self.wet_gain;
+            for ap in &mut self.allpasses[c] {
+                diffused = ap.run(diffused);
+            }
+            wet[c] = diffused;
+        }
+        let dry = 1.0 - self.mix;
+        [x[0] * dry + wet[0] * self.mix, x[1] * dry + wet[1] * self.mix]
+    }
+}
+
+/// A clip's tone effects (EQ, de-esser, low-pass sweep) and post-gain tail effects (delay, reverb).
 struct Dsp {
     bands: Vec<Biquad>,
     de_esser: Option<DeEsser>,
+    low_pass: Option<LowPassSweep>,
+    delay: Option<DelayLine>,
+    reverb: Option<ReverbDsp>,
 }
 
 impl Dsp {
     fn new(fx: &AudioFx, sample_rate: u32) -> Result<Option<Dsp>> {
-        if fx.eq.is_empty() && fx.de_esser.is_none() {
+        let low_pass = fx.low_pass_keyframes.filter(|k| !k.is_empty()).map(|k| LowPassSweep::new(k, sample_rate));
+        let delay = fx.delay.filter(|d| d.mix > 0.0).map(|d| DelayLine::new(d, sample_rate)).transpose()?;
+        let reverb = fx.reverb.filter(|r| r.mix > 0.0).map(|r| ReverbDsp::new(r, sample_rate)).transpose()?;
+        if fx.eq.is_empty() && fx.de_esser.is_none() && low_pass.is_none() && delay.is_none() && reverb.is_none() {
             return Ok(None);
         }
         let bands = fx.eq.as_slice().iter().map(|b| Biquad::band(b.kind, b.freq, b.gain_db, b.q, sample_rate)).collect::<Result<_>>()?;
@@ -977,16 +1262,34 @@ impl Dsp {
             full: 0.0,
             sibilant: 0.0,
         }) }).transpose()?;
-        Ok(Some(Dsp { bands, de_esser }))
+        Ok(Some(Dsp { bands, de_esser, low_pass, delay, reverb }))
     }
 
-    fn run(&mut self, [l, r]: [f32; 2]) -> [f32; 2] {
+    fn has_tail(&self) -> bool {
+        self.delay.is_some() || self.reverb.is_some()
+    }
+
+    fn run_tone(&mut self, [l, r]: [f32; 2], at: Time) -> [f32; 2] {
         let mut x = [f64::from(l), f64::from(r)];
         for band in &mut self.bands {
             x = band.run(x);
         }
         if let Some(de_esser) = &mut self.de_esser {
             x = de_esser.run(x);
+        }
+        if let Some(low_pass) = &mut self.low_pass {
+            x = low_pass.run(x, at);
+        }
+        [x[0] as f32, x[1] as f32]
+    }
+
+    fn run_tail(&mut self, [l, r]: [f32; 2]) -> [f32; 2] {
+        let mut x = [f64::from(l), f64::from(r)];
+        if let Some(delay) = &mut self.delay {
+            x = delay.run(x);
+        }
+        if let Some(reverb) = &mut self.reverb {
+            x = reverb.run(x);
         }
         [x[0] as f32, x[1] as f32]
     }
@@ -1030,14 +1333,20 @@ impl Drop for Reader {
 }
 
 /// Fade gain at frame `n` of the segment's envelope; overlapping fades multiply, as in the reference editor.
-fn fade(n: u64, seg: &AudioSeg) -> f32 {
+/// When `min_fade_out > 0`, enforces a short cosine out-ramp on hard cuts so reverb/delay tails do not click.
+fn fade_with_min_out(n: u64, seg: &AudioSeg, min_fade_out: u64) -> f32 {
     let len = seg.fade_len;
     let mut g = 1.0;
     if seg.fade_in > 0 && n < seg.fade_in {
         g *= plastic_core::motion::ease(seg.fade_in_easing, n as f32 / seg.fade_in as f32);
     }
-    if seg.fade_out > 0 && n + seg.fade_out >= len {
-        g *= plastic_core::motion::ease(seg.fade_out_easing, len.saturating_sub(n) as f32 / seg.fade_out as f32);
+    let (fade_out, easing) = if seg.fade_out >= min_fade_out {
+        (seg.fade_out, seg.fade_out_easing)
+    } else {
+        (min_fade_out, plastic_core::model::Easing::EaseInOut)
+    };
+    if fade_out > 0 && n + fade_out >= len {
+        g *= plastic_core::motion::ease(easing, len.saturating_sub(n) as f32 / fade_out as f32);
     }
     g
 }
@@ -1701,6 +2010,140 @@ mod tests {
             "verified true peak {} exceeded -1.5 dBTP",
             verified.true_peak_dbtp
         );
+        std::fs::remove_dir_all(&d)?;
+        Ok(())
+    }
+
+    #[test]
+    fn reverb_tail_rings_past_out_point_without_clicking_at_the_cut() -> Result<()> {
+        let d = work_dir("reverb-tail");
+        let src = wav(&d, "tone.wav", "0.4*sin(2*PI*440*t)", 1.0);
+        let mut s = seg(0, 0, u64::from(SR), 1.0, 0, 0);
+        s.fx.reverb = Some(Reverb { mix: 0.45, decay: 1.4, pre_delay: 0.02 });
+        let (out, _) = mix(&[s], &src, u64::from(SR) * 3, &d.join("reverb.wav"))?;
+        let early_tail = rms(&out, 0, 1.1, 1.5);
+        let late_tail = rms(&out, 0, 1.9, 2.3);
+        let silence = rms(&out, 0, 2.85, 3.0);
+        assert!(early_tail > 0.015, "reverb tail too quiet after out-point: {early_tail}");
+        assert!(early_tail > late_tail * 2.0, "reverb tail did not decay: early={early_tail} late={late_tail}");
+        assert!(silence < 1e-4, "reverb tail did not finish cleanly: {silence}");
+        // Hard cut at 1.0 s (frame 48_000) must not produce a large step discontinuity.
+        let cut = SR as usize;
+        let max_step = (cut - 16..cut + 16)
+            .map(|i| (out[i * 2] - out[(i - 1) * 2]).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(max_step < 0.05, "click detected at cut: max sample step {max_step}");
+        std::fs::remove_dir_all(&d)?;
+        Ok(())
+    }
+
+    #[test]
+    fn delay_echoes_ring_past_out_point() -> Result<()> {
+        let d = work_dir("delay-tail");
+        let src = wav(&d, "hit.wav", "if(lt(t\\,0.05)\\,0.5*sin(2*PI*600*t)\\,0)", 0.2);
+        let mut s = seg(0, 0, u64::from(SR) / 5, 1.0, 0, 0);
+        s.fx.delay = Some(Delay { time: 0.25, feedback: 0.5, mix: 0.5 });
+        let (out, _) = mix(&[s], &src, u64::from(SR) * 3 / 2, &d.join("delay.wav"))?;
+        let echo1 = rms(&out, 0, 0.25, 0.30);
+        let echo2 = rms(&out, 0, 0.50, 0.55);
+        let echo3 = rms(&out, 0, 0.75, 0.80);
+        assert!(echo1 > 0.05, "first echo missing after out-point: {echo1}");
+        assert!((echo2 / echo1 - 0.5).abs() < 0.08, "second echo ratio: {}", echo2 / echo1);
+        assert!((echo3 / echo2 - 0.5).abs() < 0.08, "third echo ratio: {}", echo3 / echo2);
+        std::fs::remove_dir_all(&d)?;
+        Ok(())
+    }
+
+    #[test]
+    fn low_pass_sweep_opens_high_frequency_energy_on_log_curve() -> Result<()> {
+        let d = work_dir("low-pass-sweep");
+        let low = wav(&d, "low.wav", "0.3*sin(2*PI*200*t)", 2.0);
+        let high = wav(&d, "high.wav", "0.3*sin(2*PI*5000*t)", 2.0);
+        let sweep = Keys::new(&[
+            Keyframe { time: Time::ZERO, value: 300.0, ease: None },
+            Keyframe { time: Time::from_millis(2000), value: 18_000.0, ease: None },
+        ])?;
+        let mut seg_high = seg(0, 0, u64::from(SR) * 2, 1.0, 0, 0);
+        seg_high.fx.low_pass_keyframes = Some(sweep);
+        let mut seg_low = seg_high.clone();
+        seg_low.media = "low".into();
+        let (out_high, _) = mix(&[seg_high], &high, u64::from(SR) * 2, &d.join("high-sweep.wav"))?;
+        let dry_high = read_f32(&high);
+        let early_high_db = gain_db(&out_high, &dry_high, 0, 0.1, 0.3);
+        let mid_high_db = gain_db(&out_high, &dry_high, 0, 0.9, 1.1);
+        let late_high_db = gain_db(&out_high, &dry_high, 0, 1.7, 1.9);
+        assert!(early_high_db < -25.0, "5 kHz should start muffled: {early_high_db} dB");
+        assert!(mid_high_db > early_high_db + 12.0, "5 kHz should rise mid-sweep: early={early_high_db} mid={mid_high_db}");
+        assert!(late_high_db > -2.0, "5 kHz should open at end of sweep: {late_high_db} dB");
+
+        let lookup_low = |_: &str| Some(low.clone());
+        let low_out_path = d.join("low-sweep.wav");
+        mix_to_wav(&[seg_low], &lookup_low, u64::from(SR) * 2, SR, &low_out_path, &mut |_| {}, &Cancel::new())?;
+        let out_low = read_f32(&low_out_path);
+        let dry_low = read_f32(&low);
+        let early_low_db = gain_db(&out_low, &dry_low, 0, 0.1, 0.3);
+        assert!(early_low_db > -2.0, "200 Hz bass should pass while muffled: {early_low_db} dB");
+        std::fs::remove_dir_all(&d)?;
+        Ok(())
+    }
+
+    #[test]
+    fn audio_tails_and_sweep_are_deterministic_across_split_ranges_and_block_sizes() -> Result<()> {
+        let d = work_dir("tails-determinism");
+        let src = wav(&d, "complex.wav", "0.25*sin(2*PI*300*t)+0.25*sin(2*PI*4500*t)", 1.5);
+        let total = u64::from(SR) * 3;
+        let split = u64::from(SR) + 17_777; // arbitrary non-chunk-aligned boundary inside the clip/tail
+        let mut s = seg(0, 0, u64::from(SR) * 3 / 2, 1.0, 0, 0);
+        s.fx.reverb = Some(Reverb { mix: 0.35, decay: 1.2, pre_delay: 0.015 });
+        s.fx.delay = Some(Delay { time: 0.2, feedback: 0.35, mix: 0.25 });
+        s.fx.low_pass_keyframes = Some(Keys::new(&[
+            Keyframe { time: Time::ZERO, value: 400.0, ease: None },
+            Keyframe { time: Time::from_millis(1500), value: 16_000.0, ease: None },
+        ])?);
+        let lookup = |_: &str| Some(src.clone());
+
+        // 1. One-piece vs two-piece mix_range_to_wav must be bit-for-bit identical.
+        let whole_path = d.join("whole.wav");
+        let part_a_path = d.join("part-a.wav");
+        let part_b_path = d.join("part-b.wav");
+        mix_range_to_wav(std::slice::from_ref(&s), &lookup, 0..total, SR, &whole_path, &mut |_| {}, &Cancel::new())?;
+        mix_range_to_wav(std::slice::from_ref(&s), &lookup, 0..split, SR, &part_a_path, &mut |_| {}, &Cancel::new())?;
+        mix_range_to_wav(std::slice::from_ref(&s), &lookup, split..total, SR, &part_b_path, &mut |_| {}, &Cancel::new())?;
+        let whole = read_f32(&whole_path);
+        let mut stitched = read_f32(&part_a_path);
+        stitched.extend(read_f32(&part_b_path));
+        assert_eq!(whole.len(), stitched.len());
+        for (i, (a, b)) in whole.iter().zip(&stitched).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "split range mismatch at sample {i}: {a} != {b}");
+        }
+
+        // 2. Irregular Mixer::fill block sizes must be bit-for-bit identical to one-piece render.
+        let mut mixer = Mixer::new(vec![s.clone()], Box::new(lookup), SR, 0);
+        let mut irregular = vec![0.0_f32; whole.len()];
+        let mut pos = 0usize;
+        let sizes = [137usize, 511, 2048, 73, 4096];
+        let mut si = 0usize;
+        while pos < total as usize {
+            let take = sizes[si % sizes.len()].min(total as usize - pos);
+            mixer.fill(&mut irregular[pos * 2..(pos + take) * 2])?;
+            pos += take;
+            si += 1;
+        }
+        for (i, (a, b)) in whole.iter().zip(&irregular).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "block-size mismatch at sample {i}: {a} != {b}");
+        }
+
+        // 3. Mid-timeline seek (inside the tail after out-point) must match continuous render.
+        let seek = u64::from(SR) * 18 / 10; // 1.8 s, inside tail after 1.5 s out-point
+        let mut seek_mixer = Mixer::new(vec![s], Box::new(lookup), SR, seek);
+        let mut resumed = vec![0.0_f32; 2 * 9_600];
+        seek_mixer.fill(&mut resumed)?;
+        assert!(rms(&resumed, 0, 0.0, 0.2) > 0.005, "seek landed in silence instead of tail");
+        for (i, sample) in resumed.iter().enumerate() {
+            let continuous = whole[seek as usize * 2 + i];
+            assert!((sample - continuous).abs() < 1e-4, "seek mismatch at {i}: {sample} != {continuous}");
+        }
+
         std::fs::remove_dir_all(&d)?;
         Ok(())
     }

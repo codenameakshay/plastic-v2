@@ -412,10 +412,26 @@ pub struct AudioFx {
     // ponytail: 32 volume keys; raise the cap when automation needs more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub volume_keyframes: Option<Keys<32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reverb: Option<Reverb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delay: Option<Delay>,
+    // ponytail: 32 low-pass keys; raise the cap when automation needs more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub low_pass_keyframes: Option<Keys<32>>,
 }
 
 impl AudioFx {
-    pub const NONE: AudioFx = AudioFx { pan: 0.0, eq: Capped { items: [Band::OFF; 4], len: 0 }, de_esser: None, duck: None, volume_keyframes: None };
+    pub const NONE: AudioFx = AudioFx {
+        pan: 0.0,
+        eq: Capped { items: [Band::OFF; 4], len: 0 },
+        de_esser: None,
+        duck: None,
+        volume_keyframes: None,
+        reverb: None,
+        delay: None,
+        low_pass_keyframes: None,
+    };
 
     pub fn is_none(&self) -> bool {
         *self == AudioFx::NONE
@@ -469,6 +485,25 @@ pub struct Duck {
     pub threshold_db: f64,
     pub attack: f64,
     pub release: f64,
+}
+
+/// Algorithmic stereo reverb; its tail can ring past the item's out-point.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Reverb {
+    pub mix: f64,
+    pub decay: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pre_delay: f64,
+}
+
+/// Stereo feedback delay; its tail can ring past the item's out-point.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Delay {
+    pub time: f64,
+    pub feedback: f64,
+    pub mix: f64,
 }
 
 /// A `Copy` list of at most `N` values, stored as a JSON array.
@@ -588,8 +623,8 @@ impl<const N: usize> Keys<N> {
         (rate > 0.0).then(|| last + (s - sum) / rate)
     }
 
-    /// The rate just after (`right`) or just before local time `t`.
-    fn rate(&self, t: Time, right: bool) -> f32 {
+    /// The value just after (`right`) or just before local time `t`, interpolated linearly or on a log scale.
+    fn value_at(&self, t: Time, right: bool, log: bool) -> f32 {
         let keys = self.as_slice();
         let Some(last) = keys.last() else { return 1.0 };
         let i = if right {
@@ -608,38 +643,91 @@ impl<const N: usize> Keys<N> {
         let (a, b) = (keys[i], keys[i + 1]);
         let span = (b.time.0 - a.time.0) as f64;
         let u = if span > 0.0 { (t.0 - a.time.0) as f64 / span } else { 1.0 };
-        (f64::from(a.value) + (f64::from(b.value) - f64::from(a.value)) * u) as f32
+        let (va, vb) = (f64::from(a.value), f64::from(b.value));
+        if log && va > 0.0 && vb > 0.0 {
+            (va.ln() + (vb.ln() - va.ln()) * u).exp() as f32
+        } else {
+            (va + (vb - va) * u) as f32
+        }
     }
 
-    /// The keys that play local `[0, c]`. The rest of the curve is dropped.
-    pub fn before(&self, c: Time) -> Self {
+    /// The rate just after (`right`) or just before local time `t`.
+    fn rate(&self, t: Time, right: bool) -> f32 {
+        self.value_at(t, right, false)
+    }
+
+    /// Evaluates positive keys at local time `t` on a log scale, holding outside the key range.
+    pub fn eval_log(&self, t: Time) -> Option<f64> {
+        let keys = self.as_slice();
+        let first = keys.first()?;
+        if t <= first.time {
+            return Some(f64::from(first.value));
+        }
+        for pair in keys.windows(2) {
+            if t <= pair[1].time {
+                if pair[1].time == pair[0].time {
+                    return Some(f64::from(pair[1].value));
+                }
+                let u = (t - pair[0].time).0 as f64 / (pair[1].time - pair[0].time).0 as f64;
+                let (a, b) = (f64::from(pair[0].value), f64::from(pair[1].value));
+                return Some(if a > 0.0 && b > 0.0 {
+                    (a.ln() + (b.ln() - a.ln()) * u).exp()
+                } else {
+                    a + (b - a) * u
+                });
+            }
+        }
+        keys.last().map(|k| f64::from(k.value))
+    }
+
+    fn before_with(&self, c: Time, log: bool) -> Self {
         let keys = self.as_slice();
         if keys.last().is_none_or(|k| c >= k.time) {
             return *self;
         }
         let mut out: Vec<Keyframe> = keys.iter().copied().filter(|k| k.time < c).collect();
-        out.push(Keyframe { time: c, value: self.rate(c, false), ease: None });
+        out.push(Keyframe { time: c, value: self.value_at(c, false, log), ease: None });
         Capped::new(&out).unwrap_or(*self)
     }
 
-    /// The keys that play local `[c, ..)`, shifted so `c` becomes 0.
-    pub fn after(&self, c: Time) -> Self {
+    fn after_with(&self, c: Time, log: bool) -> Self {
         let keys = self.as_slice();
         let shift = |k: &Keyframe| Keyframe { time: k.time - c, value: k.value, ease: None };
         let out: Vec<Keyframe> = if keys.first().is_none_or(|k| c <= k.time) {
             keys.iter().map(shift).collect()
         } else {
-            std::iter::once(Keyframe { time: Time::ZERO, value: self.rate(c, true), ease: None })
+            std::iter::once(Keyframe { time: Time::ZERO, value: self.value_at(c, true, log), ease: None })
                 .chain(keys.iter().filter(|k| k.time > c).map(shift)).collect()
         };
         Capped::new(&out).unwrap_or(*self)
     }
+
+    /// The keys that play local `[0, c]`. The rest of the curve is dropped.
+    pub fn before(&self, c: Time) -> Self {
+        self.before_with(c, false)
+    }
+
+    /// The keys that play local `[c, ..)`, shifted so `c` becomes 0.
+    pub fn after(&self, c: Time) -> Self {
+        self.after_with(c, false)
+    }
+
+    /// The log-interpolated keys that play local `[0, c]`. The rest of the curve is dropped.
+    pub fn before_log(&self, c: Time) -> Self {
+        self.before_with(c, true)
+    }
+
+    /// The log-interpolated keys that play local `[c, ..)`, shifted so `c` becomes 0.
+    pub fn after_log(&self, c: Time) -> Self {
+        self.after_with(c, true)
+    }
 }
 
 impl crate::model::Gain {
-    /// The gain of the local window `[from, from + len)` as its own item: volume keys are cut to it.
+    /// The gain of the local window `[from, from + len)` as its own item: volume and low-pass keys are cut to it.
     pub fn window(mut self, from: Time, len: Time) -> Self {
         self.fx.volume_keyframes = self.fx.volume_keyframes.map(|keys| keys.after(from).before(len));
+        self.fx.low_pass_keyframes = self.fx.low_pass_keyframes.map(|keys| keys.after_log(from).before_log(len));
         self
     }
 }
@@ -1037,6 +1125,34 @@ fn audio_problems(fx: &AudioFx, out: &mut Vec<&'static str>) {
     if fx.volume_keyframes.is_some_and(|k| k.as_slice().iter().any(|k| k.ease.is_some())) {
         out.push("volumeKeyframes change linearly and take no easing");
     }
+    if let Some(r) = fx.reverb {
+        if !r.mix.is_finite() || !(0.0..=1.0).contains(&r.mix) {
+            out.push("reverb.mix must be in 0..=1");
+        }
+        if !r.decay.is_finite() || !(0.1..=8.0).contains(&r.decay) {
+            out.push("reverb.decay must be from 0.1 to 8 seconds");
+        }
+        if !r.pre_delay.is_finite() || !(0.0..=0.5).contains(&r.pre_delay) {
+            out.push("reverb.preDelay must be from 0 to 0.5 seconds");
+        }
+    }
+    if let Some(d) = fx.delay {
+        if !d.time.is_finite() || d.time <= 0.0 || d.time > 2.0 {
+            out.push("delay.time must be more than 0 and at most 2 seconds");
+        }
+        if !d.feedback.is_finite() || !(0.0..=0.95).contains(&d.feedback) {
+            out.push("delay.feedback must be in 0..=0.95");
+        }
+        if !d.mix.is_finite() || !(0.0..=1.0).contains(&d.mix) {
+            out.push("delay.mix must be in 0..=1");
+        }
+    }
+    if fx.low_pass_keyframes.is_some_and(|k| !sorted(k.as_slice()) || k.as_slice().iter().any(|k| !(20.0..=20_000.0).contains(&k.value))) {
+        out.push("lowPassKeyframes need non-decreasing times and frequencies in 20..=20000 Hz");
+    }
+    if fx.low_pass_keyframes.is_some_and(|k| k.as_slice().iter().any(|k| k.ease.is_some())) {
+        out.push("lowPassKeyframes change on a log curve and take no easing");
+    }
 }
 
 /// Every broken pro-effect invariant of `item`, one line each.
@@ -1301,5 +1417,90 @@ mod tests {
             "item v: a speed ramp needs a stored source end".to_string(),
             "item v: interpolation only applies to slowed video".to_string(),
         ]);
+    }
+
+    #[test]
+    fn audio_tails_and_sweep_validate_by_field_name_and_rebase_on_log_scale() {
+        let fx: AudioFx = serde_json::from_value(json!({
+            "reverb": {"mix": 0.35, "decay": 1.8},
+            "delay": {"time": 0.25, "feedback": 0.4, "mix": 0.3},
+            "lowPassKeyframes": [{"time": 0, "value": 200.0}, {"time": 1_411_200_000_i64, "value": 20_000.0}]
+        })).unwrap();
+        assert_eq!(fx.reverb, Some(Reverb { mix: 0.35, decay: 1.8, pre_delay: 0.0 }));
+        let serialized = serde_json::to_value(fx).unwrap();
+        assert!(serialized["reverb"].get("preDelay").is_none());
+        let mut ok = Vec::new();
+        audio_problems(&fx, &mut ok);
+        assert!(ok.is_empty(), "{ok:?}");
+
+        for (field, bad) in [
+            ("reverb.mix", json!({"reverb": {"mix": 1.5, "decay": 1.0}})),
+            ("reverb.decay", json!({"reverb": {"mix": 0.3, "decay": 0.05}})),
+            ("reverb.decay", json!({"reverb": {"mix": 0.3, "decay": 9.0}})),
+            ("reverb.preDelay", json!({"reverb": {"mix": 0.3, "decay": 1.0, "preDelay": 0.8}})),
+            ("delay.time", json!({"delay": {"time": 0.0, "feedback": 0.4, "mix": 0.3}})),
+            ("delay.feedback", json!({"delay": {"time": 0.25, "feedback": 0.99, "mix": 0.3}})),
+            ("delay.mix", json!({"delay": {"time": 0.25, "feedback": 0.4, "mix": -0.1}})),
+            ("lowPassKeyframes", json!({"lowPassKeyframes": [{"time": 0, "value": 10.0}]})),
+            ("lowPassKeyframes", json!({"lowPassKeyframes": [{"time": 0, "value": 25000.0}]})),
+            ("lowPassKeyframes", json!({"lowPassKeyframes": [{"time": 0, "value": 400.0, "ease": "linear"}]})),
+        ] {
+            let mut out = Vec::new();
+            audio_problems(&serde_json::from_value(bad.clone()).unwrap(), &mut out);
+            assert!(out.iter().any(|e| e.contains(field)), "{field} missing in {out:?} for {bad}");
+        }
+
+        // Split and trim rebase lowPassKeyframes on a log scale with no jump at the cut.
+        let mut gain = Gain::UNITY;
+        gain.fx.low_pass_keyframes = Some(Keys::new(&[key(0.0, 200.0), key(2.0, 20_000.0)]).unwrap());
+        let left = gain.window(Time::ZERO, secs(1.0));
+        let right = gain.window(secs(1.0), secs(1.0));
+        let lk = left.fx.low_pass_keyframes.unwrap();
+        let rk = right.fx.low_pass_keyframes.unwrap();
+        assert!((lk.as_slice()[1].value - 2000.0).abs() < 0.01, "{:?}", lk.as_slice());
+        assert!((rk.as_slice()[0].value - 2000.0).abs() < 0.01, "{:?}", rk.as_slice());
+        for t in [0.0, 0.25, 0.75, 1.0, 1.25, 1.75, 2.0] {
+            let whole = gain.fx.low_pass_keyframes.unwrap().eval_log(secs(t)).unwrap();
+            let part = if t <= 1.0 { lk.eval_log(secs(t)).unwrap() } else { rk.eval_log(secs(t - 1.0)).unwrap() };
+            assert!((whole - part).abs() / whole < 1e-5, "at {t}s: {whole} vs {part}");
+        }
+        // Extending left holds the leading frequency until the shifted first key.
+        let extended = gain.window(secs(-0.5), secs(2.5));
+        let ek = extended.fx.low_pass_keyframes.unwrap();
+        assert_eq!(ek.as_slice()[0].time, secs(0.5));
+        assert!((ek.eval_log(secs(0.0)).unwrap() - 200.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn audio_tails_tsx_round_trips_and_rejects_bad_values_by_field_name() {
+        let mut p = project(ClipFx::default());
+        p.media.insert("a".into(), serde_json::from_value(json!({"name": "a.wav", "path": "a.wav", "type": "audio", "duration": "4s"})).unwrap());
+        let mut gain = Gain::UNITY;
+        gain.fx = AudioFx {
+            reverb: Some(Reverb { mix: 0.4, decay: 2.2, pre_delay: 0.03 }),
+            delay: Some(Delay { time: 0.3, feedback: 0.45, mix: 0.25 }),
+            low_pass_keyframes: Some(Keys::new(&[key(0.0, 350.0), key(1.0, 16_000.0)]).unwrap()),
+            ..AudioFx::NONE
+        };
+        p.tracks[0].kind = TrackKind::Audio;
+        p.tracks[0].items = vec![serde_json::from_value(json!({
+            "id": "a", "name": "a", "start": 0, "end": "2s", "type": "audio", "media": "a", "src_in": 0, "gain": gain
+        })).unwrap()];
+        let source = crate::tsx::print(&p, "r");
+        for needle in ["reverb={{", "delay={{", "lowPassKeyframes={[", "\"preDelay\":0.03"] {
+            assert!(source.contains(needle), "{needle} missing from\n{source}");
+        }
+        let applied = crate::tsx::apply(Some(&p), &p, &source, std::path::Path::new("."), true).unwrap();
+        assert_eq!(applied.project, p);
+
+        for (field, snippet) in [
+            ("reverb.decay", r#"reverb={{mix:0.4,decay:12}}"#),
+            ("delay.feedback", r#"delay={{time:0.25,feedback:0.99,mix:0.3}}"#),
+            ("lowPassKeyframes", r#"lowPassKeyframes={[{time:0,value:5}]}"#),
+        ] {
+            let bad = format!(r#"<timeline><track name="T" kind="audio"><audio id="a" src="a" start={{0}} end={{2}} {snippet} /></track></timeline>"#);
+            let err = format!("{:#}", crate::tsx::apply(Some(&p), &p, &bad, std::path::Path::new("."), true).unwrap_err());
+            assert!(err.contains(field), "{field} missing in {err}");
+        }
     }
 }

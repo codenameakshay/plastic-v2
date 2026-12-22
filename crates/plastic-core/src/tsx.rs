@@ -718,7 +718,7 @@ const LOOK: &[(&str, &str)] = &[
     ("trackMatte", "look.fx.trackMatte"),
 ];
 /// Audio attributes stored under `gain.fx` with the same names.
-const AUDIO_FX: [&str; 5] = ["pan", "eq", "deEsser", "duck", "volumeKeyframes"];
+const AUDIO_FX: [&str; 8] = ["pan", "eq", "deEsser", "duck", "volumeKeyframes", "reverb", "delay", "lowPassKeyframes"];
 /// TSX keyframe property names and their stored names.
 const KEY_PROPS: &[(&str, &str)] = &[
     ("gaussianBlur", "gaussian_blur"),
@@ -1199,7 +1199,7 @@ fn gain_out(g: &Value, attrs: &mut Map<String, Value>) {
     }
     for name in AUDIO_FX {
         if let Some(value) = g.get("fx").and_then(|fx| fx.get(name)) {
-            attrs.insert(name.into(), if name == "volumeKeyframes" { keys_out(value) } else { value.clone() });
+            attrs.insert(name.into(), if matches!(name, "volumeKeyframes" | "lowPassKeyframes") { keys_out(value) } else { value.clone() });
         }
     }
 }
@@ -1220,7 +1220,11 @@ fn gain_in(attrs: &Map<String, Value>) -> Result<Value> {
     }
     for name in AUDIO_FX {
         if let Some(value) = attrs.get(name) {
-            g["fx"][name] = if name == "volumeKeyframes" { keys_in(value)? } else { value.clone() };
+            g["fx"][name] = if matches!(name, "volumeKeyframes" | "lowPassKeyframes") {
+                keys_in(value).with_context(|| format!("{name}"))?
+            } else {
+                value.clone()
+            };
         }
     }
     Ok(g)
@@ -3683,6 +3687,9 @@ mod tests {
             de_esser: Some(crate::fx::DeEss { amount: 0.5, freq: 6500. }),
             duck: Some(crate::fx::Duck { amount_db: -12., threshold_db: -35., attack: 0.15, release: 0.4 }),
             volume_keyframes: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 100., ease: None }, Keyframe { time: Time::from_millis(1000), value: 40., ease: None }]).unwrap()),
+            reverb: Some(crate::fx::Reverb { mix: 0.35, decay: 1.8, pre_delay: 0.02 }),
+            delay: Some(crate::fx::Delay { time: 0.25, feedback: 0.4, mix: 0.3 }),
+            low_pass_keyframes: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 300., ease: None }, Keyframe { time: Time::from_millis(1000), value: 18000., ease: None }]).unwrap()),
         };
         let mut video_speed = Speed {
             reverse: true,
@@ -3892,7 +3899,7 @@ mod tests {
             "lensCorrection={{", "directionalBlur={{", "cornerPin={{", "dropShadow={{", "stroke={{", "glow={{", "motionBlur={{",
             "deflicker={{", "faceBlur={{", "pin={{", "\"rollingShutter\":0.8", "\"model\":\"perspective\"", "speedRamp={[",
             "speedInterpolation=\"flow\"", "\"presetId\":\"morph-cut\"", "pan={-0.3}", "eq={[", "deEsser={{", "duck={{",
-            "volumeKeyframes={[", "\"property\":\"maskFeather\"", "\"property\":\"cornerTlX\"", "\"property\":\"cornerBlY\"", "\"at\":3.2", "{\"time\":1.2,\"value\":0.25}"] {
+            "volumeKeyframes={[", "reverb={{", "delay={{", "lowPassKeyframes={[", "\"property\":\"maskFeather\"", "\"property\":\"cornerTlX\"", "\"property\":\"cornerBlY\"", "\"at\":3.2", "{\"time\":1.2,\"value\":0.25}"] {
             assert!(source.contains(attr), "{attr} missing from\n{source}");
         }
         for stored in ["\"fx\"", "\"ramp\"", "\"interpolation\"", "mask_feather", "corner_tl_x"] {

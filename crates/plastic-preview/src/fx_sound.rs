@@ -5,7 +5,7 @@ use crate::chrome::{flex_row, meta_text};
 use crate::fx_inspector::{Action, Root, effect_action, field, label_cell, note_row, targets};
 use crate::theme as t;
 use gpui::Div;
-use plastic_core::fx::{Band, BandKind, DeEss, Duck, Interpolation, Keys};
+use plastic_core::fx::{Band, BandKind, DeEss, Delay, Duck, Interpolation, Keys, Reverb};
 use plastic_core::model::{Content, Item, Keyframe, MediaKind, Speed};
 use plastic_core::time::Time;
 use serde_json::{Value, json};
@@ -191,6 +191,8 @@ pub(crate) fn eq_remove(current: &Value, index: usize) -> Option<Value> {
 fn default_sound(effect: &str) -> Value {
     match effect {
         "deEsser" => json!(DeEss { amount: 0.5, freq: 6500. }),
+        "reverb" => json!(Reverb { mix: 0.3, decay: 1.5, pre_delay: 0. }),
+        "delay" => json!(Delay { time: 0.25, feedback: 0.35, mix: 0.3 }),
         _ => json!(Duck { amount_db: -12., threshold_db: -35., attack: 0.15, release: 0.4 }),
     }
 }
@@ -276,6 +278,8 @@ impl Preview {
                 ("fx_eq", "EQ", eq_on, None, effect_action(Root::Sound, "eq", move |_, current| eq_toggle(current, !eq_on))),
                 ("fx_de_esser", "De-esser", fx.de_esser.is_some(), None, sound_toggle("deEsser", fx.de_esser.is_none())),
                 ("fx_duck", "Duck under speech", fx.duck.is_some(), None, sound_toggle("duck", fx.duck.is_none())),
+                ("fx_reverb", "Reverb", fx.reverb.is_some(), None, sound_toggle("reverb", fx.reverb.is_none())),
+                ("fx_delay", "Delay", fx.delay.is_some(), None, sound_toggle("delay", fx.delay.is_none())),
             ], disabled, cx));
         for (n, band) in fx.eq.as_slice().iter().enumerate() {
             let [kind_id, remove_id, freq_id, gain_id, q_id] = BAND_IDS[n];
@@ -314,8 +318,23 @@ impl Preview {
                 .child(self.numeric_row(item, field("Attack", duck.attack, 0.05, 0., 2., &["sound", "fx", "duck", "attack"]), "fx_duck_attack", false, cx))
                 .child(self.numeric_row(item, field("Release", duck.release, 0.05, 0., 5., &["sound", "fx", "duck", "release"]), "fx_duck_release", false, cx));
         }
+        if let Some(reverb) = fx.reverb {
+            section = section
+                .child(self.numeric_row(item, field("Reverb mix", reverb.mix, 0.05, 0., 1., &["sound", "fx", "reverb", "mix"]), "fx_reverb_mix", true, cx))
+                .child(self.numeric_row(item, field("Decay", reverb.decay, 0.1, 0.1, 8., &["sound", "fx", "reverb", "decay"]), "fx_reverb_decay", false, cx))
+                .child(self.numeric_row(item, field("Pre-delay", reverb.pre_delay, 0.01, 0., 0.5, &["sound", "fx", "reverb", "preDelay"]), "fx_reverb_pre_delay", false, cx));
+        }
+        if let Some(delay) = fx.delay {
+            section = section
+                .child(self.numeric_row(item, field("Delay time", delay.time, 0.05, 0.01, 2., &["sound", "fx", "delay", "time"]), "fx_delay_time", false, cx))
+                .child(self.numeric_row(item, field("Feedback", delay.feedback, 0.05, 0., 0.95, &["sound", "fx", "delay", "feedback"]), "fx_delay_feedback", true, cx))
+                .child(self.numeric_row(item, field("Delay mix", delay.mix, 0.05, 0., 1., &["sound", "fx", "delay", "mix"]), "fx_delay_mix", true, cx));
+        }
         if let Some(keys) = fx.volume_keyframes {
             section = section.child(note_row("Volume keys", format!("{} keys replace the volume. Edit them in TSX or with plastic audio fx.", keys.as_slice().len())));
+        }
+        if let Some(keys) = fx.low_pass_keyframes {
+            section = section.child(note_row("Low-pass keys", format!("{} keys sweep the cutoff. Edit them in TSX or with plastic audio fx.", keys.as_slice().len())));
         }
         Some(section)
     }
@@ -401,6 +420,26 @@ mod tests {
             "duck": {"amountDb": -15.0, "thresholdDb": -35.0, "attack": 0.15, "release": 0.4}}));
         let off = commit(&stronger, &effect_map(&stronger, &select(&["a", "b"]), "a", Root::Sound, "duck", |c| toggle(c, None)));
         assert_eq!((sound(&off, "a"), sound(&off, "b")), (json!({"deEsser": {"amount": 0.7, "freq": 6500.0}}), json!({})));
+    }
+
+    #[test]
+    fn reverb_and_delay_write_audio_fx_and_badge_names() {
+        let base = project();
+        let rev = commit(&base, &effect_map(&base, &select(&["a", "b"]), "a", Root::Sound, "reverb",
+            |c| toggle(c, Some(&default_sound("reverb")))));
+        assert_eq!(sound(&rev, "b"), json!({"reverb": {"mix": 0.3, "decay": 1.5}}));
+        let pre = field("Pre-delay", 0., 0.01, 0., 0.5, &["sound", "fx", "reverb", "preDelay"]);
+        let pre_delayed = commit(&rev, &field_edit(&rev, &select(&["a"]), "a", pre.path, &pre.patch(0.03)));
+        assert_eq!(sound(&pre_delayed, "a")["reverb"], json!({"mix": 0.3, "decay": 1.5, "preDelay": 0.03}));
+        let del = commit(&pre_delayed, &effect_map(&pre_delayed, &select(&["a"]), "a", Root::Sound, "delay",
+            |c| toggle(c, Some(&default_sound("delay")))));
+        let fb = field("Feedback", 0.35, 0.05, 0., 0.95, &["sound", "fx", "delay", "feedback"]);
+        let more_fb = commit(&del, &field_edit(&del, &select(&["a"]), "a", fb.path, &fb.patch(0.6)));
+        assert_eq!(sound(&more_fb, "a")["delay"], json!({"time": 0.25, "feedback": 0.6, "mix": 0.3}));
+        let (t, i) = ops::find(&more_fb, "a").unwrap();
+        assert_eq!(crate::fx_inspector::names(&more_fb.tracks[t].items[i]), ["Reverb", "Delay"]);
+        let off = commit(&more_fb, &effect_map(&more_fb, &select(&["a", "b"]), "a", Root::Sound, "reverb", |c| toggle(c, None)));
+        assert_eq!(sound(&off, "b"), json!({}));
     }
 
     #[test]
