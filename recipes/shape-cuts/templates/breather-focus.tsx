@@ -116,7 +116,15 @@ return (
             [0, -targetR * 1.55, targetR * 0.58, 0.45],
             [-targetR * 2.4, targetR * 0.4, targetR * 0.8, 0.4],
             [targetR * 2.45, -targetR * 0.9, targetR * 0.76, 0.4],
-          ].map(([dx, dy, br, op], i) => (
+          ].map(([dx, dy, br, op], i) => C.shape === 'triangle' ? (
+            <polygon
+              key={`b-${i}`}
+              points={`${cx + dx},${cy + dy - br * 1.12} ${cx + dx - br * 0.97},${cy + dy + br * 0.56} ${cx + dx + br * 0.97},${cy + dy + br * 0.56}`}
+              fill="rgba(220,224,230,0.08)"
+              stroke="rgba(235,238,242,0.72)"
+              style={{ strokeWidth: Math.max(3, unit * 0.008), opacity: op }}
+            />
+          ) : (
             <circle
               key={`b-${i}`}
               cx={cx + dx}
@@ -191,11 +199,13 @@ return (
           ...A,
           left: width * 0.08,
           right: width * 0.08,
-          top: cy + outerArcR * 0.62 + fontSize * 0.75,
+          top: cy + outerArcR * (C.shape === 'triangle' ? 0.56 : 0.25) + gapBelowCircle + refFontSize * 0.78 - fontSize * 0.6,
           textAlign: 'center',
           fontFamily: C.fontFamily,
           fontSize,
           fontWeight: 500,
+          letterSpacing: '-0.01em',
+          lineHeight: 1.1,
           color: C.exitTextColor,
           opacity: textAlpha,
           textShadow: '0 2px 12px rgba(0,0,0,0.6)',

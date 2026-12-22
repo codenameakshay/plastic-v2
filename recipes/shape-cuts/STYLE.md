@@ -47,10 +47,10 @@ Use real Pexels stock photos or video clips only via `plastic stock` (at least 2
 
 1. **Measure the subject bounding box** `[x0, y0, x1, y1]` in the source image's natural pixel dimensions `(imgW, imgH)` (ignore background shadows or stems; measure the core circular, triangular, or horizontal body):
    - For `'circle'`: `focusX = ((x0 + x1) / 2) / imgW`, `focusY = ((y0 + y1) / 2) / imgH`, `radius = ((x1 - x0 + y1 - y0) / 4) / imgH`.
-   - For `'triangle'`: `focusX = apex_or_centroid_x / imgW`, `focusY = centroid_y / imgH`, `radius = ((y1 - y0) / 2) / imgH`.
+   - For `'triangle'`: `radius = ((y1 - y0) / 1.68) / imgH`, `focusX = apex_x / imgW`, `focusY = y0 / imgH + 1.12 * radius`.
    - For `'line'`: `focusX = 0.50`, `focusY = horizon_y / imgH`, `radius = 0.30` (adjust `radius` to zoom the line cleanly to fill width).
 2. **Sample the ground colour** (`CONFIG.ground`): take the median RGB of the four image corners (or a clean patch near the edge). If scaling a tightly framed photo leaves narrow margins outside its edge, `shape-cut.tsx` feathers the image smoothly into `CONFIG.ground` so no hard border ever appears.
-3. **Verify with a contact sheet**: after setting `focusX`, `focusY`, and `radius` in each shot's `CONFIG`, render one mid-frame per shot with `plastic look` and overlay a single reference circle at `(0.50 W, 0.435 H, 0.305 * min(W, H))`. Adjust any shot whose center or radius drifts by more than `1%` (`~11 px` on 1080p) before exporting.
+3. **Verify with a contact sheet**: after setting `focusX`, `focusY`, and `radius` in each shot's `CONFIG`, render one mid-frame per shot with `plastic look` and overlay a single reference circle at `(0.50 W, 0.435 H)` with radius `R = 0.305 * min(W, H)`. For `'triangle'`, overlay the triangle with its tip at `(0.50 W, 0.435 H - 1.12 R)` and its base from `0.50 W - 0.97 R` to `0.50 W + 0.97 R` at `0.435 H + 0.56 R`. Triangle and line films set their words on a straight line, not on an arc. Adjust any shot whose center or radius drifts by more than `1%` (`~11 px` on 1080p) before exporting.
 
 ## Scene grammar (fractions of D = 25.80 s)
 

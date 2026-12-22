@@ -37,11 +37,12 @@ const shimmer = 0.92 + 0.08 * Math.sin(u * Math.PI * 2.2);
 const grainX = ((fIdx * 37) % 19) - 9;
 const grainY = ((fIdx * 53) % 19) - 9;
 
-// Equilateral triangle vertices centered at (cx, cy) with circumradius r * 1.12
-const triR = r * 1.16;
-const triTop = { x: cx, y: cy - triR };
-const triBL = { x: cx - triR * 0.866, y: cy + triR * 0.5 };
-const triBR = { x: cx + triR * 0.866, y: cy + triR * 0.5 };
+// Equilateral triangle, the same one that shape-cut.tsx locks its pictures to
+const triR = unit * C.targetRadius * (isPortrait ? 1.12 : 1) * 1.12;
+const triCy = height * (isPortrait ? 0.46 : C.targetCy);
+const triTop = { x: cx, y: triCy - triR };
+const triBL = { x: cx - triR * 0.866, y: triCy + triR * 0.5 };
+const triBR = { x: cx + triR * 0.866, y: triCy + triR * 0.5 };
 
 return (
   <div style={{ ...A, inset: 0, width, height, overflow: 'hidden', background: C.bg }}>
