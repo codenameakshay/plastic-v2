@@ -20,6 +20,10 @@
 | `push`, `wipe`, `fly` | Slides, uncovers or drifts in. Add `-left`, `-right`, `-up` or `-down` to `push` and `wipe`, or set `direction` |
 | `iris`, `clock-wipe`, `blinds`, `radial-wipe` | Uncovers the next shot from a circle, a sweeping hand, slats or a soft circle |
 | `zoom`, `cross-zoom` | Settles from a larger size, or zooms through |
+| `luma-wipe` | The next shot arrives in its bright parts first |
+| `page-curl` | The shot peels away like a page and uncovers the next one |
+| `ripple` | Rings spread from the centre while the shots blend |
+| `mask-glitch` | Blocks and strips of the next shot flicker in |
 | `light-leak`, `film-burn`, `ink-bleed`, `chromatic-aberration` | Film and print looks |
 | `morph-cut` | Hides a jump cut within one source. See [retime](retime.md) |
 | `whip-pan` | Streaks out and in. Add `-left`, `-right`, `-up` or `-down` |

@@ -89,6 +89,8 @@ MCP: `compress_audio` takes `media`, optional `ceiling`, and optional `replace`.
 ```sh
 plastic audio fx ./demo.plastic interview --pan -0.3 --eq '[{"kind":"highPass","freq":80},{"kind":"peak","freq":3000,"gainDb":3}]'
 plastic audio fx ./demo.plastic interview --de-ess '{"amount":0.5,"freq":6500}' --volume-keys '[{"time":0,"value":100},{"time":1.5,"value":40}]'
+plastic audio fx ./demo.plastic hit --reverb '{"mix":0.35,"decay":1.8,"preDelay":0.02}' --delay '{"time":0.25,"feedback":0.4,"mix":0.3}'
+plastic audio fx ./demo.plastic music --low-pass-keys '[{"time":0,"value":300},{"time":2,"value":18000}]'
 plastic audio fx ./demo.plastic interview --eq null
 plastic audio fx ./demo.plastic interview
 plastic audio duck ./demo.plastic --music Music --amount -12 --threshold -35 --attack 0.15 --release 0.4
@@ -102,6 +104,9 @@ plastic audio duck ./demo.plastic --music Music --off
 - `--de-ess` (`deEsser`): lowers the band around `freq` (default 6500 Hz) by up to `amount` × 12 dB. The cut applies only while that band carries most of the sound, as it does in an "s" sound. Vowels and lower tones pass unchanged.
 - `--duck` (`duck`): lowers this clip by `amountDb` while the other audible clips are louder than `thresholdDb` (RMS in dBFS). `attack` is the time in seconds to go down, at most 2. `release` is the time to come back up after the speech stops, at most 5. All four fields are required.
 - `--volume-keys` (`volumeKeyframes`): volume in percent (0–200) at times in seconds from the item start. The level changes linearly between keys and holds before the first key and after the last. The keys replace the item's `volume`. Mute and fades still apply. Keys take fractional percents, so one key such as `[{"time":0,"value":1.5}]` sets a quiet bed between whole-percent `volume` steps (1% and 2% are 6 dB apart).
+- `--reverb` (`reverb`): stereo room reverb with `mix` (0–1), `decay` (0.1–8 s), and optional `preDelay` (0–0.5 s). The tail rings past the item's out-point into the rest of the timeline (capped at 10 s), and a hard cut gets a 5 ms ramp so it does not click. The tail stops at the end of the timeline, so leave a following clip or trailing space when you want the final hit to ring out.
+- `--delay` (`delay`): stereo feedback echo with `time` (> 0 to 2 s), `feedback` (0–0.95), and `mix` (0–1). Like reverb, its tail rings past the out-point (capped at 10 s) with anti-click ramps.
+- `--low-pass-keys` (`lowPassKeyframes`): cutoff frequency in Hz (20–20000) at times in seconds from the item start. The cutoff moves on a log scale between keys and holds outside them. Splits and trims rebase the keys on the same log curve so cuts do not jump.
 
 `audio duck` sets ducking on every clip with sound on the music track, in one undo step. Give a track ID, a track name, or the ID of an item on that track. The defaults are the values in the example. `--off` removes ducking from those clips. A ducked clip follows every audible clip that is not ducked, such as voice, sound effects, and other music.
 
@@ -110,22 +115,25 @@ The TSX attributes look like this:
 ```tsx
 <clip pan={-0.3} eq={[{kind:"highPass",freq:80},{kind:"peak",freq:3000,gainDb:3,q:1}]}
  deEsser={{amount:0.5,freq:6500}} duck={{amountDb:-12,thresholdDb:-35,attack:0.15,release:0.4}}
- volumeKeyframes={[{time:0,value:100},{time:1,value:40}]} />
+ reverb={{mix:0.35,decay:1.8,preDelay:0.02}} delay={{time:0.25,feedback:0.4,mix:0.3}}
+ volumeKeyframes={[{time:0,value:100},{time:1,value:40}]}
+ lowPassKeyframes={[{time:0,value:300},{time:2,value:18000}]} />
 ```
 
-Playback that starts in the middle of the timeline first processes earlier audio: 0.5 s for EQ and the de-esser, and three times the longer of attack and release for ducking. That way they sound the same as in a full export. A duck attack is at most 2 s and its release at most 5 s.
+Playback that starts in the middle of the timeline first processes earlier audio: 0.5 s for EQ, the de-esser, and low-pass sweeps, enough time for reverb and delay tails to settle (up to 16 s), and three times the longer of attack and release for ducking. That way they sound the same as in a full export. A duck attack is at most 2 s and its release at most 5 s.
 
 A clip with a [speed ramp](retime.md) plays its sound at the changing speed, and the pitch follows the speed. A freeze and a reversed clip play silence. A clip at one constant speed keeps its pitch, as before.
 
-MCP: `audio_effects` takes `item` or `track`, plus any of `pan`, `eq`, `deEsser`, `duck`, and `volumeKeyframes`. `null` removes one. With `track`, the change applies to every clip with sound on that track in one undo step.
+MCP: `audio_effects` takes `item` or `track`, plus any of `pan`, `eq`, `deEsser`, `duck`, `volumeKeyframes`, `reverb`, `delay`, and `lowPassKeyframes`. `null` removes one. With `track`, the change applies to every clip with sound on that track in one undo step.
 
 ### In the editor
 
 Select a clip with sound and find Audio effects in the Inspector's Clip tab. Pan
-has a slider. The EQ, De-esser and Duck under speech buttons turn those effects
-on and off. EQ starts with a high-pass band at 80 Hz. Add band adds a peak band,
-up to four bands. The button beside each band changes its filter type. Volume
-keyframes show as a line you cannot edit. Each change is one undo step.
+has a slider. The EQ, De-esser, Duck under speech, Reverb, and Delay buttons turn
+those effects on and off. EQ starts with a high-pass band at 80 Hz. Add band adds
+a peak band, up to four bands. The button beside each band changes its filter type.
+Volume keyframes and low-pass keys show as lines you cannot edit. Each change is
+one undo step.
 
 ## Find the beat
 
@@ -137,6 +145,14 @@ plastic audio beats ./demo.plastic music --every 4 --markers
 The reply has `bpm`, `confidence` and `beats`, each with a source second and a `strength` from 0 to 1. `--every 4` keeps one beat per bar in 4/4. `--from` and `--to` limit the source range. Below about 0.3 confidence the sound has no steady beat, so cut to the picture instead.
 
 `--markers` puts a timeline marker on every beat that the placed clips of this music play, and replaces earlier beat markers. Place the music first. Then start cuts, punch-ins and flashes on those times. Over MCP, call `detect_beats`.
+
+To make a clip, title or logo kick with the music, name it with `--pulse`:
+
+```sh
+plastic audio beats ./demo.plastic music --every 2 --pulse clip --amount 0.08
+```
+
+It grows by 8 % on each beat and settles back, as `scale` keyframes that you can edit. Keep video near 0.05 to 0.1, and give titles up to 0.25. An item that already has scale keyframes is refused.
 
 ## Inspect one source
 
