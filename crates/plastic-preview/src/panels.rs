@@ -749,7 +749,7 @@ pub(crate) fn transition_catalog_edit(project: &Project, row: usize, at: Time, t
     let ops = cut.edits(Some(Transition { preset: preset.into(), duration: None, direction: None, easing: None }));
     let duration = transition_default(preset).min(cut.maximum(preset));
     let sample_at = cut.incoming.start - Time(duration.0 / 2);
-    (!ops.is_empty()).then_some((Op::Batch { ops }, sample_at))
+    Some((Op::Batch { ops }, sample_at))
 }
 
 fn cut_for<'a>(project: &'a Project, item: &Item, incoming: bool) -> Option<Cut<'a>> {
@@ -2002,12 +2002,7 @@ impl Preview {
     fn set_transition(&mut self, incoming: bool, transition: Option<Transition>) {
         let Some(item) = self.selected_item().filter(|item| look_of(item).is_some()) else { return };
         let op = if let Some(cut) = cut_for(&self.project, item, incoming) {
-            let ops = cut.edits(transition);
-            if ops.is_empty() {
-                self.note = Some("Mask Glitch needs an incoming video".into());
-                return;
-            }
-            Op::Batch { ops }
+            Op::Batch { ops: cut.edits(transition) }
         } else {
             transition_edit(item, incoming, transition.as_ref())
         };
