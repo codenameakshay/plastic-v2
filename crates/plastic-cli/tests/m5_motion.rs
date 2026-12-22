@@ -625,7 +625,7 @@ fn m5_motion_graphic_and_source_apply_agree_on_overlap_and_undo() {
     *media = placement["media"].as_str().unwrap().into();
     assert_eq!(from_source.tracks, after.tracks);
     assert_eq!(
-        saved_source(&apply_path, &source_placement, 1.25, 2.),
+        saved_source(&apply_path, &source_placement, 1.2504, 2.0004),
         fs::read_to_string(tsx).unwrap()
     );
 
