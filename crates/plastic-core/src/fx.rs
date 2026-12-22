@@ -40,6 +40,18 @@ pub struct ClipFx {
     pub face_blur: Option<FaceBlur>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pin: Option<Pin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shake: Option<Shake>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub echo: Option<Echo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub posterize_time: Option<PosterizeTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<Tilt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stretch: Option<Stretch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track_matte: Option<TrackMatte>,
 }
 
 impl ClipFx {
@@ -90,6 +102,27 @@ pub struct Mask {
     pub invert: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<PointRef>,
+    /// Polygon points at item times. They replace the shape's points and move in straight lines between keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<PathKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathKey {
+    pub time: Time,
+    pub points: Vec<[f64; 2]>,
+}
+
+impl Mask {
+    /// The polygon at item time `local`, or `None` when the shape does not change.
+    pub fn points_at(&self, local: Time) -> Option<Vec<[f64; 2]>> {
+        let next = self.path.partition_point(|key| key.time <= local);
+        let (a, b) = (self.path.get(next.saturating_sub(1))?, self.path.get(next));
+        let Some(b) = b.filter(|_| next > 0) else { return Some(a.points.clone()) };
+        let u = (local - a.time).0 as f64 / (b.time - a.time).0 as f64;
+        Some(a.points.iter().zip(&b.points).map(|(p, q)| [0, 1].map(|i| p[i] + (q[i] - p[i]) * u)).collect())
+    }
 }
 
 /// Source-normalised coordinates, y down.
@@ -221,6 +254,110 @@ pub enum FaceBlurStyle {
     Blur,
     Pixelate,
 }
+
+/// Smooth random movement on top of the keyframes: `amount` design pixels, `rotation` degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shake {
+    pub amount: f64,
+    /// Direction changes per second.
+    #[serde(default = "shake_frequency")]
+    pub frequency: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: f64,
+    /// Seconds from the start to the end of the shake as it dies away; 0 keeps shaking.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub decay: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub seed: f64,
+    /// Seconds already played before this piece of a split clip.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: f64,
+}
+
+/// Earlier moments of the layer drawn behind it. Each copy is `decay` times as opaque as the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Echo {
+    pub count: u8,
+    /// Seconds between copies.
+    pub delay: f64,
+    #[serde(default = "echo_decay")]
+    pub decay: f64,
+    #[serde(default)]
+    pub mode: EchoMode,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EchoMode {
+    /// Copies draw over the layer. Shows on any picture.
+    #[default]
+    Front,
+    /// Copies draw under the layer: trails behind a cut-out subject or text.
+    Behind,
+    /// Copies draw over the layer and keep only what is brighter: light trails.
+    Lighten,
+}
+
+/// Picture and motion change only `fps` times a second (8 or 12 looks hand-animated).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PosterizeTime {
+    pub fps: f64,
+}
+
+/// Turns the layer in 3D about its centre, in degrees. `perspective` is the camera distance in frame heights.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tilt {
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default = "tilt_perspective")]
+    pub perspective: f64,
+}
+
+/// Width and height factors on top of `scale`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stretch {
+    #[serde(default = "one")]
+    pub x: f64,
+    #[serde(default = "one")]
+    pub y: f64,
+}
+
+/// Shows this layer only where another item draws. That item is not drawn itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackMatte {
+    pub item: String,
+    #[serde(default)]
+    pub mode: MatteMode,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub invert: bool,
+}
+
+impl TrackMatte {
+    /// Pieces of a split item keep its id as a prefix (`title~2`), so a cut matte still works.
+    pub fn uses(&self, id: &str) -> bool {
+        id.strip_prefix(self.item.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('~'))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MatteMode {
+    #[default]
+    Alpha,
+    Luma,
+}
+
+fn shake_frequency() -> f64 { 8.0 }
+fn echo_decay() -> f64 { 0.6 }
+fn tilt_perspective() -> f64 { 1.5 }
 
 /// Follows a tracked point of another clip. `offset` is design pixels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -481,18 +618,18 @@ impl<const N: usize> Keys<N> {
             return *self;
         }
         let mut out: Vec<Keyframe> = keys.iter().copied().filter(|k| k.time < c).collect();
-        out.push(Keyframe { time: c, value: self.rate(c, false) });
+        out.push(Keyframe { time: c, value: self.rate(c, false), ease: None });
         Capped::new(&out).unwrap_or(*self)
     }
 
     /// The keys that play local `[c, ..)`, shifted so `c` becomes 0.
     pub fn after(&self, c: Time) -> Self {
         let keys = self.as_slice();
-        let shift = |k: &Keyframe| Keyframe { time: k.time - c, value: k.value };
+        let shift = |k: &Keyframe| Keyframe { time: k.time - c, value: k.value, ease: None };
         let out: Vec<Keyframe> = if keys.first().is_none_or(|k| c <= k.time) {
             keys.iter().map(shift).collect()
         } else {
-            std::iter::once(Keyframe { time: Time::ZERO, value: self.rate(c, true) })
+            std::iter::once(Keyframe { time: Time::ZERO, value: self.rate(c, true), ease: None })
                 .chain(keys.iter().filter(|k| k.time > c).map(shift)).collect()
         };
         Capped::new(&out).unwrap_or(*self)
@@ -595,17 +732,17 @@ pub fn freeze(speed: &Speed, at: Time, hold: Time, duration: Time) -> Result<Spe
     }
     let base = match &speed.ramp {
         Some(keys) => *keys,
-        None => Keys::new(&[Keyframe { time: Time::ZERO, value: speed.linear_rate() as f32 }])?,
+        None => Keys::new(&[Keyframe { time: Time::ZERO, value: speed.linear_rate() as f32, ease: None }])?,
     };
     let end = Time(at.0.saturating_add(hold.0));
     let mut keys: Vec<Keyframe> = base.as_slice().iter().copied().filter(|k| k.time < at).collect();
     keys.extend([
-        Keyframe { time: at, value: base.rate(at, false) },
-        Keyframe { time: at, value: 0.0 },
-        Keyframe { time: end, value: 0.0 },
-        Keyframe { time: end, value: base.rate(at, true) },
+        Keyframe { time: at, value: base.rate(at, false), ease: None },
+        Keyframe { time: at, value: 0.0, ease: None },
+        Keyframe { time: end, value: 0.0, ease: None },
+        Keyframe { time: end, value: base.rate(at, true), ease: None },
     ]);
-    keys.extend(base.as_slice().iter().filter(|k| k.time > at).map(|k| Keyframe { time: Time(k.time.0.saturating_add(hold.0)), value: k.value }));
+    keys.extend(base.as_slice().iter().filter(|k| k.time > at).map(|k| Keyframe { time: Time(k.time.0.saturating_add(hold.0)), value: k.value, ease: None }));
     let kept = Keys::<20>::new(&keys)?.before(duration);
     let ramp = Keys::new(kept.as_slice()).map_err(|_| anyhow::anyhow!("freeze needs more than 16 speed keys"))?;
     Ok(Speed { ramp: Some(ramp), ..*speed })
@@ -621,6 +758,15 @@ pub fn keyed(look: &Look, property: KeyProp, local: Time) -> f32 {
         KeyProp::Sharpen => fx.sharpen.map_or(0.0, |s| s.amount),
         KeyProp::GlowIntensity => fx.glow.as_ref().map_or(0.0, |g| g.intensity),
         KeyProp::ShadowOpacity => fx.drop_shadow.as_ref().map_or(0.0, |s| s.opacity),
+        KeyProp::MaskW | KeyProp::MaskH => fx.mask.as_ref().map_or(0.0, |m| match m.shape {
+            Shape::Rect { w, h, .. } | Shape::Ellipse { w, h, .. } => if property == KeyProp::MaskW { w } else { h },
+            Shape::Polygon { .. } => 0.0,
+        }),
+        KeyProp::MaskExpand => fx.mask.as_ref().map_or(0.0, |m| m.expand),
+        KeyProp::TiltX => fx.tilt.map_or(0.0, |t| t.x),
+        KeyProp::TiltY => fx.tilt.map_or(0.0, |t| t.y),
+        KeyProp::ScaleX => fx.stretch.map_or(1.0, |s| s.x),
+        KeyProp::ScaleY => fx.stretch.map_or(1.0, |s| s.y),
         p => p.corner().and_then(|(i, j)| fx.corner_pin.map(|c| c.corners[i][j])).unwrap_or(0.0),
     } as f32;
     look.keyframes.iter().find(|t| t.property == property)
@@ -635,7 +781,9 @@ fn is_zero(v: &f64) -> bool { *v == 0.0 }
 
 fn is_pro_prop(property: KeyProp) -> bool {
     matches!(property, KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather | KeyProp::DirectionalBlur
-        | KeyProp::Sharpen | KeyProp::GlowIntensity | KeyProp::ShadowOpacity) || property.corner().is_some()
+        | KeyProp::Sharpen | KeyProp::GlowIntensity | KeyProp::ShadowOpacity | KeyProp::MaskW | KeyProp::MaskH
+        | KeyProp::MaskExpand | KeyProp::TiltX | KeyProp::TiltY | KeyProp::ScaleX | KeyProp::ScaleY
+        | KeyProp::CropLeft | KeyProp::CropTop | KeyProp::CropRight | KeyProp::CropBottom) || property.corner().is_some()
 }
 
 fn look_of(content: &Content) -> Option<&Look> {
@@ -716,6 +864,15 @@ fn mask_problem(mask: &Mask) -> Option<&'static str> {
     if !shape_ok {
         return Some("shape needs finite coordinates, positive size, roundness in 0..=1 and 3 to 12 polygon points in -0.5..=1.5");
     }
+    if !mask.path.is_empty() {
+        let Shape::Polygon { points } = &mask.shape else { return Some("path needs a polygon shape") };
+        if mask.path.iter().any(|key| key.points.len() != points.len() || !key.points.iter().flatten().all(|p| (-0.5..=1.5).contains(p))) {
+            return Some("path keys need as many points as the shape, each in -0.5..=1.5");
+        }
+        if !mask.path.windows(2).all(|w| w[0].time < w[1].time) {
+            return Some("path keys need increasing times");
+        }
+    }
     if !nonnegative(mask.feather) {
         return Some("feather must be finite and not negative");
     }
@@ -734,6 +891,9 @@ fn look_problems(fx: &ClipFx, text: bool, out: &mut Vec<String>) {
     }
     if fx.corner_pin.is_some() && fx.motion_blur.is_some() {
         out.push("cornerPin cannot be combined with motionBlur".into());
+    }
+    if fx.tilt.is_some() && (fx.corner_pin.is_some() || fx.motion_blur.is_some()) {
+        out.push("tilt cannot be combined with cornerPin or motionBlur".into());
     }
     match &fx.keyer {
         Some(Key::Chroma { color, tolerance, softness, spill }) if !hex(color) || !finite(&[*tolerance, *softness, *spill])
@@ -806,6 +966,31 @@ fn look_problems(fx: &ClipFx, text: bool, out: &mut Vec<String>) {
     if fx.motion_blur.is_some_and(|m| !(0.0..=1.0).contains(&m.shutter)) {
         check(false, "motionBlur shutter", "must be in 0..=1");
     }
+    if let Some(s) = fx.shake {
+        check(nonnegative(s.amount), "shake.amount", "must be finite and not negative");
+        check((0.0..=60.0).contains(&s.frequency), "shake.frequency", "must be from 0 to 60 changes a second");
+        check(picture_number(s.rotation), "shake.rotation", "must be finite in the render range");
+        check(nonnegative(s.decay), "shake.decay", "must be finite and not negative");
+        check(picture_number(s.seed) && picture_number(s.offset), "shake.seed", "must be finite in the render range");
+    }
+    if let Some(e) = fx.echo {
+        check((1..=8).contains(&e.count), "echo.count", "must be from 1 to 8 copies");
+        check(e.delay > 0.0 && e.delay <= 5.0, "echo.delay", "must be more than 0 and at most 5 seconds");
+        check(unit(e.decay), "echo.decay", "must be in 0..=1");
+    }
+    if let Some(p) = fx.posterize_time {
+        check((0.5..=120.0).contains(&p.fps), "posterizeTime.fps", "must be from 0.5 to 120");
+    }
+    if let Some(t) = fx.tilt {
+        check([t.x, t.y].iter().all(|v| (-85.0..=85.0).contains(v)), "tilt.x and tilt.y", "must be from -85 to 85 degrees");
+        check((0.5..=20.0).contains(&t.perspective), "tilt.perspective", "must be from 0.5 to 20 frame heights");
+    }
+    if let Some(s) = fx.stretch {
+        check([s.x, s.y].iter().all(|v| *v != 0.0 && v.abs() <= 100.0), "stretch.x and stretch.y", "must not be 0 and must be from -100 to 100 (negative flips)");
+    }
+    if let Some(m) = &fx.track_matte {
+        check(!m.item.is_empty(), "trackMatte.item", "needs the id of the item that shapes this one");
+    }
     if let Some(p) = &fx.pin {
         check(!p.clip.is_empty(), "pin.clip", "needs the id of the clip it follows");
         check(p.offset.into_iter().all(picture_number), "pin.offset", "must be finite in the render range");
@@ -822,6 +1007,9 @@ fn speed_problems(speed: &Speed, video: bool, duration: Time, out: &mut Vec<&'st
         }
         if speed.source_end.is_none() {
             out.push("a speed ramp needs a stored source end");
+        }
+        if keys.as_slice().iter().any(|k| k.ease.is_some()) {
+            out.push("speed keys change linearly and take no easing");
         }
     }
     let slowed = speed.rate < 1.0 || speed.ramp.is_some_and(|k| k.as_slice().iter().any(|k| k.value < 1.0));
@@ -845,6 +1033,9 @@ fn audio_problems(fx: &AudioFx, out: &mut Vec<&'static str>) {
     }
     if fx.volume_keyframes.is_some_and(|k| !sorted(k.as_slice()) || k.as_slice().iter().any(|k| !(0.0..=200.0).contains(&k.value))) {
         out.push("volumeKeyframes need non-decreasing times and values in 0..=200");
+    }
+    if fx.volume_keyframes.is_some_and(|k| k.as_slice().iter().any(|k| k.ease.is_some())) {
+        out.push("volumeKeyframes change linearly and take no easing");
     }
 }
 
@@ -890,7 +1081,7 @@ mod tests {
     }
 
     fn key(t: f64, value: f32) -> Keyframe {
-        Keyframe { time: secs(t), value }
+        Keyframe { time: secs(t), value, ease: None }
     }
 
     fn ramp(keys: &[Keyframe]) -> Speed {
@@ -934,6 +1125,23 @@ mod tests {
     }
 
     #[test]
+    fn an_easing_on_a_speed_or_volume_key_is_refused_and_effect_ranges_are_checked() {
+        let eased = [Keyframe { ease: Some(crate::model::Easing::BackOut), ..key(0.0, 1.0) }];
+        let (mut speed, mut audio) = (Vec::new(), Vec::new());
+        speed_problems(&Speed { source_end: Some(secs(1.0)), ..ramp(&eased) }, true, secs(1.0), &mut speed);
+        audio_problems(&AudioFx { volume_keyframes: Some(Keys::new(&eased).unwrap()), ..AudioFx::NONE }, &mut audio);
+        assert_eq!((speed, audio), (vec!["speed keys change linearly and take no easing"], vec!["volumeKeyframes change linearly and take no easing"]));
+        for bad in [json!({"echo": {"count": 0, "delay": 0.1}}), json!({"echo": {"count": 3, "delay": 0.0}}), json!({"tilt": {"y": 90.0}}),
+            json!({"tilt": {"y": 10.0}, "motionBlur": {"shutter": 0.5}}), json!({"stretch": {"x": 0.0}}), json!({"posterizeTime": {"fps": 0.0}}),
+            json!({"shake": {"amount": -1.0}}), json!({"mask": {"shape": {"type": "polygon", "points": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]},
+                "path": [{"time": 0, "points": [[0.0, 0.0], [1.0, 0.0]]}]}})] {
+            let mut out = Vec::new();
+            look_problems(&serde_json::from_value(bad.clone()).unwrap(), false, &mut out);
+            assert_eq!(out.len(), 1, "{bad}: {out:?}");
+        }
+    }
+
+    #[test]
     fn ramp_offsets_match_the_integral_and_constant_speed() {
         let slowing = ramp(&[key(0.0, 1.0), key(1.0, 0.0)]);
         assert_eq!(slowing.source_offset(secs(0.5)), secs(0.375));
@@ -968,9 +1176,9 @@ mod tests {
     #[test]
     fn review_inverse_finds_a_freeze_whose_source_boundary_rounded_up() {
         let speed = ramp(&[
-            Keyframe { time: Time::ZERO, value: 0.35 },
-            Keyframe { time: Time(10), value: 0.0 },
-            Keyframe { time: Time(20), value: 0.0 },
+            Keyframe { time: Time::ZERO, value: 0.35, ease: None },
+            Keyframe { time: Time(10), value: 0.0, ease: None },
+            Keyframe { time: Time(20), value: 0.0, ease: None },
         ]);
         assert_eq!(speed.source_offset(Time(20)), Time(2));
         assert_eq!(speed.local_at(Time(2)), Some(Time(10)));

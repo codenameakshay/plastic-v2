@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use plastic_core::model::Project;
+use plastic_core::time::Time;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -95,6 +96,34 @@ pub fn waveform(file: &Path, out: &Path, width: u32, height: u32, range: Option<
     let peaks = plastic_media::loudness::waveform_peaks(file, range, width as usize)?;
     crate::write_png(out, width, height, &draw_waveform(&peaks, height))?;
     Ok(json!({ "out": out, "width": width, "height": height, "from": range.map(|r| r.0), "to": range.map(|r| r.1) }))
+}
+
+/// Puts a marker on each beat that the clips of `file` play, in place of their earlier beat markers.
+/// Returns the timeline seconds. Reversed clips are skipped: their beats do not land where they sound.
+pub fn mark_beats(p: &mut Project, dir: &Path, file: &Path, beats: &[plastic_media::beats::Beat]) -> Result<Vec<f64>> {
+    use plastic_core::model::{Content, Marker};
+    let media: Vec<String> = p.media.keys().filter(|id| p.media_path(dir, id).is_some_and(|path| path == file)).cloned().collect();
+    let mut times = Vec::new();
+    for item in p.tracks.iter().flat_map(|t| &t.items) {
+        let (Content::Audio { media: id, src_in, speed, .. } | Content::Video { media: id, src_in, speed, .. }) = &item.content else { continue };
+        if !media.contains(id) || speed.reverse { continue; }
+        for beat in beats {
+            let at = Time::try_from_secs(beat.time).context("beat time")?;
+            if at < *src_in { continue; }
+            if let Some(at) = speed.local_at(at - *src_in).map(|local| item.start + local).filter(|at| *at < item.end) {
+                times.push(at);
+            }
+        }
+    }
+    anyhow::ensure!(!times.is_empty(), "no beat of this media plays on the timeline; place it first, or drop --markers to list its beats");
+    times.sort();
+    times.dedup_by(|a, b| (*a - *b).0 < Time::from_millis(20).0);
+    p.markers.retain(|marker| !marker.id.starts_with("beat-"));
+    for (n, at) in times.iter().enumerate() {
+        p.markers.push(Marker { id: format!("beat-{}", n + 1), at: *at, name: format!("Beat {}", n + 1) });
+    }
+    p.markers.sort_by_key(|marker| marker.at);
+    Ok(times.iter().map(|at| at.secs()).collect())
 }
 
 #[cfg(test)]

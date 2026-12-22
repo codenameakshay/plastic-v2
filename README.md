@@ -14,7 +14,9 @@ A project is a plain folder with a `project.json`. You can cut it in the editor 
 
 **Cutting**
 - Jump cuts that find dead air and retakes, with a check that no cut lands mid-word
-- Keyframes, 15 transition presets, blend modes, speed and reverse
+- Keyframes with 13 named curves, cubic-bezier, holds and loops, on a track or on one key
+- 22 transition presets, 19 blend modes, speed and reverse
+- Track mattes (video inside text or any shape), echo trails, camera shake, 3D tilt, stretch and stepped time
 - Speed ramps with frame-blend or optical-flow slow motion, freeze frames and morph cuts
 - Reframe to 9:16 or any aspect ratio
 - Proxies for heavy footage
@@ -28,6 +30,7 @@ A project is a plain folder with a `project.json`. You can cut it in the editor 
 **Audio**
 - EBU R128 loudness, normalising, voice denoise and levelling, and mains-hum removal
 - Pan, EQ, de-esser, volume keyframes and ducking under speech
+- Tempo and beat detection, with a timeline marker on every beat
 - Dialogue and music separation
 - Synthesised sound effects (whoosh, riser, hit, click, pop, ding) and music beds
 
@@ -42,7 +45,7 @@ A project is a plain folder with a `project.json`. You can cut it in the editor 
 - Perspective stabilisation with rolling-shutter correction
 - Point tracking, so a title, mask or face blur follows its subject
 - Person cutouts with Apple Vision, so titles and captions can sit behind the speaker
-- GLSL shader items and effect presets such as grain, vignette, scanlines and halation
+- GLSL shader items with keyframed params and a second picture input, and effect presets such as grain, vignette, scanlines and halation
 
 **Graphics**
 - Text titles with entrance animations

@@ -1,6 +1,7 @@
 use super::{Clip, Side, clips, media_end};
 use anyhow::{Context, Result, ensure};
-use plastic_core::model::{Content, Gain, Item, Keyframe, Look, Project, Speed, TrackKind, Word};
+use plastic_core::fx::{Mask, PathKey};
+use plastic_core::model::{Content, Easing, Gain, Item, KeyProp, Keyframe, KeyframeTrack, Look, Project, Speed, TrackKind, Word};
 use plastic_core::motion::{keyframe_value, source_span};
 use plastic_core::ops::{self, Op};
 use plastic_core::time::Time;
@@ -417,7 +418,9 @@ fn extend(
         speed.source_end = Some(Time::try_from_secs(new_end).context("invalid source end")?);
     }
     if side == Side::In {
-        shift_local(&mut item, Time::ZERO, delta);
+        // The clip now starts earlier on the same motion clock.
+        let len = item.end - item.start;
+        plastic_core::motion::window(&mut item.content, Time(-delta.0), len, true, true);
     }
     Ok(item)
 }
@@ -612,12 +615,10 @@ fn ripple(
 }
 
 pub(crate) fn delete_ranges(
-    original: &Project,
     project: &mut Project,
     mut ranges: Vec<(Time, Time)>,
 ) -> Result<()> {
-    // The edit primitive allocates fragment IDs and preserves media clocks.
-    // Rebase the copied visual keys onto each fragment's original local clock.
+    // The edit primitive allocates fragment IDs and keeps each piece on its media and motion clock.
     ranges.retain(|(from, to)| from < to);
     ranges.sort_unstable();
     let mut merged: Vec<(Time, Time)> = Vec::new();
@@ -631,40 +632,7 @@ pub(crate) fn delete_ranges(
     for marker in &mut project.markers {
         marker.at = plastic_core::edit::map_time(&merged, marker.at);
     }
-    let retained_start = |mut time: Time| {
-        for &(from, to) in &merged {
-            if time < from {
-                break;
-            }
-            time = time + (to - from);
-        }
-        time
-    };
-    let old_items: HashMap<_, _> = original
-        .tracks
-        .iter()
-        .flat_map(|t| &t.items)
-        .map(|i| (i.id.as_str(), i.start))
-        .collect();
-    ops::apply(
-        project,
-        &Op::RippleDelete {
-            ranges: merged.clone(),
-        },
-    )?;
-    for item in project.tracks.iter_mut().flat_map(|track| &mut track.items) {
-        let start = old_items.get(item.id.as_str()).or_else(|| {
-            let (base, _) = item.id.rsplit_once('~')?;
-            old_items.get(base)
-        });
-        if let Some(start) = start
-            && item.bound_matte().is_none()
-            && let Some(look) = look_mut(&mut item.content)
-        {
-            let offset = retained_start(item.start) - *start;
-            offset_keys(look, |t| t - offset);
-        }
-    }
+    ops::apply(project, &Op::RippleDelete { ranges: merged })?;
     Ok(())
 }
 
@@ -739,6 +707,54 @@ pub(super) fn snap_graphic_ends(
     }
 }
 
+/// Holds the value at `cut` for `delta`, then plays the rest of the track.
+fn hold_track(track: &mut KeyframeTrack, cut: Time, delta: Time) {
+    // A pause inside a loop would come back on every turn, so a loop keeps running.
+    if track.repeat.is_some() { return; }
+    track.keyframes.sort_by_key(|key| key.time);
+    let next = track.keyframes.partition_point(|key| key.time < cut);
+    let held = (0 < next && next < track.keyframes.len()).then(|| {
+        let (from, to) = (track.keyframes[next - 1], track.keyframes[next]);
+        let value = keyframe_value(track, cut).unwrap();
+        if to.time == cut {
+            return (value, track.keyframes.iter().rfind(|key| key.time == cut).unwrap().ease);
+        }
+        if matches!(track.ease_from(&from), Easing::Linear | Easing::Hold) { return (value, from.ease); }
+        // No two eased keys can hold inside a curve, so follow this one with short lines.
+        let mut sampled: Vec<_> = (1..64).map(|step| {
+            let offset = i128::from((to.time - from.time).0) * step / 64;
+            let time = from.time + Time(offset as i64);
+            Keyframe { time, value: keyframe_value(track, time).unwrap(), ease: Some(Easing::Linear) }
+        }).filter(|key| from.time < key.time).collect();
+        sampled.dedup_by_key(|key| key.time);
+        track.keyframes[next - 1].ease = Some(Easing::Linear);
+        track.keyframes.splice(next..next, sampled);
+        (value, Some(Easing::Linear))
+    });
+    for key in track.keyframes.iter_mut().filter(|key| key.time >= cut) {
+        key.time = key.time + delta;
+    }
+    if let Some((value, ease)) = held {
+        track.keyframes.retain(|key| key.time != cut + delta);
+        track.keyframes.extend([Keyframe { time: cut, value, ease: None }, Keyframe { time: cut + delta, value, ease }]);
+        track.keyframes.sort_by_key(|key| key.time);
+    }
+}
+
+/// `hold_track` for a mask outline.
+fn hold_path(mask: &mut Mask, cut: Time, delta: Time) {
+    let inside = mask.path.first().is_some_and(|key| key.time < cut) && mask.path.last().is_some_and(|key| key.time >= cut);
+    let held = mask.points_at(cut).filter(|_| inside);
+    for key in mask.path.iter_mut().filter(|key| key.time >= cut) {
+        key.time = key.time + delta;
+    }
+    if let Some(points) = held {
+        mask.path.retain(|key| key.time != cut + delta);
+        mask.path.extend([PathKey { time: cut, points: points.clone() }, PathKey { time: cut + delta, points }]);
+        mask.path.sort_by_key(|key| key.time);
+    }
+}
+
 fn shift_local(item: &mut Item, cut: Time, delta: Time) {
     let start = |t| if t >= cut { t + delta } else { t };
     let end = |t| if t > cut { t + delta } else { t };
@@ -754,40 +770,17 @@ fn shift_local(item: &mut Item, cut: Time, delta: Time) {
     };
     if let Some(look) = look_mut(&mut item.content) {
         for track in &mut look.keyframes {
-            if track.keyframes.iter().any(|key| key.time < cut)
-                && track.keyframes.iter().any(|key| key.time >= cut)
-            {
-                track.keyframes.sort_by_key(|key| key.time);
-                let value = keyframe_value(track, cut).unwrap();
-                if track.ease_in_out && !track.keyframes.iter().any(|key| key.time == cut) {
-                    // A hold inside an eased segment cannot be represented by
-                    // adding two eased keys. Sample the original curve instead.
-                    let mut sampled = Vec::new();
-                    for pair in track.keyframes.windows(2) {
-                        sampled.push(pair[0]);
-                        for step in 1..64 {
-                            let offset = i128::from((pair[1].time - pair[0].time).0) * step / 64;
-                            let time = pair[0].time + Time(offset as i64);
-                            if time > sampled.last().unwrap().time && time < pair[1].time {
-                                sampled.push(Keyframe { time, value: keyframe_value(track, time).unwrap() });
-                            }
-                        }
-                    }
-                    sampled.extend(track.keyframes.last());
-                    track.keyframes = sampled;
-                    track.ease_in_out = false;
-                }
-                for key in &mut track.keyframes {
-                    key.time = start(key.time);
-                }
-                track.keyframes.retain(|key| key.time != cut + delta);
-                track.keyframes.extend([Keyframe { time: cut, value }, Keyframe { time: cut + delta, value }]);
-                track.keyframes.sort_by_key(|key| key.time);
-            } else {
-                for key in &mut track.keyframes {
-                    key.time = start(key.time);
-                }
-            }
+            hold_track(track, cut, delta);
+        }
+        let secondary = look.fx.secondary.iter_mut().filter_map(|secondary| secondary.window.as_mut());
+        for mask in look.fx.mask.iter_mut().chain(secondary) {
+            hold_path(mask, cut, delta);
+        }
+    } else if let Content::Shader(shader) = &mut item.content {
+        for keys in shader.param_keys.values_mut() {
+            let mut track = KeyframeTrack { property: KeyProp::X, keyframes: std::mem::take(keys), ease_in_out: false, repeat: None };
+            hold_track(&mut track, cut, delta);
+            *keys = track.keyframes;
         }
     } else if let Content::Caption { words, style, .. } = &mut item.content {
         shift_words(words);
@@ -809,8 +802,77 @@ fn look_mut(content: &mut Content) -> Option<&mut Look> {
     }
 }
 
-fn offset_keys(look: &mut Look, map: impl Fn(Time) -> Time) {
-    for key in look.keyframes.iter_mut().flat_map(|k| &mut k.keyframes) {
-        key.time = map(key.time);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plastic_core::fx::{Shake, Shape};
+    use plastic_core::model::Repeat;
+
+    fn ms(at: i64) -> Time { Time::from_millis(at) }
+
+    fn track(ease: Option<Easing>, repeat: Option<Repeat>) -> KeyframeTrack {
+        let key = |time, value| Keyframe { time: ms(time), value, ease };
+        KeyframeTrack { property: KeyProp::X, ease_in_out: false, repeat, keyframes: vec![key(0, 0.0), key(1000, 100.0), key(2000, -50.0)] }
+    }
+
+    fn moved(look: Look, cut: Time, delta: Time) -> Look {
+        let mut item = Item { id: "i".into(), name: "i".into(), start: Time::ZERO, end: ms(3000), hidden: false, z_index: 0.0,
+            unsupported: Default::default(), content: Content::Image { media: "m".into(), look } };
+        shift_local(&mut item, cut, delta);
+        look_mut(&mut item.content).unwrap().clone()
+    }
+
+    #[test]
+    fn time_added_inside_a_curve_holds_the_picture_and_then_continues_it() {
+        for ease in [None, Some(Easing::BackOut), Some(Easing::ExpoInOut), Some(Easing::Hold)] {
+            for cut in [300, 1000, 1400] {
+                let whole = track(ease, None);
+                let shifted = moved(Look { keyframes: vec![whole.clone()], ..Look::default() }, ms(cut), ms(500));
+                let value = |track: &KeyframeTrack, t| keyframe_value(track, ms(t)).unwrap();
+                for t in (0..3000).step_by(23) {
+                    let want = value(&whole, t);
+                    let got = value(&shifted.keyframes[0], if t < cut { t } else { t + 500 });
+                    assert!((got - want).abs() < 0.6, "{ease:?} cut {cut} at {t}: {got} not {want}");
+                }
+                assert_eq!(value(&shifted.keyframes[0], cut + 250), value(&whole, cut), "{ease:?} cut {cut} does not hold");
+            }
+        }
+    }
+
+    #[test]
+    fn time_added_to_a_loop_does_not_add_a_pause_to_every_turn() {
+        let whole = track(None, Some(Repeat::Repeat));
+        assert_eq!(moved(Look { keyframes: vec![whole.clone()], ..Look::default() }, ms(400), ms(500)).keyframes[0], whole);
+    }
+
+    #[test]
+    fn time_added_before_a_mask_key_moves_the_outline_with_the_picture() {
+        let path = |time, x| PathKey { time: ms(time), points: vec![[x, 0.0], [1.0, 0.0], [1.0, 1.0]] };
+        let mut look = Look::default();
+        look.fx.mask = Some(Mask { shape: Shape::Polygon { points: path(0, 0.0).points }, feather: 0.0, expand: 0.0, invert: false, track: None,
+            path: vec![path(0, 0.0), path(1000, 1.0)] });
+        let mask = moved(look, ms(400), ms(500)).fx.mask.unwrap();
+        let x = |t| mask.points_at(ms(t)).unwrap()[0][0];
+        assert!((x(400) - 0.4).abs() < 1e-6 && (x(700) - 0.4).abs() < 1e-6 && (x(1200) - 0.7).abs() < 1e-6 && x(1500) == 1.0);
+    }
+
+    #[test]
+    fn a_start_pulled_earlier_shows_the_earlier_part_of_the_motion() {
+        let mut look = Look { keyframes: vec![track(Some(Easing::BackOut), None)], ..Look::default() };
+        look.fx.shake = Some(Shake { amount: 9.0, frequency: 8.0, rotation: 0.0, decay: 0.0, seed: 0.0, offset: 0.0 });
+        let whole = look.clone();
+        let project: Project = serde_json::from_value(serde_json::json!({"id": "p", "name": "p",
+            "canvas": {"width": 64, "height": 36, "fps": 30, "sample_rate": 48000}, "tracks": [{"id": "t", "name": "t", "kind": "video", "visible": true, "muted": false, "items": []}],
+            "media": {"m": {"name": "m", "path": "m.mp4", "type": "video", "duration": ms(5000), "width": 64, "height": 36, "has_audio": true}}})).unwrap();
+        let mut item = Item { id: "i".into(), name: "i".into(), start: Time::ZERO, end: ms(3000), hidden: false, z_index: 0.0, unsupported: Default::default(),
+            content: Content::Video { media: "m".into(), src_in: ms(700), audio: None, audio_source: None, look, speed: Speed::default() } };
+        plastic_core::motion::window(&mut item.content, ms(700), ms(2300), false, true);
+        item.end = ms(2300);
+        let mut back = extend(&project, 0, &item, Side::In, ms(200), None, 1.0).unwrap();
+        let back = look_mut(&mut back.content).unwrap();
+        for t in (0..2400).step_by(37) {
+            let (got, want) = (plastic_core::motion::animate(back, ms(t)), plastic_core::motion::animate(&whole, ms(t + 500)));
+            assert!((got.x - want.x).abs() < 0.05, "at {t}: {} not {}", got.x, want.x);
+        }
     }
 }

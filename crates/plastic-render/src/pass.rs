@@ -21,11 +21,12 @@ const SHADER_UNIFORM: BindingType = BindingType::Buffer {
 const fn shader_binding(binding: u32, ty: BindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None }
 }
-pub(crate) const SHADER_LAYOUT: [wgpu::BindGroupLayoutEntry; 4] = [
+pub(crate) const SHADER_LAYOUT: [wgpu::BindGroupLayoutEntry; 5] = [
     shader_binding(0, SHADER_TEXTURE),
     shader_binding(1, BindingType::Sampler(SamplerBindingType::Filtering)),
     shader_binding(2, SHADER_TEXTURE),
     shader_binding(3, SHADER_UNIFORM),
+    shader_binding(4, SHADER_TEXTURE),
 ];
 pub(crate) const SHADER_HEADER_FLOATS: usize = 8;
 
@@ -46,10 +47,13 @@ pub struct ShaderPass<'a> {
     pub matte: Option<(u32, u32, &'a [u8])>,
 }
 
+fn words(source: &str) -> impl Iterator<Item = &str> {
+    source.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+}
+
 impl ShaderPass<'_> {
     pub(crate) fn needs_matte(&self) -> bool {
-        self.region != 0 || self.source.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .any(|word| matches!(word, "u_matte" | "u_hasMatte"))
+        self.region != 0 || words(self.source).any(|word| matches!(word, "u_matte" | "u_hasMatte"))
     }
 }
 
@@ -428,6 +432,12 @@ pub(crate) fn wrap_glsl(source: &str, params: &BTreeMap<String, Vec<f32>>) -> Wr
         .filter(|l| kept_line(l))
         .collect::<Vec<_>>()
         .join("\n");
+    // Declared only when used, so a saved program with its own `u_layer` keeps working.
+    let layer = if words(source).any(|word| word == "u_layer") && !params.contains_key("u_layer") {
+        "layout(set = 0, binding = 4) uniform texture2D pl_layer_tex;\n#define u_layer sampler2D(pl_layer_tex, pl_samp)\n"
+    } else {
+        ""
+    };
     let text = format!(
         r#"#version 450
 layout(set = 0, binding = 0) uniform texture2D pl_input_tex;
@@ -442,7 +452,7 @@ layout(set = 0, binding = 3) uniform CB {{
     float pl_amount;
     float pl_region;
 {decl}}};
-#define u_input sampler2D(pl_input_tex, pl_samp)
+{layer}#define u_input sampler2D(pl_input_tex, pl_samp)
 #define u_matte sampler2D(pl_matte_tex, pl_samp)
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 pl_frag;

@@ -32,7 +32,7 @@ fn parse_key(key: &str) -> Result<Keyframe> {
         .with_context(|| format!("ramp key {key}: time must be a nonnegative number of seconds"))?;
     let value = rate.trim().parse::<f32>().ok().filter(|r| r.is_finite() && *r >= 0.0)
         .with_context(|| format!("ramp key {key}: rate must be a number of 0 or more"))?;
-    Ok(Keyframe { time, value })
+    Ok(Keyframe { time, value, ease: None })
 }
 
 fn parse_interpolation(name: &str) -> Result<Interpolation> {
@@ -157,7 +157,7 @@ pub(crate) fn mcp_call(args: &Value) -> Result<Vec<Value>> {
             let time = seconds("ramp time", number(key, "time")?)?;
             let value = number(key, "value")?;
             ensure!(value >= 0.0, "ramp rates must be 0 or more");
-            Ok(Keyframe { time, value: value as f32 })
+            Ok(Keyframe { time, value: value as f32, ease: None })
         }).collect::<Result<Vec<_>>>()
     }).transpose()?;
     let freeze = args.get("freeze").map(|f| Ok::<_, anyhow::Error>((number(f, "at")?, number(f, "hold")?))).transpose()?;

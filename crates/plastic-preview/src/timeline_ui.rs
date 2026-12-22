@@ -642,6 +642,7 @@ impl Preview {
             .selected_item()
             .filter(|item| item.start < head && head < item.end)
         else {
+            self.note = Some("Select a clip and put the playhead inside it to trim.".into());
             return;
         };
         let item = item.id.clone();
@@ -749,7 +750,7 @@ impl Preview {
                     )
                     .child(
                         self.chrome.measured.target(t::icon_button("snap", Icon::Snap,
-                            if self.chrome.snap { "Snapping on · Click to turn off" } else { "Snapping off · Click to turn on" },
+                            if self.chrome.snap { "Snapping on: clip edges, playhead and markers · Click to turn off" } else { "Snapping off · Click to turn on" },
                             self.chrome.snap), "timeline_snap")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.chrome.snap = !this.chrome.snap;
@@ -909,7 +910,6 @@ impl Preview {
         self.selection.clear();
         self.select_item(focus, false, false);
         self.panel = Some(panels::Panel::Motion);
-        self.panel_cursor = 0;
         self.chrome.set_panel(chrome::SidePanel::Inspector, f32::from(window.viewport_size().width), true);
     }
 
@@ -1033,10 +1033,35 @@ impl Preview {
                 .then_some(("clip-menu-detach", "Detach audio", true)),
         ];
         let can_delete = !self.project.tracks[row].locked;
+        let paste_effects = (can_delete && !self.clipboard.is_empty() && crate::fx_inspector::fx_json(item, crate::fx_inspector::Root::Look).is_some())
+            .then(|| {
+                let ids = ids.clone();
+                let key = cx.global::<crate::x2_bindings::Bindings>().label(crate::x2_bindings::Command::PasteEffects);
+                self.chrome.measured.editor_action(
+                    menu_row("clip-paste-effects", Icon::Effects, "Paste effects", &key, false),
+                    "timeline_paste_effects", cx, move |this, window, cx| {
+                        this.chrome.clip_menu = None;
+                        this.paste_effects(&ids);
+                        window.focus(&this.focus);
+                        cx.notify();
+                    })
+            });
+        let split_markers = editing::split_at_markers_op(&self.project, id).map(|_| {
+            let id = id.clone();
+            self.chrome.measured.editor_action(
+                menu_row("clip-split-markers", Icon::Split, "Split at markers", "", false),
+                "timeline_split_at_markers", cx, move |this, window, cx| {
+                    this.chrome.clip_menu = None;
+                    this.split_at_markers(&id);
+                    window.focus(&this.focus);
+                    cx.notify();
+                })
+        });
         let label_row = can_delete.then(|| self.clip_label_row(&item.id, item.color_label(), cx));
         let menu_h = 10. + t::MENU_ROW + if can_delete { t::MENU_ROW } else { 0. } + if can_delete { t::MENU_ROW + 9. } else { 0. }
             + if processed_audio.is_empty() { 0. } else { 24. }
             + t::MENU_ROW * (audio_actions.iter().flatten().count()
+            + usize::from(paste_effects.is_some()) + usize::from(split_markers.is_some())
             + usize::from(download.is_some()) + usize::from(replace.is_some()) + usize::from(silence.is_some())
             + processed_audio.len()) as f32;
         let audio_buttons = audio_actions.into_iter().flatten().map(|(key, label, detach)| {
@@ -1074,7 +1099,7 @@ impl Preview {
             .child(menu_surface("timeline-clip-popover").absolute()
                 .left(at.x.clamp(px(t::MD), px((width - t::MENU_W - t::MD).max(t::MD))))
                 .top(at.y.clamp(px(t::MD), px((height - menu_h - t::MD).max(t::MD))))
-                .child(button).children(label_row).children(audio_buttons).children(silence).children(replace).children(download)
+                .child(button).children(label_row).children(paste_effects).children(split_markers).children(audio_buttons).children(silence).children(replace).children(download)
                 .when(!processed_audio.is_empty(), |menu| menu.child(div().px(t::ui(t::MD)).h(t::ui(24.))
                     .text_color(rgb(t::SECONDARY)).child("Clean up audio")).children(processed_audio))
                 .when(can_delete, |menu| menu.child(menu_separator())
@@ -1085,6 +1110,39 @@ impl Preview {
                             window.focus(&this.focus);
                             cx.notify();
                         })))))
+            .into_any_element())
+    }
+
+    pub(crate) fn marker_menu(&self, width: f32, height: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::chrome::{menu_row, menu_separator, menu_surface};
+        let (id, at) = self.chrome.marker_menu.as_ref()?;
+        let marker = self.project.markers.iter().find(|marker| marker.id == *id)?;
+        let row = |key: &'static str, icon, label, destructive, action: fn(&mut Self, String, String)| {
+            let (id, name) = (marker.id.clone(), marker.name.clone());
+            self.chrome.measured.editor_action(menu_row(key, icon, label, "", destructive), key, cx, move |this, window, cx| {
+                this.chrome.marker_menu = None;
+                action(this, id.clone(), name.clone());
+                window.focus(&this.focus);
+                cx.notify();
+            })
+        };
+        let rename = row("marker_menu_rename", Icon::Text, "Rename marker…", false,
+            |this, id, name| this.ask("Marker name", &name, id, crate::DialogEdit::MarkerName));
+        let delete = row("marker_menu_delete", Icon::Delete, "Delete marker", true, |this, id, _| this.edit(Op::RemoveMarker { id }));
+        let delete_all = row("marker_menu_delete_all", Icon::Delete, "Delete all markers", true, |this, _, _| {
+            let ops = this.project.markers.iter().map(|marker| Op::RemoveMarker { id: marker.id.clone() }).collect();
+            this.edit_with_selection(Op::Batch { ops }, true);
+        });
+        let menu_h = 3. * t::MENU_ROW + 20.;
+        Some(menu_surface("timeline-marker-popover").absolute()
+            .left(at.x.clamp(px(t::MD), px((width - t::MENU_W - t::MD).max(t::MD))))
+            .top(at.y.clamp(px(t::MD), px((height - menu_h - t::MD).max(t::MD))))
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.chrome.marker_menu = None;
+                cx.notify();
+            }))
+            .child(rename).child(menu_separator()).child(delete)
+            .when(self.project.markers.len() > 1, |menu| menu.child(delete_all))
             .into_any_element())
     }
 
@@ -1619,6 +1677,17 @@ impl Preview {
                     .text_color(rgb(t::WARNING))
                     .tooltip(t::tip(marker.name.clone()))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Right, cx.listener({
+                        let id = marker.id.clone();
+                        move |this, ev: &MouseDownEvent, _, cx| {
+                            this.chrome.clip_menu = None;
+                            this.chrome.gap_menu = None;
+                            this.chrome.track_menu = None;
+                            this.chrome.marker_menu = Some((id.clone(), ev.position));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
                     .on_click(cx.listener({
                         let at = marker.at;
                         move |this, _, _, cx| {

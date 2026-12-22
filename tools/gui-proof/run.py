@@ -1371,6 +1371,7 @@ def extended_workflow(ed, title_id, caption_id):
     ed.save()
     step("keyframe-value",ed,lambda:(item_by_id(title_id)["look"]["keyframes"][0]["keyframes"][0]["value"]==120,item_by_id(title_id)["look"]["keyframes"][0]))
     ed.click_target("key_easing_0")
+    ed.click_target("key_easing_0:Ease in out")
     ed.save()
     step("keyframe-easing",ed,lambda:(item_by_id(title_id)["look"]["keyframes"][0]["ease_in_out"],item_by_id(title_id)["look"]["keyframes"][0]))
     ed.click_target("key_delete")

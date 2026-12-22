@@ -254,6 +254,7 @@ impl Preview {
 
     pub(crate) fn toggle_loop(&mut self) {
         self.transport.looping = !self.transport.looping;
+        self.note = Some(if self.transport.looping { "Loop on" } else { "Loop off" }.into());
     }
 
     pub(crate) fn jump_edit(&mut self, forward: bool) {

@@ -534,7 +534,7 @@ enum Cmd {
     Generate { #[command(subcommand)] cmd: generate::GenerateCmd },
     /// List, inspect or install a local recipe.
     Recipes { #[command(subcommand)] cmd: recipes::RecipesCmd },
-    /// Set or show pro effects on one item (keyer, mask, secondary grade, filters, styles).
+    /// Set or show pro effects on one item (keyer, mask, secondary grade, filters, styles, shake, echo, tilt, track matte).
     Fx { #[command(subcommand)] cmd: fx_cmd::FxCmd },
     /// Track a point or faces in a video item.
     Track(track_cmd::Args),
@@ -1160,6 +1160,22 @@ enum AudioCmd {
         #[arg(long = "min", default_value_t = 0.35)]
         min: f32,
     },
+    /// Tempo and beat times of music, in source seconds. --markers puts a timeline marker on every beat of the placed clips.
+    Beats {
+        #[arg(value_parser = library::resolve_project)]
+        project: PathBuf,
+        media: String,
+        #[arg(long)]
+        from: Option<f64>,
+        #[arg(long)]
+        to: Option<f64>,
+        /// Keep one beat in this many (4 is one per bar in 4/4).
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
+        every: u32,
+        /// Replace the timeline's earlier beat markers with one per beat.
+        #[arg(long)]
+        markers: bool,
+    },
     /// Draw a waveform PNG (min and max per column) of a media id or name, or any audio/video file.
     Waveform {
         #[arg(value_parser = library::resolve_project)]
@@ -1365,7 +1381,7 @@ fn reframe(p: &mut Project, aspect: &str) -> Result<()> {
         if changes.peek().is_none() {
             look.transform.scale = current;
         } else {
-            let key = |at, value| Keyframe { time: at - item.start, value };
+            let key = |at, value| Keyframe { time: at - item.start, value, ease: None };
             let mut keyframes = vec![key(span.start, current)];
             for &(at, slotted) in changes {
                 // Adjacent flicks give a hard cut without splitting the clip or its dissolve.
@@ -1376,7 +1392,7 @@ fn reframe(p: &mut Project, aspect: &str) -> Result<()> {
                 keyframes.push(key(at, current));
             }
             look.keyframes.retain(|t| t.property != KeyProp::Scale);
-            look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes, ease_in_out: false });
+            look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes, ease_in_out: false, repeat: None });
         }
     }
     Ok(())
@@ -3507,6 +3523,20 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 let p = Project::load(&project)?;
                 audio_tools::silence(&audio_tools::source_file(&p, &project, &media)?, threshold, min, 0.1)
             }
+            AudioCmd::Beats { project, media, from, to, every, markers } => {
+                let (p, rev) = load_at(&project, None)?;
+                let file = audio_tools::source_file(&p, &project, &media)?;
+                let mut found = plastic_media::beats::detect(&file, range_of(&file, from, to)?)?;
+                found.beats = found.beats.into_iter().step_by(every as usize).collect();
+                let mut reply = json!(found);
+                if markers {
+                    let mut next = p.clone();
+                    let placed = audio_tools::mark_beats(&mut next, &project, &file, &found.beats)?;
+                    reply["markers"] = json!(placed);
+                    reply["revision"] = json!(save_timeline(&next, &project, &format!("mark beats of {media}"), &rev)?);
+                }
+                Ok(reply)
+            }
             AudioCmd::Waveform { project, media, out, width, height, from, to } => agent_cli::with_output(out, "waveform.png", |out| {
                 let p = Project::load(&project)?;
                 let file = audio_tools::source_file(&p, &project, &media)?;
@@ -4516,7 +4546,8 @@ mod tests {
         let still = |look| Content::Image { media: "still".into(), look };
         let authored = Look { keyframes: vec![KeyframeTrack {
             property: KeyProp::X, ease_in_out: true,
-            keyframes: vec![Keyframe { time: Time::ZERO, value: 15. }, Keyframe { time: Time::from_millis(1000), value: 20. }],
+            keyframes: vec![Keyframe { time: Time::ZERO, value: 15., ease: None }, Keyframe { time: Time::from_millis(1000), value: 20., ease: None }],
+            repeat: None,
         }], ..Look::default() };
         let p = Project {
             id: "p".into(), name: "p".into(),
@@ -5542,6 +5573,32 @@ mod jumpcut_tests {
         p.tracks[2].items[0] = clip;
         assert_eq!(uncovered(&p), [("same-file-other-clip".into(), t(1.0), t(4.0))]);
         assert_eq!(masked_time(&p, t(1.75)), None);
+    }
+
+    #[test]
+    fn audio_beats_marks_the_beats_a_trimmed_clip_plays() {
+        let dir = project_dir();
+        // 120 BPM: a decaying 60 Hz hit every half second.
+        let mut p = audio_project(&dir, "beat.wav", "aevalsrc=0.8*sin(2*PI*60*t)*exp(-20*mod(t\\,0.5)):s=48000:d=8");
+        let item = &mut p.tracks[0].items[0];
+        let Content::Audio { src_in, .. } = &mut item.content else { unreachable!() };
+        *src_in = Time::from_millis(1000);
+        (item.start, item.end) = (Time::from_millis(3000), Time::from_millis(5000));
+        p.markers.push(plastic_core::model::Marker { id: "mine".into(), at: Time::ZERO, name: "Intro".into() });
+        p.save(&dir).unwrap();
+        let beats = |every, markers| run(Cmd::Audio { cmd: AudioCmd::Beats { project: dir.clone(), media: "audio".into(), from: None, to: None, every, markers } }).unwrap();
+        let found = beats(1, false);
+        assert!((found["bpm"].as_f64().unwrap() - 120.0).abs() < 1.0, "{found}");
+        assert_eq!(Project::load(&dir).unwrap().markers.len(), 1);
+        for every in [1, 2] {
+            beats(every, true);
+            let p = Project::load(&dir).unwrap();
+            assert_eq!(p.markers[0].id, "mine");
+            let times: Vec<f64> = p.markers[1..].iter().map(|m| m.at.secs()).collect();
+            assert!((4 / every as usize).abs_diff(times.len()) <= 1, "{times:?}");
+            assert!(times.iter().all(|t| (3.0..5.0).contains(t) && ((t * 2.0).round() / 2.0 - t).abs() < 0.03), "{times:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

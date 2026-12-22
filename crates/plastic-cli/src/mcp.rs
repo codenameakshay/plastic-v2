@@ -1066,7 +1066,7 @@ mod tests {
         assert_eq!(names, ["print_timeline", "check_timeline", "apply_timeline", "look", "verify", "preview", "app_context", "app_command",
             "list_motion_templates", "create_motion_graphic",
             "list_projects", "create_project", "verify_timeline", "remove_words", "timeline_history", "undo_timeline", "list_media",
-            "add_media", "proxy_job_status", "download_media", "capture_web_page", "probe_media", "stabilize_media", "detect_scenes", "detect_silence", "grab_frame", "measure_frame",
+            "add_media", "proxy_job_status", "download_media", "capture_web_page", "probe_media", "stabilize_media", "detect_scenes", "detect_silence", "detect_beats", "grab_frame", "measure_frame",
             "filmstrip", "matte_media", "transcribe_media", "search_transcript", "caption_from_transcript", "sync_audio", "compress_audio", "measure_loudness",
             "waveform_image", "waveform_levels", "process_audio", "export_video", "job_status", "cancel_job", "open_in_app", "seek", "play", "pause",
             "screenshot", "generate_voice", "list_voices", "search_voices", "generate_music", "generate_sfx", "docs",

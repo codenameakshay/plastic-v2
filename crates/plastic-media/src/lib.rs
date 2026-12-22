@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod beats;
 pub mod cancel;
 pub mod deflicker;
 pub mod code;

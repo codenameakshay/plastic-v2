@@ -311,7 +311,7 @@ pub(super) fn repair(project: &mut Project, flashes: &[PictureFlash], export_fps
     if !deletes.is_empty() {
         let mut staged = project.clone();
         let cuts: Vec<_> = deletes.iter().map(|flash| (flash.span.start, flash.span.end)).collect();
-        if ripple::delete_ranges(project, &mut staged, cuts.clone()).is_ok() {
+        if ripple::delete_ranges(&mut staged, cuts.clone()).is_ok() {
             let removed: HashSet<_> = deletes.iter().map(|flash| flash.item.as_str()).collect();
             if ripple::preserve_uncut_items(project, &mut staged, &cuts, |id| removed.contains(id)) {
                 pending_snap = Some((std::mem::replace(project, staged), cuts, removed));

@@ -2068,6 +2068,7 @@ def opacity_and_blend(ui):
     for mode in modes:
         ui.inspector_scroll("clip_blend")
         ui.click("clip_blend")
+        ui.click("clip_blend:" + mode.replace("-", " ").title())
         ui.ed.save()
         result = ui.item(ident)
         assert math.isclose(result["look"]["opacity"], 0.6, abs_tol=1e-6), result
@@ -2205,6 +2206,7 @@ def selected_title_style(ui):
         else:
             ui.inspector_scroll(target)
             ui.click(target)
+            ui.click(f"{target}:{expected.title()}")
         ui.ed.save()
         for n, (ident, at, frame) in enumerate(zip(ids, times, before)):
             assert ui.item(ident)["look"][key] == expected, (ident, key)

@@ -23,7 +23,7 @@ fn lane_target(item: &Item, lane: &KeyframeTrack, frame: u64, fps: u32, next: bo
     else { candidates.filter(|&key| key < frame).max() }
 }
 
-fn diamond(color: gpui::Rgba) -> impl IntoElement {
+pub(crate) fn diamond(color: gpui::Rgba) -> impl IntoElement {
     canvas(|_, _, _| (), move |bounds: Bounds<Pixels>, (), window, _| {
         let p = bounds.origin;
         let mut path = PathBuilder::fill();

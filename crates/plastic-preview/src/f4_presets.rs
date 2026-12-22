@@ -12,6 +12,8 @@ pub(crate) struct ColorLook {
     pub description: &'static str,
 }
 
+pub(crate) const NO_LOOK_TARGET: &str = "Select a video or image clip on an unlocked track.";
+
 const LOOKS: &[ColorLook] = &[
     ColorLook { id: "none", label: "None", description: "Remove the look LUT" },
     ColorLook { id: "cinematic", label: "Cinematic", description: "Rich contrast and warm shadows" },
@@ -43,6 +45,14 @@ pub(crate) fn look_edit(project: &Project, id: &str, preset: ColorLook, at: Time
     }
     let time = if item.start <= at && at < item.end { at } else { item.start };
     Some((panels::replace_lut(id, preset.lut()), time))
+}
+
+/// The look on every selected clip that takes one, as one undo step, with a time that shows it.
+pub(crate) fn look_edits(project: &Project, ids: &[String], preset: ColorLook, at: Time) -> Option<(Op, Time, usize)> {
+    let edits: Vec<_> = ids.iter().filter_map(|id| look_edit(project, id, preset, at)).collect();
+    let time = edits.iter().map(|(_, time)| *time).find(|time| *time == at).or(edits.first().map(|(_, time)| *time))?;
+    let clips = edits.len();
+    Some((Op::Batch { ops: edits.into_iter().map(|(op, _)| op).collect() }, time, clips))
 }
 
 pub(crate) struct Sample {
@@ -161,9 +171,20 @@ impl Preview {
             .child(div().bg(rgb(t::SUNKEN)).overflow_hidden().child(image)))
     }
 
-    pub(crate) fn color_look_target(&self, preset: ColorLook) -> Option<(Op, Time)> {
-        if self.selection.len() > 1 { return None; }
-        look_edit(&self.project, self.selected.as_deref()?, preset, self.playhead())
+    pub(crate) fn color_look_target(&self, preset: ColorLook) -> Option<(Op, Time, usize)> {
+        look_edits(&self.project, &self.selection_ids(), preset, self.playhead())
+    }
+
+    pub(crate) fn apply_color_look(&mut self, preset: ColorLook) {
+        let Some((op, _, clips)) = self.color_look_target(preset) else {
+            self.note = Some(NO_LOOK_TARGET.into());
+            return;
+        };
+        self.edit_with_selection(op, true);
+        if clips > 1 {
+            self.note.get_or_insert(if preset.id == "none" { format!("Look removed from {clips} clips") }
+                else { format!("{} applied to {clips} clips", preset.label) });
+        }
     }
 }
 

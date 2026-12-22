@@ -1171,8 +1171,8 @@ mod tests {
         let mut segment = seg(0, 0, SR as u64, 1.0, 0, 0);
         segment.fx.pan = -0.5;
         segment.fx.volume_keyframes = Some(plastic_core::fx::Keys::new(&[
-            plastic_core::model::Keyframe { time: plastic_core::time::Time::ZERO, value: 100.0 },
-            plastic_core::model::Keyframe { time: plastic_core::time::Time::from_secs_ms(1.0), value: 0.0 },
+            plastic_core::model::Keyframe { time: plastic_core::time::Time::ZERO, value: 100.0, ease: None },
+            plastic_core::model::Keyframe { time: plastic_core::time::Time::from_secs_ms(1.0), value: 0.0, ease: None },
         ]).unwrap());
         let (out, _) = mix(&[segment], &src, SR as u64, &d.join("mixed.wav")).unwrap();
         let frame = 24_000usize;
@@ -1383,8 +1383,8 @@ mod tests {
         let dry = read_f32(&tone);
         let mut gain = Gain { volume: 0, ..Gain::UNITY };
         gain.fx.volume_keyframes = Some(plastic_core::fx::Keys::new(&[
-            Keyframe { time: Time::ZERO, value: 100.0 },
-            Keyframe { time: Time::from_millis(1000), value: 0.0 },
+            Keyframe { time: Time::ZERO, value: 100.0, ease: None },
+            Keyframe { time: Time::from_millis(1000), value: 0.0, ease: None },
         ]).unwrap());
         let out = mix_timeline(&timeline_with(Default::default(), gain, &tone), &tone, &d.join("mix.wav"));
         let frame = 24_000 + 27;
@@ -1399,8 +1399,8 @@ mod tests {
         let d = work_dir("ramp");
         let click = wav(&d, "click.wav", "if(eq(n\\,72000)\\,0.9\\,0)", 3.0);
         let keys = plastic_core::fx::Keys::new(&[
-            Keyframe { time: Time::ZERO, value: 1.0 },
-            Keyframe { time: Time::from_millis(1000), value: 2.0 },
+            Keyframe { time: Time::ZERO, value: 1.0, ease: None },
+            Keyframe { time: Time::from_millis(1000), value: 2.0, ease: None },
         ]).unwrap();
         let mut ramp = Speed { ramp: Some(keys), ..Speed::default() };
         ramp.settle(Time::ZERO, Time::from_millis(2000));

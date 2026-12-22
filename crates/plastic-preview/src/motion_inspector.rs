@@ -19,10 +19,10 @@ mod tests;
 type AnimationGroup = (&'static str, &'static [(&'static str, &'static str)]);
 const TITLE_ANIMATIONS: &[AnimationGroup] = &[
     ("Basics", &[("none", "None"), ("fade", "Fade"), ("blur", "Blur In")]),
-    ("Reveal", &[("typewriter", "Typewriter"), ("glitch", "Glitch")]),
+    ("Reveal", &[("typewriter", "Typewriter"), ("per-word", "Word by Word"), ("tracking-in", "Tracking In"), ("glitch", "Glitch")]),
     ("Move", &[("rise", "Rise Up"), ("drop", "Drop In"), ("slide-left", "Slide In Left"),
         ("slide-right", "Slide In Right"), ("settle-up", "Settle Up"), ("settle-down", "Settle Down")]),
-    ("Scale & Spin", &[("zoom-in", "Zoom In"), ("zoom-out", "Zoom Out"), ("pop", "Pop In"),
+    ("Scale & Spin", &[("zoom-in", "Zoom In"), ("zoom-out", "Zoom Out"), ("pop", "Pop In"), ("bounce", "Bounce In"),
         ("focus-pop", "Focus Pop"), ("rotate-in", "Rotate In")]),
 ];
 
@@ -114,6 +114,13 @@ pub(super) fn title_animation(view: &Preview, item: &Item, cx: &mut Context<Prev
         });
     }
     Some(group.child(easing))
+}
+
+#[test]
+fn every_text_animation_has_a_button() {
+    for preset in plastic_core::motion::TEXT_ANIMATIONS {
+        assert!(TITLE_ANIMATIONS.iter().any(|(_, choices)| choices.iter().any(|(id, _)| *id == preset)), "{preset} has no button");
+    }
 }
 
 #[test]

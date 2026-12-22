@@ -644,6 +644,8 @@ fn split_content(c: &Content, cut: Time, right_len: Time) -> Result<(Content, Co
     }
     settle_ramp(&mut left, Time::ZERO, cut);
     settle_ramp(&mut right, cut, right_len);
+    crate::motion::window(&mut left, Time::ZERO, cut, true, false);
+    crate::motion::window(&mut right, cut, right_len, false, true);
     Ok((left, right))
 }
 
@@ -743,7 +745,7 @@ mod tests {
     fn ramped() -> Project {
         let mut p = project();
         let Content::Video { src_in, speed, .. } = &mut p.tracks[0].items[0].content else { panic!() };
-        let key = |t: i64, value: f32| crate::model::Keyframe { time: ms(t), value };
+        let key = |t: i64, value: f32| crate::model::Keyframe { time: ms(t), value, ease: None };
         speed.ramp = Some(crate::fx::Keys::new(&[key(0, 1.0), key(4_000, 0.5), key(10_000, 1.5)]).unwrap());
         speed.settle(*src_in, ms(10_000));
         p
@@ -789,7 +791,7 @@ mod tests {
         let end = ms(110_000);
         let MediaKind::Video { duration, .. } = &mut p.media.get_mut("m").unwrap().kind else { panic!() };
         *duration = end;
-        let key = |t, value| crate::model::Keyframe { time: ms(t), value };
+        let key = |t, value| crate::model::Keyframe { time: ms(t), value, ease: None };
         speed.ramp = Some(crate::fx::Keys::new(&[key(0, 2.0), key(5_000, 2.0), key(5_000, 0.0)]).unwrap());
         speed.settle(*src_in, ms(10_000));
         apply(&mut p, &Op::TrimEnd { item: "v".into(), end: ms(8_000) }).unwrap();
@@ -1154,9 +1156,34 @@ mod tests {
     }
 
     #[test]
+    fn split_continues_picture_motion_and_leaves_entrances_and_exits_at_the_ends() {
+        let mut p = project();
+        let i = p.tracks.iter().position(|t| t.id == "tv").unwrap();
+        let transition = Some(crate::model::Transition { preset: "fade".into(), duration: None, direction: None, easing: None });
+        let Content::Video { look, .. } = &mut p.tracks[i].items[0].content else { unreachable!() };
+        look.keyframes = vec![crate::model::KeyframeTrack { property: crate::model::KeyProp::X, ease_in_out: true, repeat: None,
+            keyframes: vec![crate::model::Keyframe { time: ms(0), value: -100.0, ease: None }, crate::model::Keyframe { time: ms(4000), value: 100.0, ease: None }] }];
+        (look.transition_in, look.transition_out) = (transition.clone(), transition);
+        let item = p.tracks[i].items[0].clone();
+        let whole = |t: Time| match &item.content { Content::Video { look, .. } => crate::motion::animate(look, t).x, _ => unreachable!() };
+        let mut ripple = p.clone();
+        apply(&mut p, &Op::Split { item: "v".into(), at: item.start + ms(1500) }).unwrap();
+        apply(&mut ripple, &Op::RippleDelete { ranges: vec![(item.start + ms(1000), item.start + ms(1500))] }).unwrap();
+        for (project, left_len) in [(&p, 1500), (&ripple, 1000)] {
+            let looks: Vec<_> = project.tracks[i].items.iter().take(2).map(|item| match &item.content { Content::Video { look, .. } => look, _ => unreachable!() }).collect();
+            assert!((crate::motion::animate(looks[0], ms(left_len - 100)).x - whole(ms(left_len - 100))).abs() < 0.01);
+            for t in [0, 300] {
+                assert!((crate::motion::animate(looks[1], ms(t)).x - whole(ms(1500 + t))).abs() < 0.01, "{t}");
+            }
+            assert!(looks[0].transition_in.is_some() && looks[0].transition_out.is_none());
+            assert!(looks[1].transition_in.is_none() && looks[1].transition_out.is_some());
+        }
+    }
+
+    #[test]
     fn split_cuts_volume_keys_so_both_halves_play_the_same_levels() {
         let mut p = project();
-        let key = |t, value| crate::model::Keyframe { time: ms(t), value };
+        let key = |t, value| crate::model::Keyframe { time: ms(t), value, ease: None };
         let Content::Video { audio, .. } = &mut p.tracks[0].items[0].content else { panic!() };
         let mut gain = Gain::UNITY;
         gain.fx.volume_keyframes = Some(crate::fx::Keys::new(&[key(0, 100.0), key(8_000, 20.0)]).unwrap());

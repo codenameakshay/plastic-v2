@@ -832,7 +832,7 @@ fn adjustment_content(raw: &Value, unsupported: &mut BTreeMap<String, Value>, bu
 fn shader_content(raw: &Value, unsupported: &mut BTreeMap<String, Value>, bundle: &Path) -> Content {
     use crate::model::{ShaderControl, ShaderItem, ShaderRegion};
     // A shader that cannot be read still lives on its video track; `unsupported` makes export refuse it.
-    let empty = || Content::Shader(Box::new(ShaderItem { source: String::new(), params: BTreeMap::new(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: ShaderRegion::All }));
+    let empty = || Content::Shader(Box::new(ShaderItem { source: String::new(), params: BTreeMap::new(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: ShaderRegion::All, param_keys: Default::default(), layer: None }));
     let Some(comp) = raw.get("shaderComposition").filter(|c| c.is_object()) else {
         unsupported.insert("shaderComposition".into(), Value::Null);
         return empty();
@@ -921,6 +921,7 @@ fn shader_content(raw: &Value, unsupported: &mut BTreeMap<String, Value>, bundle
             Some("background") => ShaderRegion::Background,
             _ => ShaderRegion::All,
         },
+        param_keys: Default::default(), layer: None,
     }.with_controls(controls)))
 }
 
@@ -1088,9 +1089,9 @@ fn look(raw: &Value, unsupported: &mut BTreeMap<String, Value>, with_grade: bool
                         .get("keyframes")?
                         .as_array()?
                         .iter()
-                        .filter_map(|k| Some(Keyframe { time: import_time(k.get("time")?.as_f64()?).ok()?, value: k.get("value")?.as_f64()? as f32 }))
+                        .filter_map(|k| Some(Keyframe { time: import_time(k.get("time")?.as_f64()?).ok()?, value: k.get("value")?.as_f64()? as f32, ease: None }))
                         .collect();
-                    Some(KeyframeTrack { property, keyframes, ease_in_out: t.get("easing").and_then(Value::as_str) == Some("ease-in-out") })
+                    Some(KeyframeTrack { property, keyframes, ease_in_out: t.get("easing").and_then(Value::as_str) == Some("ease-in-out"), repeat: None })
                 })
                 .collect()
         })
@@ -2222,7 +2223,7 @@ mod tests {
         assert_eq!(look.transform, Transform { x:12.0, y:24.0, scale:1.2, rotation:30.0, flip_x:true });
         assert_eq!(look.crop, Crop { top:1.0, right:2.0, bottom:3.0, left:4.0 });
         assert_eq!((look.radius_px, look.opacity, look.blur, look.blend), (12.0, 0.7, 7.0, BlendMode::Screen));
-        assert_eq!(look.keyframes, vec![KeyframeTrack { property:KeyProp::X, ease_in_out:true, keyframes:vec![Keyframe { time:Time::from_millis(500), value:40.0 }] }]);
+        assert_eq!(look.keyframes, vec![KeyframeTrack { property:KeyProp::X, ease_in_out:true, keyframes:vec![Keyframe { time:Time::from_millis(500), value:40.0, ease: None }], repeat: None }]);
         assert_eq!(look.transition_in, Some(Transition { preset:"push".into(), duration:Some(Time::from_millis(250)), direction:Some("top".into()), easing:Some(Easing::Linear) }));
         assert_eq!(look.transition_out.unwrap().preset, "dissolve");
         let sliders = look.color.sliders.unwrap();

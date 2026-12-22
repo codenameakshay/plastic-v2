@@ -113,8 +113,9 @@ fn bf14_quick_and_full_find_both_reasons() {
 fn animate_between(property: KeyProp, end: i64, from: f32, to: f32) -> KeyframeTrack {
     KeyframeTrack {
         property,
-        keyframes: vec![Keyframe { time: Time::ZERO, value: from }, Keyframe { time: ms(end), value: to }],
+        keyframes: vec![Keyframe { time: Time::ZERO, value: from, ease: None }, Keyframe { time: ms(end), value: to, ease: None }],
         ease_in_out: false,
+        repeat: None,
     }
 }
 
@@ -362,8 +363,9 @@ fn bf14_framing_repair_copies_only_the_following_framing_without_rippling() {
     let right = expected.tracks[0].items.iter_mut().find(|item| item.id == "right").unwrap();
     let Content::Video { look: right_look, .. } = &mut right.content else { unreachable!() };
     right_look.keyframes.push(KeyframeTrack {
-        property: KeyProp::Scale, keyframes: vec![Keyframe { time: Time::ZERO, value: 1.18 }],
+        property: KeyProp::Scale, keyframes: vec![Keyframe { time: Time::ZERO, value: 1.18, ease: None }],
         ease_in_out: false,
+        repeat: None,
     });
     expected.save(&f.project).unwrap();
 

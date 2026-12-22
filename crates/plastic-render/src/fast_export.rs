@@ -121,19 +121,22 @@ pub fn is_eligible(
                     other_items.push((ti, item));
                 }
                 plastic_core::model::Content::Image { look, .. } => {
-                    if has_complex_look(look) {
+                    if has_complex_look(look) || look.color.sliders.is_some() {
                         return false;
                     }
                     other_items.push((ti, item));
                 }
                 plastic_core::model::Content::Caption { style, .. } => {
-                    if item.behind_subject() || crate::caption::is_editorial_preset(&style.preset) {
+                    if item.behind_subject()
+                        || crate::caption::is_editorial_preset(&style.preset)
+                        || style.overrides.blend.is_some_and(|blend| blend != BlendMode::Normal)
+                    {
                         return false;
                     }
                     other_items.push((ti, item));
                 }
                 plastic_core::model::Content::Text { look, .. } => {
-                    if item.behind_subject() || has_complex_look(look) {
+                    if item.behind_subject() || has_complex_look(look) || look.color.sliders.is_some() {
                         return false;
                     }
                     other_items.push((ti, item));
@@ -187,6 +190,13 @@ fn code_layering_supported(
             })
             .is_gt()
     };
+    // Videos are painted first, so nothing else may sit below one.
+    let is_video = |item: &plastic_core::model::Item| matches!(item.content, Content::Video { .. });
+    for &under in others.iter().filter(|(_, item)| !is_video(item)) {
+        if others.iter().any(|&video| is_video(video.1) && overlaps(under, video) && above(video, under)) {
+            return false;
+        }
+    }
     for (i, &(tc, c)) in code.iter().enumerate() {
         if code[i + 1..].iter().any(|&d| overlaps((tc, c), d)) {
             return false;
@@ -207,33 +217,25 @@ fn code_layering_supported(
     true
 }
 
+/// Whether the fast compositor would draw `look` differently. It lists what that compositor supports, so
+/// a setting added later falls back to the full compositor instead of silently missing from the export.
 fn has_complex_look(look: &Look) -> bool {
-    use plastic_core::model::KeyProp;
-    look.blend != BlendMode::Normal
-        || look.stabilize.is_some()
-        || look.matte.is_some()
-        || look.matte_binding.is_some()
-        || look.source_mattes.is_some()
-        || look.grade.is_some()
-        || look.color.curves.is_some()
-        || look.color.lut.is_some()
-        || look.transition_in.is_some()
-        || look.transition_out.is_some()
-        || look.blur > 0.0
-        || !look.fx.is_empty()
-        || look.keyframes.iter().any(|k| {
-            matches!(
-                k.property,
-                KeyProp::GaussianBlur
-                    | KeyProp::DirectionalBlur
-                    | KeyProp::MaskX
-                    | KeyProp::MaskY
-                    | KeyProp::MaskFeather
-                    | KeyProp::Sharpen
-                    | KeyProp::GlowIntensity
-                    | KeyProp::ShadowOpacity
-            )
-        })
+    use plastic_core::model::{ColorWork, KeyProp};
+    let supported = Look {
+        transform: look.transform,
+        anchor: look.anchor,
+        auto_reframe: look.auto_reframe,
+        crop: look.crop,
+        radius_px: look.radius_px,
+        opacity: look.opacity,
+        nits: look.nits,
+        color: ColorWork { sliders: look.color.sliders.clone(), ..Default::default() },
+        keyframes: look.keyframes.clone(),
+        ..Look::default()
+    };
+    supported != *look
+        || !look.keyframes.iter().all(|track| matches!(track.property,
+            KeyProp::X | KeyProp::Y | KeyProp::Scale | KeyProp::Rotation | KeyProp::Opacity | KeyProp::BorderRadius))
 }
 
 /// Per-segment on-demand atlas PNG decoder (zero duplicate CPU cache: decoded RGBA is uploaded
@@ -1499,13 +1501,10 @@ fn run_segment_worker(
                 Source::Text { text, style } => {
                     let base = layer.look.cloned().unwrap_or_default();
                     let anim = motion::animate(&base, layer.local);
-                    let tfx = style.animation.as_ref().map(|a| motion::text_fx(a, layer.local));
+                    let (resolved_text, tfx) = motion::text_frame(text, style, layer.local, layer.item.end - layer.item.start);
+                    let style = &*tfx.map_or(std::borrow::Cow::Borrowed(*style), |f| f.style(style));
                     let chars = tfx.and_then(|f| f.chars);
                     let shown = chars.map_or(u32::MAX, |c| (c * 10_000.0) as u32);
-                    let resolved_text = style
-                        .animation
-                        .as_ref()
-                        .map_or_else(|| text.to_string(), |a| motion::glitch_text(text, a, layer.local));
                     let options = TextPaintOptions {
                         chars,
                         box_radius: base.radius_px,
@@ -1580,7 +1579,7 @@ fn run_segment_worker(
                         let version = frame.version;
                         let (rw, rh) = (frame.raster.width, frame.raster.height);
                         resolved_overlays.push(ResolvedOverlay {
-                            slot_key: "cap:0".to_owned(),
+                            slot_key: format!("cap:{}", layer.item.id),
                             version,
                             width: rw,
                             height: rh,
@@ -2169,7 +2168,7 @@ mod tests {
         assert!(!elig(&p, &o));
         // No hold when the code's own track continues at the cut.
         let p = base(vec![
-            track("t0", vec![item("c", 0, 1000, code("gfx")), item("v2", 1000, 2000, video("cam"))]),
+            track("t0", vec![item("c", 0, 1000, code("gfx")), item("x2", 1000, 2000, txt(0, 1).content)]),
             track("t1", vec![txt(1000, 2000)]),
         ]);
         assert!(elig(&p, &o));
@@ -2381,5 +2380,35 @@ mod tests {
         assert_ne!(fp(&base, false), fp(&moved, false));
         // Exact mode (the default): preserves exact float bits.
         assert_ne!(fp(&base, true), fp(&drifted, true));
+    }
+
+    #[test]
+    fn only_looks_the_fast_compositor_draws_are_eligible() {
+        use plastic_core::model::{KeyProp, Keyframe, KeyframeTrack};
+        let mut plain = Look { opacity: 0.5, radius_px: 8.0, ..Look::default() };
+        plain.transform.scale = 1.4;
+        plain.crop.left = 10.0;
+        plain.color.sliders = Some(Default::default());
+        let keyed = |property| Look { keyframes: vec![KeyframeTrack { property, ease_in_out: false, repeat: None,
+            keyframes: vec![Keyframe { time: Time::ZERO, value: 1.0, ease: Some(plastic_core::model::Easing::BackOut) }] }], ..Look::default() };
+        assert!(!has_complex_look(&plain) && !has_complex_look(&keyed(KeyProp::Scale)));
+        for property in [KeyProp::CropLeft, KeyProp::ScaleX, KeyProp::TiltY, KeyProp::MaskW, KeyProp::GaussianBlur] {
+            assert!(has_complex_look(&keyed(property)), "{property:?}");
+        }
+        let mut shaken = Look::default();
+        shaken.fx.shake = Some(plastic_core::fx::Shake { amount: 9.0, frequency: 8.0, rotation: 0.0, decay: 0.0, seed: 0.0, offset: 0.0 });
+        assert!(has_complex_look(&shaken) && has_complex_look(&Look { blur: 1.0, ..Look::default() }));
+    }
+
+    #[test]
+    fn a_still_or_title_under_a_video_leaves_the_fast_path() {
+        let still = Content::Image { media: "img".into(), look: Look::default() };
+        let (back, front) = (item("back", 0, 2000, still.clone()), item("cam", 0, 2000, video("cam")));
+        let order = |tracks: [&Item; 2]| {
+            let tracks_owned = vec![track("a", vec![tracks[0].clone()]), track("b", vec![tracks[1].clone()])];
+            code_layering_supported(&tracks_owned, 60, &[], &[(0, tracks[0]), (1, tracks[1])])
+        };
+        assert!(order([&back, &front]));
+        assert!(!order([&front, &back]));
     }
 }

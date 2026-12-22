@@ -91,7 +91,7 @@ fn near(got: [i32; 3], want: [i32; 3], tol: i32) -> bool {
 }
 
 fn keyframes(property: KeyProp, keys: &[(Time, f32)]) -> KeyframeTrack {
-    KeyframeTrack { property, keyframes: keys.iter().map(|&(time, value)| Keyframe { time, value }).collect(), ease_in_out: false }
+    KeyframeTrack { property, keyframes: keys.iter().map(|&(time, value)| Keyframe { time, value, ease: None }).collect(), ease_in_out: false, repeat: None }
 }
 
 const KEYED: [[u8; 3]; 4] = [[0, 255, 0], [200, 100, 50], [100, 180, 90], [26, 26, 26]];

@@ -286,7 +286,7 @@ impl Field {
     fn fraction_as_percent(self) -> bool {
         matches!(self.label, "Opacity" | "Background opacity" | "Scale" | "LUT intensity" | "Strength"
             | "Tolerance" | "Softness" | "Spill" | "Low" | "High" | "Centre X" | "Centre Y" | "Width" | "Height"
-            | "Roundness" | "Denoise" | "Sharpen" | "Deflicker" | "Shutter" | "De-ess")
+            | "Copy opacity" | "Roundness" | "Denoise" | "Sharpen" | "Deflicker" | "Shutter" | "De-ess")
             || matches!(self.path, ["effects", _, "intensity" | "softness" | "threshold"]
                 | ["effects", "vignette", "radius"] | ["effects", "paper-cutout", "roughness" | "shift"])
     }
@@ -295,13 +295,13 @@ impl Field {
         if self.fraction_as_percent() { return "%"; }
         match self.label {
             "Volume" => "%",
-            "Rotate" | "Blur angle" | "Light angle" => "°",
-            "Max zoom" | "Zoom level" | "Box scale" => "×",
+            "Rotate" | "Blur angle" | "Light angle" | "Tilt X" | "Tilt Y" | "Shake turn" => "°",
+            "Max zoom" | "Zoom level" | "Box scale" | "Speed" | "Average" => "×",
             "X" | "Y" | "Corner radius" | "Letter spacing" | "Outline width" | "Shadow blur" | "Shadow X" | "Shadow Y"
-                | "Feather" | "Expand" | "Sharpen radius" | "Blur length" | "Distance" | "Thickness" | "Glow radius"
+                | "Feather" | "Expand" | "Blur" | "Shake" | "Sharpen radius" | "Blur length" | "Distance" | "Thickness" | "Glow radius"
                 | "TL X" | "TL Y" | "TR X" | "TR Y" | "BR X" | "BR Y" | "BL X" | "BL Y" => " px",
             "Fade in" | "Fade out" | "Entry Duration" | "Exit Duration" | "Duration" | "Delay"
-                | "Attack" | "Release" | "Hold" => " s",
+                | "Attack" | "Release" | "Hold" | "Copy delay" | "Stops after" => " s",
             "Frequency" => " Hz",
             "Band gain" | "Duck by" | "Threshold" => " dB",
             _ => "",
@@ -382,6 +382,8 @@ impl Field {
         let value = if self.label == "Volume" {
             // Both clip kinds store volume as a whole percent (u16).
             serde_json::json!(value.round() as u16)
+        } else if self.label == "Copies" {
+            serde_json::json!(value.round() as u8)
         } else if matches!(self.label, "Fade in" | "Fade out") {
             if value <= 0. {
                 let easing = if self.label == "Fade in" { "fade_in_easing" } else { "fade_out_easing" };
@@ -490,6 +492,14 @@ impl Preview {
     fn inspector_property_edit(
         &self, id: &str, path: &[&str], set: serde_json::Value,
     ) -> Op {
+        let at = self.playhead();
+        crate::keyed_edit::fx_op(&self.project, &self.selection, id, path, &set, at)
+            .unwrap_or_else(|| crate::keyed_edit::keyed_op(&self.project, self.base_property_edit(id, path, set), at))
+    }
+
+    fn base_property_edit(
+        &self, id: &str, path: &[&str], set: serde_json::Value,
+    ) -> Op {
         if crate::fx_inspector::owns(path) {
             return crate::fx_inspector::field_edit(&self.project, &self.selection, id, path, &set);
         }
@@ -524,7 +534,7 @@ impl Preview {
                 | "color" | "background_color" | "background_opacity"
                 | "font_weight" | "italic" | "align" | "font_family" | "decoration"])
             || (path == ["look", "radius_px"] && matches!(primary.content, Content::Text { .. }));
-        if !title_only && !matches!(path, ["look", "opacity" | "blend"]) {
+        if !title_only && !matches!(path, ["look", "opacity" | "blend" | "blur"]) {
             return single(set);
         }
         if title_only && self.project.tracks.iter().flat_map(|track| &track.items).any(|item| {
@@ -545,6 +555,17 @@ impl Preview {
     pub(crate) fn edit_inspector_property(&mut self, id: &str, path: &[&str], set: serde_json::Value) {
         if let Some(hold) = crate::fx_sound::hold_value(path, &set) {
             self.fx.hold = hold;
+            return;
+        }
+        if path == crate::fx_sound::RATE {
+            if let Some(rate) = set["editor"]["speedRate"].as_f64() { self.set_speed(crate::fx_sound::Pace::Constant(rate as f32)); }
+            return;
+        }
+        let at = self.playhead();
+        if self.selected_item().filter(|item| item.id == id).is_some_and(|item| {
+            crate::keyed_edit::animated_at(item, path).is_some() && !(item.start <= at && at < item.end)
+        }) {
+            self.note = Some(crate::keyed_edit::OUTSIDE.into());
             return;
         }
         let op = self.inspector_property_edit(id, path, set);
@@ -622,6 +643,11 @@ impl Preview {
                 .text_color(rgb(t::SECONDARY))
                 .child(label),
         );
+        if crate::keyed_edit::animated_at(item, field.path).is_some() {
+            line = line.child(div().id(gpui::SharedString::from(format!("{id}_animated"))).flex_none()
+                .tooltip(t::tip("Animated. Changes add a keyframe at the playhead."))
+                .child(crate::w2_keyframe_lanes::diamond(rgb(t::SELECTION))));
+        }
         if locked {
             return line.child(div().flex_1()).child(
                 crate::chrome::number(&self.chrome.fonts.mono, t::VALUE_W, display),

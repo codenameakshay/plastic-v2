@@ -357,12 +357,15 @@ pub fn split_preview(p: &Project, view: View, row: usize, x: f32, overview: bool
         .then(|| (item.id.clone(), at))
 }
 
-/// Pulls the dragged edge(s) onto the nearest item edge or the playhead within `SNAP_PX`.
-pub fn snap(d: &mut Drag, view: &View, p: &Project, playhead: Time) -> Option<f32> {
+/// Pulls the dragged edge(s) onto the nearest item edge, marker or the playhead within `SNAP_PX`.
+/// `selection` moves with the dragged item, so its old edges do not count.
+pub fn snap(d: &mut Drag, view: &View, p: &Project, playhead: Time, selection: &std::collections::BTreeSet<String>) -> Option<f32> {
     const SNAP_PX: f32 = 8.0;
     let mut edges: Vec<f32> = vec![view.x_of(playhead)];
+    edges.extend(p.markers.iter().map(|marker| view.x_of(marker.at)));
+    let together = d.mode == DragMode::Move && selection.contains(&d.item);
     for tr in &p.tracks {
-        for i in tr.items.iter().filter(|i| i.id != d.item) {
+        for i in tr.items.iter().filter(|i| i.id != d.item && !(together && selection.contains(&i.id))) {
             edges.push(view.x_of(i.start));
             edges.push(view.x_of(i.end));
         }
@@ -422,7 +425,7 @@ pub fn color(c: &Content) -> u32 {
 mod tests {
     use super::*;
     use plastic_core::model::*;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn project() -> Project {
         let item = |id: &str, s, e| Item {
@@ -752,21 +755,28 @@ mod tests {
             row: 0,
         };
         // b would start at 2050 ms; a ends at 2000 ms, 5 px away at 100 px/s.
-        assert_eq!(snap(&mut d, &VIEW, &p, Time::from_millis(9000)), Some(VIEW.x_of(Time::from_millis(2000))));
+        assert_eq!(snap(&mut d, &VIEW, &p, Time::from_millis(9000), &BTreeSet::new()), Some(VIEW.x_of(Time::from_millis(2000))));
         assert_eq!(d.dx, 100.0);
         let mut far = Drag {
             dx: 130.0,
             ..d.clone()
         };
-        assert_eq!(snap(&mut far, &VIEW, &p, Time::from_millis(9000)), None);
+        assert_eq!(snap(&mut far, &VIEW, &p, Time::from_millis(9000), &BTreeSet::new()), None);
         assert_eq!(far.dx, 130.0);
         let mut trim = Drag {
             mode: DragMode::TrimEnd,
             dx: -3.0,
             ..d
         };
-        assert_eq!(snap(&mut trim, &VIEW, &p, Time::from_millis(2950)), Some(VIEW.x_of(Time::from_millis(2950))));
+        assert_eq!(snap(&mut trim, &VIEW, &p, Time::from_millis(2950), &BTreeSet::new()), Some(VIEW.x_of(Time::from_millis(2950))));
         assert!((trim.dx - -5.0).abs() < 1e-3, "{}", trim.dx);
+
+        let selection = BTreeSet::from(["a".to_owned(), "b".to_owned()]);
+        let mut both = Drag { mode: DragMode::Move, dx: 105.0, ..trim };
+        assert_eq!(snap(&mut both, &VIEW, &p, Time::from_millis(9000), &selection), None, "a moves along with b");
+        let mut marked = p.clone();
+        marked.markers.push(Marker { id: "beat".into(), at: Time::from_millis(2100), name: "Beat".into() });
+        assert_eq!(snap(&mut both, &VIEW, &marked, Time::from_millis(9000), &selection), Some(VIEW.x_of(Time::from_millis(2100))));
     }
 
     #[test]

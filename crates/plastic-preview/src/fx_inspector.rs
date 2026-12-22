@@ -7,8 +7,8 @@ use crate::chrome::{flex_row, meta_text};
 use crate::theme as t;
 use gpui::Div;
 use plastic_core::fx::{
-    Amount, ClipFx, CornerPin, DirBlur, FaceBlur, FaceBlurStyle, Glow, Key, Lens, LogInput, Mask, MotionBlur, Shadow,
-    Shape, Sharpen, Stroke,
+    Amount, ClipFx, CornerPin, DirBlur, Echo, EchoMode, FaceBlur, FaceBlurStyle, Glow, Key, Lens, LogInput, Mask, MotionBlur,
+    PosterizeTime, Shadow, Shake, Shape, Sharpen, Stretch, Stroke, Tilt,
 };
 use plastic_core::model::{Content, Item};
 use serde_json::{Value, json};
@@ -92,7 +92,12 @@ fn set_leaf(current: &Value, primary: &Value, leaf: &[&str], value: &Value) -> O
         }
     }
     let mut next = current.clone();
-    *next.pointer_mut(&pointer(leaf))? = value.clone();
+    if let [key] = leaf && let Some(fields) = next.as_object_mut() {
+        // A field at its default is not saved, so it can be missing here.
+        fields.insert((*key).to_owned(), value.clone());
+    } else {
+        *next.pointer_mut(&pointer(leaf))? = value.clone();
+    }
     Some(next)
 }
 
@@ -133,7 +138,7 @@ pub(crate) fn mask_shape(current: &Value, kind: &str) -> Option<Value> {
     let mut mask = if current.is_object() {
         current.clone()
     } else {
-        json!(Mask { shape: Shape::Ellipse { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, feather: 20., expand: 0., invert: false, track: None })
+        json!(Mask { shape: Shape::Ellipse { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, feather: 20., expand: 0., invert: false, track: None, path: Vec::new() })
     };
     let old = mask["shape"].clone();
     let n = |key: &str| old[key].as_f64().unwrap_or(0.5);
@@ -163,6 +168,11 @@ pub(crate) fn default_effect(project: &Project, effect: &str) -> Value {
         "motionBlur" => json!(MotionBlur { shutter: 0.5 }),
         "dropShadow" => json!(Shadow { color: "#000000".into(), opacity: 0.6, distance: 12., angle: 135., blur: 18. }),
         "stroke" => json!(Stroke { color: "#FFFFFF".into(), width: 4. }),
+        "shake" => json!(Shake { amount: 12., frequency: 8., rotation: 0.6, decay: 0., seed: 0., offset: 0. }),
+        "echo" => json!(Echo { count: 3, delay: 0.08, decay: 0.6, mode: EchoMode::Front }),
+        "posterizeTime" => json!(PosterizeTime { fps: 12. }),
+        "tilt" => json!(Tilt { x: 6., y: 20., perspective: 1.5 }),
+        "stretch" => json!(Stretch { x: 1.2, y: 1. }),
         "glow" => json!(Glow { color: "#FFD27A".into(), radius: 20., intensity: 0.8 }),
         _ => Value::Null,
     }
@@ -180,6 +190,8 @@ pub(crate) fn names(item: &Item) -> Vec<&'static str> {
             (fx.corner_pin.is_some(), "Corner pin"), (fx.drop_shadow.is_some(), "Drop shadow"), (fx.stroke.is_some(), "Stroke"),
             (fx.glow.is_some(), "Glow"), (fx.motion_blur.is_some(), "Motion blur"), (fx.deflicker.is_some(), "Deflicker"),
             (fx.face_blur.is_some(), "Face blur"), (fx.pin.is_some(), "Pin"),
+            (fx.shake.is_some(), "Shake"), (fx.echo.is_some(), "Echo"), (fx.posterize_time.is_some(), "Posterize time"),
+            (fx.tilt.is_some(), "Tilt"), (fx.stretch.is_some(), "Stretch"), (fx.track_matte.is_some(), "Track matte"),
         ] {
             if on { out.push(name); }
         }
@@ -289,6 +301,7 @@ impl Preview {
             self.detail_section(item, fx, video, disabled, cx),
             self.style_section(item, fx, disabled, cx),
             self.distort_section(item, fx, disabled, cx),
+            self.motion_section(item, fx, disabled, cx),
             self.input_section(fx, disabled, cx),
         ]
     }
@@ -438,14 +451,18 @@ impl Preview {
     }
 
     fn distort_section(&self, item: &Item, fx: &ClipFx, disabled: bool, cx: &mut Context<Self>) -> Div {
-        const CONFLICT: &str = "Corner pin and motion blur cannot be used together";
+        const CONFLICT: &str = "Turn off the others first: only one of Corner pin, Motion blur and Tilt works at a time";
+        let (pin, blur, tilt) = (fx.corner_pin.is_some(), fx.motion_blur.is_some(), fx.tilt.is_some());
+        let blocked = |on: bool, others: bool| (!on && others).then_some(CONFLICT);
         let mut section = crate::panels::section("Distort").child(self.chip_row(vec![
             ("fx_lens", "Lens correction", fx.lens_correction.is_some(), None,
                 toggle_action(Root::Look, "lensCorrection", fx.lens_correction.is_none())),
-            ("fx_corner_pin", "Corner pin", fx.corner_pin.is_some(), fx.motion_blur.and(Some(CONFLICT)),
+            ("fx_corner_pin", "Corner pin", pin, blocked(pin, blur || tilt),
                 toggle_action(Root::Look, "cornerPin", fx.corner_pin.is_none())),
-            ("fx_motion_blur", "Motion blur", fx.motion_blur.is_some(), fx.corner_pin.and(Some(CONFLICT)),
+            ("fx_motion_blur", "Motion blur", blur, blocked(blur, pin || tilt),
                 toggle_action(Root::Look, "motionBlur", fx.motion_blur.is_none())),
+            ("fx_tilt", "Tilt", tilt, blocked(tilt, pin || blur), toggle_action(Root::Look, "tilt", !tilt)),
+            ("fx_stretch", "Stretch", fx.stretch.is_some(), None, toggle_action(Root::Look, "stretch", fx.stretch.is_none())),
         ], disabled, cx));
         if let Some(lens) = fx.lens_correction {
             section = section
@@ -470,8 +487,51 @@ impl Preview {
         if let Some(blur) = fx.motion_blur {
             section = section.child(self.numeric_row(item, field("Shutter", blur.shutter, 0.05, 0., 1., &["look", "fx", "motionBlur", "shutter"]), "fx_motion_blur_shutter", true, cx));
         }
+        if let Some(tilt) = fx.tilt {
+            section = section
+                .child(self.numeric_row(item, field("Tilt X", tilt.x, 1., -85., 85., &["look", "fx", "tilt", "x"]), "fx_tilt_x", true, cx))
+                .child(self.numeric_row(item, field("Tilt Y", tilt.y, 1., -85., 85., &["look", "fx", "tilt", "y"]), "fx_tilt_y", true, cx))
+                .child(self.numeric_row(item, field("Perspective", tilt.perspective, 0.1, 0.5, 20., &["look", "fx", "tilt", "perspective"]), "fx_tilt_perspective", false, cx));
+        }
+        if let Some(stretch) = fx.stretch {
+            section = section
+                .child(self.numeric_row(item, field("Width", stretch.x, 0.05, 0.05, 10., &["look", "fx", "stretch", "x"]), "fx_stretch_x", false, cx))
+                .child(self.numeric_row(item, field("Height", stretch.y, 0.05, 0.05, 10., &["look", "fx", "stretch", "y"]), "fx_stretch_y", false, cx));
+        }
         if let Some(pin) = &fx.pin {
             section = section.child(note_row("Pin", format!("Follows a point on {}. Edit it in TSX or with plastic track.", pin.clip)));
+        }
+        section
+    }
+
+    fn motion_section(&self, item: &Item, fx: &ClipFx, disabled: bool, cx: &mut Context<Self>) -> Div {
+        let mut section = crate::panels::section("Movement").child(self.chip_row(vec![
+            ("fx_shake", "Shake", fx.shake.is_some(), None, toggle_action(Root::Look, "shake", fx.shake.is_none())),
+            ("fx_echo", "Echo", fx.echo.is_some(), None, toggle_action(Root::Look, "echo", fx.echo.is_none())),
+            ("fx_posterize", "Posterize time", fx.posterize_time.is_some(), None,
+                toggle_action(Root::Look, "posterizeTime", fx.posterize_time.is_none())),
+        ], disabled, cx));
+        if let Some(shake) = fx.shake {
+            section = section
+                .child(self.numeric_row(item, field("Shake", shake.amount, 1., 0., 400., &["look", "fx", "shake", "amount"]), "fx_shake_amount", false, cx))
+                .child(self.numeric_row(item, field("Per second", shake.frequency, 1., 0., 60., &["look", "fx", "shake", "frequency"]), "fx_shake_frequency", false, cx))
+                .child(self.numeric_row(item, field("Shake turn", shake.rotation, 0.1, 0., 45., &["look", "fx", "shake", "rotation"]), "fx_shake_rotation", false, cx))
+                .child(self.numeric_row(item, field("Stops after", shake.decay, 0.1, 0., 60., &["look", "fx", "shake", "decay"]), "fx_shake_decay", false, cx))
+                .child(meta_text("0 keeps shaking."));
+        }
+        if let Some(echo) = fx.echo {
+            section = section
+                .child(self.numeric_row(item, field("Copies", echo.count.into(), 1., 1., 8., &["look", "fx", "echo", "count"]), "fx_echo_count", false, cx))
+                .child(self.numeric_row(item, field("Copy delay", echo.delay, 0.01, 0.01, 5., &["look", "fx", "echo", "delay"]), "fx_echo_delay", false, cx))
+                .child(self.numeric_row(item, field("Copy opacity", echo.decay, 0.05, 0., 1., &["look", "fx", "echo", "decay"]), "fx_echo_decay", true, cx))
+                .child(self.choice_row(Some("Draw"), [("fx_echo_front", "In front", EchoMode::Front), ("fx_echo_behind", "Behind", EchoMode::Behind),
+                    ("fx_echo_lighten", "Light trails", EchoMode::Lighten)].into_iter().map(|(id, name, mode)| {
+                        let action = effect_action(Root::Look, "echo", move |_, current| set_leaf(current, current, &["mode"], &json!(mode)));
+                        (id, name, echo.mode == mode, action)
+                    }).collect(), disabled, cx));
+        }
+        if let Some(posterize) = fx.posterize_time {
+            section = section.child(self.numeric_row(item, field("Frame rate", posterize.fps, 1., 0.5, 120., &["look", "fx", "posterizeTime", "fps"]), "fx_posterize_fps", false, cx));
         }
         section
     }
@@ -652,6 +712,28 @@ pub(crate) mod tests {
         assert_eq!(fx(&faced, "b")["faceBlur"], json!({"amount": 30.0, "expand": 1.3, "style": "blur"}));
         let off = commit(&faced, &effect_map(&faced, &select(&["a"]), "a", Root::Look, "denoise", |c| toggle(c, None)));
         assert_eq!(fx(&off, "a").get("denoise"), None);
+    }
+
+    #[test]
+    fn movement_chips_write_working_defaults_and_their_fields_edit() {
+        let base = project();
+        let mut p = base.clone();
+        for effect in ["shake", "echo", "posterizeTime", "tilt", "stretch"] {
+            let value = default_effect(&p, effect);
+            p = commit(&p, &effect_map(&p, &select(&["a", "b"]), "a", Root::Look, effect, |c| toggle(c, Some(&value))));
+        }
+        assert_eq!(fx(&p, "b"), json!({
+            "shake": {"amount": 12.0, "frequency": 8.0, "rotation": 0.6}, "echo": {"count": 3, "delay": 0.08, "decay": 0.6, "mode": "front"},
+            "posterizeTime": {"fps": 12.0}, "tilt": {"x": 6.0, "y": 20.0, "perspective": 1.5}, "stretch": {"x": 1.2, "y": 1.0},
+        }));
+        let decay = field("Stops after", 0., 0.1, 0., 60., &["look", "fx", "shake", "decay"]);
+        p = commit(&p, &field_edit(&p, &select(&["a"]), "a", decay.path, &decay.patch(0.5)));
+        assert_eq!(fx(&p, "a")["shake"]["decay"], json!(0.5), "a field that was not saved yet can be set");
+        let copies = field("Copies", 3., 1., 1., 8., &["look", "fx", "echo", "count"]);
+        p = commit(&p, &field_edit(&p, &select(&["a"]), "a", copies.path, &copies.patch(copies.offset(2.))));
+        assert_eq!(fx(&p, "a")["echo"]["count"], json!(5));
+        let (t, i) = ops::find(&p, "a").unwrap();
+        assert_eq!(names(&p.tracks[t].items[i]), ["Shake", "Echo", "Posterize time", "Tilt", "Stretch"]);
     }
 
     #[test]

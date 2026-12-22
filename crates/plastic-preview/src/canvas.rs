@@ -44,6 +44,7 @@ pub struct Painters {
 }
 
 fn transformed_bounds(center: (f32, f32), size: (f32, f32), anim: motion::Animated, look: &Look) -> (Rect, Rect) {
+    let size = (size.0 * anim.stretch[0], size.1 * anim.stretch[1]);
     let (sin, cos) = anim.rotation.to_radians().sin_cos();
     let map = |x: f32, y: f32| {
         let x = x * anim.scale * if look.transform.flip_x { -1. } else { 1. };
@@ -56,10 +57,10 @@ fn transformed_bounds(center: (f32, f32), size: (f32, f32), anim: motion::Animat
     let full = Rect {
         cx: center.0 + pivot.0 - mapped.0,
         cy: center.1 + pivot.1 - mapped.1,
-        w: size.0 * anim.scale,
-        h: size.1 * anim.scale,
+        w: (size.0 * anim.scale).abs(),
+        h: (size.1 * anim.scale).abs(),
     };
-    let c = &look.crop;
+    let c = &anim.crop;
     let shift = map(size.0 * (c.left - c.right) / 200., size.1 * (c.top - c.bottom) / 200.);
     let w = full.w * (1. - (c.left + c.right) / 100.);
     let h = full.h * (1. - (c.top + c.bottom) / 100.);
@@ -95,7 +96,7 @@ pub fn placed(project: &Project, k: u64, painters: &mut Painters) -> Vec<Placed>
     let (cw, ch) = (width as f32, height as f32);
     let design = ch / 1080.;
     let mut out = Vec::new();
-    for layer in plan_frame(project, k) {
+    for layer in plan_frame(project, k).into_iter().filter(|layer| !layer.echo) {
         let look = layer.look.cloned().unwrap_or_default();
         let anim = motion::animate(&look, layer.local);
         let center = (cw / 2. + anim.x * design, ch / 2. + anim.y * design);
@@ -564,7 +565,8 @@ impl Preview {
         let Some(original) = editable_item(&self.project, &item).cloned() else {
             return;
         };
-        let Some(mut look) = panels::look_of(&original).cloned() else {
+        let shown = keyed_edit::shown_item(&original, self.playhead());
+        let Some(mut look) = panels::look_of(&shown).cloned() else {
             return;
         };
         if let Some(crop) = &self.u6d_crop {
@@ -601,7 +603,7 @@ impl Preview {
             let before = crop.crop;
             crop.drag(d.look.crop, edge, [x, y, -x, -y][edge]);
             if before != crop.crop {
-                let edit = crop.draft();
+                let edit = keyed_edit::keyed_op(&self.project, crop.draft(), self.playhead());
                 self.show_draft_edit(&edit);
             }
             return;
@@ -613,8 +615,8 @@ impl Preview {
             return;
         }
         d.set = Some(set.clone());
-        let id = d.item.clone();
-        self.show_draft(&id, set);
+        let edit = Op::Patch { item: d.item.clone(), set };
+        self.show_draft_edit(&keyed_edit::keyed_op(&self.project, edit, self.playhead()));
     }
 
     /// Ends a canvas drag with one undoable patch.
@@ -625,7 +627,7 @@ impl Preview {
         if self.u6d_crop.is_some() { return; }
         self.drop_draft();
         match drag_commit(&self.project, d) {
-            Ok(Some(op)) => self.edit(op),
+            Ok(Some(op)) => self.edit(keyed_edit::keyed_op(&self.project, op, self.playhead())),
             Ok(None) => {}
             Err(error) => self.note = Some(error.to_string()),
         }
@@ -636,7 +638,8 @@ impl Preview {
         let Some(selected) = self.selected_frame().filter(|p| !p.text && p.movable) else { return };
         let (id, full) = (selected.id.clone(), selected.full);
         let Some(item) = editable_item(&self.project, &id) else { return };
-        let Some(look) = panels::look_of(item) else { return };
+        let shown = keyed_edit::shown_item(item, self.playhead());
+        let Some(look) = panels::look_of(&shown) else { return };
         let edit = u6d_crop::Session::new(item.clone(), look.crop, full.w / full.h);
         self.pause();
         self.canvas_drag = None;
@@ -649,7 +652,7 @@ impl Preview {
         self.canvas_drag = None;
         self.drop_draft();
         match crop.finish(&self.project, apply) {
-            Ok(Some(op)) => self.edit(op),
+            Ok(Some(op)) => self.edit(keyed_edit::keyed_op(&self.project, op, self.playhead())),
             Ok(None) => {}
             Err(error) => self.note = Some(error.to_string()),
         }
@@ -673,7 +676,7 @@ impl Preview {
                 move |this, _, cx| {
                     if let Some(crop) = &mut this.u6d_crop {
                         crop.choose(aspect);
-                        let op = crop.draft();
+                        let op = keyed_edit::keyed_op(&this.project, crop.draft(), this.playhead());
                         this.show_draft_edit(&op);
                     }
                     cx.notify();
@@ -1222,6 +1225,32 @@ mod tests {
             crop_axes: None,
             set: None,
         }
+    }
+
+    #[test]
+    fn a_layer_flipped_with_a_negative_stretch_keeps_its_place_and_size() {
+        let mut look = Look::default();
+        look.fx.stretch = Some(plastic_core::fx::Stretch { x: -1., y: -0.5 });
+        let (full, bounds) = transformed_bounds((200., 150.), (100., 60.), motion::animate(&look, plastic_core::time::Time::ZERO), &look);
+        assert_eq!([full.w, full.h, bounds.w, bounds.h], [100., 30., 100., 30.]);
+    }
+
+    #[test]
+    fn dragging_an_animated_title_moves_what_shows_at_the_playhead() {
+        let mut p = title_project();
+        patch_title(&mut p, serde_json::json!({"look":{"keyframes":[{"property":"x","ease_in_out":false,
+            "keyframes":[{"time":0,"value":0.},{"time":100,"value":200.}]}]}}));
+        let at = plastic_core::time::Time(50);
+        let title = p.tracks[0].items[0].clone();
+        let mut d = drag(Grip::Move);
+        d.look = panels::look_of(&keyed_edit::shown_item(&title, at)).unwrap().clone();
+        d.original = title;
+        d.set = drag_patch(&d, 630., 270.);
+        let op = keyed_edit::keyed_op(&p, drag_commit(&p, d).unwrap().unwrap(), at);
+        ops::apply(&mut p, &op).unwrap();
+        let look = panels::look_of(&p.tracks[0].items[0]).unwrap();
+        assert_eq!(motion::animate(look, at).x, 160., "100 shown at the playhead plus a 60 px drag");
+        assert_eq!(look.transform.x, 0.);
     }
 
     #[test]

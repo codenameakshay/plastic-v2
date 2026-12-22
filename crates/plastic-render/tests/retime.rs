@@ -117,7 +117,7 @@ fn speed_ramp_and_freeze_show_the_expected_source_frames() {
     let source = dir.0.join("numbered.mp4");
     encode(&source, "color=c=black:s=64x36:r=60:d=1,format=yuv420p,geq=lum='16+3*N':cb=128:cr=128", &[]);
     let red = |frame: u32| (f64::from(3 * frame) * 255.0 / 219.0).round() as u8;
-    let keys = [Keyframe { time: Time::ZERO, value: 1.0 }, Keyframe { time: ms(1000), value: 0.0 }];
+    let keys = [Keyframe { time: Time::ZERO, value: 1.0, ease: None }, Keyframe { time: ms(1000), value: 0.0, ease: None }];
     let mut speed = Speed { ramp: Some(Keys::new(&keys).unwrap()), ..Speed::default() };
     speed.settle(Time::ZERO, ms(1000));
     let ramp = project(&source, (64, 36), 60, vec![clip("c", 0, 1000, 0, speed, Look::default())]);
