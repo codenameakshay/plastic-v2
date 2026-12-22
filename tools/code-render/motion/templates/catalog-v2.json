@@ -241,7 +241,7 @@
         "shadowB": {"type": "string", "default": "#ffc928", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Second lagged offset shadow color in #RRGGBB form."},
         "inkColor": {"type": "string", "default": "#0e0d10", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Bounding box, grid and readout color in #RRGGBB form."},
         "transparent": {"type": "boolean", "default": false, "description": "Hide the backdrop for overlay use."},
-        "shapes": {"type": "integer", "default": 5, "minimum": 3, "maximum": 7, "description": "Number of shapes in the morph sequence (5 or 7)."},
+        "shapes": {"type": "integer", "default": 5, "minimum": 3, "maximum": 7, "description": "Number of shapes in the morph sequence (3 to 7)."},
         "showGrid": {"type": "boolean", "default": true, "description": "Show the subtle crosshair registration grid."},
         "seed": {"type": "integer", "default": 1, "minimum": 0, "maximum": 9999, "description": "Deterministic seed for initial angle offset."}
       }

@@ -10,11 +10,11 @@ import { resolveBrowser } from "./capture.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-function fastExport(dir, name, source) {
+function fastExport(dir, name, source, assets = {}) {
   const manifest = path.join(dir, `${name}.json`), outPlan = path.join(dir, `${name}-plan.json`);
   writeFileSync(manifest, JSON.stringify({
     width: 320, height: 180, fps: 30, cacheDir: path.join(dir, `${name}-cache`), workers: 1, outPlan, segments: [],
-    clips: [{ id: "c0", source, assets: {} }],
+    clips: [{ id: "c0", source, assets }],
     jobs: [{ timeline_frame: 0, clip_idx: 0, time_secs: 0 }],
   }));
   const res = spawnSync(process.execPath, [path.join(here, "fast-export.mjs"), "--manifest", manifest], {
@@ -23,7 +23,7 @@ function fastExport(dir, name, source) {
   const last = JSON.parse(res.stdout.trim().split("\n").at(-1));
   assert.equal(last.ok, true, last.error ?? res.stderr);
   const plan = JSON.parse(readFileSync(outPlan, "utf8"));
-  return plan.atlases.map((atlas) => readFileSync(atlas.path ?? atlas));
+  return { plan, atlases: plan.atlases.map((atlas) => readFileSync(atlas.path ?? atlas)) };
 }
 
 // SVG has no strokeWidth or textAnchor attribute, so passing React's names through drew 1 px lines
@@ -35,8 +35,49 @@ test("camelCase SVG props draw the same as the same CSS", { timeout: 180_000 }, 
   <line x1={20} y1={30} x2={140} y2={30} stroke="#fff" ${line} />
   <text x={80} y={70} fill="#fff" fontFamily="Inter" ${text}>Middle</text>
 </svg>;`;
-  const attributes = fastExport(dir, "attributes", graphic(`strokeWidth={16} strokeLinecap="round"`, `textAnchor="middle" fontSize={20}`));
-  const styles = fastExport(dir, "styles", graphic(`style={{ strokeWidth: 16, strokeLinecap: "round" }}`, `style={{ textAnchor: "middle", fontSize: 20 }}`));
+  const attributes = fastExport(dir, "attributes", graphic(`strokeWidth={16} strokeLinecap="round"`, `textAnchor="middle" fontSize={20}`)).atlases;
+  const styles = fastExport(dir, "styles", graphic(`style={{ strokeWidth: 16, strokeLinecap: "round" }}`, `style={{ textAnchor: "middle", fontSize: 20 }}`)).atlases;
   assert.equal(attributes.length, styles.length);
   assert.ok(attributes.every((atlas, i) => atlas.equals(styles[i])), "the attribute form draws a different picture");
+});
+
+test("SVG href, xlinkHref precedence and bound image assets match React", { timeout: 180_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-svg-xlink-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  // 1x1 red PNG as a bound image asset for SVG <image href / xlinkHref>.
+  const redPng = path.join(dir, "red.png");
+  writeFileSync(redPng, Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+    "base64",
+  ));
+  const assets = { pic: { path: redPng, width: 1, height: 1, is_video: false } };
+
+  const useGraphic = (useProps) => `export default ({ width }) => <svg viewBox="0 0 160 90" width={320} height={180} style={{ position: "absolute", left: 0, top: 0 }}>
+  <defs>
+    <rect id="good" x={20} y={20} width={60} height={50} fill="#00ff00" />
+    <rect id="bad" x={20} y={20} width={60} height={50} fill="#ff0000" />
+  </defs>
+  <use ${useProps} />
+</svg>;`;
+  const hrefOnly = fastExport(dir, "href-only", useGraphic(`href="#good"`)).atlases;
+  const xlinkOnly = fastExport(dir, "xlink-only", useGraphic(`xlinkHref="#good"`)).atlases;
+  const bothPrecedence = fastExport(dir, "both-prec", useGraphic(`href="#good" xlinkHref="#bad"`)).atlases;
+  assert.ok(xlinkOnly.every((a, i) => a.equals(hrefOnly[i])), "xlinkHref alone must draw #good");
+  assert.ok(bothPrecedence.every((a, i) => a.equals(hrefOnly[i])), "href must take precedence over xlinkHref");
+
+  const imgGraphic = (attr) => `export default ({ assets }) => <svg viewBox="0 0 160 90" width={320} height={180} style={{ position: "absolute", left: 0, top: 0 }}>
+  <image ${attr}={assets.pic.url} x={10} y={10} width={80} height={60} preserveAspectRatio="none" />
+</svg>;`;
+  const imgHref = fastExport(dir, "img-href", imgGraphic("href"), assets).atlases;
+  const imgXlink = fastExport(dir, "img-xlink", imgGraphic("xlinkHref"), assets).atlases;
+  const emptySvg = fastExport(dir, "img-empty", `export default ({ width }) => <svg viewBox="0 0 160 90" width={320} height={180} style={{ position: "absolute", left: 0, top: 0 }} />;`).atlases;
+  assert.ok(imgHref.length > 0 && !imgHref[0].equals(emptySvg[0] ?? Buffer.alloc(0)), "SVG <image href={asset}> must draw the bound image");
+  assert.ok(imgXlink.every((a, i) => a.equals(imgHref[i])), "SVG <image xlinkHref={asset}> must match href");
+
+  // HTML inside <foreignObject> routes cleanly and paints its HTML content.
+  const fo = fastExport(dir, "foreign-obj", `export default ({ width }) => <svg viewBox="0 0 320 180" width={320} height={180} style={{ position: "absolute", left: 0, top: 0 }}>
+  <foreignObject x={10} y={10} width={120} height={60}><div style={{ width: 120, height: 60, background: "#00f" }} /></foreignObject>
+</svg>;`);
+  assert.ok(fo.plan.frames["0"]?.fallback_png, "foreignObject renders via fallback");
 });

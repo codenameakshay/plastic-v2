@@ -818,7 +818,12 @@ fn m5_cli_and_mcp_refuse_bad_params_without_writing_and_source_round_trips() {
     ] {
         let mut args = vec!["motion", "new", "explainer-title", path];
         args.extend(flags);
-        assert!(!scratch.output(&args).status.success(), "{args:?}");
+        let out = scratch.output(&args);
+        assert!(!out.status.success(), "{args:?}");
+        if flags == ["--duration", "0"] {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.contains("duration must be positive") && !stderr.contains("millisecond"), "{stderr}");
+        }
         assert_eq!(fs::read(&project_json).unwrap(), before);
     }
     let file = scratch.0.join("params.json");

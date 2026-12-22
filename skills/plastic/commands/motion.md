@@ -31,7 +31,7 @@ plastic motion new function-plot-v2 ./demo.plastic --param 'expression=sin(x) + 
 | `type-slam-v2` | `line1`, `accentWord`, `line2`, `punctuation`, `background`, `textColor`, `accentColor`, `transparent`, `zoomDotExit`, `seed`. Defaults to 2.5 s. |
 | `shape-morph-v2` | `background`, `shapeColor`, `shadowA`, `shadowB`, `inkColor`, `transparent`, `shapes` (3–7), `showGrid`, `seed`. Defaults to 3 s. |
 | `split-cube-v2` | `background`, `frontColor`, `rightColor`, `topColor`, `accentColor`, `coreColor`, `transparent`, `twists` (1–4), `seed`. Defaults to 3 s. |
-| `halftone-pulse-v2` | `background`, `dotColor`, `waveColor`, `transparent`, `columns` (14–44), `pulses` (1–4), `seed`. Defaults to 3 s. |
+| `halftone-pulse-v2` | `background`, `dotColor`, `waveColor`, `transparent`, `columns` (18–60), `pulses` (1–4), `seed`. Defaults to 3 s. |
 | `ribbons-v2` | `background`, `ribbonA`, `ribbonB`, `ribbonC`, `stripeLight`, `stripePink`, `transparent`, `count` (1–4), `knobWipeExit`, `seed`. Defaults to 3 s. |
 | `toggle-dashboard-v2` | `background`, `darkColor`, `accentColor`, `blueColor`, `pinkColor`, `yellowColor`, `toggleLabel`, `metricLabel`, `chartLabel`, `chartDelta`, `targetValue`, `unit`, `barCount`, `transparent`, `seed`. Defaults to 3 s. |
 | `rhythm-shapes-v2` | `redColor`, `blueColor`, `yellowColor`, `pinkColor`, `darkColor`, `paperColor`, `transparent`, `beats` (4–8), `finalWord`, `seed`. Defaults to 2 s. |

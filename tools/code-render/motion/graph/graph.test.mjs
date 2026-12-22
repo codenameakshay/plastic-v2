@@ -335,3 +335,159 @@ test("secants converge to a one-sided tangent at either end of a narrow domain",
     assert.deepEqual(scene.at(1).objects[0], end);
   }
 });
+
+test("kinetic templates hold geometry and stay finite at their parameter limits", async () => {
+  const { transform } = await import("../../node_modules/esbuild/lib/main.js");
+  const { FRAG } = await import("../../vdom-decompose.mjs");
+  const catalog = JSON.parse(await readFile(new URL("../templates/catalog-v2.json", import.meta.url), "utf8"));
+  const motionDoc = await readFile(new URL("../../../../skills/plastic/commands/motion.md", import.meta.url), "utf8");
+  const kineticIds = [
+    "bounce-ball-v2", "type-slam-v2", "shape-morph-v2", "split-cube-v2", "halftone-pulse-v2",
+    "ribbons-v2", "toggle-dashboard-v2", "rhythm-shapes-v2", "title-lockup-v2",
+  ];
+
+  // Check motion.md range for halftone-pulse-v2 matches catalog-v2.json.
+  const halftoneSchema = catalog.find(t => t.id === "halftone-pulse-v2").schema.properties.columns;
+  assert.match(motionDoc, new RegExp(`\`columns\` \\(${halftoneSchema.minimum}[–-]${halftoneSchema.maximum}\\)`));
+
+  const runtimeJsx = (t, p, k) => ({ t, p: p ?? {}, k });
+  const MotionBlur = ({ time, samples = 2, shutter = 0, fps = 60, render }) => {
+    const n = shutter > 0 ? Math.min(samples, 4) : 1;
+    const step = shutter > 0 ? (shutter / 360) / fps / Math.max(1, n - 1) : 0;
+    return runtimeJsx(FRAG, { children: Array.from({ length: n }, (_, i) => render(time - i * step)) });
+  };
+  const compileTemplate = async (id, params, duration) => {
+    const raw = await readFile(new URL(`../templates/v2/${id.replace(/-v2$/, "")}.tsx`, import.meta.url), "utf8");
+    const injected = raw
+      .replace(/import\s+\{[^}]*\}\s+from\s+"plastic\/motion";\n?/, "")
+      .replace("__MOTION_DATA__", JSON.stringify({ template: id, duration, params }));
+    const { code } = await transform(injected, { loader: "tsx", jsx: "automatic", format: "cjs" });
+    const mod = { exports: {} };
+    new Function("require", "exports", "module", "MotionBlur", code)(
+      (spec) => (spec === "react/jsx-runtime" ? { jsx: runtimeJsx, jsxs: runtimeJsx, Fragment: FRAG } : {}),
+      mod.exports, mod, MotionBlur,
+    );
+    return mod.exports.default;
+  };
+  const walk = (node, visit) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const c of node) walk(c, visit); return; }
+    if (typeof node.t === "function") { walk(node.t(node.p ?? {}), visit); return; }
+    visit(node);
+    if (node.p?.children !== undefined) walk(node.p.children, visit);
+  };
+  const assertFiniteTree = (tree, label) => {
+    walk(tree, (n) => {
+      for (const [k, v] of Object.entries(n.p ?? {})) {
+        if (k === "children") continue;
+        if (typeof v === "number") assert.ok(Number.isFinite(v), `${label}: ${n.t}.${k}=${v}`);
+        if (typeof v === "string") assert.doesNotMatch(v, /\b(?:NaN|Infinity)\b/, `${label}: ${n.t}.${k}=${v}`);
+        if (k === "style" && v && typeof v === "object") {
+          for (const [sk, sv] of Object.entries(v)) {
+            if (typeof sv === "number") assert.ok(Number.isFinite(sv), `${label}: style.${sk}=${sv}`);
+            if (typeof sv === "string") assert.doesNotMatch(sv, /\b(?:NaN|Infinity)\b/, `${label}: style.${sk}=${sv}`);
+          }
+        }
+      }
+    });
+  };
+  const defaultsOf = (entry) => Object.fromEntries(
+    Object.entries(entry.schema.properties).map(([k, s]) => [k, s.default]),
+  );
+  const limitsOf = (entry, pickMax) => Object.fromEntries(
+    Object.entries(entry.schema.properties).map(([k, s]) => {
+      if (s.type === "integer") return [k, pickMax ? s.maximum : s.minimum];
+      if (s.type === "boolean") return [k, pickMax];
+      if (s.type === "string" && !s.pattern) {
+        if (pickMax) return [k, (k === "punctuation" ? "?!" : "W".repeat(s.maxLength ?? 4))];
+        return [k, s.minLength ? "A".repeat(s.minLength) : ""];
+      }
+      return [k, s.default];
+    }),
+  );
+
+  for (const id of kineticIds) {
+    const entry = catalog.find(t => t.id === id);
+    for (const [tag, params] of [["min", limitsOf(entry, false)], ["max", limitsOf(entry, true)]]) {
+      const fn = await compileTemplate(id, params, entry.defaultDuration);
+      for (const [w, h] of [[1920, 1080], [1080, 1920], [1080, 1080]]) {
+        for (const t of [0, entry.defaultDuration * 0.5, entry.defaultDuration * 0.96, entry.defaultDuration]) {
+          assertFiniteTree(fn({ time: t, width: w, height: h, fps: 60 }), `${id}[${tag}]@${w}x${h}@${t}`);
+        }
+      }
+    }
+  }
+
+  // bounce-ball-v2: bounces=6 advances strictly right instead of bouncing in place at endX.
+  const bounceEntry = catalog.find(t => t.id === "bounce-ball-v2");
+  const bounce6 = await compileTemplate("bounce-ball-v2", { ...defaultsOf(bounceEntry), bounces: 6 }, 2.5);
+  const xs = [];
+  walk(bounce6({ time: 2.1, width: 1920, height: 1080, fps: 60 }), (n) => {
+    if (n.t === "circle" && String(n.k ?? "").startsWith("td-")) xs.push(n.p.cx);
+  });
+  assert.ok(xs.length > 5 && xs.at(-1) > xs[xs.length - 5], "late bounces must keep advancing horizontally");
+
+  // type-slam-v2: transparent + zoomDotExit keeps rendering at u=0.996; non-dot punctuation aligns on textTopShift.
+  const slamEntry = catalog.find(t => t.id === "type-slam-v2");
+  const slamTrans = await compileTemplate("type-slam-v2", { ...defaultsOf(slamEntry), transparent: true, zoomDotExit: true }, 2.5);
+  const transTree = slamTrans({ time: 2.49, width: 1920, height: 1080, fps: 60 });
+  let sawSpan = false;
+  walk(transTree, (n) => { if (n.t === "span") sawSpan = true; });
+  assert.ok(sawSpan, "transparent zoomDotExit must not drop the graphic on the final frames");
+
+  const slamBang = await compileTemplate("type-slam-v2", {
+    ...defaultsOf(slamEntry), line1: "HELLO", accentWord: "WWWWWWWWWW", punctuation: "?!",
+  }, 2.5);
+  const bangTree = slamBang({ time: 2.0, width: 1920, height: 1080, fps: 60 });
+  let punctNode = null;
+  let line1Style = null;
+  let accStyle = null;
+  walk(bangTree, (n) => {
+    if (n.p?.children === "?!") punctNode = n;
+    if (n.p?.children === "HELLO") line1Style = n.p.style;
+    if (n.p?.children === "WWWWWWWWWW") accStyle = n.p.style;
+  });
+  assert.ok(punctNode && punctNode.p.style.top < 0, "multi-char punctuation must sit on the text baseline, not inside the small dot box");
+  assert.ok(line1Style && accStyle);
+  const scaleMatch = /scale\(([\d.]+),/.exec(line1Style.transform);
+  assert.ok(scaleMatch && Number(scaleMatch[1]) * line1Style.fontSize * 3.7 <= accStyle.left, "line1 must not overlap a 10-char accentWord");
+
+  // toggle-dashboard-v2: 4-char unit stays inside card c2; clipPath IDs stay unique across MotionBlur samples.
+  const dashEntry = catalog.find(t => t.id === "toggle-dashboard-v2");
+  const dash = await compileTemplate("toggle-dashboard-v2", {
+    ...defaultsOf(dashEntry), targetValue: 999, unit: "Mbps", toggleLabel: "A".repeat(24),
+  }, 3);
+  const dashTree = dash({ time: 1.9, width: 1080, height: 1080, fps: 60 });
+  const clipIds = new Set();
+  let unitSize = 0;
+  let toggleSize = 0;
+  walk(dashTree, (n) => {
+    if (n.t === "clipPath") clipIds.add(n.p.id);
+    if (n.t === "text" && n.p?.children === "Mbps") unitSize = n.p.style.fontSize;
+    if (n.t === "text" && n.p?.children === "A".repeat(24)) toggleSize = n.p.style.fontSize;
+  });
+  assert.ok(clipIds.size > 1, "MotionBlur samples must not duplicate clipPath ids");
+  assert.ok(unitSize > 0 && unitSize * 4 * 0.95 <= 674 * 0.21, `unit overflows c2 at 1080x1080: fontSize=${unitSize}`);
+  assert.ok(toggleSize > 0 && toggleSize * 24 * 0.68 <= 320 - 56, `toggleLabel collides with ON: fontSize=${toggleSize}`);
+
+  // rhythm-shapes-v2: 6-char finalWord on beat 8 stays inside the left half of 1080x1080.
+  const rhythmEntry = catalog.find(t => t.id === "rhythm-shapes-v2");
+  const rhythm = await compileTemplate("rhythm-shapes-v2", { ...defaultsOf(rhythmEntry), beats: 8, finalWord: "LAUNCH" }, 2);
+  let goSize = 0;
+  walk(rhythm({ time: 1.95, width: 1080, height: 1080, fps: 60 }), (n) => {
+    if (n.t === "text" && n.p?.children === "LAUNCH") goSize = n.p.style.fontSize;
+  });
+  assert.ok(goSize > 0 && goSize * 6 * 0.85 <= 540 - 99.4 * 1.15, `finalWord clips off left edge: fontSize=${goSize}`);
+
+  // title-lockup-v2: three 48-char credits fit inside 1080x1080 without overflowing.
+  const lockupEntry = catalog.find(t => t.id === "title-lockup-v2");
+  const c48 = "X".repeat(48);
+  const lockup = await compileTemplate("title-lockup-v2", {
+    ...defaultsOf(lockupEntry), creditLeft: c48, creditCenter: c48, creditRight: c48,
+  }, 3);
+  let creditFontSize = 0;
+  walk(lockup({ time: 2.5, width: 1080, height: 1080, fps: 60 }), (n) => {
+    if (n.t === "div" && n.p?.style?.justifyContent === "space-between") creditFontSize = n.p.style.fontSize;
+  });
+  assert.ok(creditFontSize > 0 && creditFontSize * 144 * 0.70 <= 1080, `credits overflow square frame: fontSize=${creditFontSize}`);
+});

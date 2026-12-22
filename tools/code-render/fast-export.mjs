@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v10";
+const RENDERER_SALT = "plastic-fast-atlas-v11";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -163,6 +163,7 @@ const FPS = ${FPS};
 const ATLAS_W = ${atlasWidth};
 const ATLAS_H = ${atlasHeight};
 const SVG_NS = "http://www.w3.org/2000/svg";
+const XLINK_NS = "http://www.w3.org/1999/xlink";
 const SVG_TAGS = new Set(["svg","path","g","rect","circle","ellipse","line","polyline","polygon","defs","filter","feGaussianBlur","feComponentTransfer","feFuncR","feFuncG","feFuncB","linearGradient","radialGradient","stop","clipPath","mask","text","tspan"]);
 const UNITLESS = new Set(["opacity","fontWeight","lineHeight","zIndex","flex","flexGrow","flexShrink","order","scale","zoom","fillOpacity","strokeOpacity","stopOpacity"]);
 
@@ -244,8 +245,9 @@ function applyStyle(el, style) {
 // React writes SVG styling props such as strokeWidth and textAnchor as stroke-width and text-anchor.
 // Every one of them is also a CSS property. Real camelCase attributes such as viewBox are not.
 function svgAttribute(name, el) {
-  if (name === "xlinkHref") return "href";
-  return /[A-Z]/.test(name) && name in el.style ? name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) : name;
+  return /[A-Z]/.test(name) && typeof el.style[name] === "string"
+    ? name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())
+    : name;
 }
 
 function buildDom(node, imageUrls, isSvg = false) {
@@ -269,14 +271,19 @@ function buildDom(node, imageUrls, isSvg = false) {
       const v = p[k];
       if (v == null) continue;
       if (k === "style") applyStyle(el, v);
-      else if (k === "src" && typeof v === "string" && v.startsWith(IMAGE_PREFIX)) {
-        const assetName = v.slice(IMAGE_PREFIX.length);
-        el.setAttribute("src", imageUrls[assetName] ?? "");
-      } else if (k === "className") el.setAttribute("class", String(v));
-      else el.setAttribute(svgNow ? svgAttribute(k, el) : k, String(v));
+      else if (k === "className") el.setAttribute("class", String(v));
+      else {
+        const val = (k === "src" || (svgNow && (k === "href" || k === "xlinkHref")))
+          && typeof v === "string" && v.startsWith(IMAGE_PREFIX)
+          ? (imageUrls[v.slice(IMAGE_PREFIX.length)] ?? "")
+          : String(v);
+        if (svgNow && k === "xlinkHref") el.setAttributeNS(XLINK_NS, "xlink:href", val);
+        else el.setAttribute(svgNow ? svgAttribute(k, el) : k, val);
+      }
     }
     if (p.children !== undefined) {
-      const c = buildDom(p.children, imageUrls, svgNow);
+      const childSvg = node.t === "foreignObject" ? false : svgNow;
+      const c = buildDom(p.children, imageUrls, childSvg);
       if (c) el.appendChild(c);
     }
   }
@@ -487,18 +494,29 @@ window.__mountBatchPage = async (pageIdx) => {
 
 // Full-canvas frames are about 1 MB each, so a minute of video leaves gigabytes behind. Keeps the
 // newest 4 GiB for quick re-exports. A running export may still read anything used in the last hour.
-async function pruneFrames(dir, maxBytes = 4 * 1024 ** 3, inUseMs = 3_600_000) {
+export async function pruneFrames(dir, maxBytes = 4 * 1024 ** 3, inUseMs = 3_600_000) {
+  let names;
+  try {
+    names = await readdir(dir);
+  } catch (err) {
+    if (err?.code === "ENOENT") return;
+    throw err;
+  }
   const files = [];
-  for (const name of await readdir(dir)) {
+  for (const name of names) {
     const file = path.join(dir, name);
     const info = await stat(file).catch(() => null);
     if (info?.isFile()) files.push({ file, size: info.size, used: info.mtimeMs });
   }
   files.sort((a, b) => b.used - a.used);
+  const cutoff = Date.now() - inUseMs;
   let total = 0;
   for (const { file, size, used } of files) {
-    total += size;
-    if (total > maxBytes && Date.now() - used > inUseMs) await rm(file, { force: true });
+    if (total + size > maxBytes && used < cutoff) {
+      await rm(file, { force: true });
+    } else {
+      total += size;
+    }
   }
 }
 
@@ -519,6 +537,7 @@ async function renderFallbackChains({
   await pruneFrames(fallbackDir);
   const frameToPng = new Map(); // timeline_frame -> PathBuf
   if (fallbackClipEntries.length === 0) return frameToPng;
+  const startedAt = Date.now();
 
   const ENTRY = `import Graphic from "graphic";
 import { createRoot } from "react-dom/client";
@@ -658,6 +677,13 @@ body{font-family:Inter,sans-serif;color:white}
     }));
   } finally {
     await Promise.all(browsers.map((b) => b.close().catch(() => {})));
+  }
+  // A long render can leave early frames close to the prune window before Rust decodes them.
+  if (Date.now() - startedAt > 60_000) {
+    const now = new Date();
+    for (const file of new Set(frameToPng.values())) {
+      await utimes(file, now, now).catch(() => {});
+    }
   }
   return frameToPng;
 }
@@ -1032,14 +1058,27 @@ async function run(manifest) {
         meta.segPlans.every((sp) => existsSync(sp.planPath))
       ) {
         const allAtlases = new Set();
+        const allFallbacks = new Set();
+        let allValid = true;
         for (const sp of meta.segPlans) {
           for (const a of sp.atlases ?? []) allAtlases.add(a);
+          if ((meta.fallbackChains ?? 0) > 0 && !Array.isArray(sp.fallbackPngs)) {
+            allValid = false;
+            break;
+          }
+          for (const f of sp.fallbackPngs ?? []) allFallbacks.add(f);
         }
-        let allValid = true;
         for (const p of allAtlases) {
-          if (!hasValidPngSignature(p)) { allValid = false; break; }
+          if (!allValid || !hasValidPngSignature(p)) { allValid = false; break; }
+        }
+        for (const p of allFallbacks) {
+          if (!allValid || !hasValidPngSignature(p)) { allValid = false; break; }
         }
         if (allValid && (skipMergedPlan || !outPlan || existsSync(cachedPlanPath))) {
+          const now = new Date();
+          for (const p of allFallbacks) {
+            await utimes(p, now, now).catch(() => {});
+          }
           for (const sp of meta.segPlans) {
             emit({ event: "segment_ready", seg_idx: sp.segIdx, plan_path: sp.planPath });
           }
@@ -1082,7 +1121,17 @@ async function run(manifest) {
   } else if (!hasSegments && existsSync(cachedPlanPath) && existsSync(cachedMetaPath)) {
     try {
       const meta = JSON.parse(readFileSync(cachedMetaPath, "utf8"));
-      if (Array.isArray(meta.atlases) && meta.atlases.every((p) => hasValidPngSignature(p))) {
+      const fallbacks = Array.isArray(meta.fallbackPngs) ? meta.fallbackPngs : ((meta.fallbackChains ?? 0) > 0 ? null : []);
+      if (
+        Array.isArray(meta.atlases) &&
+        fallbacks !== null &&
+        meta.atlases.every((p) => hasValidPngSignature(p)) &&
+        fallbacks.every((p) => hasValidPngSignature(p))
+      ) {
+        const now = new Date();
+        for (const p of fallbacks) {
+          await utimes(p, now, now).catch(() => {});
+        }
         if (outPlan && outPlan !== cachedPlanPath) {
           const tmp = `${outPlan}.tmp.${process.pid}`;
           await copyFile(cachedPlanPath, tmp);
@@ -1636,10 +1685,12 @@ async function run(manifest) {
         }
       }
       segSpillFileLists[s] = [];
+      const segFallbackPngs = new Set();
       if (fallbackPngMap && segFallbackFrames[s].size > 0) {
         for (const tf of segFallbackFrames[s]) {
           const pngPath = fallbackPngMap.get(tf);
           if (!pngPath) continue;
+          segFallbackPngs.add(pngPath);
           const frameObj = {
             state_hash: stateHash53(`FB:${pngPath}`),
             opaque_bg: null,
@@ -1660,7 +1711,7 @@ async function run(manifest) {
       await rename(segPlanTmp, segPlanDest);
       placementsMap.clear();
       segNeededHashes[s].clear();
-      segPlanResults[s] = { segIdx: s, planPath: segPlanDest, atlases: segAtlases };
+      segPlanResults[s] = { segIdx: s, planPath: segPlanDest, atlases: segAtlases, fallbackPngs: [...segFallbackPngs] };
       emit({ event: "segment_ready", seg_idx: s, plan_path: segPlanDest });
     }
 
@@ -2041,6 +2092,7 @@ async function run(manifest) {
   await rename(planTmp, planDest);
   await atomicWriteFile(cachedMetaPath, JSON.stringify({
     atlases,
+    fallbackPngs: [...new Set(fallbackPngMap.values())],
     uniqueChains: chainMap.size,
     fallbackChains: fallbackChainSet.size,
     uniqueLayers: activeUniqueLayers.length,
@@ -2095,7 +2147,9 @@ async function main() {
   await run(manifest);
 }
 
-main().catch((err) => {
-  emit({ ok: false, error: err instanceof Error ? err.stack || err.message : String(err) });
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    emit({ ok: false, error: err instanceof Error ? err.stack || err.message : String(err) });
+    process.exit(1);
+  });
+}

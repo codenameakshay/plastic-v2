@@ -56,7 +56,8 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   const hasPunct = punct.length > 0;
 
   const wordGapMinEm = hasAcc ? 0.18 : 0;
-  const dotDiaEm = hasPunct ? 0.215 : 0;
+  const isDotPunct = punct === ".";
+  const dotDiaEm = !hasPunct ? 0 : isDotPunct ? 0.215 : measureEm(punct, trackEm);
   const dotGapEm = hasPunct ? 0.09 : 0;
   const maxByH = height * (portrait ? 0.23 : square ? 0.34 : 0.485);
   const maxByRow1 = usableW / Math.max(1.2, w1Em * 0.76 + wordGapMinEm + wAccEm * 0.76);
@@ -77,8 +78,8 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   const wordGapPx = hasAcc ? Math.max(fontSize * 0.15, usableW * 0.042) : 0;
   const accScaleX = hasAcc ? clamp((usableW * 0.22) / Math.max(1, wAccNatPx), 0.68, 0.92) : 1;
   const accFinalW = hasAcc ? wAccNatPx * accScaleX : 0;
-  const makeTargetW = hasAcc ? Math.max(usableW * 0.42, usableW - accFinalW - wordGapPx) : usableW;
-  const makeSqueezedScaleX = clamp(makeTargetW / Math.max(1, w1NatPx), 0.55, makeFullScaleX);
+  const makeTargetW = hasAcc ? Math.max(0, usableW - accFinalW - wordGapPx) : usableW;
+  const makeSqueezedScaleX = Math.max(0.25, Math.min(makeFullScaleX, makeTargetW / Math.max(1, w1NatPx)));
 
   const w2NatPx = w2Em * fontSize;
   const moveAvailW = Math.max(usableW * 0.45, usableW - (hasPunct ? dotSize + dotGapPx : 0));
@@ -222,30 +223,42 @@ export default function Graphic({ time, width, height, fps = 60 }) {
             })}
           </div>
           {hasPunct && (
-            <div
-              style={{
-                position: "absolute",
-                right: 0,
-                top: capH - dotSize + clipPad,
-                width: dotSize,
-                height: dotSize,
-                borderRadius: punct === "." ? "50%" : "0%",
-                background: punct === "." ? params.accentColor : "transparent",
-                color: params.accentColor,
-                fontFamily: displayFont,
-                fontWeight: 900,
-                fontSize,
-                lineHeight: 0.85,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: clamp((tu - 0.63) / 0.04),
-                transform: `scale(${Math.max(0.01, pDot).toFixed(3)}, ${Math.max(0.01, pDot * (tu < 0.70 ? 0.76 + 0.24 * pDot : 1)).toFixed(3)})`,
-                transformOrigin: "50% 85%",
-              }}
-            >
-              {punct === "." ? "" : punct}
-            </div>
+            isDotPunct ? (
+              <div
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  top: capH - dotSize + clipPad,
+                  width: dotSize,
+                  height: dotSize,
+                  borderRadius: "50%",
+                  background: params.accentColor,
+                  opacity: clamp((tu - 0.63) / 0.04),
+                  transform: `scale(${Math.max(0.01, pDot).toFixed(3)}, ${Math.max(0.01, pDot * (tu < 0.70 ? 0.76 + 0.24 * pDot : 1)).toFixed(3)})`,
+                  transformOrigin: "50% 85%",
+                }}
+              />
+            ) : (
+              <div
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  top: textTopShift,
+                  fontFamily: displayFont,
+                  fontWeight: 900,
+                  fontSize,
+                  lineHeight: 1,
+                  letterSpacing: `${trackEm}em`,
+                  color: params.accentColor,
+                  whiteSpace: "nowrap",
+                  opacity: clamp((tu - 0.63) / 0.04),
+                  transform: `scale(${Math.max(0.01, pDot).toFixed(3)}, ${Math.max(0.01, pDot * (tu < 0.70 ? 0.76 + 0.24 * pDot : 1)).toFixed(3)})`,
+                  transformOrigin: "50% 85%",
+                }}
+              >
+                {punct}
+              </div>
+            )
           )}
         </div>
       </div>
@@ -269,7 +282,7 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   }
 
   const bgFade = !params.zoomDotExit && u > 0.88 ? 1 - clamp((u - 0.88) / 0.12) : 1;
-  const fullCreamEnd = params.zoomDotExit && u >= 0.992;
+  const fullCreamEnd = !params.transparent && params.zoomDotExit && isDotPunct && u >= 0.992;
 
   return (
     <div

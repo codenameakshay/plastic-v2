@@ -85,6 +85,13 @@ export default function Graphic({ time, width, height, fps = 60 }) {
   const barBaseY = c3.y + c3.h - padCard * 1.05, barMaxH = c3.h - padCard * 3.2;
   const barStep = barAreaW / barCount, barW = barStep * 0.56;
   const counterSize = Math.min(c2.h * 0.86, c2.w / (String(params.targetValue).length * 0.70 + 1.05));
+  const unitSize = params.unit.length > 1
+    ? Math.min(counterSize * 0.44, Math.max(8, (c2.w * 0.21 - padCard) / (params.unit.length * 0.95)))
+    : counterSize * 0.44;
+  const fitLabel = (availW, text) => Math.min(labelSize, Math.max(6, availW / Math.max(1, text.length * 0.68)));
+  const toggleLabelSize = fitLabel(c1.w - padCard * 2 - labelSize * 3.5, params.toggleLabel);
+  const metricLabelSize = fitLabel(c2.w - padCard * 2 - labelSize * 4.5, params.metricLabel);
+  const chartLabelSize = fitLabel(c3.w - padCard * 2 - Math.max(2, params.chartDelta.length + 2) * labelSize * 0.68, params.chartLabel);
 
   const renderScene = (tSec) => {
     const tu = clamp(tSec / D);
@@ -163,26 +170,26 @@ export default function Graphic({ time, width, height, fps = 60 }) {
           <g>
             <g transform={`translate(${(c1.x + c1.w * 0.5).toFixed(1)} ${(c1.y + c1.h * 0.5).toFixed(1)}) scale(${clamp(pCards, 0.01, 1.05).toFixed(3)}) translate(${(-c1.x - c1.w * 0.5).toFixed(1)} ${(-c1.y - c1.h * 0.5).toFixed(1)})`} opacity={clamp(pCards * 1.4)}>
               <rect x={c1.x} y={c1.y} width={c1.w} height={c1.h} rx={radius} fill={params.darkColor} />
-              <text x={c1.x + padCard} y={c1.y + padCard + labelSize * 0.8} fill={params.background} style={{ fontFamily: monoFont, fontSize: labelSize, fontWeight: 500, letterSpacing: "0.06em" }}>{params.toggleLabel}</text>
+              <text x={c1.x + padCard} y={c1.y + padCard + labelSize * 0.8} fill={params.background} style={{ fontFamily: monoFont, fontSize: toggleLabelSize, fontWeight: 500, letterSpacing: "0.06em" }}>{params.toggleLabel}</text>
               <text x={c1.x + c1.w - padCard} y={c1.y + padCard + labelSize * 0.8} fill={params.accentColor} style={{ textAnchor: "end", fontFamily: monoFont, fontSize: labelSize, fontWeight: 700, letterSpacing: "0.06em" }}>ON</text>
             </g>
 
             <g transform={`translate(${(c2.x + c2.w * 0.5).toFixed(1)} ${(c2.y + c2.h * 0.5).toFixed(1)}) scale(${clamp(easeOutBack((tu - 0.54) / 0.16), 0.01, 1.05).toFixed(3)}) translate(${(-c2.x - c2.w * 0.5).toFixed(1)} ${(-c2.y - c2.h * 0.5).toFixed(1)})`} opacity={clamp((tu - 0.53) / 0.06)}>
               <rect x={c2.x} y={c2.y} width={c2.w} height={c2.h} rx={radius} fill={params.accentColor} />
-              <text x={c2.x + padCard} y={c2.y + padCard + labelSize * 0.8} fill={params.darkColor} style={{ fontFamily: monoFont, fontSize: labelSize, fontWeight: 600, letterSpacing: "0.06em" }}>{params.metricLabel}</text>
+              <text x={c2.x + padCard} y={c2.y + padCard + labelSize * 0.8} fill={params.darkColor} style={{ fontFamily: monoFont, fontSize: metricLabelSize, fontWeight: 600, letterSpacing: "0.06em" }}>{params.metricLabel}</text>
               <text x={c2.x + c2.w - padCard} y={c2.y + padCard + labelSize * 0.8} fill={params.darkColor} style={{ textAnchor: "end", fontFamily: monoFont, fontSize: labelSize, fontWeight: 600, letterSpacing: "0.06em" }}>{pData > 0.94 ? "DONE" : "LIVE"}</text>
-              <clipPath id="counter-clip"><rect x={c2.x + padCard * 0.5} y={c2.y + padCard * 1.4} width={c2.w - padCard} height={c2.h - padCard * 2.5} /></clipPath>
-              <g style={{ clipPath: "url(#counter-clip)" }}>
+              <clipPath id={`counter-clip-${Math.round(tu * 100000)}`}><rect x={c2.x + padCard * 0.5} y={c2.y + padCard * 1.4} width={c2.w - padCard} height={c2.h - padCard * 2.5} /></clipPath>
+              <g style={{ clipPath: `url(#counter-clip-${Math.round(tu * 100000)})` }}>
                 <text x={c2.x + c2.w * 0.44} y={c2.y + c2.h * 0.78 + rollOffset} fill={params.background} style={{ textAnchor: "middle", fontFamily: displayFont, fontWeight: 900, fontSize: counterSize, letterSpacing: "-0.04em", fontVariantNumeric: "tabular-nums" }}>{String(displayVal)}</text>
                 {rolling && <text x={c2.x + c2.w * 0.44} y={c2.y + c2.h * 0.78 + rollOffset - counterSize * 0.95} fill={params.background} opacity={0.45} style={{ textAnchor: "middle", fontFamily: displayFont, fontWeight: 900, fontSize: counterSize, letterSpacing: "-0.04em" }}>{String(Math.min(params.targetValue, displayVal + 1))}</text>}
               </g>
-              <text x={c2.x + c2.w * 0.79} y={c2.y + c2.h * 0.78} fill={params.darkColor} style={{ fontFamily: displayFont, fontWeight: 900, fontSize: counterSize * 0.44 }}>{params.unit}</text>
+              <text x={c2.x + c2.w * 0.79} y={c2.y + c2.h * 0.78} fill={params.darkColor} style={{ fontFamily: displayFont, fontWeight: 900, fontSize: unitSize }}>{params.unit}</text>
               <rect x={c2.x + padCard} y={c2.y + c2.h - padCard * 0.95} width={(c2.w - padCard * 2) * pData} height={Math.max(4, minDim * 0.0055)} rx={3} fill={params.darkColor} />
             </g>
 
             <g transform={`translate(${(c3.x + c3.w * 0.5).toFixed(1)} ${(c3.y + c3.h * 0.5).toFixed(1)}) scale(${clamp(easeOutBack((tu - 0.56) / 0.16), 0.01, 1.05).toFixed(3)}) translate(${(-c3.x - c3.w * 0.5).toFixed(1)} ${(-c3.y - c3.h * 0.5).toFixed(1)})`} opacity={clamp((tu - 0.55) / 0.06)}>
               <rect x={c3.x} y={c3.y} width={c3.w} height={c3.h} rx={radius} fill={params.blueColor} />
-              <text x={c3.x + padCard} y={c3.y + padCard + labelSize * 0.8} fill={params.background} style={{ fontFamily: monoFont, fontSize: labelSize, fontWeight: 500, letterSpacing: "0.06em" }}>{params.chartLabel}</text>
+              <text x={c3.x + padCard} y={c3.y + padCard + labelSize * 0.8} fill={params.background} style={{ fontFamily: monoFont, fontSize: chartLabelSize, fontWeight: 500, letterSpacing: "0.06em" }}>{params.chartLabel}</text>
               <text x={c3.x + c3.w - padCard} y={c3.y + padCard + labelSize * 0.8} fill={params.background} style={{ textAnchor: "end", fontFamily: monoFont, fontSize: labelSize, fontWeight: 700, letterSpacing: "0.06em" }}>{params.chartDelta}</text>
               <line x1={barAreaX} y1={barBaseY} x2={barAreaX + barAreaW} y2={barBaseY} stroke={params.background} opacity={0.35} style={{ strokeWidth: 1.5 }} />
               {bars.map((b) => {

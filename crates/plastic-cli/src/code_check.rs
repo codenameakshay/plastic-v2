@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// A one-graphic project in memory; each `--asset name=file` becomes project media the graphic reads as `assets.<name>`.
-fn scratch_project(source: String, (width, height): (u32, u32), fps: u32, duration: f64, asset_args: &[String]) -> Result<Project> {
+fn scratch_project(source: String, (width, height): (u32, u32), fps: u32, duration: Time, asset_args: &[String]) -> Result<Project> {
     let mut media = BTreeMap::new();
     let mut assets = BTreeMap::new();
     for arg in asset_args {
@@ -24,7 +24,7 @@ fn scratch_project(source: String, (width, height): (u32, u32), fps: u32, durati
         assets.insert(name, asset.with_media(id));
     }
     media.insert("graphic".to_string(), Media { name: "graphic".into(), path: PathBuf::new(), kind: MediaKind::Code { source, width, height, assets } });
-    let item = Item { id: "graphic".into(), name: "graphic".into(), start: plastic_core::time::Time::ZERO, end: crate::secs_to_time(duration), content: Content::Code { media: "graphic".into(), src_in: plastic_core::time::Time::ZERO, look: Look::default() }, hidden: false, z_index: 0.0, unsupported: Default::default() };
+    let item = Item { id: "graphic".into(), name: "graphic".into(), start: plastic_core::time::Time::ZERO, end: duration, content: Content::Code { media: "graphic".into(), src_in: plastic_core::time::Time::ZERO, look: Look::default() }, hidden: false, z_index: 0.0, unsupported: Default::default() };
     Ok(Project {
         id: "code-check".into(),
         name: "code-check".into(),
@@ -43,7 +43,10 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
     if !duration.is_finite() || duration <= 0.0 {
         bail!("--duration must be a positive number of seconds");
     }
-    crate::checked_seconds(duration)?;
+    let length = crate::checked_seconds(duration)?;
+    if length <= Time::ZERO {
+        bail!("--duration must be a positive number of seconds");
+    }
     if samples.is_some_and(|(frames, at, _, _)| at.is_empty() && frames < 6) {
         bail!("--frames must be at least 6");
     }
@@ -63,7 +66,7 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
         return Ok(json!({ "ok": false, "file": file, "findings": findings }));
     }
 
-    let mut p = scratch_project(source, size, fps, duration, asset_args)?;
+    let mut p = scratch_project(source, size, fps, length, asset_args)?;
     let dir = crate::TempDir::new()?;
     let cancel = plastic_media::cancel::Cancel::new();
     let Some((frames, at, sheet, out)) = samples else {
@@ -74,7 +77,7 @@ pub fn check(file: &Path, duration: f64, size: (u32, u32), fps: u32, samples: Op
     };
     let frames_dir = out.map_or_else(|| dir.0.join("frames"), Path::to_path_buf);
     std::fs::create_dir_all(&frames_dir).with_context(|| format!("create {}", frames_dir.display()))?;
-    let total = crate::secs_to_time(duration).frame_ceil(fps).max(1);
+    let total = length.frame_ceil(fps).max(1);
     let mut blank_project = p.clone();
     blank_project.tracks.clear();
     let mut blank = Frames::new(std::sync::Arc::new(blank_project), &dir.0, size.0, size.1)?;
@@ -187,4 +190,13 @@ fn sheet_tile_skips_compositing_and_writing_when_no_sheet_requested() {
     assert_eq!(tile, dir.0.join("tile-0.png"));
     assert_eq!(label, "0.50s");
     assert!(tile.is_file());
+}
+
+#[cfg(test)]
+#[test]
+fn scratch_project_keeps_exact_frame_duration() {
+    let length = crate::checked_seconds(1.0 / 60.0).unwrap();
+    let p = scratch_project("export default () => null;".into(), (64, 64), 60, length, &[]).unwrap();
+    assert_eq!(p.tracks[0].items[0].end, Time::of_frame(1, 60));
+    assert_eq!(length.frame_ceil(60), 1);
 }

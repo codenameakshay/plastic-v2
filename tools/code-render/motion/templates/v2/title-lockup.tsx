@@ -64,7 +64,14 @@ export default function Graphic({ time, width, height, fps = 60 }) {
 
   const ruleY = height * (portrait ? 0.77 : 0.804);
   const creditY = ruleY + minDim * 0.022;
-  const creditSize = Math.max(5.5, minDim * 0.0148);
+  const baseCreditSize = Math.max(5.5, minDim * 0.0148);
+  const creditLengths = [params.creditLeft, params.creditCenter, params.creditRight]
+    .map((s) => s.trim().length)
+    .filter((n) => n > 0);
+  const creditSpan = portrait
+    ? Math.max(1, ...creditLengths)
+    : creditLengths.reduce((a, b) => a + b, 0) + Math.max(0, creditLengths.length - 1) * 3;
+  const creditSize = Math.min(baseCreditSize, Math.max(5.5, usableW / Math.max(1, creditSpan * 0.72)));
   const titleTopBound = height * (portrait ? 0.22 : 0.125);
   const titleBotBound = ruleY - height * (portrait ? 0.07 : 0.062);
   const maxCapH = Math.min(

@@ -4,7 +4,7 @@ Follow these rules in every video, reel, launch film and motion graphic, unless 
 
 ## Lock these before the first cut
 
-Write five lines in `work/glue.md` and check every scene against them. An edit falls apart when each scene invents its own answer.
+Write five lines in `work/glue.md` (or in your plan if there is no `work/` folder) and check every scene against them. An edit falls apart when each scene invents its own answer.
 
 1. **Idea.** One sentence: what the viewer should feel or know at the end.
 2. **Sound.** The music or the voice, chosen first. It sets the length and the cut points.
@@ -52,7 +52,7 @@ Write five lines in `work/glue.md` and check every scene against them. An edit f
 ### Sound
 
 - **Drop the sound before the reveal.** Cut the music for 0.3 to 0.6 s, then bring it back on the reveal.
-- **Move the sound with the object.** A thing that crosses the screen has a sound that lasts as long as the move and pans the same way.
+- **Match the sound to the move.** A thing that crosses the screen has a sound that lasts as long as the move; set static `pan` when it belongs on one side.
 - **Start the voice before the face.** Let the next voice begin 0.3 to 0.8 s before its picture.
 - **Give each sound one job.** Keep to four or five sounds for the whole video, such as one click, one whoosh, one low hit and one riser. The same action always has the same sound.
 
@@ -90,9 +90,9 @@ Write five lines in `work/glue.md` and check every scene against them. An edit f
 </timeline>
 ```
 
-**Read, then travel.** Four times the speed through the empty part, normal speed when the words arrive.
+**Travel, then read.** Four times the speed through the empty part, normal speed when the words arrive.
 
-```tsx read-then-travel.tsx
+```tsx travel-then-read.tsx
 <timeline aspect="16:9"><track id="v" kind="video">
 	<clip src="./a.mp4" start={0} end={2} in={0} muted speedRamp={[{time:0,value:4},{time:0.6,value:4},{time:0.9,value:1},{time:2,value:1}]} />
 </track></timeline>
@@ -114,4 +114,4 @@ Render a sheet around every cut with [look](../commands/look.md), then watch a [
 6. Is there at least one still moment and one silent moment?
 7. Does the end answer the first shot?
 
-Do not use every rule in one video. Three or four that serve the idea are enough. The five locked lines and this check always apply. For ways to build specific effects, open the [edit playbook](edit-playbook.md). For type, color and layout, read [design taste](design-taste.md).
+Do not use every rule in one video. Three or four that serve the idea are enough. The five locked lines and every check that fits the piece always apply. For ways to build specific effects, open the [edit playbook](edit-playbook.md). For type, color and layout, read [design taste](design-taste.md).
