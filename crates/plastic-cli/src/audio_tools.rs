@@ -175,6 +175,7 @@ pub fn pulse_on_beats(p: &mut Project, dir: &Path, file: &Path, beats: &[plastic
     };
     anyhow::ensure!(!look.keyframes.iter().any(|k| k.property == KeyProp::Scale), "item {item} already has scale keyframes; remove them first, or pulse another item");
     let rest = look.transform.scale;
+    anyhow::ensure!(rest.is_finite() && rest > 0.0, "item {item} has transform.scale of {rest}; set a positive scale before pulsing");
     let hits: Vec<Time> = times.into_iter().filter(|at| (start..end).contains(at)).collect();
     anyhow::ensure!(!hits.is_empty(), "no beat plays while item {item} is on screen");
     let frame = Time::of_frame(1, p.canvas.fps);
@@ -182,13 +183,18 @@ pub fn pulse_on_beats(p: &mut Project, dir: &Path, file: &Path, beats: &[plastic
     for (n, at) in hits.iter().enumerate() {
         let local = *at - start;
         // Rest until one frame before the hit, so the kick lands on the beat and not before it.
-        if local > frame && keyframes.last().is_none_or(|last| last.time < local - frame) {
-            keyframes.push(Keyframe { time: local - frame, value: rest, ease: None });
+        if local > Time::ZERO {
+            let pre = (local - frame).max(Time::ZERO);
+            if keyframes.last().is_none_or(|last| last.time < pre) {
+                keyframes.push(Keyframe { time: pre, value: rest, ease: None });
+            }
         }
         keyframes.push(Keyframe { time: local, value: rest * (1.0 + amount), ease: Some(Easing::EaseOut) });
         let next = hits.get(n + 1).map_or(end, |next| *next) - start;
         let settle = Time::from_millis(300).min(Time((next - local).0 * 7 / 10));
-        keyframes.push(Keyframe { time: local + settle, value: rest, ease: None });
+        if settle > Time::ZERO {
+            keyframes.push(Keyframe { time: local + settle, value: rest, ease: None });
+        }
     }
     look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes, ease_in_out: false, repeat: None });
     Ok(hits.iter().map(|at| at.secs()).collect())
@@ -246,5 +252,86 @@ mod tests {
 
         let err = resolve_source(&p, dir, "nope").err().unwrap().to_string();
         assert!(err.contains("media ids: intro-a, intro-b, jcnj6r3bzek"), "{err}");
+    }
+
+    #[test]
+    fn pulse_edge_cases_reject_zero_scale_and_keep_strictly_increasing_keys() {
+        use plastic_core::model::{Canvas, Content, Gain, Item, KeyProp, Look, Media, MediaKind, Project, Track, TrackKind, Transform};
+        use plastic_core::motion::animate;
+        use plastic_core::time::Time;
+        use plastic_media::beats::Beat;
+
+        let make = |scale: f32, start_ms: i64, end_flicks: i64| -> Project {
+            let mut media = std::collections::BTreeMap::new();
+            media.insert("m".into(), Media {
+                name: "m.wav".into(), path: "m.wav".into(),
+                kind: MediaKind::Audio { duration: Time::from_millis(5000) },
+            });
+            media.insert("pic".into(), Media {
+                name: "p.png".into(), path: "p.png".into(),
+                kind: MediaKind::Image { width: 640, height: 360 },
+            });
+            Project {
+                id: "p".into(), name: "p".into(),
+                canvas: Canvas { width: 640, height: 360, fps: 30, sample_rate: 48_000 },
+                media,
+                tracks: vec![
+                    Track {
+                        id: "v".into(), name: "V".into(), kind: TrackKind::Video,
+                        visible: true, muted: false, locked: false, solo: false, unsupported: Default::default(),
+                        items: vec![Item {
+                            id: "clip".into(), name: "clip".into(),
+                            start: Time::from_millis(start_ms), end: Time(end_flicks),
+                            content: Content::Image {
+                                media: "pic".into(),
+                                look: Look { transform: Transform { scale, ..Default::default() }, ..Default::default() },
+                            },
+                            hidden: false, z_index: 0.0, unsupported: Default::default(),
+                        }],
+                    },
+                    Track {
+                        id: "a".into(), name: "A".into(), kind: TrackKind::Audio,
+                        visible: true, muted: false, locked: false, solo: false, unsupported: Default::default(),
+                        items: vec![Item {
+                            id: "aud".into(), name: "aud".into(),
+                            start: Time::ZERO, end: Time::from_millis(5000),
+                            content: Content::Audio { media: "m".into(), src_in: Time::ZERO, gain: Gain::UNITY, speed: Default::default() },
+                            hidden: false, z_index: 0.0, unsupported: Default::default(),
+                        }],
+                    },
+                ],
+                provenance: None, markers: Default::default(),
+            }
+        };
+        let dir = Path::new("/tmp");
+        let file = dir.join("m.wav");
+
+        // 1. transform.scale of 0 must be refused (0 * (1 + amount) would never pulse).
+        let mut p0 = make(0.0, 0, Time::from_millis(2000).0);
+        let err = pulse_on_beats(&mut p0, dir, &file, &[Beat { time: 0.5, strength: 1.0 }], "clip", 0.1).unwrap_err();
+        assert!(err.to_string().contains("scale"), "{err}");
+
+        // 2. Beat inside the first frame (10ms on 30fps) must still rest at rest scale at t=0.
+        let mut p1 = make(1.0, 0, Time::from_millis(2000).0);
+        pulse_on_beats(&mut p1, dir, &file, &[Beat { time: 0.01, strength: 1.0 }], "clip", 0.2).unwrap();
+        let Content::Image { look, .. } = &p1.tracks[0].items[0].content else { unreachable!() };
+        assert!((animate(look, Time::ZERO).scale - 1.0).abs() < 1e-4, "must rest at t=0 before 10ms beat: {}", animate(look, Time::ZERO).scale);
+        assert!((animate(look, Time::from_millis(10)).scale - 1.2).abs() < 1e-4);
+
+        // 3. Ultra-short item (1 flick long) starting on a beat must never emit duplicate timestamps.
+        let mut p2 = make(1.0, 0, 1);
+        pulse_on_beats(&mut p2, dir, &file, &[Beat { time: 0.0, strength: 1.0 }], "clip", 0.2).unwrap();
+        let Content::Image { look, .. } = &p2.tracks[0].items[0].content else { unreachable!() };
+        let scale_track = look.keyframes.iter().find(|k| k.property == KeyProp::Scale).unwrap();
+        assert!(scale_track.keyframes.windows(2).all(|w| w[0].time < w[1].time), "duplicate times: {:?}", scale_track.keyframes);
+        assert!((animate(look, Time::ZERO).scale - 1.2).abs() < 1e-4);
+
+        // 4. Beats closer together than settle time (100ms apart) stay strictly increasing.
+        let mut p3 = make(1.0, 0, Time::from_millis(1000).0);
+        let tight = [Beat { time: 0.0, strength: 1.0 }, Beat { time: 0.1, strength: 1.0 }, Beat { time: 0.2, strength: 1.0 }];
+        pulse_on_beats(&mut p3, dir, &file, &tight, "clip", 0.2).unwrap();
+        let Content::Image { look, .. } = &p3.tracks[0].items[0].content else { unreachable!() };
+        let scale_track = look.keyframes.iter().find(|k| k.property == KeyProp::Scale).unwrap();
+        assert!(scale_track.keyframes.windows(2).all(|w| w[0].time < w[1].time), "non-monotonic tight beats: {:?}", scale_track.keyframes);
     }
 }

@@ -1096,7 +1096,7 @@ enum AudioCmd {
     Sync(audio_edit::SyncArgs),
     /// Compress and true-peak limit voice into a new WAV.
     Compress(audio_edit::CompressArgs),
-    /// Set or show one item's audio effects: pan, EQ, de-esser, ducking and volume keys.
+    /// Set or show one item's audio effects: pan, EQ, de-esser, ducking, reverb, delay, volume and low-pass keys.
     Fx(audio_edit::FxArgs),
     /// Duck every clip of a music track under speech, in one undo step.
     Duck(audio_edit::DuckArgs),

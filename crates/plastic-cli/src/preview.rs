@@ -226,7 +226,9 @@ fn build(p: &Project, q: &Project, original_canvas: (u32, u32), dir: &Path, (ran
     let audio = audio_segments_with_solo(q);
     let media_path = |m: &str| p.media_path(dir, m);
     // Effects and ramps carry state from before the range, so they mix on the timeline clock like export.
-    if audio.iter().any(|s| s.dst_end > sa && s.dst_start < sb && (!s.fx.is_none() || s.speed.ramp.is_some())) {
+    if audio.iter().any(|s| s.dst_end.saturating_add(plastic_media::audio::tail_samples(&s.fx, sr)) > sa
+        && s.dst_start < sb && (!s.fx.is_none() || s.speed.ramp.is_some()))
+    {
         plastic_media::audio::mix_range_to_wav(&audio, &media_path, sa..sb, sr, &wav, &mut |_| {}, cancel).context("mix preview audio")?;
     } else {
         let audio = shift_segments(audio, sa, sb);
@@ -906,5 +908,33 @@ mod tests {
         assert_eq!(preview_range(&p, None, Some(14.567)).unwrap(), 0..437);
         assert_eq!(preview_range(&p, None, Some(14.568)).unwrap(), 0..438);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn preview_range_starting_inside_reverb_tail_keeps_tail_audio() {
+        let dir = test_dir("range-reverb-tail");
+        let mut p = project(&dir);
+        let tone = dir.join("media/hit.wav");
+        ffmpeg(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=0.6", tone.to_str().unwrap()]).unwrap();
+        p.media.insert("hit".into(), Media { name: "hit.wav".into(), path: "media/hit.wav".into(), kind: MediaKind::Audio { duration: Time::from_millis(600) } });
+        if let Content::Video { audio, .. } = &mut p.tracks[1].items[0].content {
+            *audio = None;
+        }
+        let mut gain = plastic_core::model::Gain::UNITY;
+        gain.fx.reverb = Some(plastic_core::fx::Reverb { mix: 0.5, decay: 1.5, pre_delay: 0.0 });
+        p.tracks.push(plastic_core::model::Track {
+            id: "a".into(), name: "A".into(), kind: TrackKind::Audio, visible: true, muted: false, locked: false, solo: false, unsupported: Default::default(),
+            items: vec![plastic_core::model::Item {
+                id: "hit".into(), name: "hit".into(), start: Time::ZERO, end: Time::from_millis(600),
+                content: Content::Audio { media: "hit".into(), src_in: Time::ZERO, gain, speed: Default::default() },
+                hidden: false, z_index: 0.0, unsupported: Default::default(),
+            }],
+        });
+        p.save(&dir).unwrap();
+        let out = dir.join("tail.mp4");
+        preview(&dir, Some(0.9), Some(1.6), &out, &Cancel::new()).unwrap();
+        let peak = audio_peak(&out);
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(peak > 0.01, "preview range starting inside reverb tail was silent (peak={peak})");
     }
 }
