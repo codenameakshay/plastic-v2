@@ -296,7 +296,7 @@ mod tests {
         plastic_media::tracking::track_point(&dir.0, &clip, seed, false, &Cancel::new(), |_, _| {}).unwrap();
         let mut look = Look::default();
         look.fx.mask = Some(plastic_core::fx::Mask {
-            shape: Shape::Ellipse { x: seed.x, y: seed.y, w: 0.06, h: 0.1 }, feather: 0., expand: 0., invert: false, track: Some(seed),
+            shape: Shape::Ellipse { x: seed.x, y: seed.y, w: 0.06, h: 0.1 }, feather: 0., expand: 0., invert: false, track: Some(seed), path: Vec::new()
         });
         let mut frames = Frames::new(Arc::new(project(&clip, 60, vec![video("cam", 60, look)])), &dir.0, W as u32, H as u32).unwrap();
         let mut centre = |k: u64| centroid(frames.render(k).unwrap(), |px| px[0] > 20);
@@ -322,7 +322,7 @@ mod tests {
         look.fx.secondary = Some(Box::new(plastic_core::fx::Secondary {
             qualifier: None,
             window: Some(plastic_core::fx::Mask {
-                shape: Shape::Ellipse { x: seed.x, y: seed.y, w: 0.06, h: 0.1 }, feather: 0., expand: 0., invert: false, track: Some(seed),
+                shape: Shape::Ellipse { x: seed.x, y: seed.y, w: 0.06, h: 0.1 }, feather: 0., expand: 0., invert: false, track: Some(seed), path: Vec::new()
             }),
             grade: plastic_core::model::ColorWork {
                 sliders: Some(plastic_core::color::Sliders { exposure: -3.0, ..Default::default() }),

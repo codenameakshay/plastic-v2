@@ -1160,6 +1160,22 @@ enum AudioCmd {
         #[arg(long = "min", default_value_t = 0.35)]
         min: f32,
     },
+    /// Tempo and beat times of music, in source seconds. --markers puts a timeline marker on every beat of the placed clips.
+    Beats {
+        #[arg(value_parser = library::resolve_project)]
+        project: PathBuf,
+        media: String,
+        #[arg(long)]
+        from: Option<f64>,
+        #[arg(long)]
+        to: Option<f64>,
+        /// Keep one beat in this many (4 is one per bar in 4/4).
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
+        every: u32,
+        /// Replace this media's earlier beat markers with one per beat.
+        #[arg(long)]
+        markers: bool,
+    },
     /// Draw a waveform PNG (min and max per column) of a media id or name, or any audio/video file.
     Waveform {
         #[arg(value_parser = library::resolve_project)]
@@ -3506,6 +3522,20 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             AudioCmd::Silence { project, media, threshold, min } => {
                 let p = Project::load(&project)?;
                 audio_tools::silence(&audio_tools::source_file(&p, &project, &media)?, threshold, min, 0.1)
+            }
+            AudioCmd::Beats { project, media, from, to, every, markers } => {
+                let (p, rev) = load_at(&project, None)?;
+                let file = audio_tools::source_file(&p, &project, &media)?;
+                let mut found = plastic_media::beats::detect(&file, range_of(&file, from, to)?)?;
+                found.beats = found.beats.into_iter().step_by(every as usize).collect();
+                let mut reply = json!(found);
+                if markers {
+                    let mut next = p.clone();
+                    let placed = audio_tools::mark_beats(&mut next, &project, &file, &found.beats)?;
+                    reply["markers"] = json!(placed);
+                    reply["revision"] = json!(save_timeline(&next, &project, &format!("mark beats of {media}"), &rev)?);
+                }
+                Ok(reply)
             }
             AudioCmd::Waveform { project, media, out, width, height, from, to } => agent_cli::with_output(out, "waveform.png", |out| {
                 let p = Project::load(&project)?;

@@ -102,6 +102,27 @@ pub struct Mask {
     pub invert: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<PointRef>,
+    /// Polygon points at item times. They replace the shape's points and move in straight lines between keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<PathKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathKey {
+    pub time: Time,
+    pub points: Vec<[f64; 2]>,
+}
+
+impl Mask {
+    /// The polygon at item time `local`, or `None` when the shape does not change.
+    pub fn points_at(&self, local: Time) -> Option<Vec<[f64; 2]>> {
+        let next = self.path.partition_point(|key| key.time <= local);
+        let (a, b) = (self.path.get(next.saturating_sub(1))?, self.path.get(next));
+        let Some(b) = b.filter(|_| next > 0) else { return Some(a.points.clone()) };
+        let u = (local - a.time).0 as f64 / (b.time - a.time).0 as f64;
+        Some(a.points.iter().zip(&b.points).map(|(p, q)| [0, 1].map(|i| p[i] + (q[i] - p[i]) * u)).collect())
+    }
 }
 
 /// Source-normalised coordinates, y down.
@@ -842,6 +863,15 @@ fn mask_problem(mask: &Mask) -> Option<&'static str> {
     };
     if !shape_ok {
         return Some("shape needs finite coordinates, positive size, roundness in 0..=1 and 3 to 12 polygon points in -0.5..=1.5");
+    }
+    if !mask.path.is_empty() {
+        let Shape::Polygon { points } = &mask.shape else { return Some("path needs a polygon shape") };
+        if mask.path.iter().any(|key| key.points.len() != points.len() || !key.points.iter().flatten().all(|p| (-0.5..=1.5).contains(p))) {
+            return Some("path keys need as many points as the shape, each in -0.5..=1.5");
+        }
+        if !mask.path.windows(2).all(|w| w[0].time < w[1].time) {
+            return Some("path keys need increasing times");
+        }
     }
     if !nonnegative(mask.feather) {
         return Some("feather must be finite and not negative");

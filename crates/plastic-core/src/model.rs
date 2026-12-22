@@ -408,6 +408,9 @@ pub struct ShaderItem {
     /// Keyframes of single-number params, in item time. They replace the value in `params`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub param_keys: BTreeMap<String, Vec<Keyframe>>,
+    /// The item the program reads as `u_layer`. That item is not drawn itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
 }
 
 fn param_track(keys: &[Keyframe]) -> KeyframeTrack {
@@ -424,6 +427,11 @@ impl ShaderItem {
             }
         }
         params
+    }
+
+    /// `layer` as a matte reference: the item is drawn off screen for this shader alone.
+    pub fn layer_ref(&self) -> Option<crate::fx::TrackMatte> {
+        Some(crate::fx::TrackMatte { item: self.layer.clone()?, mode: Default::default(), invert: false })
     }
 
     pub(crate) fn window(&mut self, from: Time, len: Time, first: bool, last: bool) {

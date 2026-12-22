@@ -69,7 +69,7 @@ impl Preset {
         ShaderItem {
             source: format!("{HELPERS}\nvoid main() {{\n{}\n}}", self.body),
             params, amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: ShaderRegion::All,
-            param_keys: Default::default(),
+            param_keys: Default::default(), layer: None,
         }.with_controls(controls)
     }
 

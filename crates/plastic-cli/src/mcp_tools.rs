@@ -211,6 +211,16 @@ pub fn list() -> Vec<Value> {
             &["media"],
         ),
         project(
+            "detect_beats",
+            "Find the tempo and beat times of music in source seconds, each with a strength from 0 to 1. Low confidence means there is no steady beat. Set markers to put a timeline marker on every beat of the placed clips, then cut on those times.",
+            json!({
+                "media": media, "from": number("First source second."), "to": number("Last source second."),
+                "every": integer("Keep one beat in this many, default 1. 4 is one per bar in 4/4."),
+                "markers": boolean("Replace the timeline's beat markers with these beats, in one undo step.")
+            }),
+            &["media"],
+        ),
+        project(
             "grab_frame",
             "Return a PNG of one frame from a media file. Time is relative to the source, not the timeline. Large PNG replies are downscaled. Use look for composited timeline frames.",
             json!({
@@ -1102,6 +1112,16 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 media: media()?,
                 threshold: a.num("thresholdDb")?.unwrap_or(f64::from(plastic_media::silence::DEFAULT_SILENCE_DB)) as f32,
                 min: a.num("minDuration")?.unwrap_or(0.35) as f32,
+            },
+        },
+        "detect_beats" => Cmd::Audio {
+            cmd: AudioCmd::Beats {
+                project: project()?,
+                media: media()?,
+                from: a.num("from")?,
+                to: a.num("to")?,
+                every: a.u32("every")?.unwrap_or(1).max(1),
+                markers: a.flag("markers")?,
             },
         },
         "measure_frame" => {

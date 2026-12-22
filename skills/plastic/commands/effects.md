@@ -2,7 +2,7 @@
 
 Pro effects are saved under `look.fx` and print as one flat TSX attribute each,
 such as `keyer`, `mask`, `secondary`, `denoise`, `cornerPin` and `glow`. They
-work on video, image and graphic items. Export and the editor viewer draw the
+work on video, image and graphic items. Keyframes and easing are in [keyframes](keyframes.md). Export and the editor viewer draw the
 same pixels.
 
 ## Set and show effects
@@ -48,6 +48,45 @@ Over MCP, `set_effects` takes the same object as `effects`.
 | `glow` | `color`, `radius`, `intensity` | Soft light around the visible shape. |
 | `motionBlur` | `shutter` (0.5 is a 180 degree shutter) | Blurs keyframed movement over the shutter time. |
 | `deflicker` | `amount` | Evens out frame-to-frame brightness flicker in a video. |
+| `shake` | `amount` (design px), `frequency` (changes a second, 8 by default), `rotation` (degrees), `decay` (seconds until it dies away; 0 keeps going), `seed` | Handheld or impact shake on top of the keyframes. Scale the clip up so its edges stay outside the frame. |
+| `echo` | `count` (1 to 8), `delay` (seconds), `decay`, `mode` | Draws earlier moments of the layer too. `front` ghosts any picture, `behind` trails a keyed or cut-out subject or text, `lighten` leaves light trails. |
+| `posterizeTime` | `fps` | Holds picture and motion between steps. 8 or 12 looks hand-animated. |
+| `tilt` | `x`, `y` (degrees, -85 to 85), `perspective` (camera distance in frame heights, 1.5 by default) | Turns the layer in 3D, with its rounded corners, shadow and glow. Not with `cornerPin` or `motionBlur`. |
+| `stretch` | `x`, `y` | Width and height factors. A negative value flips: `stretch={{x:1,y:-1}}` turns the picture upside down. |
+| `trackMatte` | `item`, `mode` (`alpha` or `luma`), `invert` | Shows the layer only where another item draws. |
+
+## Show a layer through another one
+
+`trackMatte` names the item that gives the shape: a title, a logo, a graphic, or a bright-on-dark clip with `mode:"luma"`. That item keeps its own motion and effects but is not drawn itself. This plays a clip inside a word:
+
+```tsx
+<timeline aspect="16:9">
+	<track id="fill" kind="video"><clip src="./b.mp4" start={0} end={2} in={0} out={2} muted trackMatte={{item:"word"}} /></track>
+	<track id="shape" kind="video"><text id="word" start={0} end={2} textContent="OCEAN" fontSize={300} fontWeight={900} /></track>
+	<track id="back" kind="video"><clip src="./a.mp4" start={0} end={2} in={0} out={2} muted /></track>
+</timeline>
+```
+
+A matte item cannot have a `trackMatte` of its own. Splitting either item keeps the matte.
+
+## Blend modes
+
+`blendMode` mixes a layer with what is below it: `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`, `color-burn`, `add`, `subtract`, `difference`, `exclusion`, `soft-light`, `hard-light`, `linear-light`, `hue`, `saturation`, `color` or `luminosity`.
+
+- Light leaks, sparks, dust and other footage on black: `screen` or `add`.
+- Paper, ink and film texture: `multiply`, `overlay` or `soft-light`.
+- White text that inverts the picture behind it: `difference`.
+- Tint a shot with a colour or another clip: `color`.
+
+## Animate a mask outline
+
+`path` gives a polygon mask new points over time, for an object that wipes across the frame. Every key needs as many points as the shape, at most 12. Points move in straight lines between keys.
+
+```tsx
+<clip src="./b.mp4" start={0} end={2} in={0} out={2} muted mask={{feather:6,
+	shape:{type:"polygon",points:[[0,0],[0.1,0],[0,1],[0,1]]},
+	path:[{time:0,points:[[0,0],[0.1,0],[0,1],[0,1]]},{time:1,points:[[0,0],[1.1,0],[1,1],[0,1]]}]}} />
+```
 
 ## Defocus and rack focus
 

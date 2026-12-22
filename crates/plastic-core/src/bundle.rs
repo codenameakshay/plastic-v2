@@ -832,7 +832,7 @@ fn adjustment_content(raw: &Value, unsupported: &mut BTreeMap<String, Value>, bu
 fn shader_content(raw: &Value, unsupported: &mut BTreeMap<String, Value>, bundle: &Path) -> Content {
     use crate::model::{ShaderControl, ShaderItem, ShaderRegion};
     // A shader that cannot be read still lives on its video track; `unsupported` makes export refuse it.
-    let empty = || Content::Shader(Box::new(ShaderItem { source: String::new(), params: BTreeMap::new(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: ShaderRegion::All, param_keys: Default::default() }));
+    let empty = || Content::Shader(Box::new(ShaderItem { source: String::new(), params: BTreeMap::new(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: ShaderRegion::All, param_keys: Default::default(), layer: None }));
     let Some(comp) = raw.get("shaderComposition").filter(|c| c.is_object()) else {
         unsupported.insert("shaderComposition".into(), Value::Null);
         return empty();
@@ -921,7 +921,7 @@ fn shader_content(raw: &Value, unsupported: &mut BTreeMap<String, Value>, bundle
             Some("background") => ShaderRegion::Background,
             _ => ShaderRegion::All,
         },
-        param_keys: Default::default(),
+        param_keys: Default::default(), layer: None,
     }.with_controls(controls)))
 }
 

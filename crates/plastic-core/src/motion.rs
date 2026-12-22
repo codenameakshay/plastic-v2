@@ -212,6 +212,10 @@ fn known_transition(preset: &str) -> bool {
 impl Item {
     /// Settings that save but draw nothing, with what to write instead.
     pub fn dead_settings(&self, project: &crate::model::Project) -> Vec<String> {
+        if let Content::Shader(shader) = &self.content {
+            let missing = shader.layer_ref().filter(|layer| !project.tracks.iter().flat_map(|t| &t.items).any(|i| layer.uses(&i.id) && look_of(&i.content).is_some()));
+            return missing.map(|layer| format!("item {}: shader layer {:?} is not a video, image, text or code item, so u_layer is empty", self.id, layer.item)).into_iter().collect();
+        }
         let Some(look) = look_of(&self.content) else { return Vec::new() };
         let mut out = Vec::new();
         for (side, transition) in [("transitionIn", &look.transition_in), ("transitionOut", &look.transition_out)] {
@@ -500,6 +504,9 @@ pub(crate) fn window(content: &mut Content, from: Time, len: Time, first: bool, 
     };
     for track in &mut look.keyframes {
         track.window(from, len);
+    }
+    for key in look.fx.mask.iter_mut().flat_map(|mask| &mut mask.path) {
+        key.time = key.time - from;
     }
     if let Some(shake) = &mut look.fx.shake {
         shake.offset += from.secs();

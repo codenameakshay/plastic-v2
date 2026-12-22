@@ -17,6 +17,14 @@ seconds. The clip keeps its length, so it drops that much play from its end.
 Frozen and reversed sound is silent. Each command is one undo step. A split
 inside the hold leaves pieces that only hold that frame; they stay valid.
 
+## Play backwards
+
+`playbackDirection="reverse"` plays the same source range backwards. It works with a constant `playbackSpeed` or a ramp. The sound is silent, so add a sound effect for a rewind.
+
+```tsx
+<clip src="./a.mp4" start={0} end={1} in={0} out={3} playbackSpeed={3} playbackDirection="reverse" muted />
+```
+
 ## Frames between source frames
 
 `speedInterpolation` (or `--interpolation`) picks how slowed video makes the

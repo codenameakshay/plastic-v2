@@ -1185,7 +1185,9 @@ impl Frames {
                         plastic_core::model::ShaderRegion::Subject => 1,
                         plastic_core::model::ShaderRegion::Background => 2,
                     };
-                    pending.push(Pending::post(format!("s:{}", item.id), PendingPost::Shader { source: sh.source.clone(), params: sh.params_at(layer.local), time, duration: dur, weight, region }));
+                    let mut post = Pending::post(format!("s:{}", item.id), PendingPost::Shader { source: sh.source.clone(), params: sh.params_at(layer.local), time, duration: dur, weight, region });
+                    post.track_matte = sh.layer_ref();
+                    pending.push(post);
                 }
                 Source::Effects(list) => {
                     let effects = crate::pass::Effects::from_placement(
@@ -4163,7 +4165,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         base.content = Content::Shader(Box::new(ShaderItem {
             source: "void main() { fragColor = vec4(0., 0., 1., 1.); }".into(),
             params: BTreeMap::new(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: Default::default(),
-            param_keys: Default::default(),
+            param_keys: Default::default(), layer: None,
         }));
         let effect = &mut track.items[1];
         effect.start = Time::from_millis(1000);
@@ -4172,7 +4174,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         effect.content = Content::Shader(Box::new(ShaderItem {
             source: "void main() { fragColor = vec4(1., 0., 0., 1.); }".into(),
             params: BTreeMap::new(), amount: 0.5, fade_in: 1.0, fade_out: 0.5, region: Default::default(),
-            param_keys: Default::default(),
+            param_keys: Default::default(), layer: None,
         }));
         let mut frames = Frames::new(Arc::new(project), Path::new("."), 16, 16)?;
         for (frame, expected_red) in [(0, 0), (60, 0), (90, 64), (120, 128), (165, 64), (180, 0)] {

@@ -145,7 +145,10 @@ pub fn waveform_peaks(path: &Path, range: Option<(f64, f64)>, columns: usize) ->
     Ok(peaks)
 }
 
-fn decode_samples(path: &Path, range: Option<(f64, f64)>, sample: &mut dyn FnMut(f32)) -> Result<()> {
+/// Sample rate of the mono audio that the measurements read.
+pub(crate) const ANALYSIS_RATE: u32 = 8000;
+
+pub(crate) fn decode_samples(path: &Path, range: Option<(f64, f64)>, sample: &mut dyn FnMut(f32)) -> Result<()> {
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-nostdin", "-v", "error"]);
     add_range(&mut cmd, range);

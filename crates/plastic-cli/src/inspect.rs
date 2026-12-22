@@ -1686,7 +1686,7 @@ mod tests {
     fn a_solid_shader_card_under_an_inset_is_not_black() {
         let card = |source: &str| Content::Shader(Box::new(plastic_core::model::ShaderItem {
             source: source.into(), params: Default::default(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: Default::default(),
-            param_keys: Default::default(),
+            param_keys: Default::default(), layer: None,
         }));
         let inset = Look { transform: plastic_core::model::Transform { scale: 0.4, ..Default::default() }, ..Default::default() };
         let gaps = |source: &str| {
@@ -1727,7 +1727,7 @@ mod tests {
             fade_in: 0.0,
             fade_out: 0.0,
             region: ShaderRegion::All,
-            param_keys: Default::default(),
+            param_keys: Default::default(), layer: None,
         };
 
         assert_eq!(

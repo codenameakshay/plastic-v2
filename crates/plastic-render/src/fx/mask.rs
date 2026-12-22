@@ -80,6 +80,9 @@ pub fn pack(layer: &Layer<'_>, out: &mut Prepared) {
     let design = layer.canvas.1 as f32 / 1080.0;
     let mut sized = mask.clone();
     sized.expand = key(KeyProp::MaskExpand);
+    if let (Shape::Polygon { points }, Some(moved)) = (&mut sized.shape, mask.points_at(layer.local)) {
+        *points = moved;
+    }
     if let Shape::Rect { w, h, .. } | Shape::Ellipse { w, h, .. } = &mut sized.shape {
         (*w, *h) = (key(KeyProp::MaskW).max(1e-4), key(KeyProp::MaskH).max(1e-4));
     }

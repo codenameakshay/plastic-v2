@@ -133,7 +133,7 @@ pub(crate) fn mask_shape(current: &Value, kind: &str) -> Option<Value> {
     let mut mask = if current.is_object() {
         current.clone()
     } else {
-        json!(Mask { shape: Shape::Ellipse { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, feather: 20., expand: 0., invert: false, track: None })
+        json!(Mask { shape: Shape::Ellipse { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, feather: 20., expand: 0., invert: false, track: None, path: Vec::new() })
     };
     let old = mask["shape"].clone();
     let n = |key: &str| old[key].as_f64().unwrap_or(0.5);

@@ -127,6 +127,17 @@ on and off. EQ starts with a high-pass band at 80 Hz. Add band adds a peak band,
 up to four bands. The button beside each band changes its filter type. Volume
 keyframes show as a line you cannot edit. Each change is one undo step.
 
+## Find the beat
+
+```sh
+plastic audio beats ./demo.plastic music
+plastic audio beats ./demo.plastic music --every 4 --markers
+```
+
+The reply has `bpm`, `confidence` and `beats`, each with a source second and a `strength` from 0 to 1. `--every 4` keeps one beat per bar in 4/4. `--from` and `--to` limit the source range. Below about 0.3 confidence the sound has no steady beat, so cut to the picture instead.
+
+`--markers` puts a timeline marker on every beat that the placed clips of this music play, and replaces earlier beat markers. Place the music first. Then start cuts, punch-ins and flashes on those times. Over MCP, call `detect_beats`.
+
 ## Inspect one source
 
 ```sh

@@ -2168,7 +2168,7 @@ mod tests {
         assert!(!elig(&p, &o));
         // No hold when the code's own track continues at the cut.
         let p = base(vec![
-            track("t0", vec![item("c", 0, 1000, code("gfx")), item("v2", 1000, 2000, video("cam"))]),
+            track("t0", vec![item("c", 0, 1000, code("gfx")), item("x2", 1000, 2000, txt(0, 1).content)]),
             track("t1", vec![txt(1000, 2000)]),
         ]);
         assert!(elig(&p, &o));
@@ -2380,5 +2380,35 @@ mod tests {
         assert_ne!(fp(&base, false), fp(&moved, false));
         // Exact mode (the default): preserves exact float bits.
         assert_ne!(fp(&base, true), fp(&drifted, true));
+    }
+
+    #[test]
+    fn only_looks_the_fast_compositor_draws_are_eligible() {
+        use plastic_core::model::{KeyProp, Keyframe, KeyframeTrack};
+        let mut plain = Look { opacity: 0.5, radius_px: 8.0, ..Look::default() };
+        plain.transform.scale = 1.4;
+        plain.crop.left = 10.0;
+        plain.color.sliders = Some(Default::default());
+        let keyed = |property| Look { keyframes: vec![KeyframeTrack { property, ease_in_out: false, repeat: None,
+            keyframes: vec![Keyframe { time: Time::ZERO, value: 1.0, ease: Some(plastic_core::model::Easing::BackOut) }] }], ..Look::default() };
+        assert!(!has_complex_look(&plain) && !has_complex_look(&keyed(KeyProp::Scale)));
+        for property in [KeyProp::CropLeft, KeyProp::ScaleX, KeyProp::TiltY, KeyProp::MaskW, KeyProp::GaussianBlur] {
+            assert!(has_complex_look(&keyed(property)), "{property:?}");
+        }
+        let mut shaken = Look::default();
+        shaken.fx.shake = Some(plastic_core::fx::Shake { amount: 9.0, frequency: 8.0, rotation: 0.0, decay: 0.0, seed: 0.0, offset: 0.0 });
+        assert!(has_complex_look(&shaken) && has_complex_look(&Look { blur: 1.0, ..Look::default() }));
+    }
+
+    #[test]
+    fn a_still_or_title_under_a_video_leaves_the_fast_path() {
+        let still = Content::Image { media: "img".into(), look: Look::default() };
+        let (back, front) = (item("back", 0, 2000, still.clone()), item("cam", 0, 2000, video("cam")));
+        let order = |tracks: [&Item; 2]| {
+            let tracks_owned = vec![track("a", vec![tracks[0].clone()]), track("b", vec![tracks[1].clone()])];
+            code_layering_supported(&tracks_owned, 60, &[], &[(0, tracks[0]), (1, tracks[1])])
+        };
+        assert!(order([&back, &front]));
+        assert!(!order([&front, &back]));
     }
 }

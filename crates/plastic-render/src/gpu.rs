@@ -850,6 +850,20 @@ impl Compositor {
         }
     }
 
+    /// An off-screen picture with the canvas size and format.
+    fn canvas_texture(&self, label: &str) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: self.target.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.target.format(),
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+    }
+
     fn uniform(&self, layer: &DrawLayer) -> Uniform {
         let (cw, ch) = (self.width as f32, self.height as f32);
         let (sw, sh) = layer.fx.logical_size.unwrap_or_else(|| layer.pixels.size());
@@ -968,16 +982,10 @@ impl Compositor {
             None
         };
         let track_plane = layers.iter().any(|l| l.fx.track_matte.is_some()).then(|| {
-            self.track_plane.get_or_insert_with(|| self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("track matte"),
-                size: self.target.size(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.target.format(),
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })).create_view(&Default::default())
+            if self.track_plane.is_none() {
+                self.track_plane = Some(self.canvas_texture("track matte"));
+            }
+            self.track_plane.as_ref().expect("the plane was just made").create_view(&Default::default())
         });
         let mut subjects_drawn = 0;
         let mut enc = self.device.create_command_encoder(&Default::default());
@@ -1075,6 +1083,20 @@ impl Compositor {
                 }
             }
             if let Some(post) = &layer.fx.post {
+                let layer_view = track_plane.as_ref().filter(|_| layer.fx.track_matte.is_some()).map(|plane| {
+                    let flipped = self.canvas_texture("shader layer").create_view(&Default::default());
+                    let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &self.flip_layout,
+                        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(plane) }],
+                    });
+                    let mut fp = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(attach(&flipped, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)))], ..Default::default() });
+                    fp.set_pipeline(&self.flip);
+                    fp.set_bind_group(0, &group, &[]);
+                    fp.draw(0..3, 0..1);
+                    drop(fp);
+                    flipped
+                });
                 let flip_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
                     layout: &self.flip_layout,
@@ -1164,6 +1186,7 @@ impl Compositor {
                                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&matte) },
                                 wgpu::BindGroupEntry { binding: 3, resource: buf.as_entire_binding() },
+                                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&layer_view.unwrap_or_else(|| self.no_matte.create_view(&Default::default()))) },
                             ],
                         });
                         (self.shaders[&key].as_ref().expect("shader has a validated pipeline"), g)

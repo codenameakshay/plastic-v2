@@ -984,6 +984,9 @@ fn external(attr: &str, v: &Value) -> Value {
             for pointer in ["/track/at", "/point/at", "/window/track/at"] {
                 let _ = retime(&mut out, pointer, true);
             }
+            for key in out.get_mut("path").and_then(Value::as_array_mut).into_iter().flatten() {
+                let _ = retime(key, "/time", true);
+            }
             if let Some(fields) = out.as_object_mut().filter(|_| attr == "secondary")
                 && let Some(work) = fields.remove("grade")
             {
@@ -1036,6 +1039,9 @@ fn internal(attr: &str, v: &Value) -> Result<Value> {
             let mut out = v.clone();
             for pointer in ["/track/at", "/point/at", "/window/track/at"] {
                 retime(&mut out, pointer, false)?;
+            }
+            for key in out.get_mut("path").and_then(Value::as_array_mut).into_iter().flatten() {
+                retime(key, "/time", false)?;
             }
             if let Some(fields) = out.as_object_mut().filter(|_| attr == "secondary") {
                 // ponytail: secondary LUTs take presets only; add file loading when a grade needs one.
@@ -1314,7 +1320,7 @@ fn shader_props(dir: &Path, value: &Value) -> Result<(ShaderItem, Vec<String>, M
             bail!("shader param {name:?} must use letters, digits or underscores and cannot start with a digit");
         }
         if name.starts_with("gl_") || [
-            "u_input", "u_matte", "u_hasMatte", "u_time", "u_duration", "u_progress", "u_resolution",
+            "u_input", "u_layer", "u_matte", "u_hasMatte", "u_time", "u_duration", "u_progress", "u_resolution",
             "v_uv", "fragColor", "pl_amount", "pl_region", "pl_input_tex", "pl_samp", "pl_matte_tex",
             "pl_frag", "pl_user", "plastic_effect_main",
         ].contains(&name) {
@@ -1358,7 +1364,7 @@ fn shader_props(dir: &Path, value: &Value) -> Result<(ShaderItem, Vec<String>, M
             *value = if value.is_array() { json!(values) } else { json!(values[0]) };
         }
     }
-    for key in comp.keys().filter(|key| !["source", "template", "params", "paramKeyframes", "defaults", "controls", "amount", "fadeIn", "fadeOut", "region"].contains(&key.as_str())) {
+    for key in comp.keys().filter(|key| !["source", "template", "params", "paramKeyframes", "layer", "defaults", "controls", "amount", "fadeIn", "fadeOut", "region"].contains(&key.as_str())) {
         warnings.push(format!("shader field {key:?} does not exist and has no effect; remove it"));
     }
     let (glsl, embedded) = ShaderItem::split_source(&source);
@@ -1433,6 +1439,7 @@ fn shader_props(dir: &Path, value: &Value) -> Result<(ShaderItem, Vec<String>, M
         fade_in: range("fadeIn", 0.0, f32::MAX)?,
         fade_out: range("fadeOut", 0.0, f32::MAX)?,
         param_keys,
+        layer: comp.get("layer").filter(|v| !v.is_null()).map(|v| v.as_str().map(str::to_owned).context("shader layer must be the id of an item")).transpose()?,
     }.with_controls(controls), warnings, projection))
 }
 
@@ -1849,7 +1856,7 @@ impl Decode<'_> {
                 fade_in: 0.0,
                 fade_out: 0.0,
                 region: ShaderRegion::All,
-                param_keys: Default::default(),
+                param_keys: Default::default(), layer: None,
             })),
             other => bail!("unknown element <{other}>"),
         };
@@ -2322,6 +2329,9 @@ fn attrs_out(p: &Project, item: &Item) -> Map<String, Value> {
             });
             if !controls.is_empty() {
                 composition["controls"] = json!(controls);
+            }
+            if let Some(layer) = &shader.layer {
+                composition["layer"] = json!(layer);
             }
             if !shader.param_keys.is_empty() {
                 let mut keys = json!(shader.param_keys);
@@ -3634,11 +3644,11 @@ mod tests {
         look.fx = crate::fx::ClipFx {
             log_input: Some(crate::fx::LogInput::AppleLog),
             keyer: Some(crate::fx::Key::Chroma { color: "#00b140".into(), tolerance: 0.25, softness: 0.08, spill: 0.6 }),
-            mask: Some(crate::fx::Mask { shape: ellipse.clone(), feather: 24., expand: 0., invert: false, track: Some(point) }),
+            mask: Some(crate::fx::Mask { shape: ellipse.clone(), feather: 24., expand: 0., invert: false, track: Some(point), path: Vec::new() }),
             secondary: Some(Box::new(crate::fx::Secondary {
                 qualifier: Some(crate::fx::Hsl { hue: [0., 30.], saturation: [0.2, 1.], luma: [0., 1.], softness: 0.1, invert: false }),
                 window: Some(crate::fx::Mask { shape: crate::fx::Shape::Polygon { points: vec![[0.1, 0.1], [0.9, 0.1], [0.5, 0.9]] },
-                    feather: 4., expand: 2., invert: true, track: Some(point) }),
+                    feather: 4., expand: 2., invert: true, track: Some(point), path: Vec::new() }),
                 grade: ColorWork { sliders: Some(crate::color::Sliders { saturation: -100., ..Default::default() }), ..Default::default() },
             })),
             denoise: Some(crate::fx::Amount { amount: 0.4 }),
@@ -3689,7 +3699,7 @@ mod tests {
         non_video_look.fx.motion_blur = Some(crate::fx::MotionBlur { shutter: 0.5 });
         let mut text_look = non_video_look.clone();
         text_look.fx = crate::fx::ClipFx { keyer: None, log_input: None, drop_shadow: None, stroke: None, mask: Some(crate::fx::Mask {
-            shape: ellipse, feather: 0., expand: 0., invert: false, track: None }), ..text_look.fx };
+            shape: ellipse, feather: 0., expand: 0., invert: false, track: None, path: Vec::new() }), ..text_look.fx };
         let contents = vec![
             Content::Video {
                 media: "v".into(),
@@ -3783,7 +3793,7 @@ mod tests {
                 fade_in: 0.2,
                 fade_out: 0.3,
                 region: ShaderRegion::Subject,
-                param_keys: Default::default(),
+                param_keys: Default::default(), layer: None,
             })),
         ];
         for (index, content) in contents.into_iter().enumerate() {

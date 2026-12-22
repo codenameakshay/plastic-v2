@@ -33,6 +33,7 @@ Write GLSL ES 3.00 with `void main()` and assign `fragColor`. Omit the version, 
 | Name | Type | Meaning |
 | --- | --- | --- |
 | `u_input` | `sampler2D` | Premultiplied RGBA of the layers below. A pixel with no content is transparent black. |
+| `u_layer` | `sampler2D` | Premultiplied RGBA of the item named in `layer`. Transparent when it is not on screen. |
 | `u_matte` | `sampler2D` | Frame-space grayscale matte of prepared subject cutouts below the shader. |
 | `u_hasMatte` | `float` | One when a matte is available, zero otherwise. |
 | `u_time`, `u_duration` | `float` | Time since the item started, and item length, in seconds. |
@@ -48,6 +49,27 @@ A number in `params` becomes a `float`. An array of two, three, or four numbers 
 `defaults` records the values that Reset restores. Give each default the same name and shape as its entry in `params`. A default does not change the current value. Imported shaders keep valid authored defaults.
 
 `amount` mixes the replacement with the input. Its default is one. `fadeIn` and `fadeOut` are ramp lengths in seconds. `region` is `all`, `subject`, or `background`. With no matte, `subject` leaves the input unchanged and `background` affects the whole image. Use `plastic cutout ./edit.plastic camera-item` to prepare a subject cutout, then place the shader above the cutout.
+
+## Animate a param
+
+`paramKeyframes` moves a param that is one number. Keys use item seconds and take the easing names in [keyframes](keyframes.md). The value in `params` still sets the type.
+
+```tsx
+<shader start={0} end={2} shaderComposition={{ template: "preset:pixelate", paramKeyframes: { cells: [{ time: 0, value: 6, easing: "expo-in" }, { time: 0.6, value: 240 }] } }} />
+```
+
+## Read a second picture
+
+`layer` names a video, image, text or code item, and the program reads it as `u_layer`. That item is not drawn itself. Its transparent areas have alpha 0. Use it for displacement, or for a transition that mixes two shots. This one uncovers the clip `next` through the bright parts of the picture first:
+
+```tsx
+<timeline aspect="16:9">
+	<track id="mix" kind="video"><shader start={1} end={2} shaderComposition={{ layer: "next",
+		source: 'void main() { vec4 a = texture(u_input, v_uv); vec4 b = texture(u_layer, v_uv); float l = dot(a.rgb, vec3(0.299, 0.587, 0.114)); fragColor = mix(a, b, smoothstep(l - 0.1, l + 0.1, u_progress * 1.2 - 0.1)); }' }} /></track>
+	<track id="under" kind="video"><clip id="next" src="./b.mp4" start={1} end={2} in={0} out={1} muted /></track>
+	<track id="picture" kind="video"><clip src="./a.mp4" start={0} end={2} in={0} out={2} muted /></track>
+</timeline>
+```
 
 ## File-backed shaders and presets
 
