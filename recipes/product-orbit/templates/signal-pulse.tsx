@@ -1,0 +1,567 @@
+// Product Orbit — Scene 5: Acoustic Dot-Matrix Signal Pulse (Noise Rings -> Clean Beam)
+// Target: 1920x1080 (adapts to 1080x1920), 50 fps, 4.16 s (208 frames)
+// Edit CONFIG only. Times are seconds from the start of THIS clip.
+import { Canvas } from "@react-three/fiber";
+import {
+  CatmullRomCurve3,
+  Color,
+  DataTexture,
+  EquirectangularReflectionMapping,
+  FloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  RepeatWrapping,
+  RGBAFormat,
+  Shape,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+} from "three";
+
+export default function Graphic({ time, width, height }: { time: number; width: number; height: number }) {
+  const CONFIG = {
+    accent: "#E09F1F", // Saffron
+    studioBg: "#F6F6F6",
+    body: "tall" as "tall" | "square" | "round",
+    glbModel: "", // Plastic sandbox lacks Three.js GLTFLoader; use `body` & `dims`
+    bodyColor: "#F5F2EA", // Warm Bone
+    loopColor: "#D6CFC0",
+    accentOverride: "", // empty inherits CONFIG.accent
+    factBig: "UP TO 38dB",
+    factSmall: "VOICE ISOLATION",
+    fontMono: "IBM Plex Mono",
+    dims: {
+      tall: { w: 1.72, h: 2.30, d: 0.54, radii: [0.58, 0.34, 0.58, 0.38] as [number, number, number, number] },
+      square: { w: 2.02, h: 2.02, d: 0.54, radii: [0.62, 0.36, 0.62, 0.40] as [number, number, number, number] },
+      round: { w: 2.12, h: 2.12, d: 0.54, radii: [1.05, 1.05, 1.05, 1.05] as [number, number, number, number] },
+    },
+    duration: 4.16,
+  };
+
+  const accent = CONFIG.accentOverride || CONFIG.accent;
+  const isPortrait = height > width;
+  const shortSide = Math.min(width, height);
+  const portraitDist = isPortrait ? 1.88 : 1.0;
+
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const hexRgb = (hex: string): [number, number, number] => {
+    const h = hex.replace("#", "");
+    const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const easeOutQuint = (u: number) => 1 - Math.pow(1 - clamp01(u), 5);
+  const easeOutCubic = (u: number) => 1 - Math.pow(1 - clamp01(u), 3);
+  const easeInCubic = (u: number) => Math.pow(clamp01(u), 3);
+
+  const envW = 128;
+  const envH = 64;
+  const envData = Float32Array.from({ length: envW * envH * 4 }, (_, idx) => {
+    const c = idx % 4;
+    if (c === 3) return 1.0;
+    const p = idx >> 2;
+    const u = ((p % envW) + 0.5) / envW;
+    const v = (Math.floor(p / envW) + 0.5) / envH;
+    const az = (u - 0.5) * 2 * Math.PI;
+    const el = (v - 0.5) * Math.PI;
+    const smoothRect = (x: number, y: number, x0: number, x1: number, y0: number, y1: number, f: number) => {
+      const sx = clamp01((x - x0) / f) * clamp01((x1 - x) / f);
+      const sy = clamp01((y - y0) / f) * clamp01((y1 - y) / f);
+      const s = sx * sy;
+      return s * s * (3 - 2 * s);
+    };
+    let val = 0.10 + 0.13 * Math.max(0, Math.sin(el)) + 0.06 * Math.max(0, -Math.sin(az));
+    val += 7.4 * smoothRect(az, el, -1.55, 0.18, 0.36, 1.38, 0.22);
+    val += 12.8 * smoothRect(az, el, -2.58, -2.06, -0.28, 1.18, 0.11);
+    val += 5.2 * smoothRect(az, el, 1.88, 2.34, 0.12, 1.08, 0.12);
+    const negRight = smoothRect(az, el, 0.62, 2.02, -0.96, 0.62, 0.22);
+    const negBottom = smoothRect(az, el, -1.45, 1.75, -1.48, -0.14, 0.24);
+    val = val * (1 - 0.95 * negRight) * (1 - 0.80 * negBottom);
+    const tint = c === 0 ? 1.0 : c === 1 ? 0.998 : 0.992;
+    return Math.max(0.015, val * tint);
+  });
+
+  const makeGrainTexture = () => {
+    const s = 128;
+    const raw = new Float32Array(s * s);
+    for (let y = 0; y < s; y++) {
+      for (let x = 0; x < s; x++) {
+        let h = ((x * 374761393 + y * 668265263) ^ 0x5bf03635) >>> 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+        raw[y * s + x] = ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+      }
+    }
+    const data = new Uint8Array(s * s * 4);
+    for (let y = 0; y < s; y++) {
+      const ym = ((y - 1 + s) % s) * s;
+      const y0 = y * s;
+      const yp = ((y + 1) % s) * s;
+      for (let x = 0; x < s; x++) {
+        const xm = (x - 1 + s) % s;
+        const xp = (x + 1) % s;
+        const v = raw[y0 + x] * 0.44 + (raw[y0 + xm] + raw[y0 + xp] + raw[ym + x] + raw[yp + x]) * 0.14;
+        const g = Math.max(0, Math.min(255, Math.round(v * 255)));
+        const i = (y0 + x) * 4;
+        data[i] = g;
+        data[i + 1] = g;
+        data[i + 2] = g;
+        data[i + 3] = 255;
+      }
+    }
+    const tex = new DataTexture(data, s, s, RGBAFormat);
+    tex.wrapS = RepeatWrapping;
+    tex.wrapT = RepeatWrapping;
+    tex.repeat.set(5.5, 5.5);
+    tex.minFilter = LinearMipmapLinearFilter;
+    tex.magFilter = LinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const makeSpeakerBandTexture = (bodyHex: string) => {
+    const w = 256;
+    const h = 64;
+    const [br, bg, bb] = hexRgb(bodyHex);
+    const dark = new Color(bodyHex).getHSL({ h: 0, s: 0, l: 0 }).l < 0.38;
+    const data = new Uint8Array(w * h * 4);
+    const numSlots = 11;
+    for (let y = 0; y < h; y++) {
+      const py = ((y + 0.5) / h - 0.5) * 2;
+      for (let x = 0; x < w; x++) {
+        const nx = (x + 0.5) / w;
+        const px = (nx - 0.5) * 2;
+        const ax = Math.max(0, Math.abs(px) * 4 - 3.0);
+        const dPill = Math.hypot(ax, py) - 0.88;
+        const i = (y * w + x) * 4;
+        if (dPill > 0.06) {
+          data[i + 3] = 0;
+          continue;
+        }
+        const alpha = clamp01((0.04 - dPill) / 0.08);
+        const rimShade = dark ? 1.55 + 0.24 * py : 0.78 + 0.12 * py;
+        let r = Math.min(255, Math.round(br * rimShade));
+        let g = Math.min(255, Math.round(bg * rimShade));
+        let b = Math.min(255, Math.round(bb * rimShade));
+        const slotArea = (nx - 0.10) / 0.80;
+        if (slotArea >= 0 && slotArea <= 1) {
+          const cell = slotArea * numSlots;
+          const frac = (cell - Math.floor(cell) - 0.5) * 2;
+          const dx = Math.max(0, Math.abs(frac) - 0.26);
+          const dy = Math.max(0, Math.abs(py) - 0.52);
+          const slotMask = clamp01((0.05 - (Math.hypot(dx, dy) - 0.12)) / 0.10);
+          if (slotMask > 0) {
+            r = Math.round(r * (1 - slotMask) + (dark ? 6 : 16) * slotMask);
+            g = Math.round(g * (1 - slotMask) + (dark ? 7 : 18) * slotMask);
+            b = Math.round(b * (1 - slotMask) + (dark ? 9 : 21) * slotMask);
+          }
+        }
+        data[i] = r;
+        data[i + 1] = g;
+        data[i + 2] = b;
+        data[i + 3] = Math.round(alpha * 255);
+      }
+    }
+    const tex = new DataTexture(data, w, h, RGBAFormat);
+    tex.colorSpace = SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const makeRoundScreenTexture = (accentHex: string, t: number) => {
+    const s = 128;
+    const [ar, ag, ab] = hexRgb(accentHex);
+    const data = new Uint8Array(s * s * 4);
+    const barHeights = [-2, -1, 0, 1, 2].map((bi) => 0.10 + 0.22 * (0.5 + 0.5 * Math.sin(t * 9.0 + bi * 1.3)));
+    for (let y = 0; y < s; y++) {
+      const ny = ((y + 0.5) / s) * 2 - 1;
+      for (let x = 0; x < s; x++) {
+        const nx = ((x + 0.5) / s) * 2 - 1;
+        const rad = Math.hypot(nx, ny);
+        const i = (y * s + x) * 4;
+        if (rad > 1.0) {
+          data[i + 3] = 0;
+          continue;
+        }
+        const edgeA = clamp01((1.0 - rad) / 0.04);
+        let r = 13;
+        let g = 15;
+        let b = 19;
+        if (rad > 0.89) {
+          r = 72;
+          g = 74;
+          b = 78;
+        } else {
+          const dRec = Math.hypot(nx, ny - 0.42);
+          if (dRec < 0.11) {
+            const m = clamp01((0.095 - dRec) / 0.03);
+            r = Math.round(r * (1 - m) + ar * m);
+            g = Math.round(g * (1 - m) + ag * m);
+            b = Math.round(b * (1 - m) + ab * m);
+          }
+          for (let bi = 0; bi < 5; bi++) {
+            const bx = (bi - 2) * 0.175;
+            const dx = Math.abs(nx - bx);
+            const dy = Math.abs(ny + 0.10);
+            if (dx < 0.044 && dy < barHeights[bi]) {
+              r = 240;
+              g = 243;
+              b = 248;
+            }
+          }
+        }
+        data[i] = r;
+        data[i + 1] = g;
+        data[i + 2] = b;
+        data[i + 3] = Math.round(edgeA * 255);
+      }
+    }
+    const tex = new DataTexture(data, s, s, RGBAFormat);
+    tex.colorSpace = SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const makeWovenLoopTexture = (baseHex: string, accentHex: string) => {
+    const s = 64;
+    const [br, bg, bb] = hexRgb(baseHex);
+    const [ar, ag, ab] = hexRgb(accentHex);
+    const colData = new Uint8Array(s * s * 4);
+    for (let y = 0; y < s; y++) {
+      for (let x = 0; x < s; x++) {
+        const u = (x / s) * 14;
+        const v = (y / s) * 8;
+        const diag1 = Math.sin((u + v) * Math.PI);
+        const weave = 0.5 + 0.5 * Math.max(diag1, Math.sin((u - v) * Math.PI));
+        const fleck = Math.sin((u * 0.5 + v * 0.5) * Math.PI) > 0.72 && diag1 > 0.35 ? 0.50 : 0;
+        const shade = 0.74 + 0.32 * weave;
+        const i = (y * s + x) * 4;
+        colData[i] = Math.min(255, Math.round((br * (1 - fleck) + ar * fleck) * shade));
+        colData[i + 1] = Math.min(255, Math.round((bg * (1 - fleck) + ag * fleck) * shade));
+        colData[i + 2] = Math.min(255, Math.round((bb * (1 - fleck) + ab * fleck) * shade));
+        colData[i + 3] = 255;
+      }
+    }
+    const tex = new DataTexture(colData, s, s, RGBAFormat);
+    tex.colorSpace = SRGBColorSpace;
+    tex.wrapS = RepeatWrapping;
+    tex.wrapT = RepeatWrapping;
+    tex.repeat.set(5, 2);
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const makePebbleShape = (w: number, h: number, radii: [number, number, number, number]) => {
+    const hw = w / 2;
+    const hh = h / 2;
+    const s = new Shape();
+    if (Math.min(...radii) >= Math.min(hw, hh) - 0.04) {
+      s.absarc(0, 0, Math.min(hw, hh), 0, Math.PI * 2, false);
+      return s;
+    }
+    const maxR = Math.min(hw - 0.02, hh - 0.02);
+    const [rTL, rTR, rBR, rBL] = radii.map((r) => Math.max(0.04, Math.min(r, maxR)));
+    s.moveTo(-hw + rBL, -hh);
+    s.lineTo(hw - rBR, -hh);
+    s.absarc(hw - rBR, -hh + rBR, rBR, -Math.PI / 2, 0, false);
+    s.lineTo(hw, hh - rTR);
+    s.absarc(hw - rTR, hh - rTR, rTR, 0, Math.PI / 2, false);
+    s.lineTo(-hw + rTL, hh);
+    s.absarc(-hw + rTL, hh - rTL, rTL, Math.PI / 2, Math.PI, false);
+    s.lineTo(-hw, -hh + rBL);
+    s.absarc(-hw + rBL, -hh + rBL, rBL, Math.PI, Math.PI * 1.5, false);
+    return s;
+  };
+
+  const makeButtonProfile = (radius: number) => {
+    const pts: [number, number][] = [
+      [0.001, -0.045],
+      [radius * 0.99, -0.045],
+      [radius * 1.0, 0.0],
+      [radius * 1.0, 0.056],
+      [radius * 0.975, 0.078],
+      [radius * 0.90, 0.084],
+      [radius * 0.78, 0.068],
+      [radius * 0.56, 0.044],
+      [radius * 0.34, 0.030],
+      [radius * 0.14, 0.024],
+      [0.0005, 0.023],
+    ];
+    return pts.map(([r, y]) => new Vector2(r, y));
+  };
+
+  const bt = CONFIG.body;
+  const dim = CONFIG.dims[bt];
+  const bevelS = 0.11;
+  const bevelT = 0.11;
+  const halfD = dim.d * 0.5;
+  const frontDepth = halfD - bevelT - 0.004;
+  const frontFaceZ = halfD;
+  const insetRadii = dim.radii.map((r) => Math.max(0.06, r - bevelS)) as [number, number, number, number];
+  const shellShape = makePebbleShape(dim.w - bevelS * 2, dim.h - bevelS * 2, insetRadii);
+  const seamShape = makePebbleShape(dim.w - 0.024, dim.h - 0.024, dim.radii.map((r) => Math.max(0.05, r - 0.012)) as [number, number, number, number]);
+
+  const spkY = bt === "tall" ? 0.76 : bt === "square" ? 0.64 : 0.62;
+  const spkW = bt === "tall" ? 0.72 : bt === "square" ? 0.78 : 0.68;
+  const scrY = bt === "tall" ? 0.32 : bt === "square" ? 0.25 : 0.24;
+  const scrRad = bt === "tall" ? 0.195 : bt === "square" ? 0.19 : 0.175;
+  const btnPos: [number, number] = bt === "tall" ? [0, -0.42] : bt === "square" ? [0, -0.35] : [0, -0.34];
+  const btnRad = bt === "tall" ? 0.39 : bt === "square" ? 0.37 : 0.36;
+  const btnProfile = makeButtonProfile(btnRad);
+
+  const loopAnchorX = bt === "round" ? Math.cos(0.38) * (dim.w * 0.5) : dim.w * 0.5;
+  const loopAnchorY = bt === "round" ? Math.sin(0.38) * (dim.h * 0.5) : dim.h * 0.21;
+  const loopCurve = new CatmullRomCurve3([
+    new Vector3(loopAnchorX - 0.04, loopAnchorY + 0.016, 0),
+    new Vector3(loopAnchorX + 0.07, loopAnchorY + 0.022, 0.004),
+    new Vector3(loopAnchorX + 0.24, loopAnchorY + 0.095, 0.016),
+    new Vector3(loopAnchorX + 0.45, loopAnchorY - 0.05, 0.024),
+    new Vector3(loopAnchorX + 0.44, loopAnchorY - 0.34, 0.008),
+    new Vector3(loopAnchorX + 0.23, loopAnchorY - 0.42, -0.012),
+    new Vector3(loopAnchorX + 0.07, loopAnchorY - 0.022, -0.004),
+    new Vector3(loopAnchorX - 0.04, loopAnchorY - 0.016, 0),
+  ]);
+
+  const grainTex = makeGrainTexture();
+  const speakerTex = makeSpeakerBandTexture(CONFIG.bodyColor);
+  const screenTex = makeRoundScreenTexture(accent, time);
+  const loopMap = makeWovenLoopTexture(CONFIG.loopColor, accent);
+  const isDark = new Color(CONFIG.bodyColor).getHSL({ h: 0, s: 0, l: 0 }).l < 0.38;
+
+  // Motion: arrive tumbling smoothly from Scene 4 lift-out, settle into crisp side-3/4 profile, then sharp whip-exit
+  const arrive = easeOutQuint(clamp01(time / 0.72));
+  const exitWhip = easeInCubic(clamp01((time - (CONFIG.duration - 0.44)) / 0.44));
+  const hover = Math.sin(time * 2.1) * 0.05;
+
+  const camPos: [number, number, number] = [
+    (0.32 - 0.18 * arrive) * portraitDist,
+    (-0.08 + 0.08 * arrive) * portraitDist,
+    (6.75 - 0.30 * arrive - 0.95 * exitWhip) * portraitDist,
+  ];
+  const objRot: [number, number, number] = [
+    -0.55 * (1 - arrive) + 0.04 * Math.sin(time * 1.4),
+    -0.95 * (1 - arrive) + 0.42 + 0.06 * Math.cos(time * 1.1) + 1.35 * exitWhip,
+    0.26 * (1 - arrive) - 0.10 - 0.35 * exitWhip,
+  ];
+  const objPos: [number, number, number] = [0, -0.55 * (1 - arrive) + hover, 0];
+
+  const waveIn = easeOutCubic(clamp01((time - 0.45) / 0.42));
+  const waveOut = 1 - easeInCubic(clamp01((time - (CONFIG.duration - 0.62)) / 0.32));
+  const waveAlpha = waveIn * waveOut;
+  const beamY = height * 0.46;
+  const centerX = width * 0.5;
+  const bodyHalfPx = shortSide * (isPortrait ? 0.18 : 0.13);
+
+  const leftSpan = centerX - bodyHalfPx;
+  const numRings = 6;
+  const flowSpeed = 1.40;
+  const ringDots: JSX.Element[] = [];
+  if (waveAlpha > 0.01) {
+    for (let r = 0; r < numRings; r++) {
+      const p = ((r / numRings) + (time - 0.45) * 0.28 * flowSpeed) % 1;
+      const x = p * leftSpan;
+      const funnel = Math.pow(1 - p * 0.82, 1.0);
+      const ringRx = shortSide * 0.014 * funnel;
+      const ringRy = shortSide * 0.105 * funnel;
+      const dotR = shortSide * (0.0086 * (0.44 + 0.56 * funnel));
+      const edgeFade = clamp01(p / 0.05) * clamp01((1 - p) / 0.06);
+      const dotsPerRing = 8;
+      for (let d = 0; d < dotsPerRing; d++) {
+        const ang = (d / dotsPerRing) * Math.PI * 2;
+        const dx = x + Math.cos(ang) * ringRx;
+        const dy = beamY + Math.sin(ang) * ringRy;
+        ringDots.push(
+          <circle
+            key={`l-${r}-${d}`}
+            cx={dx}
+            cy={dy}
+            r={Math.max(2.0, dotR)}
+            fill="#222429"
+            opacity={waveAlpha * edgeFade * 0.95}
+          />
+        );
+      }
+    }
+
+    const rightStart = centerX + bodyHalfPx;
+    const rightSpan = width - rightStart;
+    const numOutDots = 18;
+    const rightReveal = easeOutQuint(clamp01((time - 0.70) / 0.62));
+    for (let k = 0; k < numOutDots; k++) {
+      const p = ((k / numOutDots) + (time - 0.45) * 0.36 * flowSpeed) % 1;
+      if (p > rightReveal) continue;
+      const x = rightStart + p * rightSpan;
+      const edgeFade = clamp01(p / 0.05) * clamp01((1 - p) / 0.05);
+      const pulse = 1 + 0.28 * Math.exp(-Math.pow((p - 0.08) * 10, 2));
+      const isLeadAccent = k % 4 === 0;
+      ringDots.push(
+        <circle
+          key={`r-${k}`}
+          cx={x}
+          cy={beamY}
+          r={Math.max(2.6, shortSide * 0.0072 * pulse)}
+          fill={isLeadAccent ? accent : "#26292E"}
+          opacity={waveAlpha * edgeFade * 0.96}
+        />
+      );
+    }
+  }
+
+  const labelIn = easeOutCubic(clamp01((time - 0.38) / 0.35));
+  const labelOut = 1 - easeInCubic(clamp01((time - (CONFIG.duration - 0.52)) / 0.24));
+  const labelOpacity = labelIn * labelOut;
+  const bigFontSize = Math.min(shortSide * (isPortrait ? 0.056 : 0.049), (width * 0.44) / Math.max(6, CONFIG.factBig.length * 0.72));
+  const smallFontSize = Math.max(15, bigFontSize * 0.56);
+
+  return (
+    <div style={{ width, height, position: "relative", background: CONFIG.studioBg, overflow: "hidden" }}>
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {ringDots}
+      </svg>
+
+      <Canvas
+        gl={{ antialias: true, alpha: true, toneMappingExposure: 1.06 }}
+        camera={{ position: camPos, lookAt: [0, 0, 0], fov: 30 }}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+      >
+        <dataTexture
+          attach="environment"
+          args={[envData, envW, envH, RGBAFormat, FloatType]}
+          mapping={EquirectangularReflectionMapping}
+          minFilter={LinearFilter}
+          magFilter={LinearFilter}
+          needsUpdate
+        />
+        <ambientLight intensity={0.04} />
+        <directionalLight position={[-3.6, 4.9, 3.8]} intensity={2.85} color="#fffef9" />
+        <directionalLight position={[4.5, -2.2, 1.6]} intensity={0.05} color="#cfd6e4" />
+        <directionalLight position={[-4.8, 2.6, -3.4]} intensity={4.0} color="#ffffff" />
+        <directionalLight position={[3.8, 3.4, -3.8]} intensity={2.0} color="#ffffff" />
+
+        <group position={objPos} rotation={objRot}>
+          <mesh position={[0, 0, 0.004]}>
+            <extrudeGeometry
+              args={[
+                shellShape,
+                { depth: frontDepth, bevelEnabled: true, bevelThickness: bevelT, bevelSize: bevelS, bevelSegments: 20, curveSegments: 36 },
+              ]}
+            />
+            <meshPhysicalMaterial
+              color={CONFIG.bodyColor}
+              roughness={0.36}
+              metalness={0.0}
+              clearcoat={isDark ? 0.26 : 0.20}
+              clearcoatRoughness={0.26}
+              bumpMap={grainTex}
+              bumpScale={0.0068}
+              envMapIntensity={1.36}
+            />
+          </mesh>
+          <mesh position={[0, 0, -frontDepth - 0.004]}>
+            <extrudeGeometry
+              args={[
+                shellShape,
+                { depth: frontDepth, bevelEnabled: true, bevelThickness: bevelT, bevelSize: bevelS, bevelSegments: 20, curveSegments: 36 },
+              ]}
+            />
+            <meshPhysicalMaterial
+              color={CONFIG.bodyColor}
+              roughness={0.36}
+              metalness={0.0}
+              clearcoat={isDark ? 0.26 : 0.20}
+              clearcoatRoughness={0.26}
+              bumpMap={grainTex}
+              bumpScale={0.0068}
+              envMapIntensity={1.36}
+            />
+          </mesh>
+          <mesh position={[0, 0, -0.008]}>
+            <extrudeGeometry args={[seamShape, { depth: 0.016, bevelEnabled: false, curveSegments: 28 }]} />
+            <meshStandardMaterial color={isDark ? "#0d0f12" : "#b4b0a7"} roughness={0.72} />
+          </mesh>
+          <mesh position={[0, spkY, frontFaceZ + 0.0014]}>
+            <planeGeometry args={[spkW, 0.095]} />
+            <meshStandardMaterial map={speakerTex} transparent alphaTest={0.02} roughness={0.44} metalness={0.08} polygonOffset polygonOffsetFactor={-2} />
+          </mesh>
+          <mesh position={[0, scrY, frontFaceZ - 0.009]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[scrRad + 0.011, scrRad + 0.013, 0.022, 44]} />
+            <meshStandardMaterial color={isDark ? "#1a1d22" : "#9c9890"} roughness={0.34} metalness={0.55} />
+          </mesh>
+          <mesh position={[0, scrY, frontFaceZ + 0.0024]}>
+            <circleGeometry args={[scrRad, 44]} />
+            <meshPhysicalMaterial map={screenTex} roughness={0.07} clearcoat={1.0} clearcoatRoughness={0.04} envMapIntensity={1.45} polygonOffset polygonOffsetFactor={-2} />
+          </mesh>
+          <mesh position={[btnPos[0], btnPos[1], frontFaceZ - 0.014]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[btnRad + 0.018, btnRad + 0.020, 0.030, 52]} />
+            <meshStandardMaterial color={isDark ? "#0d0f12" : "#8c8880"} roughness={0.68} metalness={0.14} />
+          </mesh>
+          <mesh position={[btnPos[0], btnPos[1], frontFaceZ]} rotation={[Math.PI / 2, 0, 0]}>
+            <latheGeometry args={[btnProfile, 56]} />
+            <meshPhysicalMaterial color={accent} roughness={0.21} metalness={0.28} clearcoat={0.78} clearcoatRoughness={0.10} envMapIntensity={1.55} />
+          </mesh>
+          <mesh position={[loopAnchorX - 0.010, loopAnchorY, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.076, 0.082, 0.12, 20]} />
+            <meshStandardMaterial color="#cfd3da" roughness={0.24} metalness={0.90} envMapIntensity={1.5} />
+          </mesh>
+          <mesh>
+            <tubeGeometry args={[loopCurve, 48, 0.040, 12, false]} />
+            <meshStandardMaterial map={loopMap} roughness={0.88} metalness={0.02} envMapIntensity={0.75} />
+          </mesh>
+          <mesh position={[-dim.w * 0.5 + 0.008, 0.04, 0]}>
+            <boxGeometry args={[0.048, 0.26, 0.095]} />
+            <meshStandardMaterial color="#d2d5dc" roughness={0.26} metalness={0.88} envMapIntensity={1.4} />
+          </mesh>
+          <mesh position={[0, -dim.h * 0.5 + 0.018, 0]}>
+            <boxGeometry args={[0.26, 0.042, 0.095]} />
+            <meshStandardMaterial color="#181a1f" roughness={0.75} metalness={0.42} />
+          </mesh>
+        </group>
+      </Canvas>
+
+      {/* Lower-left wide mono fact label */}
+      {labelOpacity > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: isPortrait ? "8%" : "5.2%",
+            bottom: isPortrait ? "9%" : "7.5%",
+            textAlign: "left",
+            opacity: labelOpacity,
+            transform: `translateY(${(1 - labelIn) * 14}px)`,
+            fontFamily: `"${CONFIG.fontMono}", monospace`,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              fontSize: bigFontSize,
+              fontWeight: 500,
+              letterSpacing: "0.11em",
+              color: "#3A3C40",
+              lineHeight: 1.15,
+              textTransform: "uppercase",
+            }}
+          >
+            {CONFIG.factBig}
+          </div>
+          <div
+            style={{
+              fontSize: smallFontSize,
+              fontWeight: 300,
+              letterSpacing: "0.13em",
+              color: "#7A7E86",
+              marginTop: shortSide * 0.008,
+              textTransform: "uppercase",
+            }}
+          >
+            {CONFIG.factSmall}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

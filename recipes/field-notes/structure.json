@@ -1,0 +1,168 @@
+{
+  "name": "Field notes scientific reel",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 30,
+  "sourceDuration": 37.0,
+  "note": "A scientific field notebook that comes alive on warm archival paper (#FBF8F5) and cool plate slate (#EDF1F7): old-style serif (EB Garamond) with cobalt italic second lines (CONFIG.accent), a minimal three-rising-lines + drop corner mark, phone-readable captions (>= 1.65% of frame height), a tall asymmetric 19th-century copperplate geyser engraving whose water column rises live, a 272-eruption bimodal scatter opening into a proportional 64/36 pie, a plain r = 0.90 ranger forecast with ±10 min error band, crossing after-short/after-long paths tested under a monochrome scanner, a Fill-Heat-Erupt-Rest cycle dial running to 70.9 min, pocket & board forecast sheets, a tilted 30-plate pull-back wall, and a calm end card framed upright. Every chart reads from CONFIG arrays. Follow `plastic docs editing-principles` and `plastic docs design-taste`. from/to are fractions of total length D (37.0 s); event times are seconds from scene start.",
+  "palette": {
+    "paper": "#FBF8F5",
+    "plateBg": "#EDF1F7",
+    "irisBg": "#E5EAF7",
+    "ink": "#141D2E",
+    "monoInk": "#262A30",
+    "accent": "#284B9A",
+    "secondary": "#B85A28",
+    "warmGlow": "#D98A2B",
+    "mutedDot": "#8E9BA8"
+  },
+  "fonts": ["EB Garamond", "Inter", "IBM Plex Mono"],
+  "scenes": [
+    {
+      "id": "opening-plate",
+      "act": 1,
+      "from": 0.0,
+      "to": 0.102702703,
+      "frames30": 114,
+      "template": ["opening-plate.tsx"],
+      "configKeys": ["paper", "ink", "accent", "secondary", "warmGlow", "eyebrow", "title", "subtitleLine1", "subtitleLine2", "figCaptionNum", "figCaptionTitle", "xAxisLabel", "yAxisLabel", "xDomain", "yDomain", "xTicks", "yTicks", "leaders", "highlightDot", "scatterPoints", "illustration", "handoffStart", "handoffDuration", "duration"],
+      "rules": [4, 5, 7, 8],
+      "events": [
+        { "at": 0.0, "to": 2.27, "what": "Serif title and italic question rise from baseline masks while the tall asymmetric geyser engraving draws its subsurface layers and its ragged water column rises into wind-drifted spray" },
+        { "at": 1.25, "to": 2.90, "what": "Angular leader lines annotate spray, sinter cone, and deep heat while bottom-right mini scatter populates point-by-point and locks onto a highlight dot" },
+        { "at": 3.44, "to": 3.80, "what": "Title and engraving fade softly while mini scatter glides and scales seamlessly into Scene 2's main scatter box" }
+      ]
+    },
+    {
+      "id": "scatter-build",
+      "act": 1,
+      "from": 0.102702703,
+      "to": 0.164864865,
+      "frames30": 69,
+      "template": ["scatter-build.tsx"],
+      "configKeys": ["paper", "ink", "accent", "secondary", "warmGlow", "brandName", "figTag", "citation", "headlineLine1", "headlineLine2", "subNote", "xAxisLabel", "yAxisLabel", "xDomain", "yDomain", "xTicks", "yTicks", "splitX", "highlightDot", "scatterPoints", "emblem", "zoomStart", "zoomDuration", "duration"],
+      "rules": [4, 5, 8],
+      "events": [
+        { "at": 0.0, "to": 0.90, "what": "Corner mark, FIG. 02 tag, full axes, 3-minute split band, and bimodal headline reveal on the settled 272-eruption scatter cloud" },
+        { "at": 0.90, "to": 1.75, "what": "Short (< 3 min) and long (>= 3 min) clusters separate cleanly in terracotta and cobalt as the target ring pulses" },
+        { "at": 1.75, "to": 2.30, "what": "Axes and headline fade while camera zooms smoothly into the ringed dot, centering it for Scene 3" }
+      ]
+    },
+    {
+      "id": "dot-zoom-pie",
+      "act": 1,
+      "from": 0.164864865,
+      "to": 0.243243243,
+      "frames30": 87,
+      "template": ["dot-zoom-pie.tsx"],
+      "configKeys": ["paper", "ink", "accent", "secondary", "warmGlow", "brandName", "figTag", "citation", "headlineLine1", "headlineLine2", "primaryShare", "items", "coordLine", "highlightDot", "xDomain", "yDomain", "scatterPoints", "emblem", "fadeOutStart", "fadeOutDuration", "duration"],
+      "rules": [2, 7, 13],
+      "events": [
+        { "at": 0.0, "to": 0.44, "what": "Ringed dot opens with back-out into a proportional 64% cobalt / 36% terracotta pie inside a slowly turning radial tick dial as surrounding dots pale" },
+        { "at": 0.34, "to": 1.04, "what": "Staggered group rows (175 long -> 80 min wait; 97 short -> 55 min wait) and 70.9 min mean wait note reveal under headline" },
+        { "at": 2.52, "to": 2.90, "what": "Calm fade out to warm archival paper" }
+      ]
+    },
+    {
+      "id": "anatomy-plate",
+      "act": 2,
+      "from": 0.243243243,
+      "to": 0.351351351,
+      "frames30": 120,
+      "template": ["anatomy-plate.tsx"],
+      "configKeys": ["paper", "ink", "accent", "secondary", "warmGlow", "brandName", "figTag", "headlineLine1", "headlineLine2", "subLabel", "subNote", "leaders", "illustration", "emblem", "duration"],
+      "rules": [1, 8, 13],
+      "events": [
+        { "at": 0.0, "to": 1.75, "what": "Full half-frame geological cross-section draws sinter terraces, hatched ground strata with stones, crooked narrow pipe, staggered side pockets, deep chamber, and rising heat" },
+        { "at": 0.55, "to": 2.90, "what": "Tall ragged water column rises dynamically out of the vent and breaks into wind-drifted spray and drops while four angular leader lines label key plumbing" }
+      ]
+    },
+    {
+      "id": "trend-regroup",
+      "act": 2,
+      "from": 0.351351351,
+      "to": 0.486486486,
+      "frames30": 150,
+      "template": ["trend-regroup.tsx"],
+      "configKeys": ["paper", "ink", "accent", "secondary", "warmGlow", "mutedDot", "brandName", "figTag", "citation", "phase1Line1", "phase1Line2", "phase1Stat", "phase2Line1", "phase2Line2", "phase2Sub", "chartTitle", "chartMeta", "xAxisLabel", "xDomain", "yDomain", "xTicks", "yTicks", "pooledLine", "bandHalfMin", "groups", "points", "emblem", "pooledDrawStart", "pooledDrawDur", "swapAt", "groupStarts", "duration"],
+      "rules": [2, 5, 8],
+      "events": [
+        { "at": 0.22, "to": 1.12, "what": "OLS prediction line (r = 0.90) sweeps upward across all 272 neutral dots led by a glowing amber comet dot" },
+        { "at": 1.78, "to": 2.33, "what": "Headline swaps to cobalt italic forecast takeaway while the shaded ±10 min error corridor reveals around the trend" },
+        { "at": 2.05, "to": 3.40, "what": "Short (< 3 min, circles) and long (>= 3 min, squares) groups highlight with plume badges, pin drops on the OLS line, and plain forecasts (2.0 min -> ~55 min, 4.5 min -> ~82 min, 92% within ±10 min)" }
+      ]
+    },
+    {
+      "id": "colorblind-lines",
+      "act": 3,
+      "from": 0.486486486,
+      "to": 0.594594595,
+      "frames30": 120,
+      "template": ["colorblind-lines.tsx"],
+      "configKeys": ["paper", "irisBg", "ink", "monoInk", "accent", "secondary", "warmGlow", "brandName", "figTag", "citation", "headline1", "headline2", "chartTitle", "chartMeta", "xLabels", "yDomain", "yTicks", "series", "emblem", "lineDrawStart", "lineDrawDur", "encodeAt", "swapHeadAt", "scanStart", "scanDur", "irisStart", "irisDur", "duration"],
+      "rules": [5, 8, 11],
+      "events": [
+        { "at": 0.16, "to": 1.10, "what": "Average next 3 waits after short (55->80->66 min) and after long (80->66->74 min) draw across two crossings, then gain redundant dashed/dotted strokes, square/triangle markers, and direct end labels" },
+        { "at": 1.72, "to": 2.86, "what": "Headline swaps to cobalt italic as a crisp vertical cobalt scanner sweeps left-to-right stripping all color behind it to monochrome" },
+        { "at": 3.52, "to": 3.96, "what": "Cool archival circular iris expands rapidly from the left starting marker to fill the frame" }
+      ]
+    },
+    {
+      "id": "cycle-dial",
+      "act": 3,
+      "from": 0.594594595,
+      "to": 0.72972973,
+      "frames30": 150,
+      "template": ["cycle-dial.tsx"],
+      "configKeys": ["paper", "irisBg", "ink", "accent", "secondary", "warmGlow", "brandName", "figTag", "citation", "headlineLine1", "headlineLine2a", "headlineLine2b", "unitLabel", "startValue", "endValue", "phases", "emblem", "countStart", "countDur", "irisStart", "irisDur", "duration"],
+      "rules": [5, 6, 10],
+      "events": [
+        { "at": 0.28, "to": 3.83, "what": "Tabular counter runs 0.0 -> 70.9 min around a 4-stage geyser dial (Fill -> Heat -> Erupt -> Rest) synchronized with a live miniature cutaway filling, boiling, erupting upward, and resting, with Schematic phases noted beside measured means" },
+        { "at": 4.62, "to": 5.00, "what": "Cool archival circular iris expands from the dial pointer to fill the frame into Scene 8" }
+      ]
+    },
+    {
+      "id": "journal-plates",
+      "act": 4,
+      "from": 0.72972973,
+      "to": 0.810810811,
+      "frames30": 90,
+      "template": ["journal-plates.tsx"],
+      "configKeys": ["paper", "plateBg", "ink", "accent", "secondary", "warmGlow", "brandName", "figTag", "headline", "leftDim", "rightDim", "histTitle", "tableTitle", "lookupRows", "scatterTitle", "curveTitle", "histBins", "binnedCurve", "scatterPoints", "overallLine", "emblem", "leftStart", "rightStart", "duration"],
+      "rules": [2, 4, 7],
+      "events": [
+        { "at": 0.04, "to": 0.46, "what": "Cobalt italic headline rises as the Pocket guide sheet (bimodal duration histogram + ranger lookup table) drops and levels onto cool slate" },
+        { "at": 0.48, "to": 0.92, "what": "Trailhead chart sheet (OLS scatter with ±10 min band + binned mean wait curve) drops and levels beside it with cobalt calipers" }
+      ]
+    },
+    {
+      "id": "plate-wall",
+      "act": 4,
+      "from": 0.810810811,
+      "to": 0.886486486,
+      "frames30": 84,
+      "template": ["plate-wall.tsx"],
+      "configKeys": ["paper", "plateBg", "ink", "accent", "secondary", "warmGlow", "plateTitles", "primaryShare", "scatterPoints", "overallLine", "histBins", "afterShort", "afterLong", "cyclePhases", "irisStart", "irisDur", "duration"],
+      "rules": [4, 9, 11],
+      "events": [
+        { "at": 0.0, "to": 2.25, "what": "Camera pulls smoothly back and tilts -7.8 degrees with MotionBlur to reveal a 6x5 wall of 30 data-driven Old Faithful field plates (exact 64/36 pie, real scatter/histogram/lines/cycle)" },
+        { "at": 2.48, "to": 2.78, "what": "Music dips to a gentle breath as a warm-paper circular iris with thin cobalt border expands from center to fill the frame" }
+      ]
+    },
+    {
+      "id": "end-card",
+      "act": 4,
+      "from": 0.886486486,
+      "to": 1.0,
+      "frames30": 126,
+      "template": ["end-card.tsx"],
+      "configKeys": ["paper", "ink", "accent", "secondary", "warmGlow", "title", "subtitleLine1", "subtitleLine2", "metaLine", "footerLine", "emblem", "illustration", "duration"],
+      "rules": [12, 13],
+      "events": [
+        { "at": 0.20, "to": 1.63, "what": "Centered three-rising-lines mark blossoms, serif title rises through baseline mask, takeaway and publication credit settle while tall upright rising geyser columns frame the title vertically" },
+        { "at": 1.63, "to": 4.20, "what": "Calm hold with subtle spray shimmer and warm resolving chord fading peacefully to silence" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

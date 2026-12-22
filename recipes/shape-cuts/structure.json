@@ -1,0 +1,187 @@
+{
+  "name": "Shape cuts launch film",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 25,
+  "sourceDuration": 25.8,
+  "note": "One recurring shape (CONFIG.shape = 'circle' | 'triangle' | 'line') locks every cut within 1% of the frame across a slow quiet backlit opening, 35 rapid photographic match-cuts (0.20 to 1.04 s) with curved editorial serif lines and beat-synced word swaps, a mid-film cellular breather isolating one central shape, and a hard stop to near-black with a thin lit horizon callback where the sentence assembles word by word and the trailing period dot becomes the accent dot of the wordmark. from/to are fractions of total length D (25.80 s = 645 frames at 25 fps). Every accent shade derives from CONFIG.accent.",
+  "palette": {
+    "voidBlack": "#050507",
+    "outroBlack": "#0B0C0E",
+    "horizonCore": "#9AB5C8",
+    "horizonHalo": "#4C6273",
+    "lightInk": "#ECEAE2",
+    "darkInk": "#1B1917",
+    "accent": "brand accent hex (default #2F6BFF)",
+    "grounds": [
+      "#B59A8E",
+      "#080910",
+      "#EFE0D6",
+      "#8BC2C0",
+      "#150709",
+      "#0F5A78",
+      "#242426",
+      "#C8CEB8",
+      "#C5B8BE",
+      "#E6E1DC",
+      "#D7C7C1",
+      "#DCDDE0",
+      "#D6C0AC",
+      "#580B0B",
+      "#6D0A2C",
+      "#092E33"
+    ]
+  },
+  "fonts": ["EB Garamond"],
+  "shapeLock": {
+    "shapes": ["circle", "triangle", "line"],
+    "defaultShape": "circle",
+    "targetCx": 0.50,
+    "targetCy16x9": 0.435,
+    "targetCy9x16": 0.46,
+    "targetRadius16x9": 0.305,
+    "targetRadius9x16": 0.342,
+    "arcGapBelowCircleFraction": 0.04,
+    "maxErrorFraction": 0.01
+  },
+  "scenes": [
+    {
+      "id": "s00-opening-rim",
+      "act": 1,
+      "from": 0.0000,
+      "to": 0.0481,
+      "frames25": 31,
+      "template": ["opening-rim.tsx"],
+      "configKeys": ["shape", "bg", "rimColor", "rimHalo", "sparkColor", "targetCx", "targetCy", "targetRadius", "showStar", "grain", "duration"],
+      "rules": [6, 12],
+      "events": [
+        { "at": 0.00, "to": 1.24, "what": "Quiet near-black frame with backlit top rim of the hero shape, subtle upward breath, distant star and 35mm grain" }
+      ]
+    },
+    {
+      "id": "s01-09-silent-cuts",
+      "act": 1,
+      "from": 0.0481,
+      "to": 0.2496,
+      "frames25": 130,
+      "shots": 9,
+      "shotFrames25": [26, 26, 11, 6, 6, 13, 15, 13, 14],
+      "template": ["shape-cut.tsx"],
+      "configKeys": ["shape", "focusX", "focusY", "radius", "ground", "grade", "vignette", "grain", "motion", "duration"],
+      "rules": [2, 4, 5, 6, 10],
+      "events": [
+        { "at": 0.00, "to": 2.08, "what": "Two deliberate 1.04 s establishing shape match-cuts (warm gold sphere, harvest moon) with no text" },
+        { "at": 2.08, "to": 5.20, "what": "Seven accelerating cuts (0.24 to 0.60 s) alternating light flat studio grounds and deep dark macros with exact shape lock" }
+      ]
+    },
+    {
+      "id": "s10-13-problem-line-1",
+      "act": 2,
+      "from": 0.2496,
+      "to": 0.3380,
+      "frames25": 57,
+      "shots": 4,
+      "shotFrames25": [15, 13, 14, 15],
+      "template": ["shape-cut.tsx"],
+      "configKeys": ["shape", "focusX", "focusY", "radius", "ground", "text", "textColor", "textScale", "vignette", "grain", "duration"],
+      "rules": [2, 5, 10],
+      "events": [
+        { "at": 0.00, "to": 2.28, "what": "Plain statement part 1 pinned on the fixed arc 4% H outside the circle across four light-ground cuts (dark ink #1B1917)" }
+      ]
+    },
+    {
+      "id": "s14-18-problem-line-2",
+      "act": 2,
+      "from": 0.3380,
+      "to": 0.4140,
+      "frames25": 49,
+      "shots": 5,
+      "shotFrames25": [8, 10, 8, 11, 12],
+      "template": ["shape-cut.tsx"],
+      "configKeys": ["shape", "focusX", "focusY", "radius", "ground", "text", "textColor", "textScale", "vignette", "grain", "duration"],
+      "rules": [2, 5, 10],
+      "events": [
+        { "at": 0.00, "to": 1.96, "what": "Plain statement part 2 pinned on the fixed arc across five cuts (0.32 to 0.48 s), flipping text ink between light and dark to keep crisp contrast" }
+      ]
+    },
+    {
+      "id": "s19-22-problem-line-3",
+      "act": 2,
+      "from": 0.4140,
+      "to": 0.4667,
+      "frames25": 34,
+      "shots": 4,
+      "shotFrames25": [8, 10, 8, 8],
+      "template": ["shape-cut.tsx"],
+      "configKeys": ["shape", "focusX", "focusY", "radius", "ground", "text", "textColor", "textScale", "vignette", "grain", "duration"],
+      "rules": [2, 5, 10],
+      "events": [
+        { "at": 0.00, "to": 1.36, "what": "Plain statement part 3 pinned on the fixed arc across four tight cuts (0.32 to 0.40 s) leading into the breather" }
+      ]
+    },
+    {
+      "id": "s23-breather-focus",
+      "act": 3,
+      "from": 0.4667,
+      "to": 0.5457,
+      "frames25": 51,
+      "template": ["breather-focus.tsx"],
+      "configKeys": ["shape", "focusX", "focusY", "radius", "ground", "grade", "exitText", "exitTextColor", "irisStart", "irisEnd", "grain", "duration"],
+      "rules": [4, 6, 9, 11],
+      "events": [
+        { "at": 0.00, "to": 0.48, "what": "Macro cellular/bubble cluster enters; previous arc line fades gently out as music dips" },
+        { "at": 0.28, "to": 1.62, "what": "Soft dark iris closes around the outer cells with a slow 14% push-in until only one centered shape glows in the dark" }
+      ]
+    },
+    {
+      "id": "s24-27-turn-lead",
+      "act": 4,
+      "from": 0.5457,
+      "to": 0.5907,
+      "frames25": 29,
+      "shots": 4,
+      "shotFrames25": [7, 6, 8, 8],
+      "template": ["shape-cut.tsx"],
+      "configKeys": ["shape", "focusX", "focusY", "radius", "ground", "text", "textColor", "textScale", "vignette", "grain", "duration"],
+      "rules": [2, 5, 6, 10],
+      "events": [
+        { "at": 0.00, "to": 1.16, "what": "Snaps back into fast 0.24 to 0.32 s cuts with the turn line pinned outside the circle" }
+      ]
+    },
+    {
+      "id": "s28-36-beat-swaps",
+      "act": 4,
+      "from": 0.5907,
+      "to": 0.6853,
+      "frames25": 61,
+      "shots": 9,
+      "shotFrames25": [7, 8, 6, 7, 7, 7, 6, 5, 8],
+      "template": ["shape-cut.tsx"],
+      "configKeys": ["shape", "focusX", "focusY", "radius", "ground", "text", "textColor", "textScale", "vignette", "grain", "duration"],
+      "rules": [2, 5, 6, 10],
+      "events": [
+        { "at": 0.00, "to": 0.84, "what": "First large promise beat swap (textScale 1.20) on the same fixed arc across 3 fast cuts" },
+        { "at": 0.84, "to": 1.68, "what": "Second large promise beat swap across 3 fast cuts" },
+        { "at": 1.68, "to": 2.44, "what": "Final large promise beat phrase (tailPhrase + '.') across 3 climax cuts ending on a dark dramatic circle" }
+      ]
+    },
+    {
+      "id": "s37-horizon-wordmark",
+      "act": 5,
+      "from": 0.6853,
+      "to": 1.0000,
+      "frames25": 203,
+      "template": ["horizon-wordmark.tsx"],
+      "configKeys": ["shape", "bg", "horizonCore", "horizonHalo", "textColor", "accent", "leadWords", "tailPhrase", "glideDuration", "leadTimes", "dotDetachAt", "wordmarkAt", "subtitleAt", "wordmark", "dotLetterIndex", "subtitle", "grain", "duration"],
+      "rules": [2, 5, 7, 8, 9, 11, 12, 13],
+      "events": [
+        { "at": 0.00, "to": 0.24, "what": "Hard stop to near-black with glowing bottom horizon callback; tail phrase straightens and glides up-right with MotionBlur" },
+        { "at": 0.44, "to": 1.64, "what": "Leading sentence words pop into fixed slots every 0.40 s on the beat" },
+        { "at": 1.64, "to": 3.36, "what": "Clean reading hold on the complete sentence over the breathing lit horizon" },
+        { "at": 3.36, "to": 3.64, "what": "Sentence words fade while the trailing period dot detaches and arcs smoothly into the wordmark dot position with MotionBlur" },
+        { "at": 3.64, "to": 8.12, "what": "Wordmark settles around the dot as the dot turns CONFIG.accent, subtitle appears underneath, and the end card holds cleanly to fade-out" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 25, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

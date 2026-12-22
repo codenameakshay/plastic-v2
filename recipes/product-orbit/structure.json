@@ -1,0 +1,117 @@
+{
+  "name": "Product orbit launch film",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "supportedAspects": ["16:9", "9:16"],
+  "fps": 50,
+  "sourceDuration": 31.0,
+  "bpm": 100,
+  "note": "Seven back-to-back single-track scenes (six Three.js @react-three/fiber 3D studio scenes plus one pure HTML/SVG calm endmark) on seamless near-white (#F6F6F6), locked to 50 fps (1550 frames) and 100 BPM (0.60 s = 30 frames per beat). Features an original asymmetric 3:4 pebble recorder design (`body`: 'tall' | 'square' | 'round', plus a reserved `glbModel` slot) with flush top speaker slot band, flush small round OLED screen, large lower-center concave record button, and braided woven side lanyard loop; high-contrast studio HDR softbox + negative-fill lighting with bead-blasted plastic surface micro-grain; an 8-layer axial exploded hardware reveal with 14-ring fine copper coil, printed CONFIG battery label, CNC mid-frame and micro-screws; razor-sharp whip spins; and wide IBM Plex Mono capitals at the lower corners. Default palette: Bone (#F5F2EA) + Saffron (#E09F1F), Deep Forest Green (#203A2F) + Coral (#E86B58), Plum (#44263D) + Pale Blue (#8ABCE6). All hero accents derive from CONFIG.accent. Templates adapt automatically to 1920x1080 and 1080x1920. Pass mid-frame times (frame + 0.5) / 50 to plastic look --at.",
+  "palette": {
+    "studioBg": "#F6F6F6",
+    "boneBody": "#F5F2EA",
+    "accent": "hero accent hex (default #E09F1F Saffron); record button, OLED dot/arc, woven loop flecks, battery label stripe, clock beat dot, signal lead dots, callout dots, lineup rule and closing mark derive automatically",
+    "forestBody": "#203A2F",
+    "forestAccent": "#E86B58",
+    "plumBody": "#44263D",
+    "plumAccent": "#8ABCE6",
+    "textPrimary": "#3A3C40",
+    "textSecondary": "#7A7E86"
+  },
+  "fonts": ["Space Grotesk", "IBM Plex Mono"],
+  "scenes": [
+    {
+      "id": "macro-orbit",
+      "from": 0.0,
+      "to": 0.1316,
+      "template": ["macro-orbit.tsx"],
+      "configKeys": ["productName", "accent", "studioBg", "body", "glbModel", "bodyColor", "loopColor", "dims", "cuts"],
+      "rules": [2, 4, 6, 8, 10],
+      "events": [
+        { "at": 0.0, "to": 1.12, "what": "extreme close-up gliding smoothly across asymmetric Bone pebble bevel with thin bright rim light and fine bead-blasted polymer grain" },
+        { "at": 1.12, "to": 1.88, "what": "hard cut on beat to centered macro of large lower-center concave anodized Saffron record button" },
+        { "at": 1.88, "to": 2.96, "what": "front-3/4 macro portrait revealing flush slim top speaker slot band, flush round sapphire OLED screen, saffron button and braided woven side loop" },
+        { "at": 2.96, "to": 4.08, "what": "pull back to full weightless hero spin with long quintic ease-out landing squarely on the 4.00 s beat over a soft studio contact shadow" }
+      ]
+    },
+    {
+      "id": "colour-flower",
+      "from": 0.1316,
+      "to": 0.271,
+      "template": ["colour-flower.tsx"],
+      "configKeys": ["accent", "studioBg", "body", "glbModel", "factBig", "factSmall", "colours", "dims", "cuts"],
+      "rules": [2, 5, 6, 8, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 0.84, "what": "dual-tone hero tilt with bottom-right mono label, accelerating into a razor-sharp whip-spin with zero ghost trails" },
+        { "at": 0.84, "to": 1.56, "what": "whip-spin lands angled showing Deep Forest + Coral and Plum + Pale Blue units stacked tightly behind the Bone + Saffron hero" },
+        { "at": 1.56, "to": 2.64, "what": "three beat-locked colourway match-cuts (Bone+Saffron -> Forest+Coral -> Plum+Pale Blue) locking silhouette and camera drift" },
+        { "at": 2.64, "to": 4.32, "what": "all three colourways converge at 120 degrees into a spinning geometric flower with their three large lower-center accent buttons kissing at center" }
+      ]
+    },
+    {
+      "id": "exploded-core",
+      "from": 0.271,
+      "to": 0.4142,
+      "template": ["exploded-core.tsx"],
+      "configKeys": ["productName", "cellSpec", "accent", "studioBg", "body", "glbModel", "bodyColor", "loopColor", "factBig", "factSmall", "dims", "explodeStart", "closeStart"],
+      "rules": [1, 2, 4, 6, 7, 11],
+      "events": [
+        { "at": 0.0, "to": 1.48, "what": "single hero unit carries spin momentum from flower into diagonal axis alignment and pushes close as the seam cracks open" },
+        { "at": 1.48, "to": 4.02, "what": "8 evenly spaced axial layers slide apart along Z: front shell, silicone acoustic gasket, 14-ring fine copper voice coil with hollow flanges, neodymium magnet & yoke, detailed PCB (DSP, RF shield, gold MEMS mics, SMDs), pouch cell with printed CONFIG label and Kapton tape, hollowed CNC aluminum mid-frame, rear shell + 8 stainless micro-screws; bottom-left mono fact appears" },
+        { "at": 4.02, "to": 4.44, "what": "crisp mechanical slide back shut carrying energy across the next cut" }
+      ]
+    },
+    {
+      "id": "pinwheel-battery",
+      "from": 0.4142,
+      "to": 0.6026,
+      "template": ["pinwheel-battery.tsx"],
+      "configKeys": ["accent", "studioBg", "body", "glbModel", "factBig", "factSmall", "colours", "dims", "cutToClock", "beatPeriod"],
+      "rules": [2, 5, 6, 8, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 2.08, "what": "three colourways bloom radially into a weightless 3D pinwheel orbit, pulling cleanly into center" },
+        { "at": 2.08, "to": 5.29, "what": "hero unit hinges open in mid-air revealing sculpted internal cell bay while 12 orbital clock dots and a thin sweeping hand pulse on every 0.60 s beat; bottom-right mono fact appears" },
+        { "at": 5.29, "to": 5.84, "what": "shell snaps shut cleanly and launches upward across the cut" }
+      ]
+    },
+    {
+      "id": "signal-pulse",
+      "from": 0.6026,
+      "to": 0.7368,
+      "template": ["signal-pulse.tsx"],
+      "configKeys": ["accent", "studioBg", "body", "glbModel", "bodyColor", "loopColor", "factBig", "factSmall", "dims"],
+      "rules": [2, 6, 7, 8, 11],
+      "events": [
+        { "at": 0.0, "to": 0.72, "what": "hero unit arrives tumbling smoothly from Scene 4 lift-out and settles in crisp 3/4 profile" },
+        { "at": 0.52, "to": 3.54, "what": "volumetric wave of pulsing dark dot-matrix noise rings streams in from the left and funnels into the device, exiting right as one razor-straight clean dot signal beam with saffron lead pulses; bottom-left mono fact appears" },
+        { "at": 3.72, "to": 4.16, "what": "sharp whip-spin exit carrying rotational momentum into Scene 6" }
+      ]
+    },
+    {
+      "id": "callout-lineup",
+      "from": 0.7368,
+      "to": 0.9342,
+      "template": ["callout-lineup.tsx"],
+      "configKeys": ["productName", "tagline", "accent", "studioBg", "body", "glbModel", "factBig", "factSmall", "calloutTop", "calloutBottom", "colours", "dims", "cutToLineup"],
+      "rules": [2, 4, 6, 8, 9, 11, 13],
+      "events": [
+        { "at": 0.0, "to": 2.02, "what": "hero unit settles from whip-spin with crisp hairline technical callout lines pointing to top speaker/mic slot band and lower voice mic plus bottom-right mono fact" },
+        { "at": 2.02, "to": 2.48, "what": "brisk downward spin-out with music breath right before the family drop" },
+        { "at": 2.48, "to": 6.12, "what": "all three colourways (Bone+Saffron, Forest+Coral, Plum+Pale Blue) swoop along curved arcs onto the right stage over a soft contact shadow while bold auto-fitted product name and wide mono subtitle settle on the left" }
+      ]
+    },
+    {
+      "id": "calm-endmark",
+      "from": 0.9342,
+      "to": 1.0,
+      "template": ["calm-endmark.tsx"],
+      "configKeys": ["productName", "subline", "accent", "studioBg", "body", "settleDuration"],
+      "rules": [7, 8, 9, 12, 13],
+      "events": [
+        { "at": 0.0, "to": 0.48, "what": "hard cut on beat to seamless #F6F6F6 with pure HTML/SVG centered asymmetric pebble mark built from body silhouette, top slot, round screen, lower accent button and side loop settling smoothly" },
+        { "at": 0.48, "to": 2.04, "what": "dead-calm studio hold as final resonant chime fades cleanly to silence" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 50, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

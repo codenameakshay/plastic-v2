@@ -1,0 +1,149 @@
+{
+  "name": "Big-type manifesto reel",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "portraitFrame": [1080, 1920],
+  "fps": 30,
+  "sourceDuration": 44.366667,
+  "frames": 1331,
+  "note": "Stark high-contrast grainy B&W manifesto reel with one vivid accent colour (CONFIG.accent, default #F15E07). Act 1 puts gigantic heavy uppercase verbatim spoken phrases (behind-type.tsx, transparent: true, captionComposition mode behind-subject + plastic mattes, losing at most 1-2 letters behind each person) behind a back-view opening walk and then at least 4 distinct silent people (women and men of different ages and trades, cutting on phrases, showing each named trade, each in a different backlit place, zero moving lips, keeping the final person for the hero word). Act 2 locks the hero word over a strobe bridge, drops through a 0.20 s black breath into 40+ rapid action clips (0.15-0.45 s each, every non-black clip clearly readable in one still frame at thumbnail size) with shaking stills, black breaths, and VHF radio-filtered field voices. Act 3 cuts dead to silence on pure black with the accent mark. from/to are fractions of total duration D (36-44.4 s).",
+  "palette": {
+    "accent": "brand accent hex (default #F15E07)",
+    "black": "#000000",
+    "filmShadow": "#0B0B0B",
+    "filmHighlight": "#EFEFEF"
+  },
+  "fonts": ["Montserrat", "Playfair Display"],
+  "scenes": [
+    {
+      "id": "opening-walk",
+      "act": 1,
+      "from": 0.0,
+      "to": 0.0503,
+      "template": ["behind-type.tsx", "bw-grain.glsl"],
+      "configKeys": ["accent", "transparent", "fontFamily", "fontWeight", "cues", "grainAmount", "vignetteAmount"],
+      "rules": [2, 4, 8, 14],
+      "events": [
+        { "at": 0.0, "to": 0.267, "what": "8-frame clean grainy B&W entry of worker seen from behind walking into backlit workshop" },
+        { "at": 0.267, "to": 2.233, "what": "3 giant behind-subject uppercase verbatim phrase swaps locked to spoken sentence 1 setup" }
+      ]
+    },
+    {
+      "id": "first-people-and-trades",
+      "act": 1,
+      "from": 0.0503,
+      "to": 0.1713,
+      "template": ["behind-type.tsx"],
+      "configKeys": ["accent", "cues"],
+      "rules": [1, 2, 4, 5, 8, 10],
+      "events": [
+        { "at": 0.0, "to": 2.3, "what": "Hard cut on phrase to silent woman craftsperson in sunlit workshop (bright light behind shoulders) for 2 verbatim phrases" },
+        { "at": 2.3, "to": 5.367, "what": "Cut on each named trade phrase across silent welder, climber, sailor, runner, and surgeon in bright backlit places" }
+      ]
+    },
+    {
+      "id": "makers-question-and-hero-word",
+      "act": 1,
+      "from": 0.1713,
+      "to": 0.2923,
+      "template": ["behind-type.tsx"],
+      "configKeys": ["accent", "cues"],
+      "rules": [2, 4, 6, 8, 9, 13],
+      "events": [
+        { "at": 0.0, "to": 3.967, "what": "Cut on every 1-2 phrases across older craftsperson in bright workshop, woman engineer before steel trusses, and medium-wide carpenter on the question; 2-line slabs lose at most 1-2 letters" },
+        { "at": 3.967, "to": 5.367, "what": "Hard cut to final silent worker with light behind shoulders; music drops before lead-in and lands hard on single giant hero word held ~0.97 s" }
+      ]
+    },
+    {
+      "id": "strobe-drop",
+      "act": 2,
+      "from": 0.2923,
+      "to": 0.3403,
+      "template": ["strobe-drop.tsx"],
+      "configKeys": ["accent", "heroWord", "wordEndFrame", "breathStartFrame", "pattern"],
+      "rules": [2, 5, 7, 9, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 1.2, "what": "Person vanishes; giant accent hero word stays pixel-locked while BG strobes black, B&W action, and 2-frame negative flashes" },
+        { "at": 1.2, "to": 1.933, "what": "Hero word cuts out; 1-frame black strobes over violent shaking action impact with MotionBlur" },
+        { "at": 1.933, "to": 2.133, "what": "0.20 s pure black breath and audio drop before full burst" }
+      ]
+    },
+    {
+      "id": "burst-chapter-a",
+      "act": 2,
+      "from": 0.3403,
+      "to": 0.4298,
+      "template": ["bw-grain.glsl", "shaders.json"],
+      "configKeys": ["blackLift", "gammaVal", "contrastVal", "grainAmount", "vignetteAmount"],
+      "rules": [1, 2, 6, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 3.933, "what": "12 readable B&W action clips (0.20-0.40 s each: sparks, hammers, grinders; every subject clear at thumbnail size), motion against motion + VHF radio callout 1" },
+        { "at": 3.933, "to": 3.967, "what": "1-frame pure black transition breath" }
+      ]
+    },
+    {
+      "id": "burst-chapter-b",
+      "act": 2,
+      "from": 0.4298,
+      "to": 0.5477,
+      "template": ["bw-grain.glsl"],
+      "configKeys": ["grainAmount", "contrastVal"],
+      "rules": [1, 4, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 5.2, "what": "12 daylight climbing/craft clips + 2 shaking textured B&W stills (every clip clear at thumbnail size) + VHF radio callout 2" }
+      ]
+    },
+    {
+      "id": "midpoint-black-breaths",
+      "act": 2,
+      "from": 0.5477,
+      "to": 0.5545,
+      "template": ["bw-grain.glsl"],
+      "configKeys": [],
+      "rules": [9, 10],
+      "events": [
+        { "at": 0.0, "to": 0.3, "what": "0.10 s black -> 0.10 s crisp bright structural impact flash -> 0.10 s black breath resetting rhythm" }
+      ]
+    },
+    {
+      "id": "burst-chapter-c",
+      "act": 2,
+      "from": 0.5545,
+      "to": 0.7025,
+      "template": ["bw-grain.glsl"],
+      "configKeys": ["grainAmount", "contrastVal"],
+      "rules": [1, 5, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 3.9, "what": "Runners, sailors, and sunlit studio dancers cutting motion-against-motion + 1 shaking still + VHF radio callout 3" },
+        { "at": 3.9, "to": 4.3, "what": "Rapid 1-2 frame black strobe burst (0.40 s) with clear readable flashes punctuating peak kinetic velocity" },
+        { "at": 4.3, "to": 6.567, "what": "Bright silhouettes and tight action accelerating into final chapter" }
+      ]
+    },
+    {
+      "id": "burst-chapter-d-crescendo",
+      "act": 2,
+      "from": 0.7025,
+      "to": 0.9489,
+      "template": ["bw-grain.glsl"],
+      "configKeys": ["grainAmount", "contrastVal"],
+      "rules": [1, 2, 6, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 9.5, "what": "24+ readable rapid clips + 1 top-down shaking still (steelworkers, carpenters, sculptors, surgeons) + VHF radio callouts 4 and 5" },
+        { "at": 9.5, "to": 10.933, "what": "Final 1.4 s crescendo cutting down to 0.13-0.23 s clips + VHF callout 6 -> hard audio cut at 10.90 s" }
+      ]
+    },
+    {
+      "id": "sudden-stop-mark",
+      "act": 3,
+      "from": 0.9489,
+      "to": 1.0,
+      "template": ["mark-stop.tsx"],
+      "configKeys": ["accent", "bg", "brandName", "markPath", "wordmarkFont", "wordmarkWeight", "layout"],
+      "rules": [2, 8, 9, 12, 13],
+      "events": [
+        { "at": 0.0, "to": 2.267, "what": "Hard cut to pure #000000 with centered CONFIG.accent mark lockup, completely still, dry click-off into silence" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

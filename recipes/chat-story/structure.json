@@ -1,0 +1,62 @@
+{
+  "name": "Chat story launch",
+  "aspect": "4:3",
+  "frame": [1440, 1080],
+  "fps": 30,
+  "sourceDuration": 14.8,
+  "note": "A 14 to 18 s pure-white launch story told as a real-rhythm text conversation (4 to 14 messages). Starts on a lone centered app icon, springs a floating preview card out of it, pulls back to reveal the neutral phone inbox, dives into the live thread where bubbles arrive with typing dots and damped spring weight, turns the story with an accent-coloured reply from the other side, pulls back to frame the final joke and quick replies, then hard-cuts to the centered brand wordmark and a small closing illustration that completes the joke. Follow `plastic docs editing-principles`. from/to are fractions of total length D (14.8 s default); event times are seconds from scene start.",
+  "palette": {
+    "canvas": "#FFFFFF",
+    "ink": "#14161B",
+    "wordmarkInk": "#0D0E11",
+    "mutedInk": "#6B7280",
+    "incomingBubble": "#F1F2F6",
+    "composeField": "#F8F9FB",
+    "trayBg": "#F2F3F7",
+    "accent": "brand accent hex (default #0F52C7; outgoing bubble, app icon gradient, unread dot, send button, reaction border and illustration accent all derive from CONFIG.accent)"
+  },
+  "fonts": ["Plus Jakarta Sans", "Inter", "Fraunces"],
+  "scenes": [
+    {
+      "id": "icon-to-phone",
+      "from": 0.0,
+      "to": 0.3176,
+      "template": ["icon-to-phone.tsx"],
+      "configKeys": ["brandName", "accent", "markPath", "previewText", "inboxTitle", "statusTime", "verified", "pinnedLeft", "pinnedRight", "inboxRows", "previewAt", "pullBackStart", "pullBackEnd", "diveStart", "duration"],
+      "rules": [2, 3, 4, 6, 8, 11],
+      "events": [
+        { "at": 0.0, "to": 1.25, "what": "Pure white canvas with only the centered app icon and label; subtle 0.18 s settle" },
+        { "at": 1.25, "to": 3.10, "what": "Floating white message preview pops out from upper-right of the icon with damped spring tilt (-3.4 deg -> 0 deg) as unread accent dot appears" },
+        { "at": 3.10, "to": 4.25, "what": "Camera pulls back with MotionBlur on the music drop to reveal the icon as the center pinned tile inside a neutral phone inbox" },
+        { "at": 4.46, "to": 4.70, "what": "Fast camera dive into the center contact icon with MotionBlur, handing off cleanly to pure white on the cut frame" }
+      ]
+    },
+    {
+      "id": "chat-thread",
+      "from": 0.3176,
+      "to": 0.8176,
+      "template": ["chat-thread.tsx"],
+      "configKeys": ["brandName", "accent", "placeholderPrefix", "quickReplies", "messages", "autoFitDuration", "endHold", "duration"],
+      "rules": [1, 2, 4, 6, 7, 8, 10, 11, 13],
+      "events": [
+        { "at": 0.0, "to": 0.72, "what": "Dive momentum carries into full-bleed white chat thread with Message 1 centered at the reading zone" },
+        { "at": 0.72, "to": 2.18, "what": "Incoming bubbles arrive in real chat rhythm (typing dots morphing seamlessly into bubble 2, quick follow-up bubble 3 as compose bar rises, bubble 4 after short typing dots), each pushing older bubbles upward with weight" },
+        { "at": 2.88, "to": 3.64, "what": "Short right-aligned reply from the other side pops in using CONFIG.accent (turning the story), optional reaction pill pops onto it, followed by a snappy reply" },
+        { "at": 4.08, "to": 7.40, "what": "Late comedic typing pause builds anticipation, final joke bubble pops in while camera pulls back with MotionBlur to frame the neutral phone edges and quick-reply chips, holding ~2.35 s for comfortable reading" }
+      ]
+    },
+    {
+      "id": "end-card",
+      "from": 0.8176,
+      "to": 1.0,
+      "template": ["end-card.tsx"],
+      "configKeys": ["brandName", "accent", "ink", "markPath", "wordmarkFont", "illustrationMode", "illustrationAt", "duration"],
+      "rules": [5, 7, 9, 12, 13],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "After a 0.28 s silence breath, hard cut on pure white to the centered editorial serif brand wordmark, held still for 1.0 s" },
+        { "at": 1.0, "to": 2.7, "what": "Hard cut on exact center to a small playful illustration combining the brand mark with an accent visual gag that completes the final message's joke" }
+      ]
+    }
+  ],
+  "export": { "size": "1440x1080", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}
