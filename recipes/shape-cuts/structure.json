@@ -52,7 +52,7 @@
       "to": 0.0481,
       "frames25": 31,
       "template": ["opening-rim.tsx"],
-      "configKeys": ["shape", "bg", "rimColor", "rimHalo", "sparkColor", "targetCx", "targetCy", "targetRadius", "showStar", "grain", "duration"],
+      "configKeys": ["shape", "bg", "accent", "rimColor", "rimHalo", "sparkColor", "targetCx", "targetCy", "targetRadius", "showStar", "grain", "duration"],
       "rules": [6, 12],
       "events": [
         { "at": 0.00, "to": 1.24, "what": "Quiet near-black frame with backlit top rim of the hero shape, subtle upward breath, distant star and 35mm grain" }

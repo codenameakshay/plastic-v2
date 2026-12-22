@@ -68,7 +68,6 @@ const refFontSize = unit * (isPortrait ? 0.095 : 0.085);
 const exitLen = (C.exitText || '').length;
 const maxChars = isPortrait ? 18 : 24;
 const fitFactor = exitLen > maxChars ? Math.max(0.72, maxChars / exitLen) : 1;
-const fontSize = Math.round(refFontSize * fitFactor * 10) / 10;
 const gapBelowCircle = height * 0.04;
 const arcBaselineY = cy + outerArcR + gapBelowCircle + refFontSize * 0.78;
 const arcR = outerArcR * (isPortrait ? 2.8 : 3.0);
@@ -76,6 +75,10 @@ const arcCy = arcBaselineY - arcR;
 const arcSpanX = Math.min(arcR * 0.88, width * 0.45);
 const arcDy = Math.sqrt(Math.max(1, arcR * arcR - arcSpanX * arcSpanX));
 const arcPathD = `M ${(cx - arcSpanX).toFixed(2)} ${(arcCy + arcDy).toFixed(2)} A ${arcR.toFixed(2)} ${arcR.toFixed(2)} 0 0 0 ${(cx + arcSpanX).toFixed(2)} ${(arcCy + arcDy).toFixed(2)}`;
+const arcLen = 2 * arcR * Math.asin(Math.min(0.99, arcSpanX / Math.max(1, arcR)));
+const arcMaxFs = exitLen > 0 ? (arcLen * 0.86) / (exitLen * 0.48) : refFontSize;
+const rawFontSize = refFontSize * fitFactor;
+const fontSize = Math.round((C.shape === 'circle' ? Math.min(rawFontSize, arcMaxFs) : rawFontSize) * 10) / 10;
 
 const grainX = ((fIdx * 43) % 23) - 11;
 const grainY = ((fIdx * 59) % 23) - 11;

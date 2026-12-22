@@ -39,7 +39,7 @@ plastic fonts install "EB Garamond" --styles 400,500,600,400italic
 
 ## Pictures: stock only & how to measure `focusX`, `focusY`, `radius`
 
-Use real Pexels stock photos or video clips only via `plastic stock` (at least 20 distinct subjects; 35 for the full 25.8 s cut). Never use AI-generated images or video, never repeat a clip in the same video, and inspect every pick at full size to reject brand logos, watermarks, or distracting text. Alternate bold flat light grounds (taupe, cream, pale grey, pastel blue, parchment) with deep dark grounds (black, burgundy, navy, charcoal) so the cuts snap with high contrast. Save every credit line to `work/credits.txt`.
+Use real Pexels stock photos or video clips only via `plastic stock` (at least 20 distinct subjects; 36 for the full 25.8 s cut: 35 shape cuts plus 1 macro breather). Never use AI-generated images or video, never repeat a clip in the same video, and inspect every pick at full size to reject brand logos, watermarks, or distracting text. Alternate bold flat light grounds (taupe, cream, pale grey, pastel blue, parchment) with deep dark grounds (black, burgundy, navy, charcoal) so the cuts snap with high contrast. Save every credit line to `work/credits.txt`.
 
 ### Measuring `focusX`, `focusY`, and `radius` per picture
 
@@ -80,7 +80,7 @@ Use real Pexels stock photos or video clips only via `plastic stock` (at least 2
 
 Stereo 48 kHz, exported with `--target-lufs -14 --limiter-ceiling-dbtp -1`. Give each sound one job:
 
-1. **Minimalist pulse bed (`0.00–25.80 s`)**: Quiet dark ambient shimmer during `0.00–1.24 s`, opening into a steady warm 150 BPM (`0.40 s` beat) minimalist electronic/acoustic pulse from `1.24 s`; low-pass filter dip during the `12.04–14.08 s` bubble breather; full drive through `14.08–17.68 s`; sudden pull-back to airy low pad at `17.68 s` (horizon hard stop); warm resolving harmonic swell at `21.32 s` (wordmark reveal), fading smoothly from `23.5 s` to silence at `25.80 s`.
+1. **Minimalist pulse bed (`0.00–25.80 s`)**: Build the bed with `plastic music` first (e.g. `plastic music <project> calm --bpm 150` layered with clean 48 kHz WAV synthesis so it evolves cleanly) — or use `plastic stock "minimal ambient pulse" --audio --category music` as an alternative if not rate-limited. Keep a quiet dark ambient shimmer during `0.00–1.24 s`, opening into a steady warm 150 BPM (`0.40 s` beat) minimalist electronic/acoustic pulse from `1.24 s`; low-pass filter dip during the `12.04–14.08 s` bubble breather; full drive through `14.08–17.68 s`; sudden pull-back to airy low pad at `17.68 s` (horizon hard stop); warm resolving harmonic swell at `21.32 s` (wordmark reveal), fading smoothly from `23.5 s` to silence at `25.80 s`.
 2. **Tactile cut tick (every hard cut `1.24–17.36 s`)**: One crisp, short dry percussive tick/click (`~25–40 ms`, subtle alternating L/R pan `+-0.18`) locked to every picture cut so the eye and ear feel every shape lock together.
 3. **Breather sweep (`12.04–14.08 s`)**: Subtle filtered downward whoosh into the bubble breather and a soft rising shimmer leading back into the `14.08 s` cut.
 4. **Horizon stop & word pops (`17.68–19.32 s`)**: One deep muted sub-thump on the `17.68 s` hard stop, followed by four soft crisp key ticks at `18.12, 18.52, 18.92, 19.32 s` as each leading word pops into the sentence.
@@ -92,7 +92,7 @@ Copy templates from `<project>/recipe/templates/` into `work/`, edit only `CONFI
 
 | Template | Role | Key `CONFIG` fields | Assets |
 |---|---|---|---|
-| `opening-rim.tsx` | S00 backlit opening rim | `shape`, `bg`, `rimColor`, `rimHalo`, `sparkColor`, `targetCx`, `targetCy`, `targetRadius`, `showStar`, `grain`, `duration` | none |
+| `opening-rim.tsx` | S00 backlit opening rim | `shape`, `bg`, `accent`, `rimColor`, `rimHalo`, `sparkColor`, `targetCx`, `targetCy`, `targetRadius`, `showStar`, `grain`, `duration` | none |
 | `shape-cut.tsx` | S01–S22 & S24–S36 aligned photographic match-cuts | `shape`, `focusX`, `focusY`, `radius`, `targetCx`, `targetCy`, `targetRadius`, `ground`, `grade`, `vignette`, `grain`, `motion`, `motionAmount`, `text`, `textColor`, `textScale`, `fontFamily`, `duration` | `media` (stock photo or video) |
 | `breather-focus.tsx` | S23 mid-film cellular iris breather | `shape`, `focusX`, `focusY`, `radius`, `targetCx`, `targetCy`, `targetRadius`, `ground`, `grade`, `grain`, `exitText`, `exitTextColor`, `exitTextFadeEnd`, `irisStart`, `irisEnd`, `duration` | `media` (macro bubbles/cells photo or video) |
 | `horizon-wordmark.tsx` | S37 horizon callback, word assembly, dot-to-wordmark reveal | `shape`, `bg`, `horizonCore`, `horizonHalo`, `textColor`, `accent`, `leadWords`, `tailPhrase`, `glideDuration`, `leadTimes`, `dotDetachAt`, `wordmarkAt`, `subtitleAt`, `wordmark`, `dotLetterIndex`, `subtitle`, `grain`, `duration` | none |

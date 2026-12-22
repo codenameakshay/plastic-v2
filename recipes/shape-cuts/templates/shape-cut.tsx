@@ -82,16 +82,13 @@ const featherMask = needsFeather
   ? 'radial-gradient(ellipse 49% 49% at 50% 50%, #000000 54%, rgba(0,0,0,0.72) 74%, rgba(0,0,0,0) 99%)'
   : undefined;
 
-// Typography sizing: bold editorial scale (~8.5% H normal, ~10.2% H beat swaps; ~25% larger than round 1)
+// Fixed gentle circular arc fully outside the circle (~4% of frame height below bottom edge),
+// locked in the exact same vertical position across every shot regardless of textScale or length.
 const refFontSize = unit * (isPortrait ? 0.095 : 0.085);
 const baseFontSize = refFontSize * (C.textScale || 1.0);
 const textLen = (C.text || '').length;
 const maxChars = isPortrait ? 18 : 24;
 const fitFactor = textLen > maxChars ? Math.max(0.72, maxChars / textLen) : 1;
-const fontSize = Math.round(baseFontSize * fitFactor * 10) / 10;
-
-// Fixed gentle circular arc fully outside the circle (~4% of frame height below bottom edge),
-// locked in the exact same vertical position across every shot regardless of textScale or length.
 const gapBelowCircle = height * 0.04;
 const arcBaselineY = cy + targetR + gapBelowCircle + refFontSize * 0.78;
 const arcR = targetR * (isPortrait ? 2.8 : 3.0);
@@ -103,6 +100,10 @@ const arcStartY = arcCy + arcDy;
 const arcEndX = cx + arcSpanX;
 const arcEndY = arcCy + arcDy;
 const arcPathD = `M ${arcStartX.toFixed(2)} ${arcStartY.toFixed(2)} A ${arcR.toFixed(2)} ${arcR.toFixed(2)} 0 0 0 ${arcEndX.toFixed(2)} ${arcEndY.toFixed(2)}`;
+const arcLen = 2 * arcR * Math.asin(Math.min(0.99, arcSpanX / Math.max(1, arcR)));
+const arcMaxFs = textLen > 0 ? (arcLen * 0.86) / (textLen * 0.48) : baseFontSize;
+const rawFontSize = baseFontSize * fitFactor;
+const fontSize = Math.round((C.shape === 'circle' ? Math.min(rawFontSize, arcMaxFs) : rawFontSize) * 10) / 10;
 
 // Straight baseline y for triangle and line modes (same fixed clearance outside the shape)
 const straightTextY = C.shape === 'triangle'

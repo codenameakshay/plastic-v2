@@ -54,20 +54,28 @@ const mixColor = (hexA, hexB, tVal) => {
   return `rgb(${Math.round(r1 + (r2 - r1) * w)}, ${Math.round(g1 + (g2 - g1) * w)}, ${Math.round(b1 + (b2 - b1) * w)})`;
 };
 
-// Responsive typography sizing (matches reference ~8.2% H sentence, ~20.5% H wordmark, auto-shrinking for 14+ char names)
+// Responsive typography sizing (matches reference ~8.2% H sentence, ~20.5% H wordmark, auto-shrinking for long copy)
 const fullSentenceText = [...C.leadWords, `${C.tailPhrase}.`].join(' ');
 const sentCharBudget = isPortrait ? 18 : 31;
 const sentBase = unit * (isPortrait ? 0.074 : 0.082);
-const sentenceFontSize = Math.round(
-  sentBase * (fullSentenceText.length > sentCharBudget ? Math.max(0.58, sentCharBudget / fullSentenceText.length) : 1) * 10
-) / 10;
+const sentFit = fullSentenceText.length > sentCharBudget ? Math.max(0.58, sentCharBudget / fullSentenceText.length) : 1;
+const sentSafeMax = fullSentenceText.length > 0 ? (width * 0.86) / (fullSentenceText.length * 0.48) : sentBase;
+const sentenceFontSize = Math.round(Math.min(sentBase * sentFit, sentSafeMax) * 10) / 10;
+
+const estCharW = (ch) => {
+  if ('ijlI.,!| '.includes(ch)) return 0.29;
+  if ('mwMW'.includes(ch)) return 0.78;
+  if ('frt'.includes(ch)) return 0.36;
+  return 0.50;
+};
+const wmWidths = C.wordmark.split('').map(estCharW);
+const wmEmTotal = Math.max(1, wmWidths.reduce((s, v) => s + v, 0));
 
 const wmLen = Math.max(1, (C.wordmark || '').length);
 const wmMaxChars = isPortrait ? 6.2 : 8.6;
 const wmBase = unit * (isPortrait ? 0.205 : 0.205);
-const wordmarkFontSize = Math.round(
-  wmBase * (wmLen > wmMaxChars ? Math.max(0.42, wmMaxChars / wmLen) : 1) * 10
-) / 10;
+const wmRawFs = wmBase * (wmLen > wmMaxChars ? Math.max(0.42, wmMaxChars / wmLen) : 1);
+const wordmarkFontSize = Math.round(Math.min(wmRawFs, (width * 0.86) / wmEmTotal) * 10) / 10;
 const subFontSize = Math.round(unit * (isPortrait ? 0.050 : 0.048) * 10) / 10;
 
 // Detect which character gets the traveling dot (first lowercase 'i' or 'j', else trailing dot)
@@ -89,14 +97,7 @@ const startDotX = width * 0.5 + estSentWidth * 0.5 - sentenceFontSize * 0.12;
 const startDotY = sentCenterY + sentenceFontSize * 0.25;
 
 // Estimate end coordinates of the dot on the wordmark (when landing, the exact inline dot snaps pixel-locked)
-const estCharW = (ch) => {
-  if ('ijlI.,!| '.includes(ch)) return 0.29;
-  if ('mwMW'.includes(ch)) return 0.78;
-  if ('frt'.includes(ch)) return 0.36;
-  return 0.50;
-};
-const wmWidths = C.wordmark.split('').map(estCharW);
-const wmTotalW = wmWidths.reduce((s, v) => s + v, 0) * wordmarkFontSize;
+const wmTotalW = wmEmTotal * wordmarkFontSize;
 const beforeW = (hasStemDot ? wmWidths.slice(0, dotIdx) : wmWidths).reduce((s, v) => s + v, 0) * wordmarkFontSize;
 const targetW = hasStemDot ? wmWidths[dotIdx] * wordmarkFontSize * 0.52 : wordmarkFontSize * 0.14;
 const endDotX = width * 0.5 - wmTotalW * 0.5 + beforeW + targetW;
@@ -139,7 +140,7 @@ const renderGlideTail = (t) => {
       fontWeight: 500,
       letterSpacing: '-0.008em',
       color: C.textColor,
-      whiteSpace: isPortrait && fullSentenceText.length > 26 ? 'normal' : 'nowrap',
+      whiteSpace: 'nowrap',
       paddingLeft: width * 0.06,
       paddingRight: width * 0.06,
     }}>
@@ -395,6 +396,7 @@ return (
             fontFamily: C.fontFamily,
             fontSize: subFontSize,
             fontWeight: 400,
+            textAlign: 'center',
             letterSpacing: '0.015em',
             color: `color-mix(in srgb, ${C.textColor} 88%, ${C.bg})`,
             opacity: subAlpha,
