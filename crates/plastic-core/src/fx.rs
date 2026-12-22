@@ -1008,6 +1008,9 @@ fn speed_problems(speed: &Speed, video: bool, duration: Time, out: &mut Vec<&'st
         if speed.source_end.is_none() {
             out.push("a speed ramp needs a stored source end");
         }
+        if keys.as_slice().iter().any(|k| k.ease.is_some()) {
+            out.push("speed keys change linearly and take no easing");
+        }
     }
     let slowed = speed.rate < 1.0 || speed.ramp.is_some_and(|k| k.as_slice().iter().any(|k| k.value < 1.0));
     if !speed.interpolation.is_nearest() && !(video && slowed) {
@@ -1030,6 +1033,9 @@ fn audio_problems(fx: &AudioFx, out: &mut Vec<&'static str>) {
     }
     if fx.volume_keyframes.is_some_and(|k| !sorted(k.as_slice()) || k.as_slice().iter().any(|k| !(0.0..=200.0).contains(&k.value))) {
         out.push("volumeKeyframes need non-decreasing times and values in 0..=200");
+    }
+    if fx.volume_keyframes.is_some_and(|k| k.as_slice().iter().any(|k| k.ease.is_some())) {
+        out.push("volumeKeyframes change linearly and take no easing");
     }
 }
 
@@ -1116,6 +1122,23 @@ mod tests {
         assert_eq!(audio.de_esser.unwrap().freq, 6500.0);
         assert!(serde_json::from_value::<AudioFx>(json!({"eq": vec![json!({"kind": "peak", "freq": 1.0}); 5]})).is_err());
         assert_eq!(serde_json::to_value(AudioFx::NONE).unwrap(), json!({}));
+    }
+
+    #[test]
+    fn an_easing_on_a_speed_or_volume_key_is_refused_and_effect_ranges_are_checked() {
+        let eased = [Keyframe { ease: Some(crate::model::Easing::BackOut), ..key(0.0, 1.0) }];
+        let (mut speed, mut audio) = (Vec::new(), Vec::new());
+        speed_problems(&Speed { source_end: Some(secs(1.0)), ..ramp(&eased) }, true, secs(1.0), &mut speed);
+        audio_problems(&AudioFx { volume_keyframes: Some(Keys::new(&eased).unwrap()), ..AudioFx::NONE }, &mut audio);
+        assert_eq!((speed, audio), (vec!["speed keys change linearly and take no easing"], vec!["volumeKeyframes change linearly and take no easing"]));
+        for bad in [json!({"echo": {"count": 0, "delay": 0.1}}), json!({"echo": {"count": 3, "delay": 0.0}}), json!({"tilt": {"y": 90.0}}),
+            json!({"tilt": {"y": 10.0}, "motionBlur": {"shutter": 0.5}}), json!({"stretch": {"x": 0.0}}), json!({"posterizeTime": {"fps": 0.0}}),
+            json!({"shake": {"amount": -1.0}}), json!({"mask": {"shape": {"type": "polygon", "points": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]},
+                "path": [{"time": 0, "points": [[0.0, 0.0], [1.0, 0.0]]}]}})] {
+            let mut out = Vec::new();
+            look_problems(&serde_json::from_value(bad.clone()).unwrap(), false, &mut out);
+            assert_eq!(out.len(), 1, "{bad}: {out:?}");
+        }
     }
 
     #[test]
