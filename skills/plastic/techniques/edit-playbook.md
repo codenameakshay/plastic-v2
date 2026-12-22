@@ -4,7 +4,7 @@ Ways to cut a reel, a montage, an essay or an ad, and how to build each one in P
 
 ## Plan the edit first
 
-1. **Find the spine.** For a reel or montage it is the music: run `plastic audio beats` with `--markers` and cut on those times. For an essay it is the narration: transcribe it and cut on sentence and idea changes.
+1. **Find the spine.** For a reel or montage it is the music: run `plastic audio beats ./demo.plastic music --markers` and cut on those times. For an essay it is the narration: transcribe it and cut on sentence and idea changes.
 2. **Open on the best second.** Show the peak shot or the strongest line first, then go back and earn it.
 3. **Change pace on purpose.** Hold a calm shot before a burst of cuts, and drop the sound just before the hit. A constant rhythm stops being felt.
 4. **Give one idea per moment.** One word, one move or one effect at a time.
@@ -73,7 +73,7 @@ Ways to cut a reel, a montage, an essay or an ad, and how to build each one in P
 </timeline>
 ```
 
-**Clone or ghost trail.** For any picture use `echo` as it is. For trails behind a person, cut them out first with `plastic cutout` and put `mode:"behind"` on the cutout.
+**Clone or ghost trail.** For any picture use `echo` as it is. For trails behind a person, cut them out first with `plastic cutout ./demo.plastic clip` and put `mode:"behind"` on the cutout.
 
 ```tsx ghosts.tsx
 <timeline aspect="16:9"><track id="v" kind="video">
@@ -150,7 +150,7 @@ Ways to cut a reel, a montage, an essay or an ad, and how to build each one in P
 - **Focus on one part of a screen.** Layout zoom for the move, a `mask` with `invert` over a darker, blurred copy for the rest.
 - **Sound first.** Start the next scene's sound 0.3 to 0.8 s before its picture, or let the old sound run over the new picture.
 - **Quiet before the point.** Cut the music out half a second before the key line.
-- **Freeze and introduce.** `plastic freeze` on the person, remove the colour behind them, and set the name beside them for two seconds.
+- **Freeze and introduce.** `plastic freeze ./demo.plastic clip --at 1.5 --hold 2` on the person, remove the colour behind them, and set the name beside them for two seconds.
 
 ## Texture and colour
 
