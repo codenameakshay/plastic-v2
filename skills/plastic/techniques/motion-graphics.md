@@ -1,6 +1,6 @@
 # Carry an object between beats
 
-Read [design taste](design-taste.md) and its linked bundled design skills before making a graphic.
+Read [editing principles](editing-principles.md), then [design taste](design-taste.md) and its linked bundled design skills before making a graphic.
 
 Use one `<code>` item when the same objects need to move across several beats. For this example, a dot becomes the anchor for a label. The dot remains on screen during the transition.
 

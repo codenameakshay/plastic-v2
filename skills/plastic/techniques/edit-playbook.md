@@ -1,6 +1,6 @@
 # Edit playbook
 
-Ways to cut a reel, a montage, an essay or an ad, and how to build each one in Plastic. Pick two or three that serve the idea. An edit that uses ten of them looks like a demo.
+Ways to cut a reel, a montage, an essay or an ad, and how to build each one in Plastic. Pick two or three that serve the idea. An edit that uses ten of them looks like a demo. Read [editing principles](editing-principles.md) first: they decide where to cut and what holds the edit together.
 
 ## Plan the edit first
 
