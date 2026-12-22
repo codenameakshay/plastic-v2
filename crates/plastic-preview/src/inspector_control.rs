@@ -490,6 +490,14 @@ impl Preview {
     fn inspector_property_edit(
         &self, id: &str, path: &[&str], set: serde_json::Value,
     ) -> Op {
+        let at = self.playhead();
+        crate::keyed_edit::fx_op(&self.project, &self.selection, id, path, &set, at)
+            .unwrap_or_else(|| crate::keyed_edit::keyed_op(&self.project, self.base_property_edit(id, path, set), at))
+    }
+
+    fn base_property_edit(
+        &self, id: &str, path: &[&str], set: serde_json::Value,
+    ) -> Op {
         if crate::fx_inspector::owns(path) {
             return crate::fx_inspector::field_edit(&self.project, &self.selection, id, path, &set);
         }
@@ -545,6 +553,13 @@ impl Preview {
     pub(crate) fn edit_inspector_property(&mut self, id: &str, path: &[&str], set: serde_json::Value) {
         if let Some(hold) = crate::fx_sound::hold_value(path, &set) {
             self.fx.hold = hold;
+            return;
+        }
+        let at = self.playhead();
+        if self.selected_item().filter(|item| item.id == id).is_some_and(|item| {
+            crate::keyed_edit::animated_at(item, path).is_some() && !(item.start <= at && at < item.end)
+        }) {
+            self.note = Some(crate::keyed_edit::OUTSIDE.into());
             return;
         }
         let op = self.inspector_property_edit(id, path, set);
@@ -622,6 +637,11 @@ impl Preview {
                 .text_color(rgb(t::SECONDARY))
                 .child(label),
         );
+        if crate::keyed_edit::animated_at(item, field.path).is_some() {
+            line = line.child(div().id(gpui::SharedString::from(format!("{id}_animated"))).flex_none()
+                .tooltip(t::tip("Animated. Changes add a keyframe at the playhead."))
+                .child(crate::w2_keyframe_lanes::diamond(rgb(t::SELECTION))));
+        }
         if locked {
             return line.child(div().flex_1()).child(
                 crate::chrome::number(&self.chrome.fonts.mono, t::VALUE_W, display),

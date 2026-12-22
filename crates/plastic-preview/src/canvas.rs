@@ -565,7 +565,8 @@ impl Preview {
         let Some(original) = editable_item(&self.project, &item).cloned() else {
             return;
         };
-        let Some(mut look) = panels::look_of(&original).cloned() else {
+        let shown = keyed_edit::shown_item(&original, self.playhead());
+        let Some(mut look) = panels::look_of(&shown).cloned() else {
             return;
         };
         if let Some(crop) = &self.u6d_crop {
@@ -602,7 +603,7 @@ impl Preview {
             let before = crop.crop;
             crop.drag(d.look.crop, edge, [x, y, -x, -y][edge]);
             if before != crop.crop {
-                let edit = crop.draft();
+                let edit = keyed_edit::keyed_op(&self.project, crop.draft(), self.playhead());
                 self.show_draft_edit(&edit);
             }
             return;
@@ -614,8 +615,8 @@ impl Preview {
             return;
         }
         d.set = Some(set.clone());
-        let id = d.item.clone();
-        self.show_draft(&id, set);
+        let edit = Op::Patch { item: d.item.clone(), set };
+        self.show_draft_edit(&keyed_edit::keyed_op(&self.project, edit, self.playhead()));
     }
 
     /// Ends a canvas drag with one undoable patch.
@@ -626,7 +627,7 @@ impl Preview {
         if self.u6d_crop.is_some() { return; }
         self.drop_draft();
         match drag_commit(&self.project, d) {
-            Ok(Some(op)) => self.edit(op),
+            Ok(Some(op)) => self.edit(keyed_edit::keyed_op(&self.project, op, self.playhead())),
             Ok(None) => {}
             Err(error) => self.note = Some(error.to_string()),
         }
@@ -637,7 +638,8 @@ impl Preview {
         let Some(selected) = self.selected_frame().filter(|p| !p.text && p.movable) else { return };
         let (id, full) = (selected.id.clone(), selected.full);
         let Some(item) = editable_item(&self.project, &id) else { return };
-        let Some(look) = panels::look_of(item) else { return };
+        let shown = keyed_edit::shown_item(item, self.playhead());
+        let Some(look) = panels::look_of(&shown) else { return };
         let edit = u6d_crop::Session::new(item.clone(), look.crop, full.w / full.h);
         self.pause();
         self.canvas_drag = None;
@@ -650,7 +652,7 @@ impl Preview {
         self.canvas_drag = None;
         self.drop_draft();
         match crop.finish(&self.project, apply) {
-            Ok(Some(op)) => self.edit(op),
+            Ok(Some(op)) => self.edit(keyed_edit::keyed_op(&self.project, op, self.playhead())),
             Ok(None) => {}
             Err(error) => self.note = Some(error.to_string()),
         }
@@ -674,7 +676,7 @@ impl Preview {
                 move |this, _, cx| {
                     if let Some(crop) = &mut this.u6d_crop {
                         crop.choose(aspect);
-                        let op = crop.draft();
+                        let op = keyed_edit::keyed_op(&this.project, crop.draft(), this.playhead());
                         this.show_draft_edit(&op);
                     }
                     cx.notify();
@@ -1223,6 +1225,24 @@ mod tests {
             crop_axes: None,
             set: None,
         }
+    }
+
+    #[test]
+    fn dragging_an_animated_title_moves_what_shows_at_the_playhead() {
+        let mut p = title_project();
+        patch_title(&mut p, serde_json::json!({"look":{"keyframes":[{"property":"x","ease_in_out":false,
+            "keyframes":[{"time":0,"value":0.},{"time":100,"value":200.}]}]}}));
+        let at = plastic_core::time::Time(50);
+        let title = p.tracks[0].items[0].clone();
+        let mut d = drag(Grip::Move);
+        d.look = panels::look_of(&keyed_edit::shown_item(&title, at)).unwrap().clone();
+        d.original = title;
+        d.set = drag_patch(&d, 630., 270.);
+        let op = keyed_edit::keyed_op(&p, drag_commit(&p, d).unwrap().unwrap(), at);
+        ops::apply(&mut p, &op).unwrap();
+        let look = panels::look_of(&p.tracks[0].items[0]).unwrap();
+        assert_eq!(motion::animate(look, at).x, 160., "100 shown at the playhead plus a 60 px drag");
+        assert_eq!(look.transform.x, 0.);
     }
 
     #[test]

@@ -30,6 +30,7 @@ mod graphic_edit;
 mod graphics;
 mod icons;
 mod inspector_control;
+mod keyed_edit;
 mod layout_slots;
 mod live_cache;
 mod media_details;
@@ -1148,7 +1149,6 @@ struct Preview {
     grade_compare_focus: gpui::FocusHandle,
     stabilize: bf22_stabilize::State,
     fx: fx_sound::State,
-    panel_cursor: usize,
     u6d_color_tool: u6d_color::Tool,
     u6d_curve_channel: u6d_curves::Channel,
     u6d_title_exit: bool,
@@ -1813,6 +1813,7 @@ impl Preview {
                 return;
             }
         };
+        let added = if keep_selection { None } else { editing::added_items(&self.project, &next.project, &op) };
         let lint = graphic_edit::changed_sources(&self.project, &next.project);
         self.approve_graphic_edit(lint, move |this| {
             if keep_selection {
@@ -1823,6 +1824,8 @@ impl Preview {
             );
             if !keep_selection && !grouped {
                 this.selection = this.selected.iter().cloned().collect();
+            } else if let Some(added) = added {
+                this.selection = added;
             }
             this.note = None;
             this.blocked_edit = None;
@@ -3003,18 +3006,7 @@ impl Preview {
     fn split_at_playhead(&mut self) {
         let at = self.playhead();
         if self.selection_ids().len() > 1 {
-            let ops = self
-                .selection_ids()
-                .into_iter()
-                .filter(|id| {
-                    ops::find(&self.project, id).is_some_and(|(t, i)| {
-                        let it = &self.project.tracks[t].items[i];
-                        it.start < at && at < it.end
-                    })
-                })
-                .map(|item| Op::Split { item, at })
-                .collect();
-            self.edit(Op::Batch { ops });
+            self.split_selection_at(at);
             return;
         }
         let item = self.selected.clone().or_else(|| {
@@ -3037,13 +3029,7 @@ impl Preview {
 
     fn delete_selected(&mut self) {
         if self.selection_ids().len() > 1 {
-            self.edit(Op::Batch {
-                ops: self
-                    .selection_ids()
-                    .into_iter()
-                    .map(|item| Op::Delete { item })
-                    .collect(),
-            });
+            self.delete_selection();
             return;
         }
         if let Some(op) = delete_op(&self.selected) {
@@ -4368,7 +4354,7 @@ impl Render for Preview {
                 }
                 if !m.platform && !m.alt && !(m.shift && matches!(ev.keystroke.key.as_str(), "left" | "right"))
                     && this.chrome.panel_open(chrome::SidePanel::Inspector, f32::from(window.viewport_size().width))
-                    && this.panel_key(&ev.keystroke.key, m.shift)
+                    && this.panel_key(&ev.keystroke.key)
                 {
                     cx.notify();
                     return;
@@ -4868,7 +4854,6 @@ fn main() -> Result<()> {
                         panel: None,
                         f4_layout_slot: None,
                         f4_preset_preview: Default::default(),
-                        panel_cursor: 0,
                         u6d_color_tool: u6d_color::Tool::default(),
                         u6d_curve_channel: u6d_curves::Channel::default(),
                         u6d_title_exit: false,

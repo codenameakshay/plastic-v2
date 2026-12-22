@@ -615,6 +615,43 @@ fn cut_op(project: &Project, ids: &[String]) -> Option<Op> {
     (!ops.is_empty()).then_some(Op::Batch { ops })
 }
 
+/// The new clips when `op` only adds clips: a paste or a duplicate selects its copies.
+pub(crate) fn added_items(before: &Project, after: &Project, op: &Op) -> Option<std::collections::BTreeSet<String>> {
+    let Op::Batch { ops } = op else { return None };
+    if !ops.iter().any(|op| matches!(op, Op::Insert { .. }))
+        || !ops.iter().all(|op| matches!(op, Op::Insert { .. } | Op::AddTrack { .. }))
+    {
+        return None;
+    }
+    let old: std::collections::BTreeSet<_> = before.tracks.iter().flat_map(|track| &track.items).map(|item| &item.id).collect();
+    Some(after.tracks.iter().flat_map(|track| &track.items).map(|item| &item.id)
+        .filter(|id| !old.contains(id)).cloned().collect())
+}
+
+const ALL_LOCKED: &str = "These clips are on a locked track.";
+
+/// Deletes the clips on unlocked tracks. Also returns how many locked clips stay.
+fn delete_selection(project: &Project, ids: &[String]) -> Result<(Op, usize), &'static str> {
+    let locked = ids.iter().filter(|id| track_locked(project, id)).count();
+    cut_op(project, ids).map(|op| (op, locked)).ok_or(ALL_LOCKED)
+}
+
+/// Splits every selected clip on an unlocked track that `at` falls inside.
+fn split_selection(project: &Project, ids: &[String], at: Time) -> Result<Op, &'static str> {
+    let under: Vec<_> = ids.iter().filter(|id| ops::find(project, id).is_some_and(|(t, i)| {
+        let item = &project.tracks[t].items[i];
+        item.start < at && at < item.end
+    })).collect();
+    if under.is_empty() { return Err("No selected clip is under the playhead."); }
+    let ops: Vec<_> = under.into_iter().filter(|id| !track_locked(project, id))
+        .map(|item| Op::Split { item: item.clone(), at }).collect();
+    if ops.is_empty() { Err(ALL_LOCKED) } else { Ok(Op::Batch { ops }) }
+}
+
+fn count(n: usize, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+}
+
 impl Preview {
     pub fn ask(
         &mut self,
@@ -930,20 +967,44 @@ impl Preview {
 
     pub fn copy_selection(&mut self) {
         self.clipboard = copy_items(&self.project, &self.selection_ids());
-        self.note = Some(format!("copied {} item(s)", self.clipboard.len()));
+        self.note = Some(format!("Copied {}", count(self.clipboard.len(), "clip")));
+    }
+
+    pub(crate) fn split_selection_at(&mut self, at: Time) {
+        match split_selection(&self.project, &self.selection_ids(), at) {
+            Ok(op) => self.edit(op),
+            Err(note) => self.note = Some(note.into()),
+        }
+    }
+
+    pub(crate) fn delete_selection(&mut self) {
+        let ids = self.selection_ids();
+        match delete_selection(&self.project, &ids) {
+            Ok((op, kept)) => {
+                self.edit(op);
+                if kept > 0 && self.note.is_none() {
+                    self.note = Some(format!("Deleted {}. {} {} kept.", count(ids.len() - kept, "clip"),
+                        count(kept, "locked clip"), if kept == 1 { "was" } else { "were" }));
+                }
+            }
+            Err(note) => self.note = Some(note.into()),
+        }
     }
 
     pub fn cut_selection(&mut self) {
         self.copy_selection();
-        if let Some(op) = cut_op(&self.project, &self.selection_ids()) {
-            self.edit(op);
+        let ids = self.selection_ids();
+        match cut_op(&self.project, &ids) {
+            Some(op) => self.edit(op),
+            None if !ids.is_empty() => self.note = Some(ALL_LOCKED.into()),
+            None => {}
         }
     }
 
     pub fn paste(&mut self) {
         match paste_op(&self.project, &self.clipboard, self.playhead()) {
             Some(op) => self.edit(op),
-            None => self.note = Some("nothing to paste".into()),
+            None => self.note = Some("Nothing to paste. Copy a clip first.".into()),
         }
     }
 
@@ -1337,6 +1398,44 @@ mod tests {
         ops::apply(&mut p, &op).unwrap();
         assert_eq!(spans(&p, 0), [(100, 200), (200, 300)]);
         assert_eq!(spans(&p, 1), [(0, 500)]);
+    }
+
+    #[test]
+    fn delete_skips_locked_clips_and_counts_them() {
+        let (mut p, ids) = mixed_selection();
+        let (op, kept) = delete_selection(&p, &ids).unwrap();
+        ops::apply(&mut p, &op).unwrap();
+        assert_eq!((spans(&p, 0), spans(&p, 1), kept), (vec![], vec![(0, 500)], 1));
+        assert_eq!(delete_selection(&p, &ids[1..]), Err(ALL_LOCKED));
+    }
+
+    #[test]
+    fn split_skips_locked_clips_and_says_why_nothing_split() {
+        let (mut p, ids) = mixed_selection();
+        let at = |second: i64| Time::from_millis(second * 1000);
+        (p.tracks[0].items[0].start, p.tracks[0].items[0].end) = (at(1), at(3));
+        p.tracks[1].items[0].end = at(5);
+        assert_eq!(split_selection(&p, &ids, at(7)), Err("No selected clip is under the playhead."));
+        assert_eq!(split_selection(&p, &ids, at(4)), Err(ALL_LOCKED));
+        let op = split_selection(&p, &ids, at(2)).unwrap();
+        ops::apply(&mut p, &op).unwrap();
+        assert_eq!((spans(&p, 0), spans(&p, 1)),
+            (vec![(at(1).0, at(2).0), (at(2).0, at(3).0)], vec![(0, at(5).0)]));
+    }
+
+    #[test]
+    fn paste_and_duplicate_select_only_the_new_clips() {
+        let (mut p, ids) = mixed_selection();
+        p.tracks[1].locked = false;
+        for op in [paste_op(&p, &copy_items(&p, &ids), Time(600)).unwrap(), duplicate_op(&p, &ids).unwrap()] {
+            let mut after = p.clone();
+            ops::apply(&mut after, &op).unwrap();
+            let added = added_items(&p, &after, &op).expect("an insert batch selects its clips");
+            assert_eq!(added.len(), 2);
+            assert!(ids.iter().all(|id| !added.contains(id)));
+        }
+        let delete = Op::Batch { ops: vec![Op::Delete { item: "a".into() }] };
+        assert_eq!(added_items(&p, &p, &delete), None);
     }
 
     #[test]

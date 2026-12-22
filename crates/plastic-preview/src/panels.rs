@@ -134,7 +134,7 @@ fn replace_lut_path(id: &str, adjustment: bool, lut: Option<Lut>) -> Op {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Panel {
     Caption,
     Colour,
@@ -895,36 +895,14 @@ fn title_style_to_tracks(project: &Project, source: &Item, selection: &[String])
     (!ops.is_empty()).then_some(Op::Batch { ops })
 }
 
-/// Upsert four local-time keyframes without disturbing other animation tracks.
+/// Keys what shows at the playhead on four properties, without disturbing other animation tracks.
 pub fn keyframes(item: &Item, at: plastic_core::time::Time) -> Option<serde_json::Value> {
     let look = look_of(item)?;
-    let len = item.end.0.checked_sub(item.start.0)?;
-    if len < 0 {
-        return None;
-    }
-    let local = plastic_core::time::Time(at.0.saturating_sub(item.start.0).clamp(0, len));
+    if item.end < item.start { return None; }
+    let local = crate::keyed_edit::local_time(item, at);
     let mut tracks = look.keyframes.clone();
-    for (property, value) in [
-        (KeyProp::X, look.transform.x),
-        (KeyProp::Y, look.transform.y),
-        (KeyProp::Scale, look.transform.scale),
-        (KeyProp::Opacity, look.opacity),
-    ] {
-        if let Some(track) = tracks.iter_mut().find(|t| t.property == property) {
-            if let Some(key) = track.keyframes.iter_mut().find(|k| k.time == local) {
-                key.value = value;
-            } else {
-                track.keyframes.push(Keyframe { time: local, value, ease: None });
-            }
-            track.keyframes.sort_by_key(|k| k.time);
-        } else {
-            tracks.push(KeyframeTrack {
-                property,
-                keyframes: vec![Keyframe { time: local, value, ease: None }],
-                ease_in_out: false,
-                repeat: None,
-            });
-        }
+    for property in [KeyProp::X, KeyProp::Y, KeyProp::Scale, KeyProp::Opacity] {
+        crate::keyed_edit::set_key(&mut tracks, property, local, crate::keyed_edit::shown_value(look, property, local));
     }
     Some(serde_json::json!({"look":{"keyframes": tracks}}))
 }
@@ -984,6 +962,10 @@ fn clip_time_fields(start: Time, end: Time) -> [(&'static str, String); 3] {
     let (start, end) = (ms(start), ms(end));
     let label = crate::chrome::timecode_millis;
     [("Start", label(start)), ("End", label(end)), ("Duration", label(end.saturating_sub(start)))]
+}
+
+fn panel_owns_key(panel: Panel, key: &str) -> bool {
+    panel == Panel::Caption && matches!(key, "-" | "+" | "=" | "p")
 }
 
 impl Preview {
@@ -1050,17 +1032,16 @@ impl Preview {
         }
         banner.into_any_element()
     }
-    /// Arrow keys act on the open panel; Esc restores timeline navigation.
-    pub fn panel_key(&mut self, key: &str, shift: bool) -> bool {
-        let active = self.panel.filter(|panel| self.selected_item().is_some_and(|item| panel.applies_to(item)));
-        match (active, key) {
-            (Some(Panel::Caption | Panel::CaptionPresets), "left" | "right") => {
-                self.caption_preset(if key == "left" { -1 } else { 1 })
-            }
-            (Some(Panel::Caption), "-" | "+" | "=") => {
-                self.caption_words(if key == "-" { -1 } else { 1 })
-            }
-            (Some(Panel::Caption), "p") => {
+    /// Keys the open tab takes before the shortcuts.
+    pub fn panel_key(&mut self, key: &str) -> bool {
+        if !self.panel.is_some_and(|panel| panel_owns_key(panel, key)
+            && self.selected_item().is_some_and(|item| panel.applies_to(item)))
+        {
+            return false;
+        }
+        match key {
+            "-" | "+" | "=" => self.caption_words(if key == "-" { -1 } else { 1 }),
+            _ => {
                 use plastic_core::model::CaptionPosition;
                 let Some(Item {
                     content: Content::Caption { style, .. },
@@ -1076,20 +1057,6 @@ impl Preview {
                 };
                 self.patch_selected(serde_json::json!({"style":{"position":position}}));
             }
-            (Some(Panel::Colour), "up" | "down") if self.u6d_color_tool == crate::u6d_color::Tool::Adjust => {
-                self.panel_cursor = (self.panel_cursor as i32 + if key == "up" { -1 } else { 1 })
-                    .rem_euclid(7) as usize
-            }
-            (Some(Panel::Colour), "left" | "right") if self.u6d_color_tool == crate::u6d_color::Tool::Adjust => {
-                self.colour_nudge(self.panel_cursor, if key == "left" { -1. } else { 1. })
-            }
-            (Some(Panel::Motion), "left" | "right") => {
-                self.transition_change(!shift, if key == "left" { -1 } else { 1 }, false)
-            }
-            (Some(Panel::Motion), "-" | "+" | "=") => {
-                self.transition_change(!shift, if key == "-" { -1 } else { 1 }, true)
-            }
-            _ => return false,
         }
         true
     }
@@ -1257,6 +1224,8 @@ impl Preview {
             return panel.child(wrap_scroll(scroll.child(self.detail_panel(item, active, width, cx)))).into_any_element();
         }
 
+        let shown = crate::keyed_edit::shown_item(item, self.playhead());
+        let item = shown.as_ref();
         let fields = fields_of(item);
         let batch_titles = self.selection.len() > 1
             && self.project.tracks.iter().flat_map(|track| &track.items)
@@ -1855,12 +1824,6 @@ impl Preview {
         div().flex().flex_col().flex_1().min_h(px(0.)).child(search).child(list).into_any_element()
     }
 
-    fn caption_preset(&mut self, delta: i32) {
-        if let Some(choice) = caption_presets::adjacent(self.selected_item(), delta) {
-            let _ = self.apply_caption_preset(choice);
-        }
-    }
-
     fn caption_style_targets<'a>(&'a self, style: &'a CaptionStyle, behind: bool) -> impl Iterator<Item = &'a Item> {
         use plastic_render::caption::effective_style_at_raster;
         let h = self.project.canvas.height;
@@ -1934,21 +1897,10 @@ impl Preview {
         self.patch_selected(serde_json::json!({"words": words, "style":{"segments":segments}}));
     }
 
-    fn colour_nudge(&mut self, n: usize, delta: f64) {
-        let Some(item) = self.selected_item() else { return };
-        let Some(look) = color_look(item) else {
-            return;
-        };
-        let field = colour_fields(item, &look)[n];
-        self.patch_selected(field.patch(field.offset(delta)));
-    }
-
     pub fn add_keyframe(&mut self) {
-        if let Some(set) = self
-            .selected_item()
-            .and_then(|i| keyframes(i, self.playhead()))
-        {
-            self.patch_selected(set);
+        match self.selected_item().and_then(|item| keyframes(item, self.playhead())) {
+            Some(set) => self.patch_selected(set),
+            None => self.note = Some("Select a clip to add a keyframe.".into()),
         }
     }
 
@@ -2193,8 +2145,7 @@ impl Preview {
                 match self.u6d_color_tool {
                     crate::u6d_color::Tool::Adjust => {
                         for (n, field) in colour_fields(item, &look).into_iter().enumerate() {
-                            body = body.child(self.numeric_row(item, field, COLOUR_TARGETS[n], true, cx)
-                                .when(n == self.panel_cursor, |row| row.bg(rgb(t::TRACK))));
+                            body = body.child(self.numeric_row(item, field, COLOUR_TARGETS[n], true, cx));
                         }
                     }
                     crate::u6d_color::Tool::Wheels if self.selection.len() == 1 => {
@@ -2214,7 +2165,8 @@ impl Preview {
                     row()
                         .child(
                             measure.target(button("keyframe", "+ Keyframe at playhead"), "motion_keyframe")
-                                .tooltip(t::tip("Add keyframe at playhead (K)")).on_click(
+                                .tooltip(t::tip(format!("Add position, scale and opacity keyframes at the playhead ({})",
+                                    cx.global::<crate::x2_bindings::Bindings>().label(crate::x2_bindings::Command::Keyframe)))).on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.add_keyframe();
                                     cx.notify();
@@ -3275,9 +3227,35 @@ mod tests {
         let updated = keyframes(&item, Time::from_millis(2500)).unwrap();
         assert_eq!(
             updated["look"]["keyframes"][0]["keyframes"],
-            json!([{"time":352800000,"value":90.}])
+            json!([{"time":352800000,"value":30.}]),
+            "the base value does not show once the property is animated"
         );
         assert_eq!(updated["look"]["keyframes"].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn add_keyframe_records_the_animated_value_not_the_base() {
+        let mut item = item();
+        if let Content::Text { look, .. } = &mut item.content {
+            look.keyframes = serde_json::from_value(json!([{"property":"scale","ease_in_out":false,
+                "keyframes":[{"time":0,"value":1},{"time":"1s","value":3}]}])).unwrap();
+        }
+        let patch = keyframes(&item, Time::from_millis(2500)).unwrap();
+        let tracks: Vec<KeyframeTrack> = serde_json::from_value(patch["look"]["keyframes"].clone()).unwrap();
+        assert_eq!(tracks[0].keyframes.iter().map(|key| key.value).collect::<Vec<_>>(), [1., 2., 3.]);
+    }
+
+    #[test]
+    fn only_the_caption_style_tab_takes_keys_from_the_timeline() {
+        for panel in [Panel::Motion, Panel::Colour, Panel::Caption, Panel::CaptionPresets] {
+            for key in ["left", "right", "up", "down"] {
+                assert!(!panel_owns_key(panel, key), "{panel:?} takes {key}");
+            }
+        }
+        for key in ["-", "=", "+"] {
+            assert!(!panel_owns_key(Panel::Motion, key));
+            assert!(panel_owns_key(Panel::Caption, key));
+        }
     }
 
     #[test]

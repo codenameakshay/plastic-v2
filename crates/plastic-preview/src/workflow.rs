@@ -703,42 +703,9 @@ impl Preview {
             return;
         };
         let Some(look) = look_of(item) else { return };
-        let anim =
-            plastic_core::motion::animate(look, (self.playhead() - item.start).max(Time::ZERO));
-        let value = match property {
-            KeyProp::X => anim.x,
-            KeyProp::Y => anim.y,
-            KeyProp::Scale => anim.scale,
-            KeyProp::Rotation => anim.rotation,
-            KeyProp::Opacity => anim.opacity,
-            KeyProp::GaussianBlur => anim.blur,
-            KeyProp::BorderRadius => anim.radius,
-            KeyProp::ScaleX => anim.stretch[0],
-            KeyProp::ScaleY => anim.stretch[1],
-            KeyProp::CropLeft => anim.crop.left,
-            KeyProp::CropTop => anim.crop.top,
-            KeyProp::CropRight => anim.crop.right,
-            KeyProp::CropBottom => anim.crop.bottom,
-            KeyProp::MaskW | KeyProp::MaskH | KeyProp::MaskExpand | KeyProp::TiltX | KeyProp::TiltY
-            | KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather | KeyProp::DirectionalBlur | KeyProp::Sharpen
-            | KeyProp::GlowIntensity | KeyProp::ShadowOpacity
-            | KeyProp::CornerTlX | KeyProp::CornerTlY | KeyProp::CornerTrX | KeyProp::CornerTrY
-            | KeyProp::CornerBrX | KeyProp::CornerBrY | KeyProp::CornerBlX | KeyProp::CornerBlY => plastic_core::fx::keyed(look, property, (self.playhead() - item.start).max(Time::ZERO)),
-        };
-        let time = (self.playhead() - item.start).clamp(Time::ZERO, item.end - item.start);
+        let time = crate::keyed_edit::local_time(item, self.playhead());
         let mut tracks = look.keyframes.clone();
-        if let Some(t) = tracks.iter_mut().find(|t| t.property == property) {
-            t.keyframes.retain(|k| k.time != time);
-            t.keyframes.push(Keyframe { time, value, ease: None });
-            t.keyframes.sort_by_key(|k| k.time);
-        } else {
-            tracks.push(KeyframeTrack {
-                property,
-                keyframes: vec![Keyframe { time, value, ease: None }],
-                ease_in_out: false,
-                repeat: None,
-            });
-        }
+        crate::keyed_edit::set_key(&mut tracks, property, time, crate::keyed_edit::shown_value(look, property, time));
         self.patch_selected(serde_json::json!({"look":{"keyframes":tracks}}));
     }
 
@@ -1677,6 +1644,17 @@ mod tests {
             KeyProp::CornerBrY,
             KeyProp::CornerBlX,
             KeyProp::CornerBlY,
+            KeyProp::ScaleX,
+            KeyProp::ScaleY,
+            KeyProp::CropLeft,
+            KeyProp::CropTop,
+            KeyProp::CropRight,
+            KeyProp::CropBottom,
+            KeyProp::MaskW,
+            KeyProp::MaskH,
+            KeyProp::MaskExpand,
+            KeyProp::TiltX,
+            KeyProp::TiltY,
         ];
         let index = |property: KeyProp| match property {
             KeyProp::X => 0,
@@ -1701,6 +1679,17 @@ mod tests {
             KeyProp::CornerBrY => 19,
             KeyProp::CornerBlX => 20,
             KeyProp::CornerBlY => 21,
+            KeyProp::ScaleX => 22,
+            KeyProp::ScaleY => 23,
+            KeyProp::CropLeft => 24,
+            KeyProp::CropTop => 25,
+            KeyProp::CropRight => 26,
+            KeyProp::CropBottom => 27,
+            KeyProp::MaskW => 28,
+            KeyProp::MaskH => 29,
+            KeyProp::MaskExpand => 30,
+            KeyProp::TiltX => 31,
+            KeyProp::TiltY => 32,
         };
         assert_eq!(PROPERTIES.len(), all.len());
         for (expected, property) in all.into_iter().enumerate() {

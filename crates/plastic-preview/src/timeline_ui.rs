@@ -909,7 +909,6 @@ impl Preview {
         self.selection.clear();
         self.select_item(focus, false, false);
         self.panel = Some(panels::Panel::Motion);
-        self.panel_cursor = 0;
         self.chrome.set_panel(chrome::SidePanel::Inspector, f32::from(window.viewport_size().width), true);
     }
 
