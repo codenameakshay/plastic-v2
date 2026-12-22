@@ -1,5 +1,5 @@
 use super::*;
-use crate::f4_presets::{Sample, look_edit, looks};
+use crate::f4_presets::{Sample, look_edit, look_edits, looks};
 use crate::panels::u1_inspector_color::{Scratch, fixture};
 use serde_json::json;
 
@@ -109,4 +109,18 @@ fn f4_look_preview_matches_reopened_clip_and_none_restores_pixels() {
     assert_eq!(source.render(45).unwrap(), frames(&cleared, scratch.path()).render(45).unwrap());
     project.tracks[0].locked = true;
     assert!(look_edit(&project, "blue", chosen, at).is_none());
+}
+
+#[test]
+fn a_look_applies_to_every_selected_unlocked_clip_in_one_undo_step() {
+    use crate::fx_inspector::tests::{commit, project};
+    let project = project();
+    let chosen = looks("cinematic").next().unwrap();
+    let ids = ["a", "b", "img", "locked"].map(String::from);
+    let (op, at, clips) = look_edits(&project, &ids, chosen, Time::from_millis(1500)).unwrap();
+    let edited = commit(&project, &op);
+    assert_eq!((at, clips), (Time::from_millis(1500), 3), "preview the clip under the playhead");
+    assert!(edited.tracks[0].items.iter().all(|item| panels::look_of(item).unwrap().color.lut.is_some()));
+    assert_eq!(edited.tracks[1], project.tracks[1]);
+    assert!(look_edits(&project, &ids[3..], chosen, at).is_none());
 }

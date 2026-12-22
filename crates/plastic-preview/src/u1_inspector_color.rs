@@ -146,6 +146,21 @@ fn u1_inspector_colour_clip_actions_require_a_single_selection() {
 }
 
 #[test]
+fn grade_paste_and_reset_cover_every_selected_unlocked_clip() {
+    use crate::fx_inspector::tests::{commit, project, select};
+    let project = project();
+    let grade = GradeClipboard { legacy: None, color: ColorWork {
+        sliders: Some(plastic_core::color::Sliders { exposure: 0.5, ..Default::default() }), ..Default::default()
+    } };
+    let all = select(&["a", "b", "img", "locked"]);
+    let pasted = commit(&project, &grade_edit(&project, &all, "a", &grade));
+    assert!(pasted.tracks[0].items.iter().all(|item| GradeClipboard::from_look(look_of(item).unwrap()) == grade));
+    assert_eq!(pasted.tracks[1], project.tracks[1]);
+    let reset = commit(&pasted, &grade_edit(&pasted, &all, "a", &GradeClipboard::default()));
+    assert_eq!(reset, project);
+}
+
+#[test]
 fn u1_inspector_caption_reset_repaints_the_chosen_preset() {
     let scratch = Scratch::new();
     let caption = json!({

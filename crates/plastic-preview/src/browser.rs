@@ -1068,8 +1068,8 @@ impl Preview {
                     let preview = self.chrome.measured.editor_action(
                         tile_button(gpui::SharedString::from(format!("look-preview-{}", preset.id)), "Preview"),
                         format!("look_preview_{}", preset.id), cx, move |this, window, cx| {
-                            let edit = this.color_look_target(preset);
-                            this.preview_preset(preset.label, edit, "Select one unlocked video or image clip.", window, cx);
+                            let edit = this.color_look_target(preset).map(|(op, at, _)| (op, at));
+                            this.preview_preset(preset.label, edit, crate::f4_presets::NO_LOOK_TARGET, window, cx);
                             cx.notify();
                         });
                     let apply = self.chrome.measured.editor_action(
@@ -1077,11 +1077,7 @@ impl Preview {
                         format!("look_apply_{}", preset.id), cx, move |this, window, cx| {
                             this.close_preset_preview(window);
                             this.chrome.search_active = false;
-                            if let Some((op, _)) = this.color_look_target(preset) {
-                                this.edit_with_selection(op, true);
-                            } else {
-                                this.note = Some("Select one unlocked video or image clip.".into());
-                            }
+                            this.apply_color_look(preset);
                             cx.notify();
                         });
                     cards.push(catalog_tile(card_width, preset.label, preset.description, preset.swatch())

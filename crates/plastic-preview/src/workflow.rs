@@ -213,14 +213,14 @@ pub fn move_key(item: &Item, track: usize, key: usize, delta: Time) -> Result<se
     let value = Time(old.0.checked_add(delta.0).context("key time overflow")?);
     anyhow::ensure!(
         value >= Time::ZERO && value.0 <= item_len,
-        "key must stay inside item"
+        "Keyframes must stay inside the clip."
     );
     anyhow::ensure!(
         !keys
             .iter()
             .enumerate()
             .any(|(n, k)| n != key && k.time == value),
-        "another key already occupies this frame"
+        "There is already a keyframe on this frame."
     );
     keys[key].time = value;
     keys.sort_by_key(|k| k.time);

@@ -82,6 +82,21 @@ impl GradeClipboard {
     }
 }
 
+/// Replaces the grade of `item` with the one in `look`.
+pub(crate) fn paste_grade(look: &Look, item: &Item) -> Option<Op> {
+    GradeClipboard::from_look(look).replace(item)
+}
+
+fn grade_targets<'a>(project: &'a Project, selection: &'a std::collections::BTreeSet<String>, primary: &'a str) -> impl Iterator<Item = &'a Item> {
+    crate::fx_inspector::targets(project, selection, primary)
+        .filter(move |item| color_look(item).is_some() && (selection.len() < 2 || !matches!(item.content, Content::Adjustment { .. })))
+}
+
+/// `grade` on every selected clip that takes one, as one undo step.
+fn grade_edit(project: &Project, selection: &std::collections::BTreeSet<String>, primary: &str, grade: &GradeClipboard) -> Op {
+    Op::Batch { ops: grade_targets(project, selection, primary).filter_map(|item| grade.replace(item)).collect() }
+}
+
 impl CopiedGrade {
     fn for_project(&self, project: &std::path::Path) -> GradeClipboard {
         let mut grade = self.grade.clone();
@@ -1256,7 +1271,7 @@ impl Preview {
         let mut groups = [
             ("Typography", &["Size", "Line height", "Letter spacing"][..]),
             ("Transform", &["X", "Y", "Scale", "Rotate"][..]),
-            ("Look", &["Opacity", "Corner radius"][..]),
+            ("Look", &["Opacity", "Blur", "Corner radius"][..]),
             ("Audio", &["Volume", "Fade in", "Fade out"][..]),
             ("Text colors", &["Background opacity"][..]),
             ("Outline", &["Outline width"][..]),
@@ -1291,6 +1306,7 @@ impl Preview {
                 let (id, slider) = match f.label {
                     "Scale" => ("scale", true),
                     "Opacity" => ("opacity", true),
+                    "Blur" => ("blur", true),
                     "X" => ("transform_x", false),
                     "Y" => ("transform_y", false),
                     "Rotate" => ("rotation", false),
@@ -1318,6 +1334,16 @@ impl Preview {
                 show = true;
             }
             if show {
+                if title == "Transform" && matches!(item.content, Content::Video { .. } | Content::Image { .. })
+                    && let Some(look) = look_of(item)
+                {
+                    let flip = !look.transform.flip_x;
+                    group = group.child(self.stabilize_button("transform_flip", "Flip horizontally", !flip, self.fx_disabled(item), cx,
+                        move |this| if let Some(id) = this.selected.clone() {
+                            this.edit_inspector_property(&id, &["look", "transform", "flip_x"],
+                                serde_json::json!({"look":{"transform":{"flip_x": flip}}}));
+                        }));
+                }
                 if title == "Transform" && let Some(anchor) = self.anchor_control(item, cx) {
                     group = group.child(anchor);
                 }
@@ -2132,6 +2158,8 @@ impl Preview {
                         measure: self.chrome.measured.clone(),
                     });
                     body = body.child(self.colour_lut(item, &look, cx));
+                } else {
+                    body = body.child(self.colour_actions(item, &look, cx));
                 }
                 let mut tools = flex_row().gap(px(t::XS)).flex_wrap();
                 for tool in crate::u6d_color::Tool::ALL {
@@ -2295,12 +2323,16 @@ impl Preview {
     fn colour_actions(&self, item: &Item, look: &Look, cx: &Context<Self>) -> gpui::Div {
         let grade = GradeClipboard::from_look(look);
         let graded = grade != GradeClipboard::default();
-        let editable = !crate::editing::track_locked(&self.project, &item.id);
+        let many = self.selection.len() > 1;
+        let clips = grade_targets(&self.project, &self.selection, &item.id).count();
+        let editable = clips > 0;
+        let any_graded = grade_targets(&self.project, &self.selection, &item.id)
+            .any(|item| color_look(item).is_some_and(|look| GradeClipboard::from_look(&look) != GradeClipboard::default()));
         let item_id = item.id.clone();
         let menu_open = self.chrome.grade_menu.as_deref() == Some(&item.id);
         let measure = &self.chrome.measured;
         let mut actions = row().h_auto().flex_wrap().justify_between();
-        if graded {
+        if graded && !many {
             let label = if self.grade_compare.is_some() { "Original" } else { "Hold to compare" };
             actions = actions.child(self.chrome.measured.editor_hold_action(
                 t::keyboard_button(button("compare-grade", label)).w(px(130.)),
@@ -2323,38 +2355,34 @@ impl Preview {
             }));
         let adjustment = matches!(item.content, Content::Adjustment { .. });
         for (id, label, icon, enabled) in [
-            ("colour_copy", "Copy grade", Icon::Copy, graded && !adjustment),
-            ("colour_paste", "Paste grade", Icon::Download, editable && !adjustment && cx.try_global::<CopiedGrade>().is_some()),
-            ("colour_reset", "Reset all", Icon::Undo, editable && graded),
+            ("colour_copy", "Copy grade".to_owned(), Icon::Copy, graded && !adjustment && !many),
+            ("colour_paste", if many { format!("Paste grade to {}", crate::editing::count(clips, "clip")) } else { "Paste grade".into() },
+                Icon::Download, editable && (many || !adjustment) && cx.try_global::<CopiedGrade>().is_some()),
+            ("colour_reset", if many { format!("Reset grade on {}", crate::editing::count(clips, "clip")) } else { "Reset all".into() },
+                Icon::Undo, editable && any_graded),
         ] {
             if id == "colour_reset" { entries = entries.child(crate::chrome::menu_separator()); }
-            let control = crate::chrome::menu_row(id, icon, label, "", id == "colour_reset");
+            let control = crate::chrome::menu_row(id, icon, &label, "", id == "colour_reset");
             entries = entries.child(if enabled {
                 self.chrome.measured.editor_action(t::keyboard_button(control), id, cx,
                     move |this, window, cx| {
                         this.chrome.grade_menu = None;
-                        if let Some(item) = single_inspector_target(this.selected_item(), this.selection.len()) {
-                            match id {
-                                "colour_copy" => {
-                                    if let Some(look) = color_look(item) {
-                                        cx.set_global(CopiedGrade {
-                                            project: this.dir.clone(), grade: GradeClipboard::from_look(&look),
-                                        });
-                                    }
-                                }
-                                "colour_paste" => {
-                                    if let Some(op) = cx.try_global::<CopiedGrade>()
-                                        .and_then(|copied| copied.for_project(&this.dir).replace(item))
-                                    {
-                                        this.edit_with_selection(op, true);
-                                    }
-                                }
-                                _ => {
-                                    if let Some(op) = GradeClipboard::default().replace(item) {
-                                        window.focus(&this.focus);
-                                        this.edit_with_selection(op, true);
-                                    }
-                                }
+                        if id == "colour_copy" {
+                            if let Some(look) = single_inspector_target(this.selected_item(), this.selection.len()).and_then(color_look) {
+                                cx.set_global(CopiedGrade {
+                                    project: this.dir.clone(), grade: GradeClipboard::from_look(&look),
+                                });
+                            }
+                        } else if let Some(primary) = this.selected.clone() {
+                            let grade = if id == "colour_reset" {
+                                window.focus(&this.focus);
+                                Some(GradeClipboard::default())
+                            } else {
+                                cx.try_global::<CopiedGrade>().map(|copied| copied.for_project(&this.dir))
+                            };
+                            if let Some(grade) = grade {
+                                let op = grade_edit(&this.project, &this.selection, &primary, &grade);
+                                this.edit_with_selection(op, true);
                             }
                         }
                         cx.notify();

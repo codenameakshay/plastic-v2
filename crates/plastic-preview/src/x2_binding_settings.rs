@@ -73,6 +73,7 @@ impl Preview {
             Copy => self.copy_selection(),
             Cut => self.cut_selection(),
             Paste => self.paste(),
+            PasteEffects => self.paste_effects(&self.selection_ids()),
             Duplicate => self.duplicate_selection(),
             TakeExternal => self.take_theirs(),
             MarkerBack | MarkerForward => self.jump_marker(command == MarkerForward),

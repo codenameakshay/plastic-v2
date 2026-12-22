@@ -648,7 +648,54 @@ fn split_selection(project: &Project, ids: &[String], at: Time) -> Result<Op, &'
     if ops.is_empty() { Err(ALL_LOCKED) } else { Ok(Op::Batch { ops }) }
 }
 
-fn count(n: usize, one: &str) -> String {
+/// Splits a clip at every marker inside it, last first because the left piece keeps the clip's id.
+pub(crate) fn split_at_markers_op(project: &Project, id: &str) -> Option<Op> {
+    let (t, i) = ops::find(project, id).filter(|(t, _)| !project.tracks[*t].locked)?;
+    let item = &project.tracks[t].items[i];
+    let frame = Time::of_frame(1, project.canvas.fps);
+    let mut times: Vec<_> = project.markers.iter().map(|marker| marker.at).collect();
+    times.sort_unstable();
+    let mut cuts: Vec<Time> = Vec::new();
+    for at in times {
+        if at - cuts.last().copied().unwrap_or(item.start) > frame && item.end - at > frame { cuts.push(at); }
+    }
+    (!cuts.is_empty()).then(|| Op::Batch {
+        ops: cuts.into_iter().rev().map(|at| Op::Split { item: id.to_owned(), at }).collect(),
+    })
+}
+
+/// Replaces the effects, grade, opacity, blend, blur and corners of `ids` with those of `source`.
+/// What belongs to one clip stays: position, crop, keyframes, transitions, mattes, pins and mask tracking.
+/// Also returns how many clips change.
+fn paste_effects_op(project: &Project, source: &plastic_core::model::Item, ids: &[String]) -> Option<(Op, usize)> {
+    use crate::fx_inspector::{Root, fx_json};
+    use serde_json::json;
+    const OWN: [&str; 2] = ["pin", "trackMatte"];
+    let look = crate::panels::look_of(source)?;
+    let mut fx = fx_json(source, Root::Look)?.1;
+    let effects = fx.as_object_mut()?;
+    effects.retain(|name, _| !OWN.contains(&name.as_str()));
+    if let Some(mask) = effects.get_mut("mask").and_then(serde_json::Value::as_object_mut) { mask.remove("track"); }
+    if let Some(shake) = effects.get_mut("shake").and_then(serde_json::Value::as_object_mut) { shake.remove("offset"); }
+    let mut ops = Vec::new();
+    let mut clips = 0;
+    for item in project.tracks.iter().filter(|track| !track.locked).flat_map(|track| &track.items)
+        .filter(|item| ids.contains(&item.id))
+    {
+        let Some((_, old)) = fx_json(item, Root::Look) else { continue };
+        clips += 1;
+        let patch = |look: serde_json::Value| Op::Patch { item: item.id.clone(), set: json!({"look": look}) };
+        // A patch merges objects, so clear the old effects first.
+        let cleared: serde_json::Map<_, _> = old.as_object()?.keys().filter(|name| !OWN.contains(&name.as_str()))
+            .map(|name| (name.clone(), serde_json::Value::Null)).collect();
+        ops.push(patch(json!({"fx": cleared})));
+        ops.extend(crate::panels::paste_grade(look, item));
+        ops.push(patch(json!({"fx": fx, "opacity": look.opacity, "blend": look.blend, "blur": look.blur, "radius_px": look.radius_px})));
+    }
+    (clips > 0).then_some((Op::Batch { ops }, clips))
+}
+
+pub(crate) fn count(n: usize, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
@@ -970,6 +1017,31 @@ impl Preview {
         self.note = Some(format!("Copied {}", count(self.clipboard.len(), "clip")));
     }
 
+    pub(crate) fn paste_effects(&mut self, ids: &[String]) {
+        let Some((_, source)) = self.clipboard.first() else {
+            self.note = Some("Copy a clip first, then paste its effects.".into());
+            return;
+        };
+        if crate::fx_inspector::fx_json(source, crate::fx_inspector::Root::Look).is_none() {
+            self.note = Some("Copy a video or image clip first, then paste its effects.".into());
+            return;
+        }
+        let name = source.name.clone();
+        let Some((op, clips)) = paste_effects_op(&self.project, source, ids) else {
+            self.note = Some("Select a video or image clip on an unlocked track.".into());
+            return;
+        };
+        self.edit_with_selection(op, true);
+        self.note.get_or_insert(format!("Effects from \"{name}\" pasted to {}", count(clips, "clip")));
+    }
+
+    pub(crate) fn split_at_markers(&mut self, id: &str) {
+        let Some(op) = split_at_markers_op(&self.project, id) else { return };
+        let pieces = if let Op::Batch { ops } = &op { ops.len() + 1 } else { 0 };
+        self.edit_with_selection(op, true);
+        self.note.get_or_insert(format!("Split into {pieces} clips at markers"));
+    }
+
     pub(crate) fn split_selection_at(&mut self, at: Time) {
         match split_selection(&self.project, &self.selection_ids(), at) {
             Ok(op) => self.edit(op),
@@ -1150,8 +1222,9 @@ impl Preview {
                 .map(|m| m.at)
                 .max()
         };
-        if let Some(at) = target {
-            self.seek(at.frame_ceil(self.fps));
+        match target {
+            Some(at) => self.seek(at.frame_ceil(self.fps)),
+            None => self.note = Some("No more markers in this direction.".into()),
         }
     }
 }
@@ -1398,6 +1471,47 @@ mod tests {
         ops::apply(&mut p, &op).unwrap();
         assert_eq!(spans(&p, 0), [(100, 200), (200, 300)]);
         assert_eq!(spans(&p, 1), [(0, 500)]);
+    }
+
+    #[test]
+    fn split_at_markers_cuts_once_per_marker_inside_the_clip() {
+        use crate::fx_inspector::tests::{commit, project};
+        let mut p = project();
+        for (n, ms) in [250, 500, 750, 0, 1500].into_iter().enumerate() {
+            p.markers.push(Marker { id: format!("m{n}"), at: Time::from_millis(ms), name: "Beat".into() });
+        }
+        let split = commit(&p, &split_at_markers_op(&p, "a").unwrap());
+        let ends: Vec<_> = split.tracks[0].items.iter().take(4).map(|item| item.end).collect();
+        assert_eq!(ends, [250, 500, 750, 1000].map(Time::from_millis));
+        assert_eq!(split.tracks[0].items.len(), p.tracks[0].items.len() + 3);
+        assert!(split_at_markers_op(&p, "img").is_none(), "no marker inside");
+        assert!(split_at_markers_op(&p, "locked").is_none());
+    }
+
+    #[test]
+    fn paste_effects_replaces_the_look_but_keeps_what_belongs_to_the_clip() {
+        use crate::fx_inspector::tests::{commit, fx, project};
+        use serde_json::json;
+        let patch = |id: &str, look: serde_json::Value| Op::Patch { item: id.into(), set: json!({"look": look}) };
+        let glow = json!({"color": "#FFD27A", "radius": 20.0, "intensity": 0.8});
+        let mut p = commit(&project(), &patch("a", json!({"opacity": 0.5, "blend": "screen", "transform": {"x": 90.0},
+            "color": {"sliders": {"exposure": 0.5}}, "fx": {"glow": glow,
+            "pin": {"clip": "b", "point": {"at": 0, "x": 0.5, "y": 0.5, "size": 0.1}}}})));
+        p = commit(&p, &patch("b", json!({"fx": {"stroke": {"color": "#FFFFFF", "width": 4.0}}})));
+        let (source, targets) = (p.tracks[0].items[0].clone(), ["b", "img", "locked"].map(String::from));
+        let (op, clips) = paste_effects_op(&p, &source, &targets).unwrap();
+        let pasted = commit(&p, &op);
+        assert_eq!(clips, 2);
+        for id in ["b", "img"] {
+            assert_eq!(fx(&pasted, id), json!({"glow": glow}));
+            let (t, i) = ops::find(&pasted, id).unwrap();
+            let look = crate::panels::look_of(&pasted.tracks[t].items[i]).unwrap();
+            assert_eq!((look.opacity, look.transform.x), (0.5, 0.));
+            assert_eq!(look.blend, plastic_core::model::BlendMode::Screen);
+            assert_eq!(look.color.sliders.as_ref().unwrap().exposure, 0.5);
+        }
+        assert_eq!(pasted.tracks[1], p.tracks[1]);
+        assert!(paste_effects_op(&p, &source, &targets[2..]).is_none());
     }
 
     #[test]

@@ -532,7 +532,7 @@ impl Preview {
                 | "color" | "background_color" | "background_opacity"
                 | "font_weight" | "italic" | "align" | "font_family" | "decoration"])
             || (path == ["look", "radius_px"] && matches!(primary.content, Content::Text { .. }));
-        if !title_only && !matches!(path, ["look", "opacity" | "blend"]) {
+        if !title_only && !matches!(path, ["look", "opacity" | "blend" | "blur"]) {
             return single(set);
         }
         if title_only && self.project.tracks.iter().flat_map(|track| &track.items).any(|item| {
