@@ -1,6 +1,6 @@
-# Put type behind the subject
+# Put type behind the speaker
 
-Plastic uses Apple Vision to make mattes for overlapping footage. Behind-subject caption presets and `plastic mattes` use person mattes. To isolate a non-person object such as a product, car, food, or pet, pass `--subject object` to `plastic cutout`, `plastic media matte`, or `plastic media cutout`.
+Plastic uses Apple Vision to make person mattes for the overlapping footage. A matte marks the part of each frame that contains the person. For a product, car, food or pet, see [Cut out an object](#cut-out-an-object).
 
 For a new edit, choose `behind-subject-v2` so the person can cover the decorative lettering without hiding the speech. Use `captionPresetId="classic-v2"` for the same protected speech in custom TSX.
 

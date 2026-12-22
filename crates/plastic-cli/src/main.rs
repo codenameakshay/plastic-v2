@@ -5625,6 +5625,7 @@ mod jumpcut_tests {
         use plastic_core::{model::Look, motion::animate};
         let dir = project_dir();
         let mut p = audio_project(&dir, "beat.wav", "aevalsrc=0.8*sin(2*PI*60*t)*exp(-20*mod(t\\,0.5)):s=48000:d=8");
+        p.tracks[0].items[0].end = Time::from_millis(8000);
         let mut title = p.tracks[0].items[0].clone();
         title.id = "title".into();
         (title.start, title.end) = (Time::from_millis(1000), Time::from_millis(3000));
