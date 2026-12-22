@@ -179,8 +179,22 @@ impl TextPainter {
         let total = text.chars().count();
         let shown = chars.map_or(total, |c| (total as f32 * c.clamp(0.0, 1.0)).floor() as usize);
         let shown_end = text.char_indices().nth(shown).map_or(text.len(), |(index, _)| index);
-        let letter_total = text.chars().filter(|c| !c.is_whitespace()).count();
-        let mut letter = 0;
+        // Logical cluster order across lines: groups combining marks, counts ligatures/emoji as one, and runs RTL right-to-left.
+        let mut letter_clusters: Vec<(usize, usize)> = Vec::new();
+        if options.letters.is_some() {
+            for (line_idx, buffer) in laid.lines.iter().enumerate() {
+                for run in buffer.layout_runs() {
+                    for glyph in run.glyphs {
+                        if run.text.get(glyph.start..glyph.end).is_some_and(|s| !s.trim().is_empty()) {
+                            letter_clusters.push((line_idx, glyph.start));
+                        }
+                    }
+                }
+            }
+            letter_clusters.sort_unstable();
+            letter_clusters.dedup();
+        }
+        let letter_total = letter_clusters.len();
         let mut cov = vec![0f32; w * h];
         let (cw, ch) = (w as i32, h as i32);
         let mut offset = 0usize;
@@ -221,15 +235,17 @@ impl TextPainter {
             if let Some(letters) = options.letters {
                 for run in draw_buf.layout_runs() {
                     for glyph in run.glyphs {
-                        if run.text[glyph.start..glyph.end].trim().is_empty() {
+                        if run.text.get(glyph.start..glyph.end).is_none_or(|s| s.trim().is_empty()) {
                             continue;
                         }
-                        let (alpha, down) = letters.at(letter, letter_total);
-                        letter += 1;
+                        let cluster = letter_clusters
+                            .binary_search(&(i, glyph.start))
+                            .unwrap_or_else(|pos| pos.saturating_sub(1));
+                        let (alpha, down) = letters.at(cluster, letter_total);
                         let gap = gap_positions.partition_point(|&gap| gap < glyph.x) as f32 * expansion;
-                        let placed = glyph.physical((gap, down * size.f), 1.0);
+                        let placed = glyph.physical((gap, run.line_y + down * size.f), 1.0);
                         self.swash.with_pixels(&mut self.font_system, placed.cache_key, Color::rgba(255, 255, 255, 255), |x, y, color| {
-                            let (px, py) = (ox + placed.x + x, oy + run.line_y as i32 + placed.y + y);
+                            let (px, py) = (ox + placed.x + x, oy + placed.y + y);
                             if px >= 0 && py >= 0 && px < cw && py < ch {
                                 let a = color.a() as f32 / 255.0 * alpha;
                                 let c = &mut cov[(py * cw + px) as usize];
@@ -265,12 +281,17 @@ impl TextPainter {
                 TextDecoration::None => None,
             };
             if let Some(y) = y {
-                let row = (y.round() as i32).max(0)..((y + (size.f * 0.055).ceil().max(1.0)).round() as i32).min(ch);
-                let left = ox.clamp(0, cw) as usize;
-                let right = (x0 + draw_width).round().clamp(left as f32, cw as f32) as usize;
-                for y in row {
-                    let start = y as usize * w;
-                    cov[start + left..start + right].fill(1.0);
+                let deco_alpha = options.letters.map_or(1.0, |l| l.p.clamp(0.0, 1.0));
+                if deco_alpha > 0.0 {
+                    let row = (y.round() as i32).max(0)..((y + (size.f * 0.055).ceil().max(1.0)).round() as i32).min(ch);
+                    let left = ox.clamp(0, cw) as usize;
+                    let right = (x0 + draw_width).round().clamp(left as f32, cw as f32) as usize;
+                    for y in row {
+                        let start = y as usize * w;
+                        for c in &mut cov[start + left..start + right] {
+                            *c = (*c).max(deco_alpha);
+                        }
+                    }
                 }
             }
         }
@@ -784,5 +805,81 @@ mod tests {
         let white = |p: &[u8]| p[3] == 255 && p[0] > 225 && p[1] > 225 && p[2] > 225;
         let found = (0..n - 1).any(|i| (i + 1) % w != 0 && black(at(i)) && white(at(i + 1)));
         assert!(found, "no black pixel next to a white one");
+    }
+
+    #[test]
+    fn per_letter_hides_underline_at_zero_and_animates_rtl_and_combining_marks_logically() {
+        let mut painter = TextPainter::new();
+        let style = TextStyle {
+            font_size: 96.0,
+            decoration: TextDecoration::Underline,
+            ..TextStyle::default()
+        };
+        let hidden = painter.paint(
+            "HELLO",
+            &style,
+            1920,
+            1080,
+            TextPaintOptions { letters: Some(Letters { wave: false, p: 0.0 }), ..TextPaintOptions::default() },
+        );
+        assert!(
+            hidden.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0),
+            "underline must not appear while all letters are invisible at p=0"
+        );
+
+        // RTL text must reveal its first letters (on the right) before its last letters (on the left).
+        let rtl_style = TextStyle { font_size: 96.0, ..TextStyle::default() };
+        let rtl = painter.paint(
+            "שלום עולם",
+            &rtl_style,
+            1920,
+            1080,
+            TextPaintOptions { letters: Some(Letters { wave: false, p: 0.25 }), ..TextPaintOptions::default() },
+        );
+        let w = rtl.width as usize;
+        let half = w / 2;
+        let rgba = &rtl.rgba;
+        let sum_alpha = |from: usize, to: usize| -> u64 {
+            (0..rtl.height as usize)
+                .flat_map(|y| (from..to).map(move |x| u64::from(rgba[(y * w + x) * 4 + 3])))
+                .sum()
+        };
+        assert!(
+            sum_alpha(half, w) > sum_alpha(0, half) + 100,
+            "RTL first letters (right half) should appear before last letters (left half): right={} left={}",
+            sum_alpha(half, w),
+            sum_alpha(0, half),
+        );
+    }
+
+    #[test]
+    fn per_letter_settled_matches_plain_at_fractional_line_height() {
+        let mut painter = TextPainter::new();
+        let style = TextStyle {
+            font_size: 47.0,
+            line_height: 1.23,
+            ..TextStyle::default()
+        };
+        let plain = painter.paint("AB\nCD", &style, 640, 360, TextPaintOptions::default());
+        let settled = painter.paint(
+            "AB\nCD",
+            &style,
+            640,
+            360,
+            TextPaintOptions { letters: Some(Letters { wave: false, p: 1.0 }), ..TextPaintOptions::default() },
+        );
+        // Same center-aligned bounding box of non-zero alpha pixels (no 1px vertical truncation jump).
+        let top_offset = |r: &TextRaster| -> f32 {
+            let first_y = (0..r.height as usize)
+                .find(|&y| (0..r.width as usize).any(|x| r.rgba[(y * r.width as usize + x) * 4 + 3] > 16))
+                .unwrap();
+            first_y as f32 - r.height as f32 / 2.0
+        };
+        assert!(
+            (top_offset(&plain) - top_offset(&settled)).abs() < 0.6,
+            "plain={} settled={}",
+            top_offset(&plain),
+            top_offset(&settled)
+        );
     }
 }

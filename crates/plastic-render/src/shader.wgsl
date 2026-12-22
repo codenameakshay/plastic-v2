@@ -328,9 +328,15 @@ fn straight(c: vec4<f32>) -> vec3<f32> {
     return select(vec3<f32>(0.0), c.rgb / c.a, c.a > 0.0001);
 }
 
-fn transition(c: vec4<f32>, coord: vec2<f32>) -> vec4<f32> {
+fn transition(c: vec4<f32>, coord: vec2<f32>, pos_xy: vec2<f32>) -> vec4<f32> {
     let mode = i32(L.s3.y);
     let p = clamp(L.s3.z, 0.0, 1.0);
+    let lo = L.crop.xy;
+    let hi = vec2<f32>(1.0) - L.crop.zw;
+    let span = max(hi - lo, vec2<f32>(1e-4));
+    let half_px = vec2<f32>(0.5) / max(vec2<f32>(textureDimensions(tex_a)), vec2<f32>(1.0));
+    let safe_lo = min(lo + half_px, (lo + hi) * 0.5);
+    let safe_hi = max(hi - half_px, (lo + hi) * 0.5);
     if (mode == 1) {
         let n = hash21(coord * 340.0 + vec2<f32>(42.0, 9.0));
         let threshold = p * 1.4 - 0.2;
@@ -410,10 +416,10 @@ fn transition(c: vec4<f32>, coord: vec2<f32>) -> vec4<f32> {
         let shown = step(min(strip, block), p * p * 1.02) * step(1e-4, p);
         let shift = (strip - 0.5) * 0.08 * (1.0 - p);
         let split = 0.012 * (1.0 - p);
-        let at = clamp(coord + vec2<f32>(shift, 0.0), vec2<f32>(0.0), vec2<f32>(1.0));
+        let at = clamp(coord + vec2<f32>(shift, 0.0), safe_lo, safe_hi);
         let mid = source(at);
-        let red = source(clamp(at + vec2<f32>(split, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
-        let blue = source(clamp(at - vec2<f32>(split, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)));
+        let red = source(clamp(at + vec2<f32>(split, 0.0), safe_lo, safe_hi));
+        let blue = source(clamp(at - vec2<f32>(split, 0.0), safe_lo, safe_hi));
         return vec4<f32>(straight(red).r, straight(mid).g, straight(blue).b, 1.0) * mid.a * shown;
     }
     let aspect = vec2<f32>(abs(L.size.x) / max(abs(L.size.y), 1e-3), 1.0);
@@ -455,36 +461,55 @@ fn transition(c: vec4<f32>, coord: vec2<f32>) -> vec4<f32> {
         return c * smoothstep(at, at + 0.2, p);
     }
     if (mode == 14) {
-        let d = (coord - vec2<f32>(0.5)) * aspect;
+        let u = (coord - lo) / span;
+        let crop_aspect = vec2<f32>(abs(L.size.x) * span.x / max(abs(L.size.y) * span.y, 1e-3), 1.0);
+        let d = (u - vec2<f32>(0.5)) * crop_aspect;
         let wave = sin(length(d) * 38.0 - p * 14.0) * 0.035 * (1.0 - p);
-        let q = coord + d / max(length(d), 1e-3) / aspect * wave;
-        return source_lod(vec2<f32>(1.0) - abs(fract(q * 0.5) * 2.0 - vec2<f32>(1.0)), 0.0);
+        let q = u + d / max(length(d), 1e-3) / crop_aspect * wave;
+        let mirrored = vec2<f32>(1.0) - abs(fract(q * 0.5) * 2.0 - vec2<f32>(1.0));
+        return source_lod(clamp(lo + mirrored * span, safe_lo, safe_hi), 0.0);
     }
     if (mode == 15) {
-        // The page rolls around a cylinder that crosses the picture. `d` is the distance past its axis.
+        // The page rolls around a cylinder in canvas space so both sides agree across aspect ratios and crops.
+        let c_uv = pos_xy / max(L.canvas, vec2<f32>(1.0));
+        let c_aspect = vec2<f32>(L.canvas.x / max(L.canvas.y, 1e-3), 1.0);
         let n = normalize(vec2<f32>(1.0, 0.35));
         let radius = 0.16;
-        let edge = dot(aspect * 0.5, n);
+        let edge = dot(c_aspect * 0.5, n);
         let fold = mix(edge, -edge - radius, p);
-        let d = dot((coord - vec2<f32>(0.5)) * aspect, n) - fold;
+        let d = dot((c_uv - vec2<f32>(0.5)) * c_aspect, n) - fold;
         let turn = asin(clamp(d / radius, 0.0, 1.0));
-        // Where the paper seen here lies on the flat page: its back on top, its front below.
-        let back = coord + n * (select(3.14159265 * radius - 2.0 * d, radius * (3.14159265 - turn) - d, d > 0.0)) / aspect;
-        let front = coord + n * (select(0.0, radius * turn - d, d > 0.0)) / aspect;
-        let has_back = d < radius && all(back >= vec2<f32>(0.0)) && all(back <= vec2<f32>(1.0));
-        let has_front = d < radius && all(front >= vec2<f32>(0.0)) && all(front <= vec2<f32>(1.0));
+        let d_back = n * (select(3.14159265 * radius - 2.0 * d, radius * (3.14159265 - turn) - d, d > 0.0)) / c_aspect;
+        let d_front = n * (select(0.0, radius * turn - d, d > 0.0)) / c_aspect;
+        let c_back = c_uv + d_back;
+        let c_front = c_uv + d_front;
+        let in_back = d < radius && all(c_back >= vec2<f32>(0.0)) && all(c_back <= vec2<f32>(1.0));
+        let in_front = d < radius && all(c_front >= vec2<f32>(0.0)) && all(c_front <= vec2<f32>(1.0));
         if (L.s3.w < 0.5) {
             // The new shot, with the roll's shadow on it.
             let shadow = 1.0 - 0.45 * (1.0 - smoothstep(radius, radius * 2.2, d)) * step(1e-4, p) * step(p, 0.9999);
-            return select(vec4<f32>(c.rgb * shadow, c.a), vec4<f32>(0.0), has_back || has_front);
+            return select(vec4<f32>(c.rgb * shadow, c.a), vec4<f32>(0.0), in_back || in_front);
         }
+        let rc = cos(L.rotation);
+        let rs = sin(L.rotation);
+        let safe_size = select(L.size, vec2<f32>(1e-3), abs(L.size) < vec2<f32>(1e-3));
+        let qb = d_back * L.canvas;
+        var pb = vec2<f32>(qb.x * rc + qb.y * rs, -qb.x * rs + qb.y * rc);
+        if (L.flip_x > 0.5) { pb.x = -pb.x; }
+        let back = coord + pb / safe_size;
+        let qf = d_front * L.canvas;
+        var pf = vec2<f32>(qf.x * rc + qf.y * rs, -qf.x * rs + qf.y * rc);
+        if (L.flip_x > 0.5) { pf.x = -pf.x; }
+        let front = coord + pf / safe_size;
+        let has_back = in_back && all(back >= lo) && all(back <= hi);
+        let has_front = in_front && all(front >= lo) && all(front <= hi);
         if (has_back) {
-            let paper = source_lod(back, 2.0);
+            let paper = source_lod(clamp(back, safe_lo, safe_hi), 2.0);
             let light = 0.72 + 0.28 * sin(clamp(0.5 + d / radius * 0.5, 0.0, 1.0) * 3.14159265);
             return vec4<f32>(mix(paper.rgb, vec3<f32>(0.93) * paper.a, 0.8) * light, paper.a);
         }
         if (has_front) {
-            return source_lod(front, 0.0) * vec4<f32>(vec3<f32>(1.0 - 0.35 * clamp(d / radius, 0.0, 1.0)), 1.0);
+            return source_lod(clamp(front, safe_lo, safe_hi), 0.0) * vec4<f32>(vec3<f32>(1.0 - 0.35 * clamp(d / radius, 0.0, 1.0)), 1.0);
         }
         return vec4<f32>(0.0);
     }
@@ -510,7 +535,7 @@ fn layer_color(v: VOut) -> vec4<f32> {
         c = source(v.uv);
     }
     c = fx_faces(fx_filters(c, v.uv), v.uv);
-    return transition(c, v.uv);
+    return transition(c, v.uv, v.pos.xy);
 }
 
 fn layer_alpha(local: vec2<f32>, alpha: f32) -> f32 {

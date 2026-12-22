@@ -678,8 +678,19 @@ pub fn glitch_text(text: &str, anim: &TextAnimation, local: Time) -> String {
     let progress = ((elapsed - begin) / span).clamp(0.0, 1.0);
     let progress = text_easing(anim).map_or(progress, |e| f64::from(ease(e, progress as f32)));
     let tick = (elapsed * 26.0).floor();
-    let units: Vec<u16> = text.encode_utf16().collect();
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#@%&*<>/\\=+-?!{}[]";
+    if anim.preset == "scramble" {
+        let chars: Vec<char> = text.chars().collect();
+        return chars.iter().enumerate().map(|(n, &ch)| {
+            if matches!(ch, '\n' | ' ') || progress >= 0.4 + n as f64 / chars.len() as f64 * 0.6 {
+                ch
+            } else {
+                let index = (hash(n as f64 * 31.7 + tick * 11.13) * alphabet.len() as f64).floor() as usize;
+                char::from(alphabet[index])
+            }
+        }).collect();
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
     let out: Vec<u16> = units.iter().enumerate().map(|(n, &unit)| {
         if matches!(unit, 10 | 32) || progress >= 0.4 + n as f64 / units.len() as f64 * 0.6 {
             unit
@@ -1165,5 +1176,15 @@ mod tests {
     fn glitch_jitter_uses_text_hash() {
         let anim = TextAnimation { preset: "glitch".into(), time: 0.0, delay: 0.0, duration: Some(0.6), extras: Default::default() };
         assert!((text_fx(&anim, Time::from_millis(300)).dx - 0.36310917).abs() < 1e-5);
+    }
+
+    #[test]
+    fn scramble_preserves_emoji_without_replacement_characters() {
+        let anim = TextAnimation { preset: "scramble".into(), time: 0.0, delay: 0.0, duration: Some(1.0), extras: Default::default() };
+        for ms in (0..=1000).step_by(25) {
+            let out = glitch_text("GO 🔥🎉!", &anim, Time::from_millis(ms));
+            assert!(!out.contains('\u{FFFD}'), "corrupted surrogate pair at {ms}ms: {out:?}");
+        }
+        assert_eq!(glitch_text("GO 🔥🎉!", &anim, Time::from_millis(1000)), "GO 🔥🎉!");
     }
 }

@@ -308,7 +308,7 @@ pub struct Mixer<'a> {
 impl<'a> Mixer<'a> {
     /// `segments` must be sorted by `dst_start`. Output starts at sample `start`.
     pub fn new(segments: Vec<AudioSeg>, media_path: MediaLookup<'a>, sample_rate: u32, start: u64) -> Mixer<'a> {
-        let warm = warmup(&segments, sample_rate).min(start);
+        let warm = warmup(&segments, start, sample_rate).min(start);
         let from = start - warm;
         let ducking = segments.iter().any(|s| s.fx.duck.is_some());
         let segments = segments
@@ -418,22 +418,38 @@ fn tail_secs(fx: &AudioFx) -> f64 {
     (delay + reverb).min(MAX_TAIL_SECS)
 }
 
-fn tail_samples(fx: &AudioFx, sample_rate: u32) -> u64 {
+pub fn tail_samples(fx: &AudioFx, sample_rate: u32) -> u64 {
     (tail_secs(fx) * f64::from(sample_rate)).ceil() as u64
 }
 
 /// Samples to pre-render before a mid-timeline start: long enough for EQ, de-esser, low-pass sweep,
-/// reverb/delay tail state, and every duck gain to forget where it started.
-fn warmup(segments: &[AudioSeg], sample_rate: u32) -> u64 {
+/// reverb/delay tail state, and every duck gain affecting `start` to forget where it started.
+fn warmup(segments: &[AudioSeg], start: u64, sample_rate: u32) -> u64 {
+    if start == 0 {
+        return 0;
+    }
+    let duck_warm = segments.iter()
+        .filter(|s| s.dst_start < start && s.dst_end.saturating_add(tail_samples(&s.fx, sample_rate)) > start)
+        .filter_map(|s| s.fx.duck)
+        .map(|d| DUCK_WARMUP * d.attack.max(d.release) + 5.0 * DETECTOR_SECS)
+        .fold(0.0, f64::max);
+    let duck_from = start.saturating_sub((duck_warm * f64::from(sample_rate)).ceil() as u64);
     let secs = segments.iter().map(|s| {
+        let tail_end = s.dst_end.saturating_add(tail_samples(&s.fx, sample_rate));
+        let direct = s.dst_start < start && tail_end > start;
+        let feeds_duck = duck_warm > 0.0 && s.fx.duck.is_none() && s.dst_start < start && tail_end > duck_from;
+        if !direct && !feeds_duck {
+            return 0.0;
+        }
         let has_sweep = s.fx.low_pass_keyframes.is_some_and(|k| !k.is_empty());
         let filters = if s.fx.eq.is_empty() && s.fx.de_esser.is_none() && !has_sweep { 0.0 } else { FILTER_WARMUP_SECS };
-        let duck = s.fx.duck.map_or(0.0, |d| DUCK_WARMUP * d.attack.max(d.release) + 5.0 * DETECTOR_SECS);
         let tail = tail_secs(&s.fx);
         let reverb_warm = s.fx.reverb.filter(|r| r.mix > 0.0).map_or(0.0, |r| r.pre_delay.max(0.0) + r.decay * 1.5);
         let tail_warm = if tail > 0.0 { (tail * 1.25).max(reverb_warm) } else { 0.0 };
-        filters.max(duck).max(tail_warm)
-    }).fold(0.0, f64::max);
+        let own = if direct { filters.max(tail_warm) } else { 0.0 };
+        let feed = if feeds_duck { duck_warm + tail_warm } else { 0.0 };
+        own.max(feed)
+    }).fold(duck_warm, f64::max);
     // Validation caps attack at 2 s, release at 5 s, reverb decay at 8 s and tails at 10 s,
     // so the 16 s cap never shortens a duck or tail warm-up.
     (secs.min(16.0) * f64::from(sample_rate)).ceil() as u64
@@ -628,6 +644,7 @@ enum AudioBackend {
         stderr: Option<JoinHandle<String>>,
         reaped: bool,
     },
+    Closed,
 }
 
 struct Reader {
@@ -868,17 +885,39 @@ impl Reader {
             chunk[o + 1] += sample[1] * g * right;
         }
         if dry_frames > 0 {
-            if ramp || step != 1.0 {
-                self.buf.copy_within(consumed * 8..needed * 8, 0);
-                self.retained = needed - consumed;
-            }
-            if ramp {
-                self.base += consumed as u64;
-            } else if step != 1.0 {
-                self.phase = next - consumed as f64;
+            if dry_hi >= self.seg.dst_end && self.tail_end > self.seg.dst_end {
+                self.close_backend();
+            } else {
+                if ramp || step != 1.0 {
+                    self.buf.copy_within(consumed * 8..needed * 8, 0);
+                    self.retained = needed - consumed;
+                }
+                if ramp {
+                    self.base += consumed as u64;
+                } else if step != 1.0 {
+                    self.phase = next - consumed as f64;
+                }
             }
         }
         Ok(())
+    }
+
+    fn close_backend(&mut self) {
+        if let AudioBackend::Ffmpeg { child, stderr, reaped, .. } = &mut self.backend {
+            if !*reaped {
+                let _ = child.kill();
+                let _ = child.wait();
+                *reaped = true;
+            }
+            if let Some(h) = stderr.take() {
+                let _ = h.join();
+            }
+        }
+        self.backend = AudioBackend::Closed;
+        self.buf = Vec::new();
+        self.positions = Vec::new();
+        self.retained = 0;
+        self.eof = true;
     }
 
     fn read_frames(&mut self, frames: usize) -> Result<()> {
@@ -889,6 +928,7 @@ impl Reader {
                 let read = match &mut self.backend {
                     AudioBackend::Wav(wav) => wav.read_stereo_f32_bytes(&mut self.buf[n..]),
                     AudioBackend::Ffmpeg { stdout, .. } => stdout.read(&mut self.buf[n..]),
+                    AudioBackend::Closed => Ok(0),
                 };
                 match read {
                     Ok(0) => break,
@@ -1589,9 +1629,9 @@ mod tests {
         let duck = Duck { amount_db: -12.0, threshold_db: -35.0, attack: 2.0, release: 2.0 };
         let ducker = Ducker::new(duck, SR);
         let (mut continuous, mut resumed) = (ducker.floor, 1.0);
-        let mut bed = seg(0, 0, 1, 1.0, 0, 0);
+        let mut bed = seg(0, 0, 2, 1.0, 0, 0);
         bed.fx.duck = Some(duck);
-        for frame in 0..warmup(&[bed], SR) {
+        for frame in 0..warmup(&[bed], 1, SR) {
             let speech = if frame / u64::from(SR) % 2 == 0 { 1.0 } else { 0.0 };
             continuous = ducker.next(continuous, speech);
             resumed = ducker.next(resumed, speech);
@@ -2143,6 +2183,31 @@ mod tests {
             let continuous = whole[seek as usize * 2 + i];
             assert!((sample - continuous).abs() < 1e-4, "seek mismatch at {i}: {sample} != {continuous}");
         }
+
+        std::fs::remove_dir_all(&d)?;
+        Ok(())
+    }
+
+    #[test]
+    fn tail_reader_releases_buffers_after_dry_end_and_far_seek_skips_unrelated_tail_warmup() -> Result<()> {
+        let d = work_dir("tail-resources");
+        let src = wav(&d, "hit.wav", "0.4*sin(2*PI*440*t)", 0.5);
+        let mut hit = seg(0, 0, u64::from(SR) / 2, 1.0, 0, 0);
+        hit.fx.reverb = Some(Reverb { mix: 0.4, decay: 6.0, pre_delay: 0.0 });
+        let late = seg(0, u64::from(SR) * 20, u64::from(SR) * 25, 1.0, 0, 0);
+
+        // Once the dry part [0, 0.5s) finishes, the reader stays alive for the tail
+        // but must not keep source read buffers or open decoders around.
+        let mut mixer = Mixer::new(vec![hit.clone()], Box::new({ let src = src.clone(); move |_| Some(src.clone()) }), SR, 0);
+        let mut chunk = vec![0.0_f32; SR as usize * 2]; // 1.0 s -> past 0.5 s dry end, still in tail
+        mixer.fill(&mut chunk)?;
+        assert_eq!(mixer.readers.len(), 1, "tail reader should still be ringing");
+        assert!(mixer.readers[0].buf.capacity() == 0, "reader kept source buffer during tail: {}", mixer.readers[0].buf.capacity());
+
+        // Seeking far past the reverb clip's tail (at 22s, tail ended by 10.5s) must not
+        // warm up 10+ seconds of unrelated audio.
+        let far_mixer = Mixer::new(vec![hit, late], Box::new(move |_| Some(src.clone())), SR, u64::from(SR) * 22);
+        assert_eq!(far_mixer.warm, 0, "unrelated earlier reverb forced {} warmup samples", far_mixer.warm);
 
         std::fs::remove_dir_all(&d)?;
         Ok(())

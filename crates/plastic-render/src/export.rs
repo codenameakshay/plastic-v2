@@ -2416,7 +2416,13 @@ fn render_file(
     let mix_audio = |report: &mut dyn FnMut(u64)| {
         let segs = audio_segments(p);
         let media_path = |m: &str| p.media_path(dir, m);
-        if review_proxies.is_none() && segs.iter().any(|s| s.dst_end > a && s.dst_start < b && (!s.fx.is_none() || s.speed.ramp.is_some())) {
+        if review_proxies.is_none()
+            && segs.iter().any(|s| {
+                s.dst_end.saturating_add(plastic_media::audio::tail_samples(&s.fx, sr)) > a
+                    && s.dst_start < b
+                    && (!s.fx.is_none() || s.speed.ramp.is_some())
+            })
+        {
             plastic_media::audio::mix_range_to_wav(&segs, &media_path, a..b, sr, &wav, report, &opts.cancel)
         } else {
             let segs = shift_segments(segs, a, b);
@@ -2910,6 +2916,62 @@ mod tests {
         let shifted = shift_segments(vec![original], 20, 60);
         assert_eq!(shifted[0].src_start, 1040);
         assert_eq!(shifted[0].fade_offset, 20);
+    }
+
+    #[test]
+    fn range_export_starting_inside_reverb_tail_keeps_tail_audio() {
+        let dir = std::env::temp_dir().join(format!("plastic-export-tail-range-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = dir.join("bg.png");
+        let mut enc = png::Encoder::new(std::fs::File::create(&img).unwrap(), 16, 16);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&[100u8; 16 * 16 * 3]).unwrap();
+        let wav = dir.join("tone.wav");
+        assert!(std::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=0.5", "-c:a", "pcm_f32le"])
+            .arg(&wav).status().unwrap().success());
+        let p: Project = serde_json::from_value(serde_json::json!({
+            "id": "tail", "name": "tail",
+            "canvas": {"width": 16, "height": 16, "fps": 30, "sample_rate": 48000},
+            "media": {
+                "bg": {"name": "bg.png", "path": "bg.png", "type": "image", "width": 16, "height": 16},
+                "tone": {"name": "tone.wav", "path": "tone.wav", "type": "audio", "duration": "0.5s"}
+            },
+            "tracks": [
+                {"id": "v", "name": "V", "kind": "video", "visible": true, "muted": false, "items": [
+                    {"id": "i", "name": "i", "type": "image", "media": "bg", "start": 0, "end": "2s",
+                     "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}, "opacity": 1}}
+                ]},
+                {"id": "a", "name": "A", "kind": "audio", "visible": true, "muted": false, "items": [
+                    {"id": "s", "name": "s", "type": "audio", "media": "tone", "start": 0, "end": "0.5s", "src_in": 0,
+                     "gain": {"volume": 100, "fx": {"reverb": {"mix": 0.5, "decay": 1.5}}}}
+                ]}
+            ]
+        })).unwrap();
+        let out = dir.join("range.mp4");
+        let opts = ExportOptions {
+            out: out.clone(),
+            frames: Some(24..48), // 0.8s..1.6s, completely inside the reverb tail after 0.5s out-point
+            bitrate_mbps: 2,
+            repo_root: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            code_workers: 1,
+            cancel: Default::default(),
+            codec: plastic_media::encode::Codec::H264,
+            size: None,
+            fps: None,
+        };
+        export(&p, &dir, &opts, &mut |_, _, _| {}).unwrap();
+        let decoded = std::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-i"]).arg(&out)
+            .args(["-vn", "-f", "f32le", "-ac", "2", "-ar", "48000", "pipe:1"])
+            .output().unwrap();
+        assert!(decoded.status.success());
+        let samples: Vec<f32> = decoded.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let rms = (samples.iter().map(|&x| f64::from(x) * f64::from(x)).sum::<f64>() / samples.len().max(1) as f64).sqrt();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(rms > 0.005, "range export starting inside reverb tail produced silence (rms={rms})");
     }
 
     #[test]

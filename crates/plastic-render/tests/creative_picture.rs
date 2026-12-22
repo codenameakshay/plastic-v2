@@ -215,6 +215,66 @@ fn the_page_curl_ripple_and_luma_wipe_go_from_one_shot_to_the_other_without_hole
 }
 
 #[test]
+fn cropped_clips_keep_crop_during_mask_glitch_ripple_and_page_curl() {
+    let dir = dir("crop-tr");
+    // Left half red, right half bright green; cropped to right:50 so only red should ever appear.
+    let mut encoder = png::Encoder::new(std::fs::File::create(dir.0.join("split.png")).unwrap(), W, H);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let rgb: Vec<u8> = (0..H).flat_map(|_| (0..W).flat_map(|x| if x < W / 2 { [200, 0, 0] } else { [0, 220, 0] })).collect();
+    encoder.write_header().unwrap().write_image_data(&rgb).unwrap();
+
+    for preset in ["mask-glitch", "ripple", "page-curl"] {
+        let mut p = project(&dir, &format!(
+            r#"<track id="a"><image src="red" start={{0}} end={{1}} crop={{{{right:50}}}} transitionOut={{{{presetId:"{preset}",duration:0.5,easing:"linear"}}}} />
+            <image src="red" start={{1}} end={{2}} crop={{{{right:50}}}} transitionIn={{{{presetId:"{preset}",duration:0.5,easing:"linear"}}}} /></track>"#
+        ));
+        p.media.insert("split".into(), serde_json::from_value(json!({"name": "split", "path": "split.png", "type": "image", "width": W, "height": H})).unwrap());
+        for item in &mut p.tracks[0].items {
+            if let Content::Image { media, .. } = &mut item.content { *media = "split".into(); }
+        }
+        let mut frames = frames(&dir, p);
+        for k in [16, 20, 24, 28] {
+            let frame = frames.render(k).unwrap();
+            for y in 0..H {
+                for x in 0..W {
+                    let [r, g, b] = px(frame, x, y);
+                    // Red picture or white paper back always has g <= r and g == b; leaked green raises g above both.
+                    assert!(g <= r + 10 && g <= b + 10, "{preset}: cropped-off green pixel leaked at {x},{y} of frame {k}: {:?}", [r, g, b]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn page_curl_between_different_aspect_ratios_has_no_seam() {
+    let dir = dir("curl-aspect");
+    // 4:3 pillarboxed (48x36 inside 64x36) red still.
+    let mut encoder = png::Encoder::new(std::fs::File::create(dir.0.join("narrow.png")).unwrap(), 48, H);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let rgb = [200u8, 0, 0].repeat(48 * H as usize);
+    encoder.write_header().unwrap().write_image_data(&rgb).unwrap();
+
+    // 16:9 outgoing -> 4:3 incoming: inside the overlapping 4:3 area (x in 10..54), no pixel may drop to black.
+    let mut p = project(&dir, r#"<track id="a"><image src="red" start={0} end={1} transitionOut={{presetId:"page-curl",duration:0.5,easing:"linear"}} />
+        <image src="blue" start={1} end={2} transitionIn={{presetId:"page-curl",duration:0.5,easing:"linear"}} /></track>"#);
+    p.media.insert("narrow".into(), serde_json::from_value(json!({"name": "narrow", "path": "narrow.png", "type": "image", "width": 48, "height": H})).unwrap());
+    if let Content::Image { media, .. } = &mut p.tracks[0].items[1].content { *media = "narrow".into(); }
+    let mut frames = frames(&dir, p);
+    for k in [17, 20, 23, 26] {
+        let frame = frames.render(k).unwrap();
+        for y in 2..H - 2 {
+            for x in 10..54 {
+                let [r, _, b] = px(frame, x, y);
+                assert!(r + b >= 80, "16:9->4:3 page-curl hole at {x},{y} of frame {k}: {:?}", px(frame, x, y));
+            }
+        }
+    }
+}
+
+#[test]
 fn letters_arrive_in_order_and_end_as_the_plain_title() {
     let dir = dir("letters");
     let render = |attrs: &str, k: u64| {

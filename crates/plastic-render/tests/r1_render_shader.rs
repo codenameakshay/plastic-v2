@@ -172,3 +172,101 @@ fn r1_render_shader_review_pixels_agree_with_decoded_export() {
     let actual = pixel(&decoded.stdout, 64, 32, 24);
     assert!(reviewed.into_iter().zip(actual).all(|(a,b)| a.abs_diff(b) <= 5), "{reviewed:?} != {actual:?}");
 }
+
+#[test]
+fn new_shader_presets_preserve_premultiplied_alpha_and_compile_sdr_and_hdr() {
+    use plastic_render::gpu::{Compositor, DrawLayer, LayerFx, Pixels};
+    use plastic_render::pass::{Post, ShaderPass};
+    let new_ids = [
+        "pencil-sketch", "slice-glitch", "spin-blur",
+        "sparkles", "dust", "light-sweep", "light-streaks", "confetti", "speed-lines",
+    ];
+    let look = plastic_core::model::Look::default();
+
+    // `slice-glitch` must not emit non-zero RGB where the sampled pixel is transparent (broken premultiplied alpha).
+    {
+        let (w, h) = (64u32, 36u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w / 2 {
+                let i = ((y * w + x) * 4) as usize;
+                rgba[i..i + 4].copy_from_slice(&[240, 40, 240, 255]);
+            }
+        }
+        let mut shader = shader_presets::get("slice-glitch").unwrap().shader();
+        shader.params.insert("offset".into(), vec![0.0]);
+        shader.params.insert("chance".into(), vec![1.0]);
+        shader.params.insert("split".into(), vec![0.04]);
+        let mut sdr = Compositor::new(w, h).unwrap();
+        let img = DrawLayer {
+            key: "img", version: 1, pixels: Pixels::Rgba { width: w, height: h, data: &rgba },
+            look: &look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default(),
+        };
+        let post = DrawLayer {
+            key: "s:slice-glitch", version: 1, pixels: Pixels::Rgba { width: 1, height: 1, data: &[0; 4] },
+            look: &look, fit: true, nudge_y: 0.0, alpha: 1.0,
+            fx: LayerFx {
+                post: Some(Post::Shader(ShaderPass {
+                    source: &shader.source, params: &shader.params, time: 0.0, duration: 1.0,
+                    weight: 1.0, region: 0, matte: None,
+                })),
+                ..Default::default()
+            },
+        };
+        let out = sdr.render(&[img, post]).unwrap();
+        // Pixels just right of the opaque left half have mid.a == 0, so RGB must stay 0 (premultiplied).
+        for y in 0..h {
+            let p = pixel(out, w as usize, (w / 2 + 1) as usize, y as usize);
+            assert_eq!([p[0], p[1], p[2]], [0, 0, 0], "slice-glitch leaked unpremultiplied RGB into transparent pixel at {},{y}: {p:?}", w / 2 + 1);
+        }
+    }
+
+    for (w, h) in [(64u32, 36u32), (36, 64), (48, 48)] {
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w / 2 {
+                let i = ((y * w + x) * 4) as usize;
+                rgba[i..i + 4].copy_from_slice(&[220, 40, 20, 255]);
+            }
+        }
+        let mut sdr = Compositor::new(w, h).unwrap();
+        let mut hdr = Compositor::new_hdr(w, h).ok();
+        if let Some(h_comp) = hdr.as_mut() {
+            h_comp.output_nv12(true).unwrap();
+        }
+        for id in new_ids {
+            let preset = shader_presets::get(id).unwrap();
+            let shader = preset.shader();
+            if id == "pencil-sketch" {
+                assert!(!shader.source.contains("smoothstep(0.75, 0.35"), "reversed smoothstep in {id}");
+                assert!(!shader.source.contains("smoothstep(0.4, 0.1"), "reversed smoothstep in {id}");
+            }
+            if id == "speed-lines" {
+                assert!(!shader.source.contains("atan(d.y, d.x)"), "unguarded atan(0, 0) in {id}");
+            }
+            for (t, dur) in [(0.0, 1.0), (1.0, 1.0)] {
+                let img = DrawLayer {
+                    key: "img", version: 1, pixels: Pixels::Rgba { width: w, height: h, data: &rgba },
+                    look: &look, fit: true, nudge_y: 0.0, alpha: 1.0, fx: LayerFx::default(),
+                };
+                let post = DrawLayer {
+                    key: id, version: 1, pixels: Pixels::Rgba { width: 1, height: 1, data: &[0; 4] },
+                    look: &look, fit: true, nudge_y: 0.0, alpha: 1.0,
+                    fx: LayerFx {
+                        post: Some(Post::Shader(ShaderPass {
+                            source: &shader.source, params: &shader.params, time: t, duration: dur,
+                            weight: 1.0, region: 0, matte: None,
+                        })),
+                        ..Default::default()
+                    },
+                };
+                let layers = [img, post];
+                let out_sdr = sdr.render(&layers).unwrap();
+                assert_eq!(out_sdr.len(), (w * h * 4) as usize);
+                if let Some(h_comp) = hdr.as_mut() {
+                    let _ = h_comp.render(&layers).unwrap();
+                }
+            }
+        }
+    }
+}
