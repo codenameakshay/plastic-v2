@@ -39,9 +39,11 @@ guard reader.startReading() else { fail("decode video: \(String(describing: read
 let request = VNDetectFaceRectanglesRequest()
 let encoder = JSONEncoder()
 var firstPTS: Double?
+let lead = leftover(videoTrack)
 while let sample = output.copyNextSampleBuffer() {
     guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
     let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+    if pts < lead / 2 { continue }
     if firstPTS == nil { firstPTS = pts }
     var faces: [[Double]] = []
     if (try? VNImageRequestHandler(cvPixelBuffer: pixels).perform([request])) != nil {

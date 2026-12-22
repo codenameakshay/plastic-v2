@@ -94,8 +94,10 @@ func frameTimes() -> [CMTime] {
     reader.add(output)
     guard reader.startReading() else { fail("read video: \(String(describing: reader.error))") }
     var times: [CMTime] = []
+    let lead = leftover(videoTrack)
     while let sample = output.copyNextSampleBuffer() {
-        if CMSampleBufferGetNumSamples(sample) > 0 { times.append(CMSampleBufferGetPresentationTimeStamp(sample)) }
+        let time = CMSampleBufferGetPresentationTimeStamp(sample)
+        if CMSampleBufferGetNumSamples(sample) > 0, time.seconds >= lead / 2 { times.append(time) }
     }
     if reader.status == .failed { fail("read video: \(String(describing: reader.error))") }
     return times

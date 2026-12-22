@@ -122,7 +122,8 @@ fn mcp_audio_and_matte_keep_existing_input_schemas() {
                     "project": {"type": "string"}, "media": {"type": "string"},
                     "from": {"type": "number"}, "to": {"type": "number"}, "out": {"type": "string"},
                     "cutout": {"type": "boolean"}, "fast": {"type": "boolean"},
-                    "force": {"type": "boolean"}, "occlusion": {"type": "boolean"}
+                    "force": {"type": "boolean"}, "occlusion": {"type": "boolean"},
+                    "subject": {"type": "string", "enum": ["person", "object"]}
                 }
             }),
         ),

@@ -186,6 +186,7 @@ let personRequest = VNGeneratePersonSegmentationRequest()
 personRequest.qualityLevel = .fast
 personRequest.outputPixelFormat = kCVPixelFormatType_OneComponent8
 var firstPTS: Double?
+let lead = leftover(videoTrack)
 var anchor: [Float] = []
 var anchorW = 0, anchorH = 0
 var anchorPose = Motion(a: 1, b: 0, tx: 0, ty: 0)
@@ -199,6 +200,7 @@ let out = FileHandle.standardOutput
 while let sample = output.copyNextSampleBuffer() {
     guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
     let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+    if pts < lead / 2 { continue }
     if firstPTS == nil { firstPTS = pts }
     CVPixelBufferLockBaseAddress(pixels, .readOnly)
     guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { fail("frame conversion failed") }

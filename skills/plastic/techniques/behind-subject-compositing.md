@@ -1,6 +1,6 @@
-# Put type behind the speaker
+# Put type behind the subject
 
-Plastic uses Apple Vision to make person mattes for the overlapping footage. A matte marks the part of each frame that contains the person.
+Plastic uses Apple Vision to make mattes for overlapping footage. Behind-subject caption presets and `plastic mattes` use person mattes. To isolate a non-person object such as a product, car, food, or pet, pass `--subject object` to `plastic cutout`, `plastic media matte`, or `plastic media cutout`.
 
 For a new edit, choose `behind-subject-v2` so the person can cover the decorative lettering without hiding the speech. Use `captionPresetId="classic-v2"` for the same protected speech in custom TSX.
 
@@ -111,3 +111,17 @@ ffmpeg -nostdin -i plate.mp4 -i subject-mask.mkv -i title.png \
   -filter_complex '[0:v]split[bg][fg];[1:v]format=gray[mask];[fg][mask]alphamerge[person];[bg][2:v]overlay[titled];[titled][person]overlay=shortest=1[out]' \
   -map '[out]' -map '0:a?' -c:v libx264 -c:a aac with-title.mp4
 ```
+
+## Cut out an object
+
+Pass `--subject object` to isolate a foreground object instead of a person on macOS 14 or later. The default is `--subject person`.
+
+```sh
+plastic cutout ./demo.plastic clip --subject object
+plastic media matte ./demo.plastic product.mp4 --subject object --from 0 --to 4 --out object-matte.mp4
+plastic media cutout ./demo.plastic sneaker.png --subject object --out sneaker-cutout.png
+```
+
+Object mode uses Apple Vision's foreground instance mask. On the first frame it picks the largest, most central object, then matches each next frame by mask overlap so the cutout stays locked to the same object. If no foreground object is found, the command fails instead of writing an empty matte. Person and object mattes use separate cache entries.
+
+MCP `matte_media` accepts the same `subject` option (`"person"` or `"object"`).

@@ -75,6 +75,23 @@ pub struct MatteMode {
     pub occlusion: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MatteSubject {
+    #[default]
+    Person,
+    Object,
+}
+
+impl MatteSubject {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Object => "object",
+        }
+    }
+}
+
 /// Where the compiled helper is kept: the user cache dir, not `TMPDIR`. MCP tool workers get a fresh
 /// `TMPDIR` per call, so a temp-dir cache rebuilt the helper with swiftc on every call.
 fn helper_dir() -> Option<PathBuf> {
@@ -136,12 +153,20 @@ pub fn make_matte(repo_root: &Path, input: &Path, from: f64, to: f64, out: &Path
 }
 
 pub fn make_matte_with_mode(repo_root: &Path, input: &Path, from: f64, to: f64, out: &Path, cancel: &Cancel, mode: MatteMode) -> Result<Matte> {
-    make_subject_matte(repo_root, input, from, to, out, cancel, Subject::Video(mode))
+    make_matte_with_subject(repo_root, input, from, to, out, cancel, mode, MatteSubject::Person)
+}
+
+pub fn make_matte_with_subject(repo_root: &Path, input: &Path, from: f64, to: f64, out: &Path, cancel: &Cancel, mode: MatteMode, subject: MatteSubject) -> Result<Matte> {
+    make_subject_matte(repo_root, input, from, to, out, cancel, Subject::Video(mode), subject)
 }
 
 /// Segment the main foreground instance from the first frame of a normalized still.
 pub fn make_still_matte(repo_root: &Path, input: &Path, out: &Path, cancel: &Cancel, mode: MatteMode) -> Result<Matte> {
-    make_subject_matte(repo_root, input, 0.0, 0.001, out, cancel, Subject::Still(mode))
+    make_still_matte_with_subject(repo_root, input, out, cancel, mode, MatteSubject::Person)
+}
+
+pub fn make_still_matte_with_subject(repo_root: &Path, input: &Path, out: &Path, cancel: &Cancel, mode: MatteMode, subject: MatteSubject) -> Result<Matte> {
+    make_subject_matte(repo_root, input, 0.0, 0.001, out, cancel, Subject::Still(mode), subject)
 }
 
 enum Subject {
@@ -149,7 +174,7 @@ enum Subject {
     Still(MatteMode),
 }
 
-fn make_subject_matte(repo_root: &Path, input: &Path, from: f64, to: f64, out: &Path, cancel: &Cancel, subject: Subject) -> Result<Matte> {
+fn make_subject_matte(repo_root: &Path, input: &Path, from: f64, to: f64, out: &Path, cancel: &Cancel, subject: Subject, kind: MatteSubject) -> Result<Matte> {
     let (mode, still) = match subject {
         Subject::Video(mode) => (mode, "0"),
         Subject::Still(mode) => (mode, "1"),
@@ -182,6 +207,7 @@ fn make_subject_matte(repo_root: &Path, input: &Path, from: f64, to: f64, out: &
         .env("PLASTIC_MATTE_FAST", if mode.fast { "1" } else { "0" })
         .env("PLASTIC_MATTE_OCCLUSION", if mode.occlusion { "1" } else { "0" })
         .env("PLASTIC_MATTE_STILL", still)
+        .env("PLASTIC_MATTE_SUBJECT", kind.as_str())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -594,5 +620,124 @@ fi
         assert_eq!(parse_report("x\nfirst 300.0333 frames 61\n").unwrap(), Matte { first: 300.0333, frames: 61, subject_frames: None });
         assert!(parse_report("first -1.0 frames 0").is_err());
         assert!(parse_report("nothing").is_err());
+    }
+
+    fn draw_apple(rgb: &mut [u8], w: usize, h: usize, cx: f64, cy: f64, scale: f64) {
+        let ellipse = |x: f64, y: f64, ox: f64, oy: f64, rx: f64, ry: f64| {
+            ((x - (cx + ox * scale)) / (rx * scale)).hypot((y - (cy + oy * scale)) / (ry * scale))
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let (xf, yf) = (x as f64, y as f64);
+                let body = ellipse(xf, yf, -17.0, 1.0, 32.0, 42.0)
+                    .min(ellipse(xf, yf, 17.0, 2.0, 32.0, 44.0));
+                let shine = (-ellipse(xf, yf, -19.0, -24.0, 12.0, 17.0).powi(2)).exp();
+                let stem_x = (xf - cx) - ((yf - (cy - 31.0 * scale)) / 4.0);
+                let px = if (-3.0 * scale..3.0 * scale).contains(&stem_x)
+                    && (cy - 54.0 * scale..cy - 31.0 * scale).contains(&yf)
+                {
+                    Some([72u8, 37, 13])
+                } else if ellipse(xf - (cy - yf) * 0.25, yf, 12.0, -44.0, 20.0, 7.0) < 1.0 {
+                    Some([52, 111, 21])
+                } else if body < 1.0 {
+                    Some([
+                        (132.0 + 60.0 * (1.0 - body) + 56.0 * shine).round() as u8,
+                        (15.0 + 50.0 * shine).round() as u8,
+                        (26.0 + 45.0 * shine).round() as u8,
+                    ])
+                } else {
+                    None
+                };
+                if let Some(color) = px {
+                    let i = (y * w + x) * 3;
+                    rgb[i..i + 3].copy_from_slice(&color);
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn object_matte_tracks_main_instance_without_flickering_and_rejects_empty() {
+        let dir = std::env::temp_dir().join(format!("plastic-matte-object-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (320usize, 180usize);
+        let raw_path = dir.join("two-apples.rgb");
+        let mut raw = Vec::with_capacity(w * h * 3 * 4);
+        // Frame 0: Apple A centered at x=165 (scale 0.85), Apple B on left edge x=55 (scale 0.85).
+        // Frames 1..3: Apple A shifts right slightly and stays smaller while Apple B grows larger.
+        // Overlap tracking must keep the matte locked to Apple A across all 4 frames.
+        let frames_spec = [
+            ((165.0, 95.0, 0.85), (52.0, 95.0, 0.82)),
+            ((175.0, 95.0, 0.82), (56.0, 95.0, 0.98)),
+            ((185.0, 95.0, 0.80), (60.0, 95.0, 1.05)),
+            ((195.0, 95.0, 0.80), (64.0, 95.0, 1.10)),
+        ];
+        for (a, b) in frames_spec {
+            let mut frame = [57u8, 123, 176].repeat(w * h);
+            draw_apple(&mut frame, w, h, b.0, b.1, b.2);
+            draw_apple(&mut frame, w, h, a.0, a.1, a.2);
+            raw.extend_from_slice(&frame);
+        }
+        std::fs::write(&raw_path, raw).unwrap();
+        let video = dir.join("two-apples.mp4");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
+                "-video_size", "320x180", "-framerate", "8", "-i",
+            ])
+            .arg(&raw_path)
+            .args(["-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-threads", "1"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let obj_out = dir.join("object.mkv");
+        let report = make_matte_with_subject(
+            &repo, &video, 0.0, 0.5, &obj_out, &Cancel::new(), MatteMode::default(), MatteSubject::Object,
+        ).unwrap();
+        assert_eq!(report.frames, 4);
+
+        let decoded = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-i"])
+            .arg(&obj_out)
+            .args(["-pix_fmt", "gray", "-f", "rawvideo", "-threads", "1", "-"])
+            .output()
+            .unwrap();
+        assert!(decoded.status.success());
+        let (masks, tail) = decoded.stdout.as_chunks::<{ 320 * 180 }>();
+        assert!(tail.is_empty() && masks.len() == 4);
+        for (i, ((ax, ay, _), (bx, by, _))) in frames_spec.iter().enumerate() {
+            let a_px = masks[i][(*ay as usize) * w + (*ax as usize)];
+            let b_px = masks[i][(*by as usize) * w + (*bx as usize)];
+            let bg_px = masks[i][15 * w + 160];
+            assert!(a_px >= 200, "frame {i}: tracked apple A lost ({a_px}), B={b_px}");
+            assert!(b_px <= 30, "frame {i}: flickered onto apple B ({b_px}), A={a_px}");
+            assert!(bg_px <= 30, "frame {i}: background not clear ({bg_px})");
+        }
+
+        // Solid color clip with no foreground object must fail cleanly instead of making an empty matte.
+        let blank = dir.join("blank.mp4");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-nostdin", "-v", "error", "-y", "-f", "lavfi",
+                "-i", "color=c=0x397bb0:s=320x180:r=8:d=0.25",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "1",
+            ])
+            .arg(&blank)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let empty_out = dir.join("empty.mkv");
+        let err = make_matte_with_subject(
+            &repo, &blank, 0.0, 0.25, &empty_out, &Cancel::new(), MatteMode::default(), MatteSubject::Object,
+        ).unwrap_err();
+        assert!(format!("{err:#}").contains("no foreground object found"), "{err:#}");
+        assert!(!empty_out.exists(), "failed object matte must not create output file");
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

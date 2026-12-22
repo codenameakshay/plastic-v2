@@ -1223,6 +1223,29 @@ pub fn look_frame(path: &Path, canvas: Canvas, width: Option<u32>, rgba: &[u8]) 
     media_tools::grab(&full, 0.0, path, width.unwrap_or(0))
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum SubjectKind {
+    #[default]
+    Person,
+    Object,
+}
+
+impl SubjectKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Person => "person",
+            Self::Object => "object",
+        }
+    }
+
+    pub const fn into_matte_subject(self) -> plastic_media::matte::MatteSubject {
+        match self {
+            Self::Person => plastic_media::matte::MatteSubject::Person,
+            Self::Object => plastic_media::matte::MatteSubject::Object,
+        }
+    }
+}
+
 #[derive(Args)]
 pub struct MatteArgs {
     #[arg(value_parser = library::resolve_project)]
@@ -1244,10 +1267,13 @@ pub struct MatteArgs {
     /// Return a hard mask, black on frames with no confident subject.
     #[arg(long)]
     pub occlusion: bool,
+    /// What to isolate: person (default) or foreground object.
+    #[arg(long, value_enum, default_value_t = SubjectKind::Person)]
+    pub subject: SubjectKind,
 }
 
 pub fn matte(a: MatteArgs, cutout: bool) -> Result<Value> {
-    use plastic_media::matte::{MatteMode, make_matte_with_mode, make_still_matte};
+    use plastic_media::matte::{MatteMode, make_matte_with_subject, make_still_matte_with_subject};
     use sha2::{Digest, Sha256};
 
     let file = project_media(a.project.clone(), a.media.as_deref())?;
@@ -1271,6 +1297,7 @@ pub fn matte(a: MatteArgs, cutout: bool) -> Result<Value> {
         "matte.mkv"
     };
     let mode = MatteMode { fast: a.fast, occlusion: a.occlusion };
+    let subject = a.subject.into_matte_subject();
     let root = repo_root();
     let metadata = fs::metadata(&file)?;
     let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH)?.as_nanos();
@@ -1278,7 +1305,7 @@ pub fn matte(a: MatteArgs, cutout: bool) -> Result<Value> {
     key.update(serde_json::to_vec(&json!({
         "version": if still { 3 } else if cutout { 2 } else { 1 },
         "path": file, "size": metadata.len(), "modified": modified.to_string(),
-        "from": from, "to": a.to, "mode": mode, "cutout": cutout,
+        "from": from, "to": a.to, "mode": mode, "cutout": cutout, "subject": subject,
     }))?);
     key.update(fs::read(root.join("tools/matte/matte.swift"))?);
     let cache = a.project.join(".plastic/matte-media").join(hex::encode(key.finalize()));
@@ -1340,9 +1367,9 @@ pub fn matte(a: MatteArgs, cutout: bool) -> Result<Value> {
             };
             let cancel = Default::default();
             let made = if still {
-                make_still_matte(&root, &source, &mask, &cancel, mode)?
+                make_still_matte_with_subject(&root, &source, &mask, &cancel, mode, subject)?
             } else {
-                make_matte_with_mode(&root, &source, from, to, &mask, &cancel, mode)?
+                make_matte_with_subject(&root, &source, from, to, &mask, &cancel, mode, subject)?
             };
             if cutout {
                 let frame = tmp.0.join("frame.png");
@@ -1374,11 +1401,14 @@ pub fn matte(a: MatteArgs, cutout: bool) -> Result<Value> {
             } else if still {
                 media_tools::grab(&mask, 0.0, &final_file, 0)?;
             }
-            let report = json!({
+            let mut report = json!({
                 "source": file, "first": made.first, "frames": made.frames, "cutout": cutout,
                 "fast": a.fast, "occlusion": a.occlusion,
                 "subjectShare": made.subject_frames.map(|n| n as f64 / made.frames as f64)
             });
+            if a.subject == SubjectKind::Object {
+                report["subject"] = json!(a.subject.as_str());
+            }
             // Keep the render scratch under the MCP worker's TMPDIR. Only publish a
             // finished copy to the cache, which can live on a different volume.
             let report_bytes = serde_json::to_vec(&report)?;
@@ -1432,6 +1462,7 @@ mod matte_writer_tests {
             fast: false,
             force: false,
             occlusion: false,
+            subject: SubjectKind::Person,
         }, false).unwrap_err();
 
         assert!(format!("{error:#}").contains("older, different, or unverified"), "{error:#}");
