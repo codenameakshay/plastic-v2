@@ -442,10 +442,16 @@ impl Panels {
 }
 
 impl Chrome {
-    /// Highlights a command and brings its row into view. Three elements come before the rows.
+    /// Highlights a command and brings its row into view. Three elements precede the rows
+    /// (the bounds mark, heading, and search box); resetting at 0 avoids scrolling against the
+    /// full-height bounds mark when the palette grows after filtering.
     pub(crate) fn select_command(&mut self, index: usize) {
         self.help_selected = index;
-        self.help_scroll.scroll_to_item(if index == 0 { 0 } else { index + 3 });
+        if index == 0 {
+            self.help_scroll = gpui::ScrollHandle::new();
+        } else {
+            self.help_scroll.scroll_to_item(index + 3);
+        }
     }
 
     pub fn new(fonts: t::Fonts) -> Self {
@@ -1327,5 +1333,15 @@ mod tests {
         chrome.editor_zoom = crate::editor_zoom::EditorZoom::from_ticks(-6);
         assert!(!chrome.compact_for_zoom(840.));
         assert!(chrome.layout_width(840.) > COMPACT_WIDTH);
+    }
+
+    #[test]
+    fn selecting_first_command_resets_scroll_to_top() {
+        let mut chrome = Chrome::new(t::Fonts { ui: "System".into(), mono: "Menlo".into() });
+        chrome.select_command(12);
+        chrome.help_scroll.set_offset(gpui::point(px(0.), px(-240.)));
+        chrome.select_command(0);
+        assert_eq!(chrome.help_selected, 0);
+        assert_eq!(chrome.help_scroll.offset(), gpui::point(px(0.), px(0.)));
     }
 }

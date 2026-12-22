@@ -404,6 +404,12 @@ fn shortcut_matches(query: &str) -> impl Iterator<Item = (&'static str, &'static
         .map(|(group, label, key)| (*group, *label, key.as_str()))
 }
 
+fn palette_step(selected: usize, count: usize, up: bool) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let current = selected.min(last);
+    Some(if up { current.saturating_sub(1) } else { (current + 1).min(last) })
+}
+
 fn library_projects(root: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(root) else { return vec![] };
     let mut projects: Vec<_> = entries.filter_map(|entry| {
@@ -463,9 +469,8 @@ impl Preview {
         }
         if !m.platform && !m.alt && !m.control && matches!(key.key.as_str(), "up" | "down") {
             let count = palette_matches(cx.global::<Bindings>(), &self.chrome.help_query.text).count();
-            if count > 0 {
-                let selected = self.chrome.help_selected;
-                self.chrome.select_command(if key.key == "up" { selected.saturating_sub(1) } else { (selected + 1).min(count - 1) });
+            if let Some(next) = palette_step(self.chrome.help_selected, count, key.key == "up") {
+                self.chrome.select_command(next);
             }
             return true;
         }
@@ -549,5 +554,23 @@ impl Preview {
                     .child(t::keyboard_button(text_button("project-page-close", "Close")).on_click(
                         cx.listener(|this, _, _, cx| { this.chrome.project_page = None; cx.notify(); }))))
                 .child(body)).into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::palette_step;
+
+    #[test]
+    fn palette_step_clamps_out_of_range_selection_and_handles_empty_or_single_match() {
+        assert_eq!(palette_step(0, 0, true), None);
+        assert_eq!(palette_step(0, 0, false), None);
+        assert_eq!(palette_step(0, 1, true), Some(0));
+        assert_eq!(palette_step(0, 1, false), Some(0));
+        assert_eq!(palette_step(0, 4, false), Some(1));
+        assert_eq!(palette_step(3, 4, false), Some(3));
+        assert_eq!(palette_step(2, 4, true), Some(1));
+        assert_eq!(palette_step(10, 3, true), Some(1), "up from a stale selection steps from the last match");
+        assert_eq!(palette_step(10, 3, false), Some(2));
     }
 }
