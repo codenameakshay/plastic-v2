@@ -110,6 +110,12 @@ fn reel_preview(id: &str) -> Option<&'static [&'static str]> {
         "reel.retro-explainer" => Some(&["templates/halftone-overlay.tsx", "templates/kinetic-title.tsx"]),
         "reel.recreate-reference" => Some(&["templates/onion-skin.tsx"]),
         "reel.creator-tutorial" => Some(&["templates/captions.tsx", "templates/kinetic.tsx"]),
+        "reel.app-journey" => Some(&["templates/social-post.tsx"]),
+        "reel.motion-design" => Some(&["templates/type-slam.tsx"]),
+        "reel.visual-essay" => Some(&["templates/opening-question.tsx"]),
+        "launch.story-film" => Some(&["templates/act2-rain-pile.tsx"]),
+        "launch.centered-mark" => Some(&["templates/radial-orbit.tsx"]),
+        "launch.dark-orbit" => Some(&["templates/xray-chat.tsx"]),
         _ => None,
     }
 }

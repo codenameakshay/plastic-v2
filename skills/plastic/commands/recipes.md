@@ -26,6 +26,32 @@ plastic recipes run reel.creator-tutorial --project ./demo.plastic \
   --input app="Your App" --input cta=STEP
 ```
 
+## Launch videos and reels
+
+Each of these rebuilds a whole video style from your own words and media. Run
+one in a new project, then give the printed prompt to your agent, or ask for
+the recipe by name in Chat. Stock comes from Pexels. Cuts, motion and sound
+follow [editing principles](../techniques/editing-principles.md).
+
+| Recipe | What you get | Inputs |
+|---|---|---|
+| `reel.app-journey` | A Mac app screen that opens into a trip: calendar, places, clip wall, map route, social post. 37 s, no voice. | `places`, `footage`, `date`, `handle` |
+| `reel.motion-design` | A 15 s motion reel of nine scenes that turn into each other. | `words`, `year`, `colours` |
+| `reel.visual-essay` | A short voiced explainer built from stock, big type and one drawn idea per line. | `topic`, `script`, `words` |
+| `launch.story-film` | A voiced launch film in four acts, 60 to 75 s, with fast cuts on the words. | `product`, `script`, `screens` |
+| `launch.centered-mark` | A 7 s launch where the logo never leaves the center and the world changes around it. | `mark`, `name`, `words`, `colour`, `tagline` |
+| `launch.dark-orbit` | A dark 13 s launch with see-through 3D screens that turn around the product. | `product`, `tokens`, `chat`, `screen`, `tagline` |
+
+```sh
+plastic project create "Launch" --out ./launch.plastic --width 1920 --height 1080 --fps 60
+plastic recipes run launch.centered-mark --project ./launch.plastic \
+  --input mark=./logo.svg --input name=Acme --input words="Plan, Write, Ship" \
+  --input colour="#0F52C7" --input tagline="Work that moves."
+```
+
+The nine moving scenes of `reel.motion-design` are also
+[motion templates](motion.md), so you can add one to any video.
+
 MCP tools:
 
 - `list_recipes`: return the local catalog and required inputs.

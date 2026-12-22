@@ -1,0 +1,177 @@
+{
+  "name": "Story launch film",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 60,
+  "sourceDuration": 75.0,
+  "note": "Four-act narrated product launch film: universal evolution, the one category that never got easier, the silence pivot building a flat single-colour mark (CONFIG.logoPath) from the words into a bright product world, and a 3D museum callback ending on a clean white end card. Follow `plastic docs editing-principles`. from/to are fractions of total film length D; event times are seconds from scene start in the 75.0 s cut.",
+  "palette": {
+    "voidBlack": "#000001",
+    "whiteType": "#f5f5f7",
+    "subtitleAccent": "#f9ec06",
+    "rainSkyBlue": "#318fdd",
+    "notifPurple": "#5e0274",
+    "screenPaper": "#d4d2d6",
+    "highlighter": "#f2df4b",
+    "brightAccent": "#fdb064",
+    "brightCanvas": "#fbf9fc",
+    "markAccent": "#141416",
+    "ringColors": ["#fd709a", "#d896ff", "#7be9ff", "#a78bfa", "#ff7eb3"],
+    "museumWall": "#8f9095",
+    "museumFloor": "#626368"
+  },
+  "fonts": ["Plus Jakarta Sans", "Inter", "JetBrains Mono"],
+  "overlay": {
+    "template": "subtitles-overlay.tsx",
+    "track": "top",
+    "from": 0,
+    "to": 1,
+    "configKeys": ["color", "cues"],
+    "note": "Documentary subtitles (CONFIG.color) active during Act 2 and Act 4 only, synced to ElevenLabs word onsets (or native GPU <text> items for faster 60 fps exports)."
+  },
+  "scenes": [
+    {
+      "id": "opening",
+      "act": 1,
+      "from": 0.0,
+      "to": 0.06,
+      "template": ["act1-opening.tsx"],
+      "configKeys": ["lines", "planetEnd", "ribbonStart", "ribbonEnd"],
+      "rules": [4, 13, 14],
+      "events": [
+        { "at": 0.0, "to": 0.92, "what": "Earth floating centered on pure black with slow push-in and light-ribbon wipe" },
+        { "at": 0.80, "to": 2.72, "what": "Small centered white thesis line 1 reveals word by word on voice onset" },
+        { "at": 2.85, "to": 4.50, "what": "Thesis line 2 reveals word by word with subtle kinetic tilt right before the montage cut" }
+      ]
+    },
+    {
+      "id": "evolution-montage",
+      "act": 1,
+      "from": 0.06,
+      "to": 0.203,
+      "template": ["act1-montage.tsx"],
+      "configKeys": ["categories", "blackBeatStart", "dockStart", "dockBadge", "legacyAppAccent"],
+      "rules": [1, 2, 5, 10],
+      "events": [
+        { "at": 0.0, "to": 1.80, "what": "Light: 4 hard-cut stock photos (0.45 s each) under locked huge centered white word" },
+        { "at": 1.80, "to": 3.30, "what": "Maps: 3 hard-cut stock photos ending in staggered tilted map cards on black" },
+        { "at": 3.30, "to": 4.80, "what": "Money: 3 hard-cut stock photos under locked word" },
+        { "at": 4.80, "to": 6.30, "what": "Music: 3 hard-cut stock photos under locked word" },
+        { "at": 6.30, "to": 8.30, "what": "Computers: 4 hard-cut stock photos, word drops on final modern laptop" },
+        { "at": 8.30, "to": 8.80, "what": "0.50 s pure black beat" },
+        { "at": 8.80, "to": 10.70, "what": "Fast expo-out zoom with MotionBlur onto macOS dock highlighting invented legacy tool icon ('and this?')" }
+      ]
+    },
+    {
+      "id": "history-collage",
+      "act": 2,
+      "from": 0.203,
+      "to": 0.237,
+      "template": ["act2-history-collage.tsx"],
+      "configKeys": ["words", "cards", "cardButtons"],
+      "rules": [1, 2, 10],
+      "events": [
+        { "at": 0.0, "to": 2.60, "what": "Centered white line on black while 6 vintage invented UI windows pop around the margins with back-out" }
+      ]
+    },
+    {
+      "id": "macro-screen-bloat",
+      "act": 2,
+      "from": 0.237,
+      "to": 0.329,
+      "template": ["act2-macro-screen.tsx"],
+      "configKeys": ["mode", "bloatPanels", "bloatCodecRows", "bloatTrackLabels", "bloatHeroClip", "bloatMenuRows"],
+      "rules": [1, 4, 6],
+      "events": [
+        { "at": 0.0, "to": 2.15, "what": "Tight curved filmed screen (5-7 huge rows bleeding off sides, barrel bend, RGB + wave moire) with hero legacy row centered" },
+        { "at": 2.15, "to": 4.05, "what": "Hard cut to tight 7-track macro timeline with hero clip centered" },
+        { "at": 4.05, "to": 6.90, "what": "Hard cut to huge macro effects/menus inspector with hero controls row centered" }
+      ]
+    },
+    {
+      "id": "badge-and-rain",
+      "act": 2,
+      "from": 0.329,
+      "to": 0.379,
+      "template": ["act2-rain-pile.tsx"],
+      "configKeys": ["skyHeadline", "badgeTicks", "skyCutAt", "legacyAppAccent"],
+      "rules": [2, 8, 10],
+      "events": [
+        { "at": 0.0, "to": 1.95, "what": "Legacy icon on black as red notification badge ticks up" },
+        { "at": 1.95, "to": 3.75, "what": "Hard cut to sky blue #318fdd as 50 tool buttons rain down under gravity with MotionBlur and pile up" }
+      ]
+    },
+    {
+      "id": "archive-and-notifs",
+      "act": 2,
+      "from": 0.379,
+      "to": 0.469,
+      "template": ["act2-archive-notifs.tsx"],
+      "configKeys": ["pushMoveStart", "pushMoveEnd", "notifsCutAt", "statusBarItems", "statusBarTime", "notifTimeLabel", "notifications"],
+      "rules": [2, 4, 8],
+      "events": [
+        { "at": 0.0, "to": 3.00, "what": "Archival B&W photo framed 4:3 on black executing a decisive documentary push-in (1.20 -> 2.28 s) landing squarely on the final word before cutting tightly at 3.00 s" },
+        { "at": 3.00, "to": 6.70, "what": "Deep purple desktop #5e0274 as 5 alert notifications slide in rapidly from top-right with MotionBlur" }
+      ]
+    },
+    {
+      "id": "macro-screen-brief",
+      "act": 2,
+      "from": 0.469,
+      "to": 0.543,
+      "template": ["act2-macro-screen.tsx"],
+      "configKeys": ["mode", "highlighter", "briefHeader", "briefMeta", "briefLines", "emptyBoxHeader", "emptyBoxTools", "emptyBoxButton", "panToPlayheadAt"],
+      "rules": [4, 6, 8],
+      "events": [
+        { "at": 0.0, "to": 3.30, "what": "Tight curved macro brief (6 huge lines bleeding off edges) with 3 sequential yellow highlighter sweeps (multiply blend) centered on each spoken phrase" },
+        { "at": 3.30, "to": 5.60, "what": "Camera pans down into a giant empty compose box with a lone blinking cursor" }
+      ]
+    },
+    {
+      "id": "until-now-pivot",
+      "act": 3,
+      "from": 0.543,
+      "to": 0.672,
+      "template": ["act3-until-now-logo.tsx"],
+      "configKeys": ["brandName", "tagline", "pivotWord1", "pivotWord2", "sidebarItems", "workspacePrompt", "promptButton", "logoPath", "logoColorLight", "logoColorDark", "accent"],
+      "rules": [7, 9, 11, 13],
+      "events": [
+        { "at": 0.0, "to": 0.95, "what": "Complete audio silence on pure black before the reveal (Rule 9)" },
+        { "at": 0.95, "to": 2.15, "what": "'Until now.' appears on word onset and holds (Rule 13)" },
+        { "at": 2.15, "to": 3.95, "what": "The 'o' of 'now' grows and squares off into the rounded frame, the 'l' stem glides in as the bar cutout, and '.' stretches into the play cutout with MotionBlur, locking into flat CONFIG.logoPath (Rule 7)" },
+        { "at": 4.75, "to": 5.15, "what": "Luminous accent bloom erupts from center with sound bridge riser (Rule 11)" },
+        { "at": 5.15, "to": 9.65, "what": "Bright accent world opens macOS window; workspace chrome settles on key word (6.53 s), flat mark + bold wordmark land on product name (8.29 s), then cross-zooms into real product UI" }
+      ]
+    },
+    {
+      "id": "bright-world-demo",
+      "act": 3,
+      "from": 0.672,
+      "to": 0.877,
+      "template": ["act3-tasks-glow-ring.tsx"],
+      "configKeys": ["brandName", "workspaceMeta", "feedHeading", "readyCountSuffix", "workingPill", "applyButtonIdle", "applyButtonDone", "accent", "ringColors", "buttonBg", "statusActiveColor", "statusPendingColor", "tasks", "cards", "readyLine", "lockedLine"],
+      "rules": [3, 4, 5, 8],
+      "events": [
+        { "at": 0.0, "to": 5.10, "what": "Full-width agent task list (>=75% width) pushing in and tracking vertically row to row as each row ticks to Ready" },
+        { "at": 5.10, "to": 10.55, "what": "Three real product UI cards bloom sequentially inside an unclipped breathing glow ring (CONFIG.ringColors or derived from CONFIG.accent) on pure white" },
+        { "at": 10.55, "to": 12.70, "what": "Inside the ring: vertical slot match-cut between CONFIG.readyLine and CONFIG.lockedLine as ring expands off-screen (Rule 5)" },
+        { "at": 12.70, "to": 15.40, "what": "Real product UI close-up: camera follows cursor to button, click with ripple, instant live result (Rules 3 & 4)" }
+      ]
+    },
+    {
+      "id": "museum-and-endcard",
+      "act": 4,
+      "from": 0.877,
+      "to": 1.0,
+      "template": ["act4-museum-endcard.tsx"],
+      "configKeys": ["ctaLeft", "ctaRight", "footnote", "logoPath", "accent", "morphAt", "endCardAt", "shimmerBeats"],
+      "rules": [2, 5, 11, 12, 13],
+      "events": [
+        { "at": 0.0, "to": 5.38, "what": "Three.js 3D grey museum room with gridded skylights and white plinths holding Act 1 callback artifacts (Rule 12), gliding toward hero pedestal" },
+        { "at": 5.38, "to": 6.00, "what": "Legacy icon on hero pedestal flashes and morphs into the flat single-colour CONFIG.logoPath mark" },
+        { "at": 6.00, "to": 9.20, "what": "Exact position-locked match cut (Rule 5) to pure white end card: left CTA, center flat mark pulsing cleanly on 4 rhythmic 0.41 s beats in CONFIG.accent, right product name, and readable 24 px bottom line" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 60, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

@@ -1,0 +1,157 @@
+{
+  "name": "Motion design reel",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 60,
+  "sourceDuration": 15.0,
+  "bpm": 160,
+  "note": "Nine kinetic motion-design scenes plus a persistent corner HUD overlay, locked to 60 fps and 160 BPM (0.375 s/beat, 0.1875 s/8th note). from/to are fractions of the reel length D (15.0 s). Every join carries one physical element across the cut.",
+  "palette": {
+    "dark": "#0e0d10",
+    "paper": "#efe9dd",
+    "red": "#fe4a1d",
+    "blue": "#1b35f5",
+    "yellow": "#ffc928",
+    "pink": "#feaec9"
+  },
+  "fonts": ["Archivo Black", "Playfair Display", "JetBrains Mono"],
+  "overlay": { "template": "hud-overlay.tsx", "track": "top", "from": 0, "to": 1 },
+  "scenes": [
+    {
+      "id": "timing",
+      "label": "01  TIMING",
+      "from": 0.0,
+      "to": 0.1022,
+      "motionTemplate": "bounce-ball-v2",
+      "template": ["bounce-ball.tsx"],
+      "events": [
+        { "at": 0.0, "to": 0.12, "what": "floor line draws outward from center on off-black" },
+        { "at": 0.12, "to": 0.40, "what": "vermilion ball drops with vertical stretch and dotted trail" },
+        { "at": 0.40, "what": "first impact: squash, 7 radial ticks, damped floor wave ripple" },
+        { "at": 0.95, "what": "second impact: medium squash, ticks, ripple" },
+        { "at": 1.35, "what": "third impact: light squash and small hop" },
+        { "at": 1.48, "to": 1.567, "what": "ball squashes and expands into full-frame vermilion field" }
+      ]
+    },
+    {
+      "id": "type",
+      "label": "02  TYPE",
+      "from": 0.1022,
+      "to": 0.1989,
+      "motionTemplate": "type-slam-v2",
+      "template": ["type-slam.tsx"],
+      "events": [
+        { "at": 0.0, "to": 0.20, "what": "line1 (MAKE) slams upward at full width in heavy black grotesque" },
+        { "at": 0.22, "to": 0.46, "what": "accentWord (IT) pushes in from right while MAKE squeezes left to leave a clear word space" },
+        { "at": 0.48, "to": 0.90, "what": "line2 (MOVE) letters fly in flush left at the same size to fill the line with high-sample MotionBlur" },
+        { "at": 0.91, "to": 1.08, "what": "full stop (.) bounces in at bottom-right in warm paper" },
+        { "at": 1.13, "to": 1.417, "what": "camera zooms smoothly (26-sample MotionBlur) into the period until warm paper fills the frame" }
+      ]
+    },
+    {
+      "id": "form",
+      "label": "03  FORM",
+      "from": 0.1989,
+      "to": 0.2944,
+      "motionTemplate": "shape-morph-v2",
+      "template": ["shape-morph.tsx"],
+      "events": [
+        { "at": 0.0, "to": 0.17, "what": "vermilion circle blooms on crosshair paper grid with bounding box and handles" },
+        { "at": 0.17, "to": 1.35, "what": "smooth vertex morphs through square, triangle, cross, 12-pt star, clover and hexagon with lagged blue and yellow shadows" },
+        { "at": 1.35, "to": 1.433, "what": "settles into a tilted vermilion square locked to center for the match cut" }
+      ]
+    },
+    {
+      "id": "depth",
+      "label": "04  DEPTH",
+      "from": 0.2944,
+      "to": 0.3978,
+      "motionTemplate": "split-cube-v2",
+      "template": ["split-cube.tsx"],
+      "events": [
+        { "at": 0.0, "to": 0.37, "what": "hard cut to royal blue backdrop; center vermilion square turns in 3D into a shaded cube" },
+        { "at": 0.37, "to": 0.56, "what": "cube splits cleanly into eight 2x2x2 sub-cubes with dark seams" },
+        { "at": 0.56, "to": 1.08, "what": "three 90-degree layer twists (top Y, right X, front Z) with 18-sample MotionBlur" },
+        { "at": 1.08, "to": 1.55, "what": "sub-cubes fly at the camera edges with 24-sample blur while a dark inner core fills the frame into off-black" }
+      ]
+    },
+    {
+      "id": "systems",
+      "label": "05  SYSTEMS",
+      "from": 0.3978,
+      "to": 0.4967,
+      "motionTemplate": "halftone-pulse-v2",
+      "template": ["halftone-pulse.tsx"],
+      "events": [
+        { "at": 0.05, "to": 0.30, "what": "lit 3D halftone torus blooms across a fine 44-column dot grid" },
+        { "at": 0.32, "to": 0.78, "what": "torus tilts in 3D with directional normal lighting and launches expanding vermilion radial waves" },
+        { "at": 0.80, "to": 1.22, "what": "second breath and outer wave echo" },
+        { "at": 1.32, "to": 1.483, "what": "left-edge smear hands off as Scene 06's first ribbon enters" }
+      ]
+    },
+    {
+      "id": "flow",
+      "label": "06  FLOW",
+      "from": 0.4967,
+      "to": 0.5967,
+      "motionTemplate": "ribbons-v2",
+      "template": ["ribbons.tsx"],
+      "events": [
+        { "at": 0.0, "to": 0.72, "what": "red-pink-paper striped tube draws looping path across canvas with MotionBlur-softened tips" },
+        { "at": 0.18, "to": 1.15, "what": "royal-blue striped tube weaves over and under red ribbon, then leaves first" },
+        { "at": 0.36, "to": 1.34, "what": "yellow-black striped tube weaves across both and leaves second; red leaves last" },
+        { "at": 1.23, "to": 1.50, "what": "warm paper circle grows out of lower-left (the toggle knob) with blur to fill the frame" }
+      ]
+    },
+    {
+      "id": "interface",
+      "label": "07  INTERFACE",
+      "from": 0.5967,
+      "to": 0.70,
+      "motionTemplate": "toggle-dashboard-v2",
+      "template": ["toggle-dashboard.tsx"],
+      "events": [
+        { "at": 0.02, "to": 0.32, "what": "large centered 2:1 pill toggle pops in; large vector arrow cursor glides onto left knob" },
+        { "at": 0.36, "to": 0.62, "what": "cursor clicks with toggle press squash, expanding left ripple ring, vermilion switch and 10 right radial ticks" },
+        { "at": 0.72, "to": 1.04, "what": "toggle shrinks into top-left dark card while 3 bento cards spring into place with MotionBlur" },
+        { "at": 0.87, "to": 1.38, "what": "counter rolls 0 to 100%, 10 bars grow with pink trend line, bezier ease curve draws" },
+        { "at": 1.38, "to": 1.55, "what": "crisp hold on settled 100% dashboard" }
+      ]
+    },
+    {
+      "id": "rhythm",
+      "label": "08  RHYTHM",
+      "from": 0.70,
+      "to": 0.80,
+      "motionTemplate": "rhythm-shapes-v2",
+      "template": ["rhythm-shapes.tsx"],
+      "events": [
+        { "at": 0.0, "what": "beat 1: concentric black rings on paper, vermilion disc" },
+        { "at": 0.20, "what": "beat 2: 16-ray black sunburst on yellow, vermilion disc" },
+        { "at": 0.383, "what": "beat 3: geometric eye opening on pink, royal blue iris" },
+        { "at": 0.567, "what": "beat 4: pulsing black dot matrix on vermilion, paper disc" },
+        { "at": 0.75, "what": "beat 5: dual tilted orbits on royal blue, paper disc" },
+        { "at": 0.95, "what": "beat 6: spinning vinyl grooves on off-black, vermilion disc" },
+        { "at": 1.133, "what": "beat 7: horizontal speed lines on royal blue, stretched paper disc" },
+        { "at": 1.317, "what": "beat 8: heavy G slams left of vermilion disc (GO) on paper with ripple ring" }
+      ]
+    },
+    {
+      "id": "fin",
+      "label": "09  FIN",
+      "from": 0.80,
+      "to": 1.0,
+      "motionTemplate": "title-lockup-v2",
+      "template": ["title-lockup.tsx"],
+      "events": [
+        { "at": 0.0, "to": 0.33, "what": "G tumbles out while vermilion disc hops upward across incoming headline with MotionBlur" },
+        { "at": 0.09, "to": 0.51, "what": "measured, tight-stacked heavy display words (MOTION / REEL) unmask cleanly inside margins" },
+        { "at": 0.42, "to": 0.78, "what": "italic serif accent ('26) enters in vermilion with clear gap from line2" },
+        { "at": 0.78, "what": "bouncing vermilion ball lands as the final period dot with squash (callback to 01)" },
+        { "at": 0.81, "to": 1.23, "what": "hairline horizontal rule (80.4% H) draws left to right; 3 mono credit columns fade in clear of bottom HUD" },
+        { "at": 1.23, "to": 3.0, "what": "crisp held ending with running 60 fps timecode" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 60, "bitrate": 12, "lufs": -14 }
+}
