@@ -265,6 +265,8 @@ pub struct Chrome {
     pub empty_tracks_open: bool,
     pub clip_menu: Option<(String, Point<Pixels>)>,
     pub(crate) marker_menu: Option<(String, Point<Pixels>)>,
+    /// The id of the open Inspector list.
+    pub(crate) open_choice: Option<String>,
     pub(crate) selected_gap: Option<crate::w2_timeline_wiring::GapSelection>,
     pub(crate) gap_menu: Option<Point<Pixels>>,
     pub(crate) track_menu: Option<(String, Point<Pixels>)>,
@@ -463,6 +465,7 @@ impl Chrome {
             empty_tracks_open: false,
             clip_menu: None,
             marker_menu: None,
+            open_choice: None,
             selected_gap: None,
             gap_menu: None,
             track_menu: None,

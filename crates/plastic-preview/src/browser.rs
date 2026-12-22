@@ -205,6 +205,14 @@ impl TransitionPreset {
             "chromatic-aberration" => (0x254f85, 0x984572, "◇"),
             "ink-bleed" => (0x293244, 0x684b87, "●"),
             "radial-wipe" => (0x3c4787, 0x865f8c, "◔"),
+            "whip-pan" => (0x24506b, 0x4a86a3, "⇉"),
+            "spin" => (0x3a3f7d, 0x6a58a8, "↻"),
+            "cross-zoom" => (0x43407a, 0x7a5aa0, "⊕"),
+            "flash" => (0x6b6540, 0xb5a765, "✺"),
+            "pixelate" => (0x2f4f57, 0x5b7f6a, "▦"),
+            "iris" => (0x2d3f66, 0x5f7dae, "◎"),
+            "clock-wipe" => (0x35506a, 0x6a7f9a, "◴"),
+            "blinds" => (0x3b4a55, 0x6d8290, "▤"),
             _ => (0x33453d, 0x637d52, "▧"),
         };
         div().size_full().relative().flex()

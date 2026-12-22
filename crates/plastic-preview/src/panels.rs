@@ -533,7 +533,7 @@ impl ExportOutcome {
     }
 }
 
-const TRANSITIONS: [&str; 17] = [
+const TRANSITIONS: [&str; 24] = [
     "none",
     "fade",
     "dissolve",
@@ -550,6 +550,13 @@ const TRANSITIONS: [&str; 17] = [
     "glitch",
     "radial-wipe",
     "mask-glitch",
+    "whip-pan",
+    "spin",
+    "flash",
+    "iris",
+    "clock-wipe",
+    "blinds",
+    "pixelate",
     "ink-bleed",
 ];
 
@@ -561,7 +568,10 @@ pub(crate) fn transition_groups() -> &'static [(&'static str, TransitionChoices)
             ("wipe", "Wipe"), ("zoom", "Zoom"), ("fly", "Fly")]),
         ("Stylized", &[("light-leak", "Light Leak"), ("film-burn", "Film Burn"),
             ("glitch", "Glitch"), ("chromatic-aberration", "Chromatic"),
-            ("ink-bleed", "Ink Bleed"), ("radial-wipe", "Radial Wipe"), ("mask-glitch", "Mask Glitch")]),
+            ("ink-bleed", "Ink Bleed"), ("radial-wipe", "Radial Wipe"), ("mask-glitch", "Mask Glitch"),
+            ("flash", "Flash"), ("pixelate", "Pixelate")]),
+        ("Camera", &[("whip-pan", "Whip Pan"), ("spin", "Spin"), ("cross-zoom", "Cross Zoom")]),
+        ("Shapes", &[("iris", "Iris"), ("clock-wipe", "Clock Wipe"), ("blinds", "Blinds")]),
     ]
 }
 
@@ -569,10 +579,14 @@ pub(crate) fn transition_groups() -> &'static [(&'static str, TransitionChoices)
 fn u6c_transition_groups_offer_simple_and_stylized_presets() {
     let groups = transition_groups();
     let ids = |choices: TransitionChoices| choices.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-    assert_eq!(groups.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Simple", "Stylized"]);
+    assert_eq!(groups.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Simple", "Stylized", "Camera", "Shapes"]);
     assert_eq!(ids(groups[0].1), ["dissolve", "fade", "push", "wipe", "zoom", "fly"]);
     assert_eq!(ids(groups[1].1), ["light-leak", "film-burn", "glitch", "chromatic-aberration",
-        "ink-bleed", "radial-wipe", "mask-glitch"]);
+        "ink-bleed", "radial-wipe", "mask-glitch", "flash", "pixelate"]);
+    for preset in plastic_core::motion::TRANSITIONS.into_iter().filter(|preset| *preset != "morph-cut") {
+        assert!(groups.iter().any(|(_, choices)| ids(choices).contains(&preset)), "{preset} has no button");
+        assert!(TRANSITIONS.iter().any(|known| known.strip_suffix("-left").unwrap_or(known) == preset), "{preset} is not in the cycle");
+    }
 }
 const SLIDERS: [&str; 7] = [
     "exposure",
@@ -1365,16 +1379,17 @@ impl Preview {
                     }
                 }
                 if title == "Look" && let Some(look) = look_of(item) {
-                    let at = BlendMode::ALL.iter().position(|(mode, _)| *mode == look.blend).unwrap_or(0);
-                    let (label, next) = (BlendMode::ALL[at].1, BlendMode::ALL[(at + 1) % BlendMode::ALL.len()].0);
-                    group = group.child(measure.target(button("blend-mode", format!("Blend: {label} ›")), "clip_blend")
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    let current = BlendMode::ALL.iter().find(|(mode, _)| *mode == look.blend).map_or("Normal", |(_, label)| label);
+                    let choices = BlendMode::ALL.into_iter().map(|(mode, label)| {
+                        let action: crate::fx_inspector::Action = std::rc::Rc::new(move |this: &mut Preview| {
                             if let Some(id) = this.selected.clone() {
-                                let set = serde_json::json!({"look":{"blend":next}});
-                                this.edit_inspector_property(&id, &["look", "blend"], set);
+                                this.edit_inspector_property(&id, &["look", "blend"], serde_json::json!({"look":{"blend":mode}}));
                             }
-                            cx.notify();
-                        })));
+                        });
+                        (label.to_owned(), mode == look.blend, action)
+                    }).collect();
+                    group = group.child(self.choice_menu("clip_blend".into(), format!("Blend: {current}"),
+                        "How the clip mixes with the picture below it", choices, self.fx_disabled(item), cx));
                 }
                 properties = properties.child(group);
             }
@@ -1503,6 +1518,42 @@ impl Preview {
         if let Some(id) = self.selected.clone() {
             self.edit(Op::Patch { item: id, set });
         }
+    }
+
+    /// A button that opens a list, for choices too many to show as buttons.
+    pub(crate) fn choice_menu(&self, id: String, label: String, tip: &str, choices: Vec<(String, bool, crate::fx_inspector::Action)>,
+        disabled: bool, cx: &Context<Self>) -> gpui::Div
+    {
+        let measure = &self.chrome.measured;
+        let button = text_button(gpui::SharedString::from(id.clone()), format!("{label} ▾"));
+        if disabled { return div().child(button.opacity(0.45).cursor_default()); }
+        let trigger_id = id.clone();
+        let trigger = measure.editor_action(t::keyboard_button(button).tooltip(t::tip(tip.to_owned())), id.clone(), cx, move |this, _, cx| {
+            this.chrome.open_choice = (this.chrome.open_choice.as_ref() != Some(&trigger_id)).then(|| trigger_id.clone());
+            cx.notify();
+        });
+        let root = div().relative().flex_none().child(trigger);
+        if self.chrome.open_choice.as_ref() != Some(&id) { return root; }
+        let outside = id.clone();
+        let popup = crate::chrome::menu_surface("choice-menu").max_h(px(420.)).overflow_y_scroll()
+            .on_mouse_down_out(cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                if !this.chrome.measured.contains(&outside, &ev.position) {
+                    this.chrome.open_choice = None;
+                    cx.notify();
+                }
+            }))
+            .children(choices.into_iter().enumerate().map(|(n, (label, active, action))| {
+                measure.editor_action(text_button(("choice", n), "").flex_none().w_full().h(t::ui(t::MENU_ROW)).justify_between()
+                    .child(label.clone()).child(if active { "✓" } else { "" }),
+                    format!("{id}:{label}"), cx, move |this, window, cx| {
+                        this.chrome.open_choice = None;
+                        action(this);
+                        window.focus(&this.focus);
+                        cx.notify();
+                    })
+            }));
+        root.child(div().absolute().left_0().top_full().size(px(0.)).child(gpui::deferred(
+            gpui::anchored().snap_to_window_with_margin(px(t::MD)).child(popup)).priority(1)))
     }
 
     pub(crate) fn style_colour(
@@ -1980,7 +2031,8 @@ impl Preview {
                 let active = current.as_ref().is_some_and(|tr| {
                     tr.preset == preset || matches!((preset, tr.preset.as_str()),
                         ("push", "push-left" | "push-right" | "push-up" | "push-down")
-                        | ("wipe", "wipe-left" | "wipe-right" | "wipe-up" | "wipe-down"))
+                        | ("wipe", "wipe-left" | "wipe-right" | "wipe-up" | "wipe-down")
+                        | ("whip-pan", "whip-pan-left" | "whip-pan-right" | "whip-pan-up" | "whip-pan-down"))
                 });
                 let control = text_button((preset, edge), label).when(active, |button| button.bg(rgb(t::ACCENT)));
                 let button = if supported {
@@ -2214,13 +2266,13 @@ impl Preview {
                     let direction = tr.as_ref()
                         .and_then(|t| t.direction.as_deref())
                         .and_then(transition_direction)
-                        .or_else(|| preset.split_once('-').and_then(|(_, suffix)| transition_direction(suffix)))
+                        .or_else(|| preset.rsplit_once('-').and_then(|(_, suffix)| transition_direction(suffix)))
                         .unwrap_or(if preset == "fly" { "bottom" } else { "left" });
                     let easing = tr.as_ref().and_then(|t| t.easing)
                         .and_then(|value| serde_json::to_value(value).ok());
                     let easing = easing.as_ref().and_then(|v| v.as_str())
                         .unwrap_or(if matches!(preset, "glitch" | "mask-glitch") { "linear" } else { "ease-in-out" });
-                    let directional = matches!(preset.split('-').next(), Some("fly" | "push" | "wipe"));
+                    let directional = matches!(preset.split('-').next(), Some("fly" | "push" | "wipe" | "whip"));
                     let mut options = flex_row().flex_wrap();
                     for (key, label, current, choices, available) in [
                         ("direction", "Direction", Some(direction),

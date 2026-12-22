@@ -286,7 +286,7 @@ impl Field {
     fn fraction_as_percent(self) -> bool {
         matches!(self.label, "Opacity" | "Background opacity" | "Scale" | "LUT intensity" | "Strength"
             | "Tolerance" | "Softness" | "Spill" | "Low" | "High" | "Centre X" | "Centre Y" | "Width" | "Height"
-            | "Roundness" | "Denoise" | "Sharpen" | "Deflicker" | "Shutter" | "De-ess")
+            | "Copy opacity" | "Roundness" | "Denoise" | "Sharpen" | "Deflicker" | "Shutter" | "De-ess")
             || matches!(self.path, ["effects", _, "intensity" | "softness" | "threshold"]
                 | ["effects", "vignette", "radius"] | ["effects", "paper-cutout", "roughness" | "shift"])
     }
@@ -295,13 +295,13 @@ impl Field {
         if self.fraction_as_percent() { return "%"; }
         match self.label {
             "Volume" => "%",
-            "Rotate" | "Blur angle" | "Light angle" => "°",
+            "Rotate" | "Blur angle" | "Light angle" | "Tilt X" | "Tilt Y" | "Shake turn" => "°",
             "Max zoom" | "Zoom level" | "Box scale" => "×",
             "X" | "Y" | "Corner radius" | "Letter spacing" | "Outline width" | "Shadow blur" | "Shadow X" | "Shadow Y"
-                | "Feather" | "Expand" | "Sharpen radius" | "Blur length" | "Distance" | "Thickness" | "Glow radius"
+                | "Feather" | "Expand" | "Blur" | "Shake" | "Sharpen radius" | "Blur length" | "Distance" | "Thickness" | "Glow radius"
                 | "TL X" | "TL Y" | "TR X" | "TR Y" | "BR X" | "BR Y" | "BL X" | "BL Y" => " px",
             "Fade in" | "Fade out" | "Entry Duration" | "Exit Duration" | "Duration" | "Delay"
-                | "Attack" | "Release" | "Hold" => " s",
+                | "Attack" | "Release" | "Hold" | "Copy delay" | "Stops after" => " s",
             "Frequency" => " Hz",
             "Band gain" | "Duck by" | "Threshold" => " dB",
             _ => "",
@@ -382,6 +382,8 @@ impl Field {
         let value = if self.label == "Volume" {
             // Both clip kinds store volume as a whole percent (u16).
             serde_json::json!(value.round() as u16)
+        } else if self.label == "Copies" {
+            serde_json::json!(value.round() as u8)
         } else if matches!(self.label, "Fade in" | "Fade out") {
             if value <= 0. {
                 let easing = if self.label == "Fade in" { "fade_in_easing" } else { "fade_out_easing" };

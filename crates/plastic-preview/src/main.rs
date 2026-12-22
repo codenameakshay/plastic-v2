@@ -4252,7 +4252,7 @@ impl Render for Preview {
                     return;
                 }
                 if ev.keystroke.key == "escape"
-                    && (this.chrome.clip_menu.take().is_some() || this.chrome.marker_menu.take().is_some() || this.chrome.gap_menu.take().is_some()
+                    && (this.chrome.clip_menu.take().is_some() || this.chrome.marker_menu.take().is_some() || this.chrome.open_choice.take().is_some() || this.chrome.gap_menu.take().is_some()
                         || this.chrome.track_menu.take().is_some() || this.chrome.selected_gap.take().is_some())
                 {
                     cx.notify();

@@ -4,11 +4,11 @@ use crate::chrome::flex_row;
 use crate::theme as t;
 use panels::{Panel, button, look_of, row};
 use plastic_core::model::{
-    AssetRef, CaptionSegment, Content, Item, KeyProp, Keyframe, KeyframeTrack, Look, MediaKind,
-    Word,
+    AssetRef, CaptionSegment, Content, Easing, Item, KeyProp, Keyframe, Look, MediaKind, Repeat, Word,
 };
 use plastic_core::time::Time;
 use std::path::Path;
+use std::rc::Rc;
 
 #[path = "x3_timeline_watch.rs"]
 mod x3_timeline_watch;
@@ -225,6 +225,29 @@ pub fn move_key(item: &Item, track: usize, key: usize, delta: Time) -> Result<se
     keys[key].time = value;
     keys.sort_by_key(|k| k.time);
     Ok(serde_json::json!({"look":{"keyframes":tracks}}))
+}
+
+/// Sets the curve that leaves one key, or every key of the track.
+fn curve_edit(look: &Look, property: KeyProp, key: Option<usize>, ease: Easing) -> serde_json::Value {
+    let mut tracks = look.keyframes.clone();
+    for track in tracks.iter_mut().filter(|track| track.property == property) {
+        for (_, k) in track.keyframes.iter_mut().enumerate().filter(|(n, _)| key.is_none_or(|key| key == *n)) {
+            k.ease = Some(ease);
+        }
+    }
+    serde_json::json!({"look":{"keyframes":tracks}})
+}
+
+fn repeat_edit(look: &Look, property: KeyProp, repeat: Option<Repeat>) -> serde_json::Value {
+    let mut tracks = look.keyframes.clone();
+    for track in tracks.iter_mut().filter(|track| track.property == property) { track.repeat = repeat; }
+    serde_json::json!({"look":{"keyframes":tracks}})
+}
+
+fn curve_label(ease: Easing) -> String {
+    let Some((name, _)) = Easing::NAMED.iter().find(|(_, named)| *named == ease) else { return "Custom".into() };
+    let name = name.replace('-', " ");
+    name[..1].to_uppercase() + &name[1..]
 }
 
 fn source_unchanged(project: &Project, id: &str, accepted: &str) -> bool {
@@ -662,9 +685,7 @@ impl Preview {
         }
         let mut tracks = look.keyframes.clone();
         if let Some(t) = tracks.get_mut(track) {
-            if action == "ease" {
-                t.ease_in_out = !t.ease_in_out;
-            } else if action == "delete" && key < t.keyframes.len() {
+            if action == "delete" && key < t.keyframes.len() {
                 t.keyframes.remove(key);
                 self.key_cursor = None;
             }
@@ -1059,23 +1080,33 @@ impl Preview {
                             })),
                     );
                     if let Some((t, track)) = track {
-                        r = r.child(
-                            div()
-                                .id(("key-easing", t))
-                                .relative()
-                                .child(measure.mark(format!("key_easing_{t}")))
-                                .px_2()
-                                .bg(rgb(t::RAISED))
-                                .child(if track.ease_in_out {
-                                    "Ease in/out"
-                                } else {
-                                    "Linear"
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.key_action(t, 0, "ease");
-                                    cx.notify();
-                                })),
-                        );
+                        let disabled = self.fx_disabled(item);
+                        let selected = selected_key.filter(|(track, _)| *track == t).map(|(_, key)| key);
+                        let mut curves = track.keyframes.iter().enumerate()
+                            .filter(|(n, _)| selected.is_none_or(|key| key == *n)).map(|(_, key)| track.ease_from(key));
+                        let first = curves.next();
+                        let current = first.filter(|first| curves.all(|curve| curve == *first));
+                        let patch = move |edit: Rc<dyn Fn(&Look) -> serde_json::Value>| -> crate::fx_inspector::Action {
+                            Rc::new(move |this: &mut Preview| {
+                                if let Some(set) = this.selected_item().and_then(look_of).map(|look| edit(look)) {
+                                    this.patch_selected(set);
+                                }
+                            })
+                        };
+                        let choices = Easing::NAMED.into_iter().map(|(_, ease)| {
+                            (curve_label(ease), current == Some(ease), patch(Rc::new(move |look| curve_edit(look, property, selected, ease))))
+                        }).collect();
+                        r = r.child(self.choice_menu(format!("key_easing_{t}"),
+                            format!("Curve: {}", current.map_or("Mixed".into(), curve_label)),
+                            if selected.is_some() { "Curve from the selected keyframe to the next one" }
+                            else { "Curve of every keyframe here. Select a keyframe to change only that one." },
+                            choices, disabled, cx));
+                        let repeats = [(None, "Loop off"), (Some(Repeat::Repeat), "Repeat"), (Some(Repeat::PingPong), "Ping-pong")];
+                        let label = repeats.iter().find(|(repeat, _)| *repeat == track.repeat).map_or("Loop off", |(_, label)| label);
+                        r = r.child(self.choice_menu(format!("key_loop_{t}"), label.into(), "What happens after the last keyframe",
+                            repeats.into_iter().map(|(repeat, label)| {
+                                (label.to_owned(), repeat == track.repeat, patch(Rc::new(move |look| repeat_edit(look, property, repeat))))
+                            }).collect(), disabled || track.keyframes.len() < 2, cx));
                         for (k, key) in track.keyframes.iter().enumerate() {
                             let cursor = KeySelection { item: item.id.clone(), property, time: key.time };
                             r = r.child(
@@ -1228,6 +1259,7 @@ impl Preview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plastic_core::model::KeyframeTrack;
     use serde_json::json;
 
     #[test]
@@ -1600,6 +1632,33 @@ mod tests {
         frames.set_project(Arc::new(p));
         assert_eq!(frames.render(15).unwrap()[0], 255);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_curve_changes_the_selected_key_or_the_whole_row_and_a_track_can_loop() {
+        let item: Item = serde_json::from_value(json!({"id":"title","name":"Title","start":0,"end":"4s","type":"text","text":"Hi",
+            "style":{"font_size":96,"font_weight":700,"color":"#ffffff"},"look":{"transform":{"x":0,"y":0,"scale":1,"rotation":0},"opacity":1,
+            "keyframes":[{"property":"x","keyframes":[{"time":0,"value":0},{"time":"1s","value":100}]},
+                {"property":"y","keyframes":[{"time":0,"value":0},{"time":"1s","value":100}]}]}})).unwrap();
+        let apply = |item: &Item, set| {
+            let mut p = project(item.clone());
+            ops::apply(&mut p, &Op::Patch { item: item.id.clone(), set }).unwrap();
+            p.tracks[0].items[0].clone()
+        };
+        let eases = |item: &Item| look_of(item).unwrap().keyframes.iter()
+            .map(|track| track.keyframes.iter().map(|key| key.ease).collect::<Vec<_>>()).collect::<Vec<_>>();
+        for (_, ease) in Easing::NAMED {
+            let one = apply(&item, curve_edit(look_of(&item).unwrap(), KeyProp::X, Some(0), ease));
+            assert_eq!(eases(&one), [vec![Some(ease), None], vec![None, None]]);
+        }
+        let all = apply(&item, curve_edit(look_of(&item).unwrap(), KeyProp::X, None, Easing::BackOut));
+        assert_eq!(eases(&all), [vec![Some(Easing::BackOut); 2], vec![None, None]]);
+        let looped = apply(&item, repeat_edit(look_of(&item).unwrap(), KeyProp::X, Some(Repeat::PingPong)));
+        let at = |item: &Item, ms| { let a = plastic_core::motion::animate(look_of(item).unwrap(), Time::from_millis(ms)); (a.x, a.y) };
+        assert_eq!(at(&looped, 1750), (25., 100.));
+        let off = apply(&looped, repeat_edit(look_of(&looped).unwrap(), KeyProp::X, None));
+        assert_eq!(off, item);
+        assert_eq!((curve_label(Easing::EaseInOut), curve_label(Easing::CubicBezier([0; 4]))), ("Ease in out".into(), "Custom".into()));
     }
 
     #[test]
