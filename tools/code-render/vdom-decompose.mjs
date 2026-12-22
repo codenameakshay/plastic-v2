@@ -709,6 +709,36 @@ function allChildrenAbsolute(node) {
   return hasEl;
 }
 
+// Children that leave their container are drawn at its top left corner. That is right for absolute
+// children and for one child in the normal flow. With more, each child's place depends on the ones before it.
+function flowsFromCorner(children) {
+  let inFlow = 0;
+  const count = (node) => {
+    if (node == null || typeof node === "boolean") return;
+    if (typeof node !== "object") { inFlow += 2; return; }
+    if (node.t === FRAG) { flattenKids(node.p?.children).forEach(count); return; }
+    const st = node.p?.style;
+    if (st?.position === "absolute" || st?.position === "fixed") return;
+    inFlow += Object.keys(st ?? {}).some((k) => k.startsWith("margin") && st[k]) ? 2 : 1;
+  };
+  flattenKids(children).forEach(count);
+  return inFlow <= 1;
+}
+
+const ROOT_HARMLESS_STYLES = new Set(["background", "backgroundColor", "boxSizing", "userSelect", "isolation"]);
+
+// The root's paint and inherited text styles survive the split. Any other style, such as a flex
+// layout, padding or a perspective, would be lost, so those roots stay in one piece.
+function canUnwrapRoot(node) {
+  const st = node.p.style;
+  for (const k of Object.keys(st)) {
+    if (st[k] == null || WRAPPER_ALLOWED_STYLES.has(k) || ROOT_HARMLESS_STYLES.has(k) || INHERITED_ROOT_STYLES.includes(k)) continue;
+    if ((k === "display" && st[k] === "block") || (/^(margin|padding)/.test(k) && (st[k] === 0 || st[k] === "0"))) continue;
+    return false;
+  }
+  return flowsFromCorner(node.p.children);
+}
+
 // Split hoistable GPU props from a style object, ONLY hoisting props our GPU compositor supports 100% accurately!
 function splitHoistableStyle(style) {
   if (!style) return { baseStyle: null, gpu: null };
@@ -1052,7 +1082,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
       !gpu?.mat && !gpu?.blur && !gpu?.clipInset && effOp >= 0.999
     ) {
       const solid = parseOpaqueColor(baseStyle?.background ?? baseStyle?.backgroundColor);
-      if (solid && !baseStyle?.backgroundImage && !baseStyle?.boxShadow && !baseStyle?.border) {
+      if (solid && canUnwrapRoot(node)) {
         opaqueBg = solid;
         let inh = null;
         for (const k of INHERITED_ROOT_STYLES) {
@@ -1121,7 +1151,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     }
 
     // 2. Transparent wrapper (strict allowlist: no paint, no inherited typography/mask/flex, no non-zero offset)
-    if (isPureWrapper(node, canvasW, canvasH) && !gpu?.clipInset) {
+    if (isPureWrapper(node, canvasW, canvasH) && !gpu?.clipInset && flowsFromCorner(node.p?.children)) {
       const hasOffset = st && (
         (st.left != null && st.left !== 0) ||
         (st.top != null && st.top !== 0) ||

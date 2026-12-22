@@ -323,3 +323,26 @@ test("negative percentage width is not converted to a negative pixel length", ()
   ));
   assert.equal(layer.vdom.p.style.width, "-50%");
 });
+
+// Splitting used to keep a root's background and drop its layout, so centered content moved to the top left in the export.
+test("a root or wrapper whose layout places its children stays in one piece", () => {
+  const box = (style = {}) => jsx("div", { style: { width: 200, height: 80, background: "#f00", ...style } });
+  const page = (style, ...children) => jsx("div", { style: { width: W, height: H, background: "#000", ...style } }, ...children);
+  for (const [name, tree] of [
+    ["flex", page({ display: "flex", alignItems: "center", justifyContent: "center" }, box())],
+    ["padding", page({ padding: 40, boxSizing: "border-box" }, box())],
+    ["perspective", page({ perspective: 800 }, box({ position: "absolute", transform: "translateX(10px)" }))],
+    ["uppercase", page({ textTransform: "uppercase" }, jsx("div", { style: { position: "absolute" } }, "hello"))],
+    ["stacked", page({}, box(), box())],
+    ["margin", page({}, box({ marginTop: 30 }))],
+  ]) {
+    const layers = layersOf(tree);
+    assert.equal(layers.length, 1, name);
+    assert.equal(layers[0].fullScreen, true, name);
+  }
+  const stack = layersOf(page({ overflow: "hidden" }, jsx("div", {}, box(), box())));
+  assert.equal(stack.length, 1, "two boxes in a plain wrapper keep their order");
+
+  const split = layersOf(page({ fontFamily: "Inter", overflow: "hidden" }, box({ position: "absolute", left: 40, top: 20 }), box({ position: "absolute", left: 90, top: 60 })));
+  assert.deepEqual(split.map((l) => [l.posX, l.posY]), [[40, 20], [90, 60]], "absolute children still split for speed");
+});
