@@ -126,7 +126,7 @@ pub fn animate(look: &Look, local: Time) -> Animated {
             .and_then(|t| keyframe_value(t, local))
             .unwrap_or(fallback)
     };
-    let edge = |p, fallback: f32| resolve(p, fallback).clamp(0.0, 100.0);
+    let edge = |p, fixed: f32| match resolve(p, fixed) { v if v == fixed => v, v => v.clamp(0.0, 100.0) };
     let stretch = look.fx.stretch.unwrap_or(crate::fx::Stretch { x: 1.0, y: 1.0 });
     let [shake_x, shake_y, shake_turn] = look.fx.shake.map_or([0.0; 3], |shake| shaken(&shake, local));
     Animated {
@@ -237,11 +237,12 @@ impl Item {
         }
         if let Some(matte) = &look.fx.track_matte {
             let source = project.tracks.iter().flat_map(|t| &t.items).find(|i| matte.uses(&i.id));
+            let unseen = source.is_some_and(|i| i.hidden || project.tracks.iter().any(|t| !t.visible && t.items.iter().any(|other| other.id == i.id)));
             match source {
                 None => out.push(format!("item {}: trackMatte item {:?} does not exist, so the whole layer shows", self.id, matte.item)),
-                Some(i) if i.id == self.id || look_of(&i.content).is_none_or(|l| l.fx.track_matte.is_some()) =>
-                    out.push(format!("item {}: trackMatte needs another video, image, text or code item without a trackMatte of its own", self.id)),
-                Some(i) if i.hidden => out.push(format!("item {}: trackMatte item {:?} is hidden, so the whole layer shows", self.id, matte.item)),
+                Some(i) if matte.uses(&self.id) || look_of(&i.content).is_none_or(|l| l.fx.track_matte.is_some()) =>
+                    out.push(format!("item {}: trackMatte needs another video, image, text or code item without a trackMatte of its own, so the whole layer shows", self.id)),
+                Some(_) if unseen => out.push(format!("item {}: trackMatte item {:?} is hidden, so the whole layer shows", self.id, matte.item)),
                 Some(_) => {}
             }
         }
@@ -491,7 +492,7 @@ pub fn transition(look: &Look, start: Time, end: Time, t: Time, canvas_w: u32, c
 
 /// Cuts an item's motion to the local window `[from, from + len)` that one piece of it plays, so a
 /// cut never restarts or jumps an animation. Entrances stay with the first piece and exits with the last.
-pub(crate) fn window(content: &mut Content, from: Time, len: Time, first: bool, last: bool) {
+pub fn window(content: &mut Content, from: Time, len: Time, first: bool, last: bool) {
     if let Content::Text { style, .. } = content {
         if !first { style.animation = None; }
         if !last { style.animation_out = None; }
@@ -505,7 +506,8 @@ pub(crate) fn window(content: &mut Content, from: Time, len: Time, first: bool, 
     for track in &mut look.keyframes {
         track.window(from, len);
     }
-    for key in look.fx.mask.iter_mut().flat_map(|mask| &mut mask.path) {
+    let secondary = look.fx.secondary.iter_mut().filter_map(|secondary| secondary.window.as_mut());
+    for key in look.fx.mask.iter_mut().chain(secondary).flat_map(|mask| &mut mask.path) {
         key.time = key.time - from;
     }
     if let Some(shake) = &mut look.fx.shake {
@@ -973,6 +975,28 @@ mod tests {
                     assert!((got.unwrap() - want).abs() < 0.05, "{easing:?} {repeat:?} cut {cut} at {ms}: {got:?} not {want}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_fixed_crop_outside_the_picture_keeps_its_old_value() {
+        let look = Look { crop: Crop { left: -10.0, ..Crop::default() }, ..Look::default() };
+        assert_eq!(animate(&look, Time::ZERO).crop, look.crop);
+    }
+
+    #[test]
+    fn a_cut_moves_every_mask_path_with_the_item() {
+        let path = |ms| crate::fx::PathKey { time: Time::from_millis(ms), points: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]] };
+        let mask = crate::fx::Mask { shape: crate::fx::Shape::Polygon { points: path(0).points }, feather: 0.0, expand: 0.0, invert: false, track: None,
+            path: vec![path(0), path(1000)] };
+        let mut look = Look::default();
+        look.fx.secondary = Some(Box::new(crate::fx::Secondary { qualifier: None, window: Some(mask.clone()), grade: Default::default() }));
+        look.fx.mask = Some(mask);
+        let mut content = Content::Image { media: "m".into(), look };
+        window(&mut content, Time::from_millis(400), Time::from_millis(600), false, true);
+        let Content::Image { look, .. } = &content else { unreachable!() };
+        for mask in [look.fx.mask.as_ref(), look.fx.secondary.as_ref().unwrap().window.as_ref()] {
+            assert_eq!(mask.unwrap().path[1].time, Time::from_millis(600));
         }
     }
 

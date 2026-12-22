@@ -68,7 +68,7 @@ pub fn pack(layer: &Layer<'_>, out: &mut Prepared) {
         out.uniform[10] = [q.luma[0] as f32, q.luma[1] as f32, q.softness as f32, flag(q.invert)];
     }
     if let Some(window) = &secondary.window {
-        super::mask::pack_shape(window, [0.0; 2], window.feather, layer.canvas.1 as f32 / 1080.0, &mut out.uniform[11..16]);
+        super::mask::pack_shape(&super::mask::moved(window, layer.local), [0.0; 2], window.feather, layer.canvas.1 as f32 / 1080.0, &mut out.uniform[11..16]);
     }
     out.lut2 = Some(lut);
 }

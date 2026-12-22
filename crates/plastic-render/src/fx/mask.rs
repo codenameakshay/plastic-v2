@@ -78,15 +78,21 @@ pub fn pack(layer: &Layer<'_>, out: &mut Prepared) {
     let Some(mask) = &layer.look.fx.mask else { return };
     let key = |p| f64::from(plastic_core::fx::keyed(layer.look, p, layer.local));
     let design = layer.canvas.1 as f32 / 1080.0;
-    let mut sized = mask.clone();
+    let mut sized = moved(mask, layer.local);
     sized.expand = key(KeyProp::MaskExpand);
-    if let (Shape::Polygon { points }, Some(moved)) = (&mut sized.shape, mask.points_at(layer.local)) {
-        *points = moved;
-    }
     if let Shape::Rect { w, h, .. } | Shape::Ellipse { w, h, .. } = &mut sized.shape {
         (*w, *h) = (key(KeyProp::MaskW).max(1e-4), key(KeyProp::MaskH).max(1e-4));
     }
     pack_shape(&sized, [key(KeyProp::MaskX), key(KeyProp::MaskY)], key(KeyProp::MaskFeather), design, &mut out.uniform[SLOTS]);
+}
+
+/// `mask` with the outline its `path` has at item time `local`.
+pub(crate) fn moved(mask: &Mask, local: plastic_core::time::Time) -> Mask {
+    let mut out = mask.clone();
+    if let (Shape::Polygon { points }, Some(now)) = (&mut out.shape, mask.points_at(local)) {
+        *points = now;
+    }
+    out
 }
 
 /// Writes `mask` as a header at `out[0]` and its shape after it, moved by `offset` (source UV).

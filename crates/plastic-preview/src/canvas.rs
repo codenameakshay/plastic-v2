@@ -57,8 +57,8 @@ fn transformed_bounds(center: (f32, f32), size: (f32, f32), anim: motion::Animat
     let full = Rect {
         cx: center.0 + pivot.0 - mapped.0,
         cy: center.1 + pivot.1 - mapped.1,
-        w: size.0 * anim.scale,
-        h: size.1 * anim.scale,
+        w: (size.0 * anim.scale).abs(),
+        h: (size.1 * anim.scale).abs(),
     };
     let c = &anim.crop;
     let shift = map(size.0 * (c.left - c.right) / 200., size.1 * (c.top - c.bottom) / 200.);
@@ -96,7 +96,7 @@ pub fn placed(project: &Project, k: u64, painters: &mut Painters) -> Vec<Placed>
     let (cw, ch) = (width as f32, height as f32);
     let design = ch / 1080.;
     let mut out = Vec::new();
-    for layer in plan_frame(project, k).into_iter().filter(|layer| layer.fade == 1.0) {
+    for layer in plan_frame(project, k).into_iter().filter(|layer| !layer.echo) {
         let look = layer.look.cloned().unwrap_or_default();
         let anim = motion::animate(&look, layer.local);
         let center = (cw / 2. + anim.x * design, ch / 2. + anim.y * design);
@@ -1225,6 +1225,14 @@ mod tests {
             crop_axes: None,
             set: None,
         }
+    }
+
+    #[test]
+    fn a_layer_flipped_with_a_negative_stretch_keeps_its_place_and_size() {
+        let mut look = Look::default();
+        look.fx.stretch = Some(plastic_core::fx::Stretch { x: -1., y: -0.5 });
+        let (full, bounds) = transformed_bounds((200., 150.), (100., 60.), motion::animate(&look, plastic_core::time::Time::ZERO), &look);
+        assert_eq!([full.w, full.h, bounds.w, bounds.h], [100., 30., 100., 30.]);
     }
 
     #[test]

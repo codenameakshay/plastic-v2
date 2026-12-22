@@ -107,13 +107,9 @@ fn clip_segments(item: &Item, cuts: &[Range]) -> Result<Vec<Item>> {
         part.start = at;
         part.end = at + length;
         at = part.end;
+        plastic_core::motion::window(&mut part.content, local, length, first, last);
         let (trim, speed, gain) = match &mut part.content {
-            Content::Video { src_in, speed, audio, look, .. } => {
-                if !first { look.transition_in = None; }
-                if !last { look.transition_out = None; }
-                for lane in &mut look.keyframes { lane.window(local, length); }
-                (src_in, speed, audio.as_mut().unwrap())
-            }
+            Content::Video { src_in, speed, audio, .. } => (src_in, speed, audio.as_mut().unwrap()),
             Content::Audio { src_in, speed, gain, .. } => (src_in, speed, gain),
             _ => unreachable!(),
         };

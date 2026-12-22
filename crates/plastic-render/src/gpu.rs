@@ -1813,7 +1813,7 @@ mod tests {
             ("void broken() {}", false),
             ("void main() { fragColor = unknown; }", false),
             ("layout(location=1) in vec2 extra;\nvoid main() { fragColor = vec4(extra, 0., 1.); }", false),
-            ("layout(set=0,binding=4) uniform texture2D extra;\nvoid main() { fragColor = texture(sampler2D(extra,pl_samp), v_uv); }", false),
+            ("layout(set=0,binding=5) uniform texture2D extra;\nvoid main() { fragColor = texture(sampler2D(extra,pl_samp), v_uv); }", false),
             ("void main() { gl_FragDepth = 0.5; fragColor = vec4(1.); }", false),
             ("layout(set=0,binding=0) uniform sampler wrong;\n#define pl_input_tex pl_matte_tex\nvoid main() { fragColor = texture(sampler2D(pl_matte_tex, wrong), v_uv); }", false),
         ] {

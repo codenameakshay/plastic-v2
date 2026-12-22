@@ -374,7 +374,7 @@ fn segment_key_with_proxies(
                 return Ok(None);
             }
             // Exclude non-pixel item fields such as video audio gain from the video cache identity.
-            let layer_key = format!("{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{}", l.matte_only.then_some(&l.item.id), l.fade, l.item.end - at,
+            let layer_key = format!("{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{}", l.track_matte, l.matte_only.then_some(&l.item.id), l.fade, l.item.end - at,
                 l.source, l.look, l.local, l.transition_start - at, l.transition_in_enabled, l.adjustments, l.caption_foreground);
             hash_layer_record(&mut hash, layer_key.as_bytes());
             if matches!(l.source, Source::Effects(_)) {
@@ -664,12 +664,22 @@ mod tests {
         let shape = user.id.clone();
         (user.id, user.start, user.end) = ("user".into(), Time::from_millis(8000), Time::from_millis(9000));
         let (Content::Video { look, .. } | Content::Image { look, .. } | Content::Text { look, .. } | Content::Code { look, .. }) = &mut user.content else { unreachable!() };
-        look.fx.track_matte = Some(plastic_core::fx::TrackMatte { item: shape, mode: Default::default(), invert: false });
+        look.fx.track_matte = Some(plastic_core::fx::TrackMatte { item: shape.clone(), mode: Default::default(), invert: false });
         let at = p.tracks[0].items[0].start.frame_ceil(FPS);
         let key = |p: &Project| segment_key(p, (640, 360), &dir, &(at..at + 10), &mut BTreeMap::new(), None).unwrap();
         let before = key(&p);
         p.tracks[0].items.push(user);
         assert_ne!(key(&p), before, "the shape is no longer drawn, even far from the item that uses it");
+        p.tracks[0].items.swap_remove(0);
+        let at = Time::from_millis(8000).frame_ceil(FPS);
+        let user_key = |p: &Project| segment_key(p, (640, 360), &dir, &(at..at + 10), &mut BTreeMap::new(), None).unwrap();
+        let whole = user_key(&p);
+        let mut far = p.tracks[0].items.last().unwrap().clone();
+        (far.id, far.start, far.end) = (shape, Time::from_millis(20_000), Time::from_millis(21_000));
+        let (Content::Video { look, .. } | Content::Image { look, .. } | Content::Text { look, .. } | Content::Code { look, .. }) = &mut far.content else { unreachable!() };
+        look.fx.track_matte = None;
+        p.tracks[0].items.push(far);
+        assert_ne!(user_key(&p), whole, "a matte that is off screen now empties the layer");
         let _ = std::fs::remove_dir_all(dir);
     }
 

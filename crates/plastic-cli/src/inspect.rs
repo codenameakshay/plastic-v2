@@ -328,7 +328,7 @@ fn text_findings(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
     let mut blocks = Vec::new();
     let mattes = plastic_core::plan::mattes_in_use(p);
     for track in p.tracks.iter().filter(|t| t.visible && t.items.iter().any(text_item)) {
-        for window in visual::draw_windows(track).filter(|window| text_item(window.item) && !mattes.iter().any(|m| m.uses(&window.item.id))) {
+        for window in visual::draw_windows(track).filter(|window| text_item(window.item) && !mattes.contains(window.item.id.as_str())) {
             let Some(in_range) = intersect(window.span.clone(), range) else { continue };
             let item = window.item;
             let kind = if matches!(item.content, Content::Caption { .. }) { "caption" } else { "text" };
@@ -1189,7 +1189,7 @@ fn black_gaps_in(p: &Project, range: Option<&Range<Time>>, out: &mut Vec<Finding
     let mattes = plastic_core::plan::mattes_in_use(p);
     let mut windows: Vec<_> = p.tracks.iter()
         .filter(|track| track.visible && matches!(track.kind, TrackKind::Video | TrackKind::Caption | TrackKind::Layout))
-        .flat_map(|track| visual::draw_windows(track).filter(|window| !window.item.hidden && !mattes.iter().any(|m| m.uses(&window.item.id))).map(|window| (track.id.as_str(), window)))
+        .flat_map(|track| visual::draw_windows(track).filter(|window| !window.item.hidden && !mattes.contains(window.item.id.as_str())).map(|window| (track.id.as_str(), window)))
         .collect();
     windows.sort_unstable_by_key(|(_, window)| window.span.start);
     let mut upcoming = windows.iter().peekable();

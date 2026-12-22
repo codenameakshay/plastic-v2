@@ -61,3 +61,20 @@ fn cutting_silence_preserves_animation_on_retained_frames() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn cutting_silence_keeps_the_shake_and_the_mask_outline_running() -> Result<()> {
+    use plastic_core::fx::{Mask, PathKey, Shake, Shape};
+    let mut project = crate::tests::project();
+    let item = &mut project.tracks[0].items[0];
+    let ms = Time::from_millis;
+    let Content::Video { audio, look, .. } = &mut item.content else { unreachable!() };
+    *audio = Some(Gain::UNITY);
+    let path = |at| PathKey { time: ms(at), points: vec![[0., 0.], [1., 0.], [1., 1.]] };
+    look.fx.shake = Some(Shake { amount: 9., frequency: 8., rotation: 0., decay: 0., seed: 0., offset: 0. });
+    look.fx.mask = Some(Mask { shape: Shape::Polygon { points: path(0).points }, feather: 0., expand: 0., invert: false, track: None, path: vec![path(0), path(2000)] });
+    let parts = clip_segments(item, &[(ms(500), ms(1000))])?;
+    let Content::Video { look, .. } = &parts[1].content else { unreachable!() };
+    assert_eq!((look.fx.shake.unwrap().offset, look.fx.mask.as_ref().unwrap().path[1].time), (1., ms(1000)));
+    Ok(())
+}

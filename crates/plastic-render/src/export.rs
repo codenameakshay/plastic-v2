@@ -879,7 +879,7 @@ impl Frames {
             if !layer.transition_in_enabled {
                 base.transition_in = None;
             }
-            if layer.fade < 1.0 && base.fx.echo.is_some_and(|echo| echo.mode == plastic_core::fx::EchoMode::Lighten) {
+            if layer.echo && base.fx.echo.is_some_and(|echo| echo.mode == plastic_core::fx::EchoMode::Lighten) {
                 base.blend = plastic_core::model::BlendMode::Lighten;
             }
             let fx = motion::transition(&base, layer.transition_start, layer.item.end, layer.item.start + layer.local, cw, ch);
@@ -1023,9 +1023,7 @@ impl Frames {
                     post: None,
                     transition: (fx.shader != 0).then_some((fx.shader, fx.shader_progress, fx.shader_invert)),
                     matte_item: layer.matte_only.then(|| item.id.clone()),
-                    // A matte whose item is gone or hidden leaves the layer whole; `verify` reports it.
-                    track_matte: base.fx.track_matte.clone().filter(|m| !layer.matte_only
-                        && project.tracks.iter().flat_map(|t| &t.items).any(|i| !i.hidden && m.uses(&i.id))),
+                    track_matte: layer.track_matte.clone(),
                     clip_rect,
                     source_uv: stabilize.map(|s| s.uv),
                     fx: crate::fx::input::deflicker(
@@ -1189,7 +1187,7 @@ impl Frames {
                         plastic_core::model::ShaderRegion::Background => 2,
                     };
                     let mut post = Pending::post(format!("s:{}", item.id), PendingPost::Shader { source: sh.source.clone(), params: sh.params_at(layer.local), time, duration: dur, weight, region });
-                    post.track_matte = sh.layer_ref();
+                    post.track_matte = layer.track_matte.clone();
                     pending.push(post);
                 }
                 Source::Effects(list) => {

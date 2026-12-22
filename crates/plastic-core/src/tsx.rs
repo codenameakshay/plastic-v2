@@ -984,8 +984,10 @@ fn external(attr: &str, v: &Value) -> Value {
             for pointer in ["/track/at", "/point/at", "/window/track/at"] {
                 let _ = retime(&mut out, pointer, true);
             }
-            for key in out.get_mut("path").and_then(Value::as_array_mut).into_iter().flatten() {
-                let _ = retime(key, "/time", true);
+            for path in ["/path", "/window/path"] {
+                for key in out.pointer_mut(path).and_then(Value::as_array_mut).into_iter().flatten() {
+                    let _ = retime(key, "/time", true);
+                }
             }
             if let Some(fields) = out.as_object_mut().filter(|_| attr == "secondary")
                 && let Some(work) = fields.remove("grade")
@@ -1040,8 +1042,10 @@ fn internal(attr: &str, v: &Value) -> Result<Value> {
             for pointer in ["/track/at", "/point/at", "/window/track/at"] {
                 retime(&mut out, pointer, false)?;
             }
-            for key in out.get_mut("path").and_then(Value::as_array_mut).into_iter().flatten() {
-                retime(key, "/time", false)?;
+            for path in ["/path", "/window/path"] {
+                for key in out.pointer_mut(path).and_then(Value::as_array_mut).into_iter().flatten() {
+                    retime(key, "/time", false)?;
+                }
             }
             if let Some(fields) = out.as_object_mut().filter(|_| attr == "secondary") {
                 // ponytail: secondary LUTs take presets only; add file loading when a grade needs one.
@@ -3832,6 +3836,36 @@ mod tests {
             panic!("not text")
         }
     }
+    #[test]
+    fn new_motion_fields_survive_a_cut_a_print_and_an_apply() {
+        let base: Project = serde_json::from_value(json!({"id": "p", "name": "p",
+            "canvas": {"width": 64, "height": 36, "fps": 30, "sample_rate": 48000},
+            "media": {"still": {"name": "still", "path": "still.png", "type": "image", "width": 64, "height": 36}}, "tracks": []})).unwrap();
+        let points = "points:[[0,0],[1,0],[1,1]]";
+        let path = format!("shape:{{type:\"polygon\",{points}}},path:[{{time:0,{points}}},{{time:1.5,{points}}}]");
+        let source = format!(r#"<timeline aspect="16:9">
+            <track id="s"><shader id="fx" start={{0}} end={{2}} shaderComposition={{{{source:"void main() {{ fragColor = vec4(level); }}",layer:"pic",params:{{level:0.1}},
+                paramKeyframes:{{level:[{{time:0,value:0.1,easing:"back-out"}},{{time:1.5,value:0.7}}]}}}}}} /></track>
+            <track id="a"><image id="pic" src="still" start={{0}} end={{2}} mask={{{{{path}}}}} secondary={{{{window:{{{path}}},colorGrade:{{saturation:0}}}}}}
+                shake={{{{amount:30,decay:0.5}}}} posterizeTime={{{{fps:12}}}} stretch={{{{x:0.7,y:-1}}}}
+                keyframeTracks={{[{{property:"x",easing:"cubic-bezier(0.3,-0.2,0.1,1.4)",keyframes:[{{time:0,value:0.1}},{{time:1.5,value:80}}]}},
+                    {{property:"cropLeft",loop:"ping-pong",keyframes:[{{time:0,value:0,easing:"hold"}},{{time:0.3,value:12.5}}]}}]}} /></track></timeline>"#);
+        let mut p = apply(None, &base, source.as_str(), Path::new("."), true).unwrap().project;
+        for id in ["pic", "fx"] {
+            crate::ops::apply(&mut p, &crate::ops::Op::Split { item: id.into(), at: Time::from_millis(700) }).unwrap();
+        }
+        let window = |p: &Project, id: &str| {
+            let (t, i) = crate::ops::find(p, id).unwrap();
+            let Content::Image { look, .. } = &p.tracks[t].items[i].content else { unreachable!() };
+            look.fx.secondary.as_ref().unwrap().window.as_ref().unwrap().path[1].time
+        };
+        assert_eq!((window(&p, "pic"), window(&p, "pic~2")), (Time::from_millis(1500), Time::from_millis(800)));
+        let printed = print(&p, "r");
+        let again = apply(Some(&p), &p, printed.as_str(), Path::new("."), true).unwrap();
+        assert_eq!(again.ops, Vec::<String>::new(), "{printed}");
+        assert_eq!(again.project, p);
+    }
+
     #[test]
     fn tsx_roundtrip_every_kind_and_residual_fields() {
         let p = all_kinds();

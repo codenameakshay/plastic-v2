@@ -1172,7 +1172,7 @@ enum AudioCmd {
         /// Keep one beat in this many (4 is one per bar in 4/4).
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
         every: u32,
-        /// Replace this media's earlier beat markers with one per beat.
+        /// Replace the timeline's earlier beat markers with one per beat.
         #[arg(long)]
         markers: bool,
     },

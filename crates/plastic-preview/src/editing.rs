@@ -676,6 +676,7 @@ fn paste_effects_op(project: &Project, source: &plastic_core::model::Item, ids: 
     let effects = fx.as_object_mut()?;
     effects.retain(|name, _| !OWN.contains(&name.as_str()));
     if let Some(mask) = effects.get_mut("mask").and_then(serde_json::Value::as_object_mut) { mask.remove("track"); }
+    if let Some(window) = effects.get_mut("secondary").and_then(|secondary| secondary.get_mut("window")?.as_object_mut()) { window.remove("track"); }
     if let Some(shake) = effects.get_mut("shake").and_then(serde_json::Value::as_object_mut) { shake.remove("offset"); }
     let mut ops = Vec::new();
     let mut clips = 0;
@@ -1512,6 +1513,11 @@ mod tests {
         }
         assert_eq!(pasted.tracks[1], p.tracks[1]);
         assert!(paste_effects_op(&p, &source, &targets[2..]).is_none());
+        let tracked = json!({"shape": {"type": "ellipse", "x": 0.5, "y": 0.5, "w": 0.4, "h": 0.4}, "feather": 0.0, "expand": 0.0, "invert": false,
+            "track": {"at": 0, "x": 0.5, "y": 0.5, "size": 0.1}});
+        p = commit(&p, &patch("a", json!({"fx": {"pin": null, "secondary": {"window": tracked, "grade": {"sliders": {"exposure": 0.5}}}}})));
+        let (op, _) = paste_effects_op(&p, &p.tracks[0].items[0].clone(), &targets[..1]).unwrap();
+        assert_eq!(fx(&commit(&p, &op), "b")["secondary"]["window"].get("track"), None, "tracking follows a point of the copied clip");
     }
 
     #[test]

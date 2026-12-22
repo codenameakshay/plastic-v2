@@ -288,6 +288,7 @@ impl VideoSource {
     /// Stops the decoder processes but keeps the frame index, for a source that is off screen for now.
     pub fn park(&mut self) {
         self.decoders.clear();
+        self.recent = None;
         self.pair.clear();
         self.last_frame = None;
     }
@@ -1011,6 +1012,8 @@ mod tests {
             }
         }
         assert!(src.restarts <= 2, "{} seeks", src.restarts);
+        src.park();
+        assert!(src.recent.is_none(), "a parked source keeps no pictures in memory");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

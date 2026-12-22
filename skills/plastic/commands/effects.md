@@ -67,7 +67,7 @@ Over MCP, `set_effects` takes the same object as `effects`.
 </timeline>
 ```
 
-A matte item cannot have a `trackMatte` of its own. Splitting either item keeps the matte.
+A matte item cannot have a `trackMatte` of its own. If the item is missing, hidden or cannot be a matte, the whole layer shows and verify warns. Splitting either item keeps the matte.
 
 ## Blend modes
 
@@ -80,7 +80,7 @@ A matte item cannot have a `trackMatte` of its own. Splitting either item keeps 
 
 ## Animate a mask outline
 
-`path` gives a polygon mask new points over time, for an object that wipes across the frame. Every key needs as many points as the shape, at most 12. Points move in straight lines between keys.
+`path` gives a polygon mask new points over time, for an object that wipes across the frame. Every key needs as many points as the shape, at most 12. Points move in straight lines between keys. The `window` of a `secondary` takes a `path` too.
 
 ```tsx
 <clip src="./b.mp4" start={0} end={2} in={0} out={2} muted mask={{feather:6,

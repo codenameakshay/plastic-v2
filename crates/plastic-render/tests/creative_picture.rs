@@ -231,3 +231,35 @@ fn a_mask_path_moves_between_its_keys_and_survives_a_print() {
     let mut lit = |k| { let f = frames.render(k).unwrap(); [8, 32, 56].map(|x| px(f, x, 18)[0] > 100) };
     assert_eq!((lit(0), lit(15), lit(29)), ([true, false, false], [false, true, false], [false, false, true]));
 }
+
+#[test]
+fn a_matte_nobody_can_see_leaves_the_layer_whole() {
+    let dir = dir("matte-unseen");
+    let mut p = project(&dir, r#"<track id="a"><image id="top" src="red" start={0} end={1} trackMatte={{item:"shape",mode:"luma"}} /></track>
+        <track id="b"><image id="shape" src="left" start={0} end={1} /></track><track id="c"><image src="blue" start={0} end={1} /></track>"#);
+    p.tracks[1].visible = false;
+    let mut frames = frames(&dir, p);
+    let frame = frames.render(3).unwrap();
+    assert_eq!((px(frame, 8, 18), px(frame, 56, 18)), (RED, RED));
+}
+
+#[test]
+fn light_trails_that_do_not_fade_still_keep_only_what_is_brighter() {
+    let dir = dir("lighten");
+    let p = project(&dir, r#"<track id="a"><image src="left" start={0} end={1} echo={{count:1,delay:0.2,decay:1,mode:"lighten"}}
+            keyframeTracks={[{property:"x",easing:"hold",keyframes:[{time:0,value:-960},{time:0.4,value:0}]}]} /></track>"#);
+    let mut frames = frames(&dir, p);
+    // The black part of the earlier copy covers the white half of the picture.
+    assert_eq!(px(frames.render(14).unwrap(), 8, 18), [255; 3]);
+}
+
+#[test]
+fn a_secondary_window_follows_its_path() {
+    let dir = dir("window-path");
+    let p = project(&dir, r#"<track id="a"><image src="mix" start={0} end={1} secondary={{colorGrade:{saturation:0},window:{feather:0,
+        shape:{type:"polygon",points:[[0,0],[0.25,0],[0.25,1],[0,1]]},
+        path:[{time:0,points:[[0,0],[0.25,0],[0.25,1],[0,1]]},{time:1,points:[[0.75,0],[1,0],[1,1],[0.75,1]]}]}}} /></track>"#);
+    let mut frames = frames(&dir, p);
+    let mut dark = |k| { let f = frames.render(k).unwrap(); [8, 56].map(|x| px(f, x, 18)[0] < 150) };
+    assert_eq!((dark(0), dark(29)), ([true, false], [false, true]));
+}
