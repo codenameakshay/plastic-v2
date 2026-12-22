@@ -4,7 +4,7 @@ use crate::icons::Icon;
 use crate::theme as t;
 use plastic_core::color::{Lut, LutStage};
 use plastic_core::layout::{Binding, Preset};
-use plastic_core::model::{BlendMode, CaptionPosition, CaptionStyle, ColorWork, Content, Easing, Grade, Item, KeyProp, Keyframe, KeyframeTrack, Look, TextAlign, TextDecoration, Track, TrackKind, Transition, Word};
+use plastic_core::model::{BlendMode, CaptionPosition, CaptionStyle, ColorWork, Content, Easing, Grade, Item, KeyProp, Look, TextAlign, TextDecoration, Track, TrackKind, Transition, Word};
 use plastic_core::time::Time;
 use plastic_media::encode::Codec;
 use std::borrow::Cow;
@@ -3202,6 +3202,7 @@ fn export_path_keeps_the_destination_component_and_elides_long_ancestors() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plastic_core::model::{Keyframe, KeyframeTrack};
     use plastic_core::time::Time;
     use serde_json::json;
 
