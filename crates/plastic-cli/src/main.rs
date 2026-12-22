@@ -4074,12 +4074,9 @@ fn render_range(p: &Project, from: Option<f64>, to: Option<f64>, fps: Option<u32
 
 /// Seconds as flicks, for a time given on the command line.
 fn checked_seconds(seconds: f64) -> Result<Time> {
-    let millis = (seconds * 1000.0).round();
-    let limit = i64::MAX / (plastic_core::time::FLICKS_PER_SEC / 1000);
-    if !seconds.is_finite() || seconds < 0.0 || millis > limit as f64 {
-        bail!("time must be finite, nonnegative, and representable in flicks");
-    }
-    Ok(Time::from_secs_ms(seconds))
+    Time::try_from_secs(seconds)
+        .filter(|_| seconds >= 0.0)
+        .context("time must be finite, nonnegative, and representable in flicks")
 }
 
 fn ensure_audio(p: &Project) -> Result<()> {
@@ -4392,6 +4389,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("plastic-cli-{name}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn typed_times_land_on_60_fps_frames() {
+        for frame in [1, 89, 107] {
+            assert_eq!(checked_seconds(frame as f64 / 60.).unwrap(), Time::of_frame(frame, 60));
+        }
+        assert_eq!(checked_seconds(0.1 + 0.2).unwrap(), Time::from_millis(300));
+        for bad in [-0.001, f64::NAN, f64::INFINITY, 1e30] {
+            assert!(checked_seconds(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

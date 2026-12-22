@@ -68,6 +68,7 @@ pub struct Frames {
     code_stills: HashMap<String, CodePixels>,
     /// Graphics frames being decoded ahead of the frame that draws them (export).
     code_ahead: HashMap<PathBuf, DecodeAhead>,
+    code_repair: CodeFrameWorker,
     code_cache: PathBuf,
     renderer_key: Option<String>,
     renderer_root: Option<PathBuf>,
@@ -120,6 +121,7 @@ impl Frames {
             code_static_proofs: HashMap::new(),
             code_stills: HashMap::new(),
             code_ahead: HashMap::new(),
+            code_repair: CodeFrameWorker::default(),
             code_cache: cache_dir(),
             renderer_key: None,
             renderer_root: None,
@@ -1104,6 +1106,15 @@ impl Frames {
                         self.skipped_code = true;
                         continue;
                     }
+                    // macOS or a cleanup tool can empty ~/Library/Caches during a long export.
+                    if self.exporting && !self.code_stills.contains_key(&key) && !path.exists()
+                        && let Some(root) = self.renderer_root.clone()
+                    {
+                        self.code_ahead.remove(&path);
+                        let clip = clip_for(&project, &self.dir, media)?;
+                        self.code_repair.render(&clip, *at, &path, &root, &Cancel::new(),
+                            CodeCapture::Export { hardware: true, media, events: None })?;
+                    }
                     let decoded = if let Some(px) = self.code_stills.get(&key) {
                         Ok(px.clone())
                     } else {
@@ -1810,7 +1821,26 @@ fn plan_code_jobs<'a>(
             }
         }
     }
+    group_code_jobs(&mut jobs);
     Ok(CodePlan { clips, jobs })
+}
+
+/// A worker holds one graphic open at a time, so graphics that overlap in time would reopen Chromium
+/// twice per frame. Renders each graphic's frames together, half a second at a time. Every job in a
+/// regrouped span counts as needed at its first frame, which keeps the jobs in the order of use.
+fn group_code_jobs(jobs: &mut [CodeJob<'_>]) {
+    const SPAN: u64 = 30;
+    for span in jobs.chunk_by_mut(|a, b| a.frame / SPAN == b.frame / SPAN) {
+        let mut order: Vec<&str> = Vec::new();
+        for job in span.iter() {
+            if !order.contains(&job.media) { order.push(job.media); }
+        }
+        let place = |job: &CodeJob<'_>| order.iter().position(|media| *media == job.media);
+        if span.is_sorted_by_key(place) { continue; }
+        let first = span[0].frame;
+        span.sort_by_key(place);
+        for job in span { job.frame = first; }
+    }
 }
 
 fn export_worker_count(workers: usize, jobs: usize) -> usize {
@@ -2110,7 +2140,7 @@ pub struct AudioExportOptions {
 }
 
 impl AudioExportOptions {
-    fn enabled(self) -> bool {
+    pub(crate) fn enabled(self) -> bool {
         self.target_lufs.is_some() || self.limiter_ceiling_dbtp.is_some()
     }
 }
@@ -3739,6 +3769,41 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
             assert_eq!(actual, frame, "time-coded bars must reach the encoder in order");
         }
         Ok(())
+    }
+
+    #[test]
+    fn export_redraws_a_code_frame_that_left_the_cache() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-lost-frame"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let mut project = code_project();
+        let MediaKind::Code { source, .. } = &mut project.media.get_mut("code").unwrap().kind else { unreachable!() };
+        *source = "export default ({ time }) => <div style={{ width: 16, height: 16, background: time > 0 ? '#ff0000' : '#0000ff' }} />".into();
+        let mut frames = Frames::new(Arc::new(project), &dir, 16, 16)?;
+        frames.code_cache = dir.join("cache");
+        prerender_code(&mut frames, 0..2, &root, 1, &Cancel::new())?;
+        std::fs::remove_file(frames.code_path("code", Time::of_frame(1, 60))?)?;
+        assert!(frames.render(1).is_err(), "only an export redraws");
+        frames.exporting = true;
+        assert_eq!(&frames.render(1)?[..4], &[255, 0, 0, 255]);
+        Ok(())
+    }
+
+    #[test]
+    fn overlapping_graphics_render_in_runs_and_stay_in_order_of_use() {
+        let job = |frame, media| CodeJob { frame, media, at: Time::of_frame(frame, 60), path: PathBuf::new() };
+        let mut jobs: Vec<_> = (10..70).flat_map(|k| [job(k, "hud"), job(k, "scene")]).chain((70..75).map(|k| job(k, "scene"))).collect();
+        group_code_jobs(&mut jobs);
+        let switches = jobs.windows(2).filter(|pair| pair[0].media != pair[1].media).count();
+        assert_eq!(switches, 5, "two runs in each of three half-second spans");
+        assert!(jobs.is_sorted_by_key(|job| job.frame));
+        assert!(jobs.iter().all(|job| job.frame <= job.at.0 as u64 / Time::of_frame(1, 60).0 as u64), "never later than first use");
+        assert_eq!(jobs.len(), 125);
+
+        let mut single: Vec<_> = (0..40).map(|k| job(k, if k < 20 { "a" } else { "b" })).collect();
+        group_code_jobs(&mut single);
+        assert!(single.iter().zip(0..).all(|(job, k)| job.frame == k), "graphics that follow each other keep their frames");
     }
 
     #[test]

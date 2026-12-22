@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, createReadStream, createWriteStream, existsSync, fstatSync, openSync, readFileSync, readSync, statSync, unlinkSync } from "node:fs";
-import { copyFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import os from "node:os";
 import path from "node:path";
@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v9";
+const RENDERER_SALT = "plastic-fast-atlas-v10";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -241,6 +241,13 @@ function applyStyle(el, style) {
   }
 }
 
+// React writes SVG styling props such as strokeWidth and textAnchor as stroke-width and text-anchor.
+// Every one of them is also a CSS property. Real camelCase attributes such as viewBox are not.
+function svgAttribute(name, el) {
+  if (name === "xlinkHref") return "href";
+  return /[A-Z]/.test(name) && name in el.style ? name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) : name;
+}
+
 function buildDom(node, imageUrls, isSvg = false) {
   if (node == null || typeof node === "boolean") return null;
   if (typeof node === "string" || typeof node === "number") return document.createTextNode(String(node));
@@ -266,7 +273,7 @@ function buildDom(node, imageUrls, isSvg = false) {
         const assetName = v.slice(IMAGE_PREFIX.length);
         el.setAttribute("src", imageUrls[assetName] ?? "");
       } else if (k === "className") el.setAttribute("class", String(v));
-      else el.setAttribute(k, String(v));
+      else el.setAttribute(svgNow ? svgAttribute(k, el) : k, String(v));
     }
     if (p.children !== undefined) {
       const c = buildDom(p.children, imageUrls, svgNow);
@@ -478,6 +485,23 @@ window.__mountBatchPage = async (pageIdx) => {
 </script></body></html>`;
 }
 
+// Full-canvas frames are about 1 MB each, so a minute of video leaves gigabytes behind. Keeps the
+// newest 4 GiB for quick re-exports. A running export may still read anything used in the last hour.
+async function pruneFrames(dir, maxBytes = 4 * 1024 ** 3, inUseMs = 3_600_000) {
+  const files = [];
+  for (const name of await readdir(dir)) {
+    const file = path.join(dir, name);
+    const info = await stat(file).catch(() => null);
+    if (info?.isFile()) files.push({ file, size: info.size, used: info.mtimeMs });
+  }
+  files.sort((a, b) => b.used - a.used);
+  let total = 0;
+  for (const { file, size, used } of files) {
+    total += size;
+    if (total > maxBytes && Date.now() - used > inUseMs) await rm(file, { force: true });
+  }
+}
+
 // Fast multi-page GPU fallback for clips that cannot use VDOM layer decomposition
 // (e.g., Canvas/WebGL/Lottie/p5/mix-blend-mode/backdrop-filter/non-hoistable video).
 async function renderFallbackChains({
@@ -492,6 +516,7 @@ async function renderFallbackChains({
 }) {
   const fallbackDir = path.join(cacheDir, "fallback");
   await mkdir(fallbackDir, { recursive: true });
+  await pruneFrames(fallbackDir);
   const frameToPng = new Map(); // timeline_frame -> PathBuf
   if (fallbackClipEntries.length === 0) return frameToPng;
 
@@ -599,6 +624,7 @@ body{font-family:Inter,sans-serif;color:white}
         for (const job of jobs) {
           const outPath = path.join(fallbackDir, `${clipSalt}-${Math.round(job.time_secs * 1e6)}.png`);
           if (hasValidPngSignature(outPath)) {
+            await utimes(outPath, new Date(), new Date()).catch(() => {});
             frameToPng.set(job.timeline_frame, outPath);
             lastPngPath = outPath;
             continue;
