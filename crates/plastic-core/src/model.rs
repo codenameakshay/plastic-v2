@@ -405,6 +405,36 @@ pub struct ShaderItem {
     pub fade_out: f32,
     #[serde(default)]
     pub region: ShaderRegion,
+    /// Keyframes of single-number params, in item time. They replace the value in `params`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub param_keys: BTreeMap<String, Vec<Keyframe>>,
+}
+
+fn param_track(keys: &[Keyframe]) -> KeyframeTrack {
+    KeyframeTrack { property: KeyProp::X, keyframes: keys.to_vec(), ease_in_out: false, repeat: None }
+}
+
+impl ShaderItem {
+    /// The params as they are at item time `local`.
+    pub fn params_at(&self, local: Time) -> BTreeMap<String, Vec<f32>> {
+        let mut params = self.params.clone();
+        for (name, keys) in &self.param_keys {
+            if let Some(value) = crate::motion::keyframe_value(&param_track(keys), local) {
+                params.insert(name.clone(), vec![value]);
+            }
+        }
+        params
+    }
+
+    pub(crate) fn window(&mut self, from: Time, len: Time, first: bool, last: bool) {
+        if !first { self.fade_in = 0.0; }
+        if !last { self.fade_out = 0.0; }
+        for keys in self.param_keys.values_mut() {
+            let mut track = param_track(keys);
+            track.window(from, len);
+            *keys = track.keyframes;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -509,8 +539,9 @@ impl Speed {
     }
 }
 
+/// Stored and written in TSX as a name (`back-out`) or `cubic-bezier(x1,y1,x2,y2)`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(try_from = "String", into = "String")]
 pub enum Easing {
     Linear,
     EaseIn,
@@ -518,6 +549,74 @@ pub enum Easing {
     EqualPower,
     #[default]
     EaseInOut,
+    /// Stay on the first value until the next key.
+    Hold,
+    ExpoIn,
+    ExpoOut,
+    ExpoInOut,
+    BackIn,
+    BackOut,
+    ElasticOut,
+    BounceOut,
+    /// CSS control points in thousandths, so the type stays `Eq`.
+    CubicBezier([i16; 4]),
+}
+
+impl Easing {
+    pub const NAMED: [(&'static str, Easing); 13] = [
+        ("linear", Easing::Linear),
+        ("ease-in", Easing::EaseIn),
+        ("ease-out", Easing::EaseOut),
+        ("ease-in-out", Easing::EaseInOut),
+        ("hold", Easing::Hold),
+        ("expo-in", Easing::ExpoIn),
+        ("expo-out", Easing::ExpoOut),
+        ("expo-in-out", Easing::ExpoInOut),
+        ("back-in", Easing::BackIn),
+        ("back-out", Easing::BackOut),
+        ("elastic-out", Easing::ElasticOut),
+        ("bounce-out", Easing::BounceOut),
+        ("equal-power", Easing::EqualPower),
+    ];
+}
+
+impl std::str::FromStr for Easing {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Easing, String> {
+        if let Some((_, easing)) = Easing::NAMED.iter().find(|(name, _)| *name == text) {
+            return Ok(*easing);
+        }
+        let points = text.strip_prefix("cubic-bezier(").and_then(|rest| rest.strip_suffix(')'))
+            .map(|list| list.split(',').map(|n| n.trim().parse::<f32>()).collect::<Result<Vec<_>, _>>());
+        if let Some(Ok(points)) = points
+            && let [x1, y1, x2, y2] = points[..]
+            && (0.0..=1.0).contains(&x1) && (0.0..=1.0).contains(&x2)
+            && (-10.0..=10.0).contains(&y1) && (-10.0..=10.0).contains(&y2)
+        {
+            return Ok(Easing::CubicBezier([x1, y1, x2, y2].map(|v| (v * 1000.0).round() as i16)));
+        }
+        let names = Easing::NAMED.map(|(name, _)| name).join(", ");
+        Err(format!("unknown easing {text:?}; use one of {names}, or cubic-bezier(x1,y1,x2,y2) with x from 0 to 1 and y from -10 to 10"))
+    }
+}
+
+impl TryFrom<String> for Easing {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Easing, String> {
+        text.parse()
+    }
+}
+
+impl From<Easing> for String {
+    fn from(easing: Easing) -> String {
+        if let Easing::CubicBezier(points) = easing {
+            let [x1, y1, x2, y2] = points.map(|v| f32::from(v) / 1000.0);
+            return format!("cubic-bezier({x1},{y1},{x2},{y2})");
+        }
+        Easing::NAMED.iter().find(|(_, e)| *e == easing).map_or("linear", |(name, _)| name).into()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -546,6 +645,19 @@ pub enum KeyProp {
     CornerBrY,
     CornerBlX,
     CornerBlY,
+    /// Width and height factors on top of `Scale`.
+    ScaleX,
+    ScaleY,
+    /// Percent of the picture cut from each edge.
+    CropLeft,
+    CropTop,
+    CropRight,
+    CropBottom,
+    MaskW,
+    MaskH,
+    MaskExpand,
+    TiltX,
+    TiltY,
 }
 
 impl KeyProp {
@@ -576,6 +688,9 @@ impl KeyProp {
 pub struct Keyframe {
     pub time: Time,
     pub value: f32,
+    /// Curve from this key to the next one. `None` follows the track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease: Option<Easing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -586,6 +701,57 @@ pub struct KeyframeTrack {
     /// Linear unless ease-in-out (the reference editor keyframes know only those two).
     #[serde(default)]
     pub ease_in_out: bool,
+    /// Plays the keys again after the last one, until the item ends.
+    #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Repeat {
+    /// From the first key again.
+    Repeat,
+    /// Backwards, then forwards.
+    PingPong,
+}
+
+impl KeyframeTrack {
+    /// The curve that leaves `key`.
+    pub fn ease_from(&self, key: &Keyframe) -> Easing {
+        key.ease.unwrap_or(if self.ease_in_out { Easing::EaseInOut } else { Easing::Linear })
+    }
+
+    /// The track as local `[from, from + len)` plays it, with `from` moved to 0. A linear cut gets a
+    /// key at the edge. A curve cut in the middle keeps its outer key, outside the item, so the
+    /// remaining motion is exactly the original.
+    pub fn window(&mut self, from: Time, len: Time) {
+        let to = from + len;
+        self.keyframes.sort_by_key(|key| key.time);
+        if self.repeat.is_some() {
+            for key in &mut self.keyframes {
+                key.time = key.time - from;
+            }
+            return;
+        }
+        for at in [from, to] {
+            let next = self.keyframes.partition_point(|key| key.time < at);
+            if next > 0
+                && self.keyframes.get(next).is_some_and(|key| key.time > at)
+                && self.ease_from(&self.keyframes[next - 1]) == Easing::Linear
+                && let Some(value) = crate::motion::keyframe_value(self, at)
+            {
+                let ease = self.keyframes[next - 1].ease;
+                self.keyframes.insert(next, Keyframe { time: at, value, ease });
+            }
+        }
+        let first = self.keyframes.partition_point(|key| key.time <= from).saturating_sub(1);
+        let last = self.keyframes.partition_point(|key| key.time < to);
+        self.keyframes.truncate(last + 1);
+        self.keyframes.drain(..first);
+        for key in &mut self.keyframes {
+            key.time = key.time - from;
+        }
+    }
 }
 
 /// A transition preset at an item's start (`in`) or end (`out`).
@@ -614,6 +780,42 @@ pub enum BlendMode {
     Lighten,
     ColorDodge,
     ColorBurn,
+    Add,
+    Subtract,
+    Difference,
+    Exclusion,
+    SoftLight,
+    HardLight,
+    LinearLight,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+impl BlendMode {
+    /// Every mode with its label, in menu order.
+    pub const ALL: [(BlendMode, &'static str); 19] = [
+        (BlendMode::Normal, "Normal"),
+        (BlendMode::Multiply, "Multiply"),
+        (BlendMode::Screen, "Screen"),
+        (BlendMode::Overlay, "Overlay"),
+        (BlendMode::Darken, "Darken"),
+        (BlendMode::Lighten, "Lighten"),
+        (BlendMode::ColorDodge, "Color Dodge"),
+        (BlendMode::ColorBurn, "Color Burn"),
+        (BlendMode::Add, "Add"),
+        (BlendMode::Subtract, "Subtract"),
+        (BlendMode::Difference, "Difference"),
+        (BlendMode::Exclusion, "Exclusion"),
+        (BlendMode::SoftLight, "Soft Light"),
+        (BlendMode::HardLight, "Hard Light"),
+        (BlendMode::LinearLight, "Linear Light"),
+        (BlendMode::Hue, "Hue"),
+        (BlendMode::Saturation, "Saturation"),
+        (BlendMode::Color, "Color"),
+        (BlendMode::Luminosity, "Luminosity"),
+    ];
 }
 
 /// Every colour operation on a layer or adjustment, applied in the reference editor's order:

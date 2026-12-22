@@ -284,6 +284,7 @@ fn track_with(
                     keys.push(Keyframe {
                         time: at - item.start,
                         value,
+                        ease: None,
                     });
                 }
             }
@@ -302,6 +303,7 @@ fn track_with(
                     property,
                     keyframes,
                     ease_in_out: true,
+                    repeat: None,
                 });
             }
         }

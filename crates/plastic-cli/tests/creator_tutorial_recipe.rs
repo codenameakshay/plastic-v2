@@ -93,6 +93,7 @@ fn tv_frame_glsl_validates_as_shader() {
         fade_in: 0.0,
         fade_out: 0.0,
         region: ShaderRegion::All,
+        param_keys: Default::default(),
     };
     validate_shader("tv-frame", &shader).unwrap();
 }

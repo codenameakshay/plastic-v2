@@ -346,7 +346,7 @@ fn verify_names_each_ramped_clip_the_audio_join_check_skips() {
     let f = Fixture::new();
     let mut p = Project::load(&f.project).unwrap();
     p.media.insert("voice".into(), Media { name: "voice".into(), path: f.path("clip.mp4"), kind: MediaKind::Audio { duration: Time::from_millis(3000) } });
-    let keys = [plastic_core::model::Keyframe { time: Time::ZERO, value: 1.0 }, plastic_core::model::Keyframe { time: Time::from_millis(1000), value: 0.5 }];
+    let keys = [plastic_core::model::Keyframe { time: Time::ZERO, value: 1.0, ease: None }, plastic_core::model::Keyframe { time: Time::from_millis(1000), value: 0.5, ease: None }];
     let mut speed = plastic_core::model::Speed { ramp: Some(plastic_core::fx::Keys::new(&keys).unwrap()), ..Default::default() };
     speed.settle(Time::ZERO, Time::from_millis(1000));
     let audio = |id: &str, from, speed| Item {

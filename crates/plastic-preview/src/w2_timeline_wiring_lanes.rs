@@ -13,8 +13,9 @@ fn navigation_stays_in_the_chosen_property_and_visible_clip_range() {
     let Content::Video { look, .. } = &mut item.content else { panic!("expected video") };
     let property = |property, times: &[i64]| KeyframeTrack {
         property,
-        keyframes: times.iter().map(|&time| Keyframe { time: ms(time), value: 0. }).collect(),
+        keyframes: times.iter().map(|&time| Keyframe { time: ms(time), value: 0., ease: None }).collect(),
         ease_in_out: false,
+        repeat: None,
     };
     look.keyframes = vec![property(KeyProp::Scale, &[750, 250, -5, 1000]), property(KeyProp::X, &[500])];
     let entries: Vec<_> = lanes(track).collect();

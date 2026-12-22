@@ -769,7 +769,7 @@ fn shift_local(item: &mut Item, cut: Time, delta: Time) {
                             let offset = i128::from((pair[1].time - pair[0].time).0) * step / 64;
                             let time = pair[0].time + Time(offset as i64);
                             if time > sampled.last().unwrap().time && time < pair[1].time {
-                                sampled.push(Keyframe { time, value: keyframe_value(track, time).unwrap() });
+                                sampled.push(Keyframe { time, value: keyframe_value(track, time).unwrap(), ease: None });
                             }
                         }
                     }
@@ -781,7 +781,7 @@ fn shift_local(item: &mut Item, cut: Time, delta: Time) {
                     key.time = start(key.time);
                 }
                 track.keyframes.retain(|key| key.time != cut + delta);
-                track.keyframes.extend([Keyframe { time: cut, value }, Keyframe { time: cut + delta, value }]);
+                track.keyframes.extend([Keyframe { time: cut, value, ease: None }, Keyframe { time: cut + delta, value, ease: None }]);
                 track.keyframes.sort_by_key(|key| key.time);
             } else {
                 for key in &mut track.keyframes {

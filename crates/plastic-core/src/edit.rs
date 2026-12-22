@@ -98,7 +98,7 @@ fn part(item: &Item, cuts: &[(Time, Time)], k: usize, a: Time, b: Time, last: bo
         let (new_in, new_end) = if speed.reverse { (at(b), at(a)) } else { (at(a), at(b)) };
         (new_in, crate::model::Speed { source_end: Some(new_end), ..speed.window(d, len) })
     };
-    let content = match &item.content {
+    let mut content = match &item.content {
         Content::Video { media, src_in, audio, audio_source, look, speed } => {
             let (src_in, speed) = source_window(*src_in, *speed);
             Content::Video {
@@ -143,6 +143,7 @@ fn part(item: &Item, cuts: &[(Time, Time)], k: usize, a: Time, b: Time, last: bo
             Content::Caption { text, style, words: kept }
         }
     };
+    crate::motion::window(&mut content, d, len, first, last);
     Some(Item {
         id: item.id.clone(),
         name: item.name.clone(),

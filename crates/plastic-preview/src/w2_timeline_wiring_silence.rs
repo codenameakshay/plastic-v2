@@ -42,7 +42,7 @@ fn cutting_silence_preserves_animation_on_retained_frames() -> Result<()> {
     let Content::Video { audio, look, .. } = &mut item.content else { unreachable!() };
     *audio = Some(Gain::UNITY);
     look.keyframes = vec![KeyframeTrack { property: KeyProp::X, ease_in_out: false,
-        keyframes: vec![Keyframe { time: ms(0), value: 0. }, Keyframe { time: ms(2000), value: 200. }] }];
+        keyframes: vec![Keyframe { time: ms(0), value: 0., ease: None }, Keyframe { time: ms(2000), value: 200., ease: None }], repeat: None }];
     let parts = clip_segments(item, &[(ms(500), ms(1000))])?;
     for (part, value) in parts.iter().zip([25., 125.]) {
         let Content::Video { look, .. } = &part.content else { unreachable!() };

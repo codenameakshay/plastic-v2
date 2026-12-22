@@ -914,14 +914,15 @@ pub fn keyframes(item: &Item, at: plastic_core::time::Time) -> Option<serde_json
             if let Some(key) = track.keyframes.iter_mut().find(|k| k.time == local) {
                 key.value = value;
             } else {
-                track.keyframes.push(Keyframe { time: local, value });
+                track.keyframes.push(Keyframe { time: local, value, ease: None });
             }
             track.keyframes.sort_by_key(|k| k.time);
         } else {
             tracks.push(KeyframeTrack {
                 property,
-                keyframes: vec![Keyframe { time: local, value }],
+                keyframes: vec![Keyframe { time: local, value, ease: None }],
                 ease_in_out: false,
+                repeat: None,
             });
         }
     }
@@ -1369,16 +1370,8 @@ impl Preview {
                     }
                 }
                 if title == "Look" && let Some(look) = look_of(item) {
-                    let (label, next) = match look.blend {
-                        BlendMode::Normal => ("Normal", BlendMode::Multiply),
-                        BlendMode::Multiply => ("Multiply", BlendMode::Screen),
-                        BlendMode::Screen => ("Screen", BlendMode::Overlay),
-                        BlendMode::Overlay => ("Overlay", BlendMode::Darken),
-                        BlendMode::Darken => ("Darken", BlendMode::Lighten),
-                        BlendMode::Lighten => ("Lighten", BlendMode::ColorDodge),
-                        BlendMode::ColorDodge => ("Color Dodge", BlendMode::ColorBurn),
-                        BlendMode::ColorBurn => ("Color Burn", BlendMode::Normal),
-                    };
+                    let at = BlendMode::ALL.iter().position(|(mode, _)| *mode == look.blend).unwrap_or(0);
+                    let (label, next) = (BlendMode::ALL[at].1, BlendMode::ALL[(at + 1) % BlendMode::ALL.len()].0);
                     group = group.child(measure.target(button("blend-mode", format!("Blend: {label} ›")), "clip_blend")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(id) = this.selected.clone() {
@@ -3268,7 +3261,8 @@ mod tests {
             tracks[0].keyframes,
             vec![Keyframe {
                 time: Time::from_millis(500),
-                value: 30.
+                value: 30.,
+                ease: None,
             }]
         );
         assert_eq!(tracks[1].keyframes[0].value, -20.);

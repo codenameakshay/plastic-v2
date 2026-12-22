@@ -261,6 +261,7 @@ fn match_cut(root: &Path, project: &mut Project) -> Result<u64> {
             source: asset(&project.id, "shaders/film.glsl")?.into(),
             params: film.params.iter().map(|(key, &value)| (key.clone(), vec![value])).collect(),
             amount: 1., fade_in: 0., fade_out: 0., region: Default::default(),
+            param_keys: Default::default(),
         })))]));
     project.tracks.push(track("Match cuts", TrackKind::Video, montage.slots.iter().enumerate()
         .map(|(index, slot)| item(&slot.id, slot.start, slot.end, shot(sources[index % sources.len()], look.clone())))

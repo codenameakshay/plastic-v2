@@ -1060,16 +1060,16 @@ fn effect_keyframes<const N: usize>(
         let mut keyframes = Vec::with_capacity(keys.len());
         for (index, &(time, values, mode)) in keys.iter().enumerate() {
             let value = values[axis];
-            keyframes.push(Keyframe { time, value });
+            keyframes.push(Keyframe { time, value, ease: None });
             // the reference editor models a hold by keeping the value until 1 ms before the next key.
             if mode == 4 && let Some((next, _, _)) = keys.get(index + 1)
                 && let Some(hold) = next.0.checked_sub(Time::from_millis(1).0).map(Time)
                 && hold > time
             {
-                keyframes.push(Keyframe { time: hold, value });
+                keyframes.push(Keyframe { time: hold, value, ease: None });
             }
         }
-        KeyframeTrack { property: properties[axis], keyframes, ease_in_out }
+        KeyframeTrack { property: properties[axis], keyframes, ease_in_out, repeat: None }
     }))
 }
 

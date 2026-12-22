@@ -162,10 +162,11 @@ fn bf14_catalog_matches_the_reported_clip_categories() {
             look.keyframes.push(plastic_core::model::KeyframeTrack {
                 property: plastic_core::model::KeyProp::Scale,
                 keyframes: vec![
-                    plastic_core::model::Keyframe { time: Time::ZERO, value: 0.4 },
-                    plastic_core::model::Keyframe { time: Time::from_millis(150), value: 0.8 },
+                    plastic_core::model::Keyframe { time: Time::ZERO, value: 0.4, ease: None },
+                    plastic_core::model::Keyframe { time: Time::from_millis(150), value: 0.8, ease: None },
                 ],
                 ease_in_out: false,
+                repeat: None,
             });
         } else {
             transcript.push(json!({"text":"word", "media":"catalog-audio",

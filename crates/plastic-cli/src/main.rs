@@ -1365,7 +1365,7 @@ fn reframe(p: &mut Project, aspect: &str) -> Result<()> {
         if changes.peek().is_none() {
             look.transform.scale = current;
         } else {
-            let key = |at, value| Keyframe { time: at - item.start, value };
+            let key = |at, value| Keyframe { time: at - item.start, value, ease: None };
             let mut keyframes = vec![key(span.start, current)];
             for &(at, slotted) in changes {
                 // Adjacent flicks give a hard cut without splitting the clip or its dissolve.
@@ -1376,7 +1376,7 @@ fn reframe(p: &mut Project, aspect: &str) -> Result<()> {
                 keyframes.push(key(at, current));
             }
             look.keyframes.retain(|t| t.property != KeyProp::Scale);
-            look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes, ease_in_out: false });
+            look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes, ease_in_out: false, repeat: None });
         }
     }
     Ok(())
@@ -4516,7 +4516,8 @@ mod tests {
         let still = |look| Content::Image { media: "still".into(), look };
         let authored = Look { keyframes: vec![KeyframeTrack {
             property: KeyProp::X, ease_in_out: true,
-            keyframes: vec![Keyframe { time: Time::ZERO, value: 15. }, Keyframe { time: Time::from_millis(1000), value: 20. }],
+            keyframes: vec![Keyframe { time: Time::ZERO, value: 15., ease: None }, Keyframe { time: Time::from_millis(1000), value: 20., ease: None }],
+            repeat: None,
         }], ..Look::default() };
         let p = Project {
             id: "p".into(), name: "p".into(),

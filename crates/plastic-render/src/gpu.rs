@@ -89,6 +89,17 @@ pub struct LayerFx<'a> {
     pub source_uv: Option<[[f32; 3]; 2]>,
     /// Pro effects (`Fx` uniform, second LUT); `None` keeps the plain path.
     pub pro: Option<&'a crate::fx::Prepared>,
+    /// Uploaded for a `track_matte`, not drawn.
+    pub matte_only: bool,
+    pub track_matte: Option<MatteUse>,
+}
+
+/// The layer whose drawing shapes this one. `None` is a matte with nothing on screen at this time.
+#[derive(Clone, Copy)]
+pub struct MatteUse {
+    pub layer: Option<usize>,
+    pub luma: bool,
+    pub invert: bool,
 }
 
 fn set_clip(pass: &mut wgpu::RenderPass<'_>, rect: Option<[f64; 4]>, width: u32, height: u32, clipped: &mut bool) -> bool {
@@ -141,6 +152,17 @@ fn blend_id(b: BlendMode) -> f32 {
         BlendMode::Lighten => 5.0,
         BlendMode::ColorDodge => 6.0,
         BlendMode::ColorBurn => 7.0,
+        BlendMode::Add => 8.0,
+        BlendMode::Subtract => 9.0,
+        BlendMode::Difference => 10.0,
+        BlendMode::Exclusion => 11.0,
+        BlendMode::SoftLight => 12.0,
+        BlendMode::HardLight => 13.0,
+        BlendMode::LinearLight => 14.0,
+        BlendMode::Hue => 15.0,
+        BlendMode::Saturation => 16.0,
+        BlendMode::Color => 17.0,
+        BlendMode::Luminosity => 18.0,
     }
 }
 
@@ -228,6 +250,7 @@ pub struct Compositor {
     pass_vs: wgpu::ShaderModule,
     shaders: HashMap<u64, Result<wgpu::RenderPipeline, String>>,
     no_matte: wgpu::Texture,
+    track_plane: Option<wgpu::Texture>,
     sampler: wgpu::Sampler,
     target: wgpu::Texture,
     readback: wgpu::Buffer,
@@ -372,6 +395,7 @@ impl Compositor {
                     },
                     count: None,
                 },
+                tex_entry(8),
             ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -552,6 +576,7 @@ impl Compositor {
             pass_vs,
             shaders: HashMap::new(),
             no_matte,
+            track_plane: None,
             sampler,
             target,
             readback,
@@ -833,6 +858,7 @@ impl Compositor {
             (t.x, t.y) = (x, y);
         }
         let k = if layer.fit { (cw / sw as f32).min(ch / sh as f32) } else { 1.0 };
+        let [kx, ky] = layer.look.fx.stretch.map_or([k, k], |s| [k * s.x as f32, k * s.y as f32]);
         let design = ch / 1080.0;
         let c = &layer.look.crop;
         let neutral = plastic_core::color::Sliders::default();
@@ -840,7 +866,7 @@ impl Compositor {
         let rotation = t.rotation.to_radians();
         let mut center = [cw / 2.0 + t.x * design, ch / 2.0 + t.y * design + layer.nudge_y];
         if let Some(anchor) = layer.look.anchor {
-            let pivot = [anchor.x * sw as f32 * k, anchor.y * sh as f32 * k];
+            let pivot = [anchor.x * sw as f32 * kx, anchor.y * sh as f32 * ky];
             let ax = pivot[0] * t.scale * if t.flip_x { -1.0 } else { 1.0 };
             let ay = pivot[1] * t.scale;
             let (sin, cos) = rotation.sin_cos();
@@ -849,7 +875,7 @@ impl Compositor {
         }
         Uniform {
             center,
-            size: [sw as f32 * k * t.scale, sh as f32 * k * t.scale],
+            size: [sw as f32 * kx * t.scale, sh as f32 * ky * t.scale],
             crop: [c.left / 100.0, c.top / 100.0, c.right / 100.0, c.bottom / 100.0],
             canvas: [cw, ch],
             rotation,
@@ -862,13 +888,14 @@ impl Compositor {
                 Pixels::Hlg { p010: false, .. } => 2.0,
                 Pixels::Hlg { p010: true, .. } => 3.0,
             },
-            blend: blend_id(layer.fx.blend),
+            blend: if layer.fx.matte_only { 0.0 } else { blend_id(layer.fx.blend) },
             s0: [sl.exposure, sl.gamma, sl.brightness, sl.contrast],
             s1: [sl.highlights, sl.shadows, sl.temperature, sl.tint],
             s2: [sl.saturation, sl.vibrance, if layer.fx.sliders.is_some() { 1.0 } else { 0.0 }, if layer.fx.lut.is_some() { 1.0 } else { 0.0 }],
             s3: [layer.fx.blur.clamp(0.0, 50.0), layer.fx.transition.map_or(0.0, |v| v.0 as f32), layer.fx.transition.map_or(0.0, |v| v.1), if layer.fx.transition.is_some_and(|v| v.2) { 1.0 } else { 0.0 }],
             // `nits`: the working-space gain that puts reference white (1.0 = 203 nits) at N nits; HDR only.
-            s4: [layer.fx.lut_intensity.unwrap_or(1.0).clamp(0.0, 1.0), layer.look.nits.filter(|_| self.hdr).map_or(0.0, |n| (n / 203.0).powf(1.0 / 2.4)), 0.0, 0.0],
+            s4: [layer.fx.lut_intensity.unwrap_or(1.0).clamp(0.0, 1.0), layer.look.nits.filter(|_| self.hdr).map_or(0.0, |n| (n / 203.0).powf(1.0 / 2.4)),
+                layer.fx.track_matte.map_or(0.0, |m| if m.luma { 2.0 } else { 1.0 }), layer.fx.track_matte.map_or(0.0, |m| if m.invert { 1.0 } else { 0.0 })],
             uv_transform_x: layer.fx.source_uv.map_or([1.0, 0.0, 0.0, 0.0], |m| [m[0][0], m[0][1], m[0][2], 0.0]),
             uv_transform_y: layer.fx.source_uv.map_or([0.0, 1.0, 0.0, 0.0], |m| [m[1][0], m[1][1], m[1][2], 0.0]),
             uv_transform_enabled: {
@@ -940,6 +967,18 @@ impl Compositor {
         } else {
             None
         };
+        let track_plane = layers.iter().any(|l| l.fx.track_matte.is_some()).then(|| {
+            self.track_plane.get_or_insert_with(|| self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("track matte"),
+                size: self.target.size(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.target.format(),
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })).create_view(&Default::default())
+        });
         let mut subjects_drawn = 0;
         let mut enc = self.device.create_command_encoder(&Default::default());
         let mut bound = HashSet::new();
@@ -998,6 +1037,13 @@ impl Compositor {
                                 None => no_lut_view.clone(),
                             }),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 8,
+                            resource: wgpu::BindingResource::TextureView(&match &track_plane {
+                                Some(plane) if l.fx.track_matte.is_some() => plane.clone(),
+                                _ => self.no_matte.create_view(&Default::default()),
+                            }),
+                        },
                     ],
                 });
                 if slot.bytes() > MAX_TEXTURE_BYTES {
@@ -1009,10 +1055,25 @@ impl Compositor {
         drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(attach(&view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)))], ..Default::default() }));
         // One pass per run of normal layers. A blend-mode layer reads a straight copy of the canvas;
         // a full-frame pass reads a vertically flipped copy (GL-style v_uv) and replaces the canvas.
-        let breaks = |l: &DrawLayer| l.fx.blend != BlendMode::Normal || l.fx.post.is_some();
+        // A track matte draws its shape layer into its own plane first.
+        let breaks = |l: &DrawLayer| l.fx.blend != BlendMode::Normal || l.fx.post.is_some() || l.fx.track_matte.is_some() || l.fx.matte_only;
         let mut start = 0;
         while start < groups.len() {
             let layer = &layers[start];
+            if layer.fx.matte_only {
+                start += 1;
+                continue;
+            }
+            if let (Some(matte), Some(plane)) = (layer.fx.track_matte, &track_plane) {
+                let mut mp = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("track matte"), color_attachments: &[Some(attach(plane, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)))], ..Default::default() });
+                if let Some(i) = matte.layer.filter(|&i| layers[i].fx.track_matte.is_none())
+                    && set_clip(&mut mp, layers[i].fx.clip_rect, self.width, self.height, &mut false)
+                {
+                    mp.set_pipeline(&self.pipeline);
+                    mp.set_bind_group(0, &groups[i], &[]);
+                    mp.draw(0..4, 0..1);
+                }
+            }
             if let Some(post) = &layer.fx.post {
                 let flip_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
@@ -1125,7 +1186,7 @@ impl Compositor {
                     wgpu::Extent3d { width: self.width, height: self.height, depth_or_array_layers: 1 },
                 );
             }
-            let end = if special { start + 1 } else { (start..groups.len()).find(|&i| breaks(&layers[i])).unwrap_or(groups.len()) };
+            let end = if special || layer.fx.track_matte.is_some() { start + 1 } else { (start..groups.len()).find(|&i| breaks(&layers[i])).unwrap_or(groups.len()) };
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(attach(&view, wgpu::LoadOp::Load))], ..Default::default() });
             pass.set_pipeline(if special { &self.replace } else { &self.pipeline });
             let mut clipped = false;
@@ -1363,13 +1424,13 @@ mod tests {
             transform: Transform { flip_x: true, ..Default::default() },
             keyframes: vec![
                 KeyframeTrack { property: KeyProp::X, ease_in_out: false, keyframes: vec![
-                    Keyframe { time: Time::ZERO, value: -180. },
-                    Keyframe { time: Time::from_millis(1000), value: 180. },
-                ] },
+                    Keyframe { time: Time::ZERO, value: -180., ease: None },
+                    Keyframe { time: Time::from_millis(1000), value: 180., ease: None },
+                ], repeat: None },
                 KeyframeTrack { property: KeyProp::Scale, ease_in_out: false, keyframes: vec![
-                    Keyframe { time: Time::ZERO, value: 0.5333 },
-                    Keyframe { time: Time::from_millis(1000), value: 0.65 },
-                ] },
+                    Keyframe { time: Time::ZERO, value: 0.5333, ease: None },
+                    Keyframe { time: Time::from_millis(1000), value: 0.65, ease: None },
+                ], repeat: None },
             ],
             ..Default::default()
         };

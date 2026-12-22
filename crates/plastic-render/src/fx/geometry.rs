@@ -1,6 +1,7 @@
 //! Vertex modes (design step 0): a padded quad for layer styles, a perspective corner pin, and a
 //! canvas quad for motion blur. Owns `FX.v[22..30]`: v22 = (mode, pad px, motion samples, 0).
 //! Pin: v23 = NDC of top-left and top-right, v24 = bottom-right and bottom-left, v25 = their clip w.
+//! Tilt: v26 = (x, y radians, 0, camera distance in canvas heights; 0 = off).
 //! Motion blur: v23 and v24 = the transform at shutter open and close relative to now
 //! (dx px, dy px, rotation radians, scale ratio).
 use super::{Layer, Prepared};
@@ -79,6 +80,19 @@ fn fx_vertex(pos: vec4<f32>, canvas_px: vec2<f32>, corner: vec2<f32>) -> vec4<f3
         let w = FX.v[25][i];
         return vec4<f32>(xy * w, 0.0, w);
     }
+    let tilt = FX.v[26];
+    if (tilt.w > 0.0) {
+        // Turn about the layer's centre (Y, then X), then divide by the distance to the camera.
+        let d = canvas_px - L.center;
+        let sy = sin(tilt.y);
+        let z1 = d.x * sy;
+        let y = d.y * cos(tilt.x) - z1 * sin(tilt.x);
+        let z = d.y * sin(tilt.x) + z1 * cos(tilt.x);
+        let w = 1.0 + z / (tilt.w * L.canvas.y);
+        let at = L.center / L.canvas * 2.0 - vec2<f32>(1.0);
+        let xy = vec2<f32>(d.x * cos(tilt.y), y) / L.canvas * 2.0;
+        return vec4<f32>(at.x * w + xy.x, -(at.y * w + xy.y), 0.0, w);
+    }
     if (g.x == 3.0) {
         var lo = vec2<f32>(1e9);
         var hi = vec2<f32>(-1e9);
@@ -117,6 +131,10 @@ pub fn pack(layer: &Layer<'_>, out: &mut Prepared) {
         out.uniform[24] = [ndc[2][0], ndc[2][1], ndc[3][0], ndc[3][1]];
         out.uniform[25] = quad_w(&pin.corners.map(|c| c.map(|v| v as f32)));
         return;
+    }
+    if let Some(tilt) = fx.tilt {
+        let [x, y] = [KeyProp::TiltX, KeyProp::TiltY].map(|p| keyed(layer.look, p, layer.local).clamp(-89.0, 89.0).to_radians());
+        out.uniform[26] = [x, y, 0.0, tilt.perspective as f32];
     }
     if let Some((open, close, samples)) = fx.motion_blur.and_then(|m| motion(layer, m.shutter, design)) {
         out.uniform[22] = [MOTION, pad, samples, 0.0];

@@ -646,6 +646,7 @@ mod tests {
             source: "void main() { color = texture(u_input, v_uv); }".into(),
             params: BTreeMap::new(), amount: 1.0, fade_in: 0.0, fade_out: 1.0,
             region: plastic_core::model::ShaderRegion::All,
+            param_keys: Default::default(),
         }));
         p.tracks.truncate(1);
         let before = segment_key(&p, (640, 360), &dir, &(0..60), &mut BTreeMap::new(), None).unwrap();

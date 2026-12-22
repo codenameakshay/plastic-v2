@@ -36,6 +36,10 @@ pub struct Layer<'a> {
     pub transition_in_enabled: bool,
     /// Adjustments grading this layer, nearest track first. Captions get none.
     pub adjustments: Vec<&'a ColorWork>,
+    /// Opacity of an echo copy; 1 for the layer itself.
+    pub fade: f32,
+    /// Another item's `trackMatte` uses this one as its shape, so it is not drawn.
+    pub matte_only: bool,
 }
 
 /// Is `item` drawn at `t`? Active on `[start, end)`, and also at `end` when nothing on the
@@ -201,6 +205,42 @@ pub fn plan_with_source_masks(
     plan(p, t, masks, false)
 }
 
+fn look_of(item: &Item) -> Option<&Look> {
+    match &item.content {
+        Content::Video { look, .. } | Content::Image { look, .. } | Content::Code { look, .. } | Content::Text { look, .. } => Some(look),
+        _ => None,
+    }
+}
+
+fn posterized(item: &Item) -> Option<f64> {
+    look_of(item)?.fx.posterize_time.map(|p| p.fps).filter(|fps| *fps > 0.0)
+}
+
+/// `local` held at the last of `fps` steps a second. The small bias keeps a frame that lands on a step there.
+fn stepped(local: Time, fps: f64) -> Time {
+    Time::try_from_secs((local.secs() * fps + 1e-6).floor() / fps).unwrap_or(local)
+}
+
+/// The layer with its earlier moments, bottom to top. Copies stay inside the item.
+fn echoes<'a>(p: &Project, layer: Layer<'a>) -> Vec<Layer<'a>> {
+    let Some(echo) = layer.look.and_then(|look| look.fx.echo).filter(|_| !layer.matte_only) else { return vec![layer] };
+    let step = Time::of_frame((echo.delay * f64::from(p.canvas.fps)).round().max(1.0) as u64, p.canvas.fps);
+    let mut copies: Vec<_> = (1..=i64::from(echo.count)).rev().filter_map(|n| {
+        let local = layer.local - Time(step.0 * n);
+        if local < Time::ZERO { return None; }
+        let source = match (&layer.source, &layer.item.content) {
+            (Source::Video { media, .. }, Content::Video { src_in, speed, .. }) => Source::Video { media,
+                at: crate::motion::source_time(*speed, *src_in, layer.item.start, layer.item.end, layer.item.start + local) },
+            (Source::Code { media, .. }, Content::Code { src_in, .. }) => Source::Code { media, at: *src_in + local },
+            (source, _) => source.clone(),
+        };
+        Some(Layer { source, local, fade: echo.decay.powi(n as i32) as f32, ..layer.clone() })
+    }).collect();
+    let at = if echo.mode == crate::fx::EchoMode::Behind { copies.len() } else { 0 };
+    copies.insert(at, layer);
+    copies
+}
+
 fn plan(
     p: &Project, t: Time, masks: impl Fn(&str) -> [Option<usize>; 2], warmup: bool,
 ) -> Vec<Layer<'_>> {
@@ -243,6 +283,8 @@ fn plan(
         v.sort_by_key(|(tj, _)| std::cmp::Reverse(*tj));
         v.into_iter().map(|(_, g)| g).collect()
     };
+    let mattes: Vec<_> = p.tracks.iter().filter(|track| track.visible).flat_map(|track| &track.items).filter(|item| !item.hidden)
+        .filter_map(|item| look_of(item)?.fx.track_matte.as_ref()).collect();
     let mut cutouts = std::collections::HashSet::new();
     let mut layers: Vec<_> = found
         .into_iter()
@@ -263,6 +305,8 @@ fn plan(
             } else {
                 (ti, slot)
             };
+            let steps = posterized(i);
+            let t = steps.map_or(t, |fps| i.start + stepped(t - i.start, fps));
             let local = t - i.start;
             let (source, look) = match &i.content {
                 Content::Video { media, src_in, look, speed, .. } => {
@@ -299,10 +343,14 @@ fn plan(
                 && previous_item(track, i).is_some_and(|prev| !prev.hidden
                     && (prev.end - i.start).0.abs() <= Time::from_millis(1).0
                     && crate::motion::has_transition_out(prev));
-            Some(Layer { item: i, track_id: &track.id, source, look, matte, source_mask, caption_foreground: false, local, transition_start: drawn_from(track, i), transition_in_enabled: !connected_glitch, adjustments })
+            Some(Layer { item: i, track_id: &track.id, source, look, matte, source_mask, caption_foreground: false, local, transition_start: drawn_from(track, i), transition_in_enabled: !connected_glitch, adjustments,
+                fade: 1.0, matte_only: mattes.iter().any(|matte| matte.uses(&i.id)) })
         })
         .collect();
     layers.reverse();
+    if layers.iter().any(|layer| layer.look.is_some_and(|look| look.fx.echo.is_some())) {
+        layers = layers.into_iter().flat_map(|layer| echoes(p, layer)).collect();
+    }
     let hides_without_matte = |layer: &Layer<'_>| {
         layer.item.caption_fallback() == Some(crate::model::CaptionFallback::Hide)
     };

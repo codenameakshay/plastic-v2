@@ -78,7 +78,12 @@ pub fn pack(layer: &Layer<'_>, out: &mut Prepared) {
     let Some(mask) = &layer.look.fx.mask else { return };
     let key = |p| f64::from(plastic_core::fx::keyed(layer.look, p, layer.local));
     let design = layer.canvas.1 as f32 / 1080.0;
-    pack_shape(mask, [key(KeyProp::MaskX), key(KeyProp::MaskY)], key(KeyProp::MaskFeather), design, &mut out.uniform[SLOTS]);
+    let mut sized = mask.clone();
+    sized.expand = key(KeyProp::MaskExpand);
+    if let Shape::Rect { w, h, .. } | Shape::Ellipse { w, h, .. } = &mut sized.shape {
+        (*w, *h) = (key(KeyProp::MaskW).max(1e-4), key(KeyProp::MaskH).max(1e-4));
+    }
+    pack_shape(&sized, [key(KeyProp::MaskX), key(KeyProp::MaskY)], key(KeyProp::MaskFeather), design, &mut out.uniform[SLOTS]);
 }
 
 /// Writes `mask` as a header at `out[0]` and its shape after it, moved by `offset` (source UV).

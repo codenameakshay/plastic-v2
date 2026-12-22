@@ -84,6 +84,11 @@ pub fn lint_in(p: &Project, dir: &Path, range: Option<&Range<Time>>, no_retakes:
     text_findings(p, range, &mut out);
     music_coverage(p, range, &mut out);
     occluded_broll(p, dir, range, &mut out);
+    for item in p.tracks.iter().flat_map(|t| &t.items).filter(|item| range.is_none_or(|r| crate::timeline_scope::overlaps(r, item))) {
+        for message in item.dead_settings(p) {
+            out.push(finding("warning", Some(&item.id), message, "fix the name or remove the setting".to_string()));
+        }
+    }
     for z in plastic_core::plan::z_inversions(p).iter().filter(|z| intersect(z.span.clone(), range).is_some()) {
         let ((_, under), (_, over)) = (z.under, z.over);
         let fix = if under.z_index < 0.0 && over.z_index <= 0.0 {
@@ -250,13 +255,13 @@ impl TextRender {
                     &no_in
                 };
                 let fx = motion::transition(base, block.draw_start, block.item.end, t, w, h);
-                let tf = style.animation.as_ref().map(|a| motion::text_fx(a, local));
+                let (shown, tf) = motion::text_frame(text, style, local, block.item.end - block.item.start);
+                let style = &*tf.map_or(std::borrow::Cow::Borrowed(style), |f| f.style(style));
                 if anim.opacity * fx.opacity * tf.map_or(1.0, |f| f.opacity) <= 0.0 || fx.mask_glitch {
                     return None;
                 }
                 let opts = TextPaintOptions { chars: tf.and_then(|f| f.chars), box_radius: anim.radius,
                     blur: tf.map_or(0.0, |f| f.blur), border_progress: tf.and_then(|f| f.border_progress) };
-                let shown = style.animation.as_ref().map_or_else(|| text.clone(), |a| motion::glitch_text(text, a, local));
                 let raster = self.titles.get_or_insert_with(TextPainter::new).paint(&shown, style, w, h, opts);
                 let mut transform = Transform {
                     x: anim.x + (fx.dx + tf.map_or(0.0, |f| f.dx)) / design,
@@ -275,7 +280,7 @@ impl TextRender {
                 }
                 transform.x *= design;
                 transform.y *= design;
-                let mut bounds = painted_bounds(size, &raster.rgba, fx.crop.unwrap_or(look.crop), transform)?;
+                let mut bounds = painted_bounds(size, &raster.rgba, fx.crop.unwrap_or(anim.crop), transform)?;
                 if let Some(slot) = slot {
                     let [l, u, r, b] = layout::clip_rect(slot, layout.zoom, (w, h));
                     let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);
@@ -1383,7 +1388,7 @@ fn coverage<'a>(p: &'a Project, window: &DrawWindow<'_>, track: &str, t: Time, c
     }
     let (sw, sh) = (size.0.max(1) as f32, size.1.max(1) as f32);
     let scale = (w / sw).min(h / sh) * transform.scale;
-    let crop = fx.crop.unwrap_or(look.crop);
+    let crop = fx.crop.unwrap_or(anim.crop);
     let (sin, cos) = transform.rotation.to_radians().sin_cos();
     let (cx, cy) = (w / 2. + transform.x * design, h / 2. + transform.y * design);
     let mut bounds = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
@@ -1681,6 +1686,7 @@ mod tests {
     fn a_solid_shader_card_under_an_inset_is_not_black() {
         let card = |source: &str| Content::Shader(Box::new(plastic_core::model::ShaderItem {
             source: source.into(), params: Default::default(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: Default::default(),
+            param_keys: Default::default(),
         }));
         let inset = Look { transform: plastic_core::model::Transform { scale: 0.4, ..Default::default() }, ..Default::default() };
         let gaps = |source: &str| {
@@ -1721,6 +1727,7 @@ mod tests {
             fade_in: 0.0,
             fade_out: 0.0,
             region: ShaderRegion::All,
+            param_keys: Default::default(),
         };
 
         assert_eq!(
@@ -1816,7 +1823,8 @@ mod tests {
         let Content::Image { look, .. } = &mut transparent else { unreachable!() };
         look.keyframes.push(KeyframeTrack {
             property: KeyProp::Opacity, ease_in_out: false,
-            keyframes: vec![Keyframe { time: Time::ZERO, value: 0. }],
+            keyframes: vec![Keyframe { time: Time::ZERO, value: 0., ease: None }],
+            repeat: None,
         });
         let p = project(&dir, vec![
             track("layout", TrackKind::Layout, vec![item("switch", 0, 3000, Content::LayoutSwitch {

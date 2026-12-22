@@ -550,9 +550,10 @@ mod tests {
             property: KeyProp::X,
             ease_in_out: true,
             keyframes: vec![
-                Keyframe { time: time(0), value: 0.0 },
-                Keyframe { time: time(3), value: 60.0 },
+                Keyframe { time: time(0), value: 0.0, ease: None },
+                Keyframe { time: time(3), value: 60.0, ease: None },
             ],
+            repeat: None,
         });
         let other = clip("other", 5, 9, 1.0);
         let mut p = Project {
@@ -582,7 +583,7 @@ mod tests {
         assert_eq!(p, aligned);
 
         let Content::Video { speed, .. } = &mut p.tracks[0].items[0].content else { unreachable!() };
-        speed.ramp = Some(plastic_core::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 0.5 }, Keyframe { time: time(8), value: 1.5 }]).unwrap());
+        speed.ramp = Some(plastic_core::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 0.5, ease: None }, Keyframe { time: time(8), value: 1.5, ease: None }]).unwrap());
         speed.settle(Time::ZERO, time(8));
         let ramped = p.clone();
         let error = apply_sync(&mut p, "a", "b", &measured, &BTreeMap::new()).unwrap_err();

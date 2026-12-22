@@ -125,12 +125,12 @@ fn clip_segments(item: &Item, cuts: &[Range]) -> Result<Vec<Item>> {
                     if let Some(value) = value
                         && lane.keyframes.first().is_none_or(|key| key.time > Time::ZERO)
                     {
-                        lane.keyframes.insert(0, Keyframe { time: Time::ZERO, value });
+                        lane.keyframes.insert(0, Keyframe { time: Time::ZERO, value, ease: None });
                     }
                     if let Some(value) = end_value
                         && !lane.keyframes.iter().any(|key| key.time == length)
                     {
-                        lane.keyframes.push(Keyframe { time: length, value });
+                        lane.keyframes.push(Keyframe { time: length, value, ease: None });
                     }
                 }
                 (src_in, speed, audio.as_mut().unwrap())

@@ -501,7 +501,7 @@ fn framing_keys(
     }
     let scale = |slotted| if slotted { 1.0 } else { full };
     let mut value = scale(contexts[0].1);
-    let mut keys = vec![Keyframe { time: Time::ZERO, value }];
+    let mut keys = vec![Keyframe { time: Time::ZERO, value, ease: None }];
     for (at, slotted) in contexts.into_iter().skip(1) {
         let next = scale(slotted);
         if next == value {
@@ -509,9 +509,9 @@ fn framing_keys(
         }
         let time = at - item.start;
         if time - Time(1) > keys.last().unwrap().time {
-            keys.push(Keyframe { time: time - Time(1), value });
+            keys.push(Keyframe { time: time - Time(1), value, ease: None });
         }
-        keys.push(Keyframe { time, value: next });
+        keys.push(Keyframe { time, value: next, ease: None });
         value = next;
     }
     Some(keys)
@@ -566,7 +566,7 @@ fn bake_source_framing(file: &mut Project, selected: &BTreeMap<String, (String, 
         look.keyframes.retain(|t| t.property != KeyProp::Scale
             || (keys.len() == 1 && t.keyframes.is_empty()));
         if keys.len() > 1 {
-            look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes: keys, ease_in_out: false });
+            look.keyframes.push(KeyframeTrack { property: KeyProp::Scale, keyframes: keys, ease_in_out: false, repeat: None });
         }
     }
 }

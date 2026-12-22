@@ -710,6 +710,12 @@ const LOOK: &[(&str, &str)] = &[
     ("deflicker", "look.fx.deflicker"),
     ("faceBlur", "look.fx.faceBlur"),
     ("pin", "look.fx.pin"),
+    ("shake", "look.fx.shake"),
+    ("echo", "look.fx.echo"),
+    ("posterizeTime", "look.fx.posterizeTime"),
+    ("tilt", "look.fx.tilt"),
+    ("stretch", "look.fx.stretch"),
+    ("trackMatte", "look.fx.trackMatte"),
 ];
 /// Audio attributes stored under `gain.fx` with the same names.
 const AUDIO_FX: [&str; 5] = ["pan", "eq", "deEsser", "duck", "volumeKeyframes"];
@@ -731,6 +737,17 @@ const KEY_PROPS: &[(&str, &str)] = &[
     ("cornerBrY", "corner_br_y"),
     ("cornerBlX", "corner_bl_x"),
     ("cornerBlY", "corner_bl_y"),
+    ("scaleX", "scale_x"),
+    ("scaleY", "scale_y"),
+    ("cropLeft", "crop_left"),
+    ("cropTop", "crop_top"),
+    ("cropRight", "crop_right"),
+    ("cropBottom", "crop_bottom"),
+    ("maskW", "mask_w"),
+    ("maskH", "mask_h"),
+    ("maskExpand", "mask_expand"),
+    ("tiltX", "tilt_x"),
+    ("tiltY", "tilt_y"),
 ];
 const TRANSITIONS: [&str; 2] = ["transitionIn", "transitionOut"];
 const TRANSITION_FIELDS: [&str; 5] = ["presetId", "preset", "duration", "direction", "easing"];
@@ -897,9 +914,32 @@ fn keys_in(v: &Value) -> Result<Value> {
     let mut out = v.clone();
     for k in out.as_array_mut().context("keyframes must be an array")? {
         ensure!(k.is_object(), "keyframe must be an object");
+        ensure!(k.get("easing").or(k.get("ease")).is_none(), "speed and volume keys change linearly and take no easing; add more keys to shape the curve");
         k["time"] = flicks(&k["time"])?;
     }
     Ok(out)
+}
+/// One `{time, value, easing?}` key to its saved form. `shared` is the track's curve.
+fn keyframe_in(key: &mut Value, shared: Option<Easing>) -> Result<()> {
+    ensure!(key.is_object(), "keyframe must be an object");
+    key["time"] = flicks(&key["time"])?;
+    let own = match key.as_object_mut().and_then(|k| k.remove("easing")) {
+        None | Some(Value::Null) => None,
+        Some(easing) => Some(easing_in(&easing)?),
+    };
+    if let Some(ease) = own.or(shared) {
+        key["ease"] = json!(ease);
+    }
+    Ok(())
+}
+fn keyframe_out(key: &mut Value) {
+    key["time"] = seconds(&key["time"]);
+    if let Some(ease) = key.as_object_mut().and_then(|k| k.remove("ease")) {
+        key["easing"] = ease;
+    }
+}
+fn easing_in(v: &Value) -> Result<Easing> {
+    v.as_str().context("easing must be a string")?.parse().map_err(anyhow::Error::msg)
 }
 const GRADE_ATTRS: [&str; 4] = ["colorGrade", "colorGrading", "lutPresetId", "lutIntensity"];
 fn renamed(v: &Value, pairs: &[(&str, &str)], outward: bool) -> Value {
@@ -956,7 +996,10 @@ fn external(attr: &str, v: &Value) -> Value {
 }
 fn internal(attr: &str, v: &Value) -> Result<Value> {
     Ok(match attr {
-        "transform" => renamed(v, &[("flip_x", "flipX")], false),
+        "transform" => {
+            ensure!(v.get("flipY").is_none(), "transform.flipY does not exist; use stretch={{{{x:1, y:-1}}}} to flip top to bottom");
+            renamed(v, &[("flip_x", "flipX")], false)
+        }
         "transitionIn" | "transitionOut" => {
             if v.is_null() {
                 return Ok(Value::Null);
@@ -1293,6 +1336,15 @@ fn shader_props(dir: &Path, value: &Value) -> Result<(ShaderItem, Vec<String>, M
     let params: BTreeMap<_, _> = merge("params")?.iter().map(|(name, value)| {
         Ok((name.clone(), slots(name, value)?))
     }).collect::<Result<_>>()?;
+    let mut param_keys = BTreeMap::new();
+    for (name, keys) in comp.get("paramKeyframes").map(|keys| keys.as_object().context("shader paramKeyframes must be an object")).transpose()?.into_iter().flatten() {
+        ensure!(params.get(name).is_some_and(|v| v.len() == 1), "shader paramKeyframes {name:?} needs a param of the same name that is one number");
+        let mut list = keys.clone();
+        for key in list.as_array_mut().with_context(|| format!("shader paramKeyframes {name:?} must be an array of {{time, value}}"))? {
+            keyframe_in(key, None)?;
+        }
+        param_keys.insert(name.clone(), serde_json::from_value(list).with_context(|| format!("shader paramKeyframes {name:?}"))?);
+    }
     let mut default_values = merge("defaults")?;
     let bundled = comp.get("template").and_then(Value::as_str).is_some_and(|name| name.starts_with("preset:"));
     for (name, value) in &mut default_values {
@@ -1305,6 +1357,9 @@ fn shader_props(dir: &Path, value: &Value) -> Result<(ShaderItem, Vec<String>, M
             // in the same f32 representation as the value that Reset applies.
             *value = if value.is_array() { json!(values) } else { json!(values[0]) };
         }
+    }
+    for key in comp.keys().filter(|key| !["source", "template", "params", "paramKeyframes", "defaults", "controls", "amount", "fadeIn", "fadeOut", "region"].contains(&key.as_str())) {
+        warnings.push(format!("shader field {key:?} does not exist and has no effect; remove it"));
     }
     let (glsl, embedded) = ShaderItem::split_source(&source);
     let mut controls: Map<String, Value> = embedded.into_iter().map(|(name, fields)| {
@@ -1377,6 +1432,7 @@ fn shader_props(dir: &Path, value: &Value) -> Result<(ShaderItem, Vec<String>, M
         amount: range("amount", 1.0, 1.0)?,
         fade_in: range("fadeIn", 0.0, f32::MAX)?,
         fade_out: range("fadeOut", 0.0, f32::MAX)?,
+        param_keys,
     }.with_controls(controls), warnings, projection))
 }
 
@@ -1793,6 +1849,7 @@ impl Decode<'_> {
                 fade_in: 0.0,
                 fade_out: 0.0,
                 region: ShaderRegion::All,
+                param_keys: Default::default(),
             })),
             other => bail!("unknown element <{other}>"),
         };
@@ -1855,10 +1912,13 @@ impl Decode<'_> {
                     if !t.is_object() {
                         bail!("keyframe track must be an object");
                     }
-                    t["ease_in_out"] = json!(t["easing"] == "ease-in-out");
-                    if let Some(o) = t.as_object_mut() {
-                        o.remove("easing");
-                    }
+                    let track_ease = match t.as_object_mut().and_then(|o| o.remove("easing")) {
+                        None | Some(Value::Null) => Easing::Linear,
+                        Some(easing) => easing_in(&easing)?,
+                    };
+                    // Tracks store only the two original curves; any other one goes on its keys.
+                    t["ease_in_out"] = json!(track_ease == Easing::EaseInOut);
+                    let key_ease = (!matches!(track_ease, Easing::Linear | Easing::EaseInOut)).then_some(track_ease);
                     let prop = match t["property"].as_str() {
                         Some(s) => KEY_PROPS.iter().find(|(tsx, _)| *tsx == s).map_or(s, |(_, stored)| *stored),
                         None => bail!("keyframe property missing"),
@@ -1868,10 +1928,7 @@ impl Decode<'_> {
                         .as_array_mut()
                         .context("keyframes must be an array")?
                     {
-                        if !k.is_object() {
-                            bail!("keyframe must be an object");
-                        }
-                        k["time"] = flicks(&k["time"])?;
+                        keyframe_in(k, key_ease)?;
                     }
                 }
                 v["look"]["keyframes"] = tracks;
@@ -2160,8 +2217,16 @@ fn attrs_out(p: &Project, item: &Item) -> Map<String, Value> {
                     let stored = t["property"].as_str().unwrap_or("");
                     t["property"] = json!(KEY_PROPS.iter().find(|(_, s)| *s == stored).map_or(stored, |(tsx, _)| *tsx));
                     if let Some(ks) = t["keyframes"].as_array_mut() {
+                        let shared = ks.first().and_then(|k| k.get("ease")).cloned()
+                            .filter(|ease| ks.iter().all(|k| k.get("ease") == Some(ease)));
                         for k in ks {
-                            k["time"] = seconds(&k["time"]);
+                            keyframe_out(k);
+                            if shared.is_some() && let Some(k) = k.as_object_mut() {
+                                k.remove("easing");
+                            }
+                        }
+                        if let Some(ease) = shared {
+                            t["easing"] = ease;
                         }
                     }
                     t
@@ -2257,6 +2322,11 @@ fn attrs_out(p: &Project, item: &Item) -> Map<String, Value> {
             });
             if !controls.is_empty() {
                 composition["controls"] = json!(controls);
+            }
+            if !shader.param_keys.is_empty() {
+                let mut keys = json!(shader.param_keys);
+                keys.as_object_mut().into_iter().flat_map(|map| map.values_mut()).flat_map(|list| list.as_array_mut().into_iter().flatten()).for_each(keyframe_out);
+                composition["paramKeyframes"] = keys;
             }
             if item.inert_source_attribute("shaderComposition")
                 && let Some(fields) = item.unsupported.get("shaderComposition").and_then(Value::as_object)
@@ -3310,7 +3380,7 @@ pub fn apply_with_grade_match(
             result.media.insert(id.clone(), m.clone());
         }
     }
-    let ingest = decode
+    let ingest: Vec<PathBuf> = decode
         .ingest
         .into_iter()
         .filter(|path| {
@@ -3351,8 +3421,11 @@ pub fn apply_with_grade_match(
         };
         if let Some(Media {
             kind: MediaKind::Video { duration, .. } | MediaKind::Audio { duration },
+            path,
             ..
         }) = result.media.get(media)
+            // Files not in the project yet are probed after this check; until then their length is a guess.
+            && !ingest.contains(path)
             && src_in.secs() + (item.end.secs() - item.start.secs()) * rate
                 > duration.secs() + 0.000_001
         {
@@ -3364,6 +3437,11 @@ pub fn apply_with_grade_match(
                     item.id
                 ),
             });
+        }
+    }
+    for item in result.tracks.iter().flat_map(|t| &t.items) {
+        for message in item.dead_settings(&result) {
+            diagnostics.push(Diagnostic { severity: "warning", line: lines.get(&item.id).copied().unwrap_or(1), message });
         }
     }
     diagnostics.extend(crate::plan::z_inversions(&result).iter().map(|z| Diagnostic {
@@ -3530,14 +3608,19 @@ mod tests {
             keyframes: vec![Keyframe {
                 time: Time(21),
                 value: 4.,
+                ease: None,
             }],
             ease_in_out: true,
+            repeat: None,
         }];
         look.keyframes.extend([KeyProp::MaskX, KeyProp::MaskY, KeyProp::MaskFeather, KeyProp::DirectionalBlur,
-            KeyProp::Sharpen, KeyProp::GlowIntensity, KeyProp::ShadowOpacity].into_iter().chain(KeyProp::CORNERS).map(|property| KeyframeTrack {
+            KeyProp::Sharpen, KeyProp::GlowIntensity, KeyProp::ShadowOpacity, KeyProp::ScaleX, KeyProp::ScaleY,
+            KeyProp::CropLeft, KeyProp::CropTop, KeyProp::CropRight, KeyProp::CropBottom, KeyProp::MaskW, KeyProp::MaskH,
+            KeyProp::MaskExpand, KeyProp::TiltX, KeyProp::TiltY].into_iter().chain(KeyProp::CORNERS).map(|property| KeyframeTrack {
             property,
-            keyframes: vec![Keyframe { time: Time::from_millis(250), value: 0.5 }],
+            keyframes: vec![Keyframe { time: Time::from_millis(250), value: 0.5, ease: None }],
             ease_in_out: false,
+            repeat: None,
         }));
         look.transition_in = Some(Transition {
             preset: "push".into(),
@@ -3570,6 +3653,12 @@ mod tests {
             deflicker: Some(crate::fx::Amount { amount: 1. }),
             face_blur: Some(crate::fx::FaceBlur { amount: 30., expand: 1.3, style: crate::fx::FaceBlurStyle::Blur }),
             pin: Some(crate::fx::Pin { clip: "x0".into(), point: crate::fx::PointRef { at: Time::from_millis(2000), x: 0.62, y: 0.33, size: 0.06 }, offset: [0., -80.] }),
+            shake: Some(crate::fx::Shake { amount: 30., frequency: 9., rotation: 2., decay: 0.5, seed: 3., offset: 0. }),
+            echo: Some(crate::fx::Echo { count: 3, delay: 0.1, decay: 0.5, mode: crate::fx::EchoMode::Behind }),
+            posterize_time: Some(crate::fx::PosterizeTime { fps: 12. }),
+            tilt: None,
+            stretch: Some(crate::fx::Stretch { x: 1.5, y: -1. }),
+            track_matte: Some(crate::fx::TrackMatte { item: "x0".into(), mode: crate::fx::MatteMode::Luma, invert: true }),
         };
         let audio_fx = crate::fx::AudioFx {
             pan: -0.3,
@@ -3579,18 +3668,18 @@ mod tests {
             ]).unwrap(),
             de_esser: Some(crate::fx::DeEss { amount: 0.5, freq: 6500. }),
             duck: Some(crate::fx::Duck { amount_db: -12., threshold_db: -35., attack: 0.15, release: 0.4 }),
-            volume_keyframes: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 100. }, Keyframe { time: Time::from_millis(1000), value: 40. }]).unwrap()),
+            volume_keyframes: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 100., ease: None }, Keyframe { time: Time::from_millis(1000), value: 40., ease: None }]).unwrap()),
         };
         let mut video_speed = Speed {
             reverse: true,
-            ramp: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 0.5 }, Keyframe { time: Time::from_millis(4000), value: 3.5 }]).unwrap()),
+            ramp: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 0.5, ease: None }, Keyframe { time: Time::from_millis(4000), value: 3.5, ease: None }]).unwrap()),
             interpolation: crate::fx::Interpolation::Flow,
             ..Speed::default()
         };
         video_speed.settle(Time(234), Time::from_millis(4000));
         let mut audio_speed = Speed {
-            ramp: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 1. }, Keyframe { time: Time::from_millis(1200), value: 0.25 },
-                Keyframe { time: Time::from_millis(2000), value: 1. }]).unwrap()),
+            ramp: Some(crate::fx::Keys::new(&[Keyframe { time: Time::ZERO, value: 1., ease: None }, Keyframe { time: Time::from_millis(1200), value: 0.25, ease: None },
+                Keyframe { time: Time::from_millis(2000), value: 1., ease: None }]).unwrap()),
             ..Speed::default()
         };
         audio_speed.settle(Time::ZERO, Time::from_millis(4000));
@@ -3694,6 +3783,7 @@ mod tests {
                 fade_in: 0.2,
                 fade_out: 0.3,
                 region: ShaderRegion::Subject,
+                param_keys: Default::default(),
             })),
         ];
         for (index, content) in contents.into_iter().enumerate() {

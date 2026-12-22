@@ -113,7 +113,7 @@ pub fn retime_word(item: &Item, index: usize, end: bool, delta: Time) -> Result<
     word_patch(item, words)
 }
 
-pub const PROPERTIES: [(KeyProp, &str); 22] = [
+pub const PROPERTIES: [(KeyProp, &str); 33] = [
     (KeyProp::X, "x"),
     (KeyProp::Y, "y"),
     (KeyProp::Scale, "scale"),
@@ -136,6 +136,17 @@ pub const PROPERTIES: [(KeyProp, &str); 22] = [
     (KeyProp::CornerBrY, "BR Y"),
     (KeyProp::CornerBlX, "BL X"),
     (KeyProp::CornerBlY, "BL Y"),
+    (KeyProp::ScaleX, "width"),
+    (KeyProp::ScaleY, "height"),
+    (KeyProp::CropLeft, "crop left"),
+    (KeyProp::CropTop, "crop top"),
+    (KeyProp::CropRight, "crop right"),
+    (KeyProp::CropBottom, "crop bottom"),
+    (KeyProp::MaskW, "mask w"),
+    (KeyProp::MaskH, "mask h"),
+    (KeyProp::MaskExpand, "mask expand"),
+    (KeyProp::TiltX, "tilt x"),
+    (KeyProp::TiltY, "tilt y"),
 ];
 
 fn property_visible_in_keys(look: &Look, property: KeyProp) -> bool {
@@ -148,7 +159,11 @@ fn property_visible_in_keys(look: &Look, property: KeyProp) -> bool {
             | KeyProp::Opacity
             | KeyProp::GaussianBlur
             | KeyProp::BorderRadius => true,
-            KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather => look.fx.mask.is_some(),
+            // These rows show once they are in use, so the list stays short.
+            KeyProp::CropLeft | KeyProp::CropTop | KeyProp::CropRight | KeyProp::CropBottom => look.crop != plastic_core::model::Crop::default(),
+            KeyProp::ScaleX | KeyProp::ScaleY => look.fx.stretch.is_some(),
+            KeyProp::TiltX | KeyProp::TiltY => look.fx.tilt.is_some(),
+            KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather | KeyProp::MaskW | KeyProp::MaskH | KeyProp::MaskExpand => look.fx.mask.is_some(),
             KeyProp::DirectionalBlur => look.fx.directional_blur.is_some(),
             KeyProp::Sharpen => look.fx.sharpen.is_some(),
             KeyProp::GlowIntensity => look.fx.glow.is_some(),
@@ -698,7 +713,14 @@ impl Preview {
             KeyProp::Opacity => anim.opacity,
             KeyProp::GaussianBlur => anim.blur,
             KeyProp::BorderRadius => anim.radius,
-            KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather | KeyProp::DirectionalBlur | KeyProp::Sharpen
+            KeyProp::ScaleX => anim.stretch[0],
+            KeyProp::ScaleY => anim.stretch[1],
+            KeyProp::CropLeft => anim.crop.left,
+            KeyProp::CropTop => anim.crop.top,
+            KeyProp::CropRight => anim.crop.right,
+            KeyProp::CropBottom => anim.crop.bottom,
+            KeyProp::MaskW | KeyProp::MaskH | KeyProp::MaskExpand | KeyProp::TiltX | KeyProp::TiltY
+            | KeyProp::MaskX | KeyProp::MaskY | KeyProp::MaskFeather | KeyProp::DirectionalBlur | KeyProp::Sharpen
             | KeyProp::GlowIntensity | KeyProp::ShadowOpacity
             | KeyProp::CornerTlX | KeyProp::CornerTlY | KeyProp::CornerTrX | KeyProp::CornerTrY
             | KeyProp::CornerBrX | KeyProp::CornerBrY | KeyProp::CornerBlX | KeyProp::CornerBlY => plastic_core::fx::keyed(look, property, (self.playhead() - item.start).max(Time::ZERO)),
@@ -707,13 +729,14 @@ impl Preview {
         let mut tracks = look.keyframes.clone();
         if let Some(t) = tracks.iter_mut().find(|t| t.property == property) {
             t.keyframes.retain(|k| k.time != time);
-            t.keyframes.push(Keyframe { time, value });
+            t.keyframes.push(Keyframe { time, value, ease: None });
             t.keyframes.sort_by_key(|k| k.time);
         } else {
             tracks.push(KeyframeTrack {
                 property,
-                keyframes: vec![Keyframe { time, value }],
+                keyframes: vec![Keyframe { time, value, ease: None }],
                 ease_in_out: false,
+                repeat: None,
             });
         }
         self.patch_selected(serde_json::json!({"look":{"keyframes":tracks}}));
@@ -1401,6 +1424,7 @@ mod tests {
         let expected_key = Keyframe {
             time: Time::ZERO,
             value: 1.,
+            ease: None,
         };
         assert!(key_target_matches(
             &project,
@@ -1726,8 +1750,10 @@ mod tests {
                 keyframes: vec![Keyframe {
                     time: Time::ZERO,
                     value: -100.,
+                    ease: None,
                 }],
                 ease_in_out: false,
+                repeat: None,
             }],
             ..Default::default()
         };

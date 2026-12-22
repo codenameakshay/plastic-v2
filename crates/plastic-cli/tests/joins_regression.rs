@@ -1122,12 +1122,15 @@ fn animated_title() -> Item {
                         Keyframe {
                             time: time(0.0),
                             value: 0.0,
+                            ease: None,
                         },
                         Keyframe {
                             time: time(1.0),
                             value: 100.0,
+                            ease: None,
                         },
                     ],
+                    repeat: None,
                 }],
                 ..Default::default()
             },
@@ -1417,8 +1420,10 @@ fn snap_joins_restores_both_words_and_ripples_caption_layout_and_keyframes() {
             keyframes: vec![Keyframe {
                 time: time(0.4),
                 value: 80.0,
+                ease: None,
             }],
             ease_in_out: false,
+            repeat: None,
         }],
         ..Look::default()
     };
@@ -1525,8 +1530,10 @@ fn heal_rejoins_source_and_ripples_words_graphics_and_markers_in_one_undo() {
             keyframes: vec![Keyframe {
                 time: time(0.4),
                 value: 80.0,
+                ease: None,
             }],
             ease_in_out: false,
+            repeat: None,
         }],
         ..Look::default()
     };

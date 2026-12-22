@@ -12,7 +12,9 @@ struct Layer {
     opacity: f32,
     // 0 RGBA, 1 NV12 BT.709, 2 NV12 BT.2020 HLG (8-bit), 3 P010 BT.2020 HLG.
     nv12: f32,
-    // 0 normal, 1 multiply, 2 screen, 3 overlay, 4 darken, 5 lighten, 6 color-dodge, 7 color-burn.
+    // 0 normal, 1 multiply, 2 screen, 3 overlay, 4 darken, 5 lighten, 6 color-dodge, 7 color-burn, 8 add,
+    // 9 subtract, 10 difference, 11 exclusion, 12 soft-light, 13 hard-light, 14 linear-light, 15 hue,
+    // 16 saturation, 17 color, 18 luminosity.
     blend: f32,
     // exposure, gamma, brightness, contrast
     s0: vec4<f32>,
@@ -22,7 +24,7 @@ struct Layer {
     s2: vec4<f32>,
     // blur output px, transition mode, progress, invert
     s3: vec4<f32>,
-    // LUT intensity, item `nits` gain (0 = none; HDR compositors only)
+    // LUT intensity, item `nits` gain (0 = none; HDR compositors only), track matte (1 alpha, 2 luma), inverted
     s4: vec4<f32>,
     uv_transform_x: vec4<f32>,
     uv_transform_y: vec4<f32>,
@@ -43,6 +45,7 @@ struct Fx {
 
 @group(0) @binding(6) var<uniform> FX: Fx;
 @group(0) @binding(7) var lut2: texture_3d<f32>;
+@group(0) @binding(8) var track_plane: texture_2d<f32>;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -208,6 +211,50 @@ fn sliders(c0: vec3<f32>) -> vec3<f32> {
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+fn soft_light(b: f32, l: f32) -> f32 {
+    let d = select(sqrt(b), ((16.0 * b - 12.0) * b + 4.0) * b, b <= 0.25);
+    return select(b + (2.0 * l - 1.0) * (d - b), b - (1.0 - 2.0 * l) * b * (1.0 - b), l <= 0.5);
+}
+
+fn blend_lum(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.3, 0.59, 0.11));
+}
+
+fn blend_sat(c: vec3<f32>) -> f32 {
+    return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+}
+
+/// `c` moved to luminosity `l`, keeping its hue and pulling it back inside `0..top`.
+fn with_lum(c: vec3<f32>, l: f32, top: f32) -> vec3<f32> {
+    let d = c + vec3<f32>(l - blend_lum(c));
+    let lo = min(d.r, min(d.g, d.b));
+    let hi = max(d.r, max(d.g, d.b));
+    var out = d;
+    if (lo < 0.0) {
+        out = vec3<f32>(l) + (out - vec3<f32>(l)) * l / max(l - lo, 1e-5);
+    }
+    if (hi > top) {
+        out = vec3<f32>(l) + (out - vec3<f32>(l)) * (top - l) / max(hi - l, 1e-5);
+    }
+    return out;
+}
+
+fn with_sat(c: vec3<f32>, s: f32) -> vec3<f32> {
+    let lo = min(c.r, min(c.g, c.b));
+    return (c - vec3<f32>(lo)) * s / max(blend_sat(c), 1e-5);
+}
+
+/// The four modes that mix hue, saturation and luminosity (W3C compositing).
+fn blend_hsl(mode: i32, b: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    let top = select(1.0, max(1.0, max(max(b.r, max(b.g, b.b)), max(l.r, max(l.g, l.b)))), HDR);
+    switch mode {
+        case 15: { return with_lum(with_sat(l, blend_sat(b)), blend_lum(b), top); }
+        case 16: { return with_lum(with_sat(b, blend_sat(l)), blend_lum(b), top); }
+        case 17: { return with_lum(l, blend_lum(b), top); }
+        default: { return with_lum(b, blend_lum(l), top); }
+    }
+}
+
 fn blend_channel(mode: i32, b: f32, l: f32) -> f32 {
     if (HDR) {
         let s = max(1.0, max(b, l));
@@ -221,6 +268,13 @@ fn blend_channel(mode: i32, b: f32, l: f32) -> f32 {
             case 5: { return max(b, l); }
             case 6: { return s * min(b0 / max(1e-5, 1.0 - l0), 1.0); }
             case 7: { return s * (1.0 - min((1.0 - b0) / max(l0, 1e-5), 1.0)); }
+            case 8: { return b + l; }
+            case 9: { return max(b - l, 0.0); }
+            case 10: { return abs(b - l); }
+            case 11: { return s * (b0 + l0 - 2.0 * b0 * l0); }
+            case 12: { return s * soft_light(b0, l0); }
+            case 13: { return s * select(1.0 - 2.0 * (1.0 - b0) * (1.0 - l0), 2.0 * b0 * l0, l0 < 0.5); }
+            case 14: { return max(b + 2.0 * l - 1.0, 0.0); }
             default: { return l; }
         }
     }
@@ -232,6 +286,13 @@ fn blend_channel(mode: i32, b: f32, l: f32) -> f32 {
         case 5: { return max(b, l); }
         case 6: { return min(b / max(1e-5, 1.0 - l), 1.0); }
         case 7: { return 1.0 - min((1.0 - b) / max(l, 1e-5), 1.0); }
+        case 8: { return min(b + l, 1.0); }
+        case 9: { return max(b - l, 0.0); }
+        case 10: { return abs(b - l); }
+        case 11: { return b + l - 2.0 * b * l; }
+        case 12: { return soft_light(b, l); }
+        case 13: { return select(1.0 - 2.0 * (1.0 - b) * (1.0 - l), 2.0 * b * l, l < 0.5); }
+        case 14: { return clamp(b + 2.0 * l - 1.0, 0.0, 1.0); }
         default: { return l; }
     }
 }
@@ -341,6 +402,38 @@ fn transition(c: vec4<f32>, coord: vec2<f32>) -> vec4<f32> {
         let a = max(sr.a, max(sg.a, sb.a));
         return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(HEADROOM)) * a, a);
     }
+    let aspect = vec2<f32>(abs(L.size.x) / max(abs(L.size.y), 1e-3), 1.0);
+    if (mode >= 7 && mode <= 9) {
+        var mask = 0.0;
+        if (mode == 7) {
+            let r = p * length(aspect * 0.5) * 1.03;
+            mask = 1.0 - smoothstep(r - 0.004, r + 0.004, length((coord - vec2<f32>(0.5)) * aspect));
+        } else if (mode == 8) {
+            let d = (coord - vec2<f32>(0.5)) * aspect;
+            // Clockwise from twelve o'clock, 0 to 1.
+            mask = 1.0 - smoothstep(p * 1.01 - 0.004, p * 1.01, fract(atan2(d.x, -d.y) / 6.2831853 + 1.0));
+        } else {
+            mask = step(fract(coord.y * 8.0), p);
+        }
+        mask *= step(1e-4, p);
+        return c * select(mask, 1.0 - mask, L.s3.w > 0.5);
+    }
+    if (mode == 10) {
+        let cells = mix(10.0, 200.0, p * p);
+        let grid = floor(coord * aspect * cells);
+        return mix(source_lod((grid + vec2<f32>(0.5)) / cells / aspect, 0.0), c, smoothstep(0.9, 1.0, p));
+    }
+    if (mode == 11 || mode == 12) {
+        // A streak that slides in and stops. Mirrored sampling never shows the picture's edge.
+        let axis = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), mode == 11) * select(1.0, -1.0, L.s3.w > 0.5);
+        let away = 1.0 - p;
+        var sum = vec4<f32>(0.0);
+        for (var i = 0; i < 24; i++) {
+            let q = coord + axis * away * (0.7 + 0.45 * ((f32(i) + 0.5) / 24.0 - 0.5));
+            sum += source_lod(vec2<f32>(1.0) - abs(fract(q * 0.5) * 2.0 - vec2<f32>(1.0)), away * 5.0);
+        }
+        return sum / 24.0;
+    }
     return c;
 }
 
@@ -368,7 +461,7 @@ fn layer_color(v: VOut) -> vec4<f32> {
 
 fn layer_alpha(local: vec2<f32>, alpha: f32) -> f32 {
     var a = alpha;
-    let half = L.size * (vec2<f32>(1.0) - L.crop.xy - L.crop.zw) * 0.5;
+    let half = abs(L.size) * (vec2<f32>(1.0) - L.crop.xy - L.crop.zw) * 0.5;
     let r = min(L.radius, min(half.x, half.y));
     if (r > 0.0) {
         let d = abs(local) - half + vec2<f32>(r);
@@ -418,7 +511,16 @@ fn shade(v: VOut) -> vec4<f32> {
         rgb = min(rgb * L.s4.y, vec3<f32>(HEADROOM));
     }
     let a = layer_alpha(v.local, c.a) * fx_mask(v.uv, v.local) * keyed.a;
-    let styled = fx_style(vec4<f32>(rgb * a, a), v.uv);
+    var styled = fx_style(vec4<f32>(rgb * a, a), v.uv);
+    if (styled.a != a) {
+        rgb = styled.rgb / max(styled.a, 1e-5);
+    }
+    if (L.s4.z > 0.5) {
+        let m = textureLoad(track_plane, vec2<i32>(v.pos.xy), 0);
+        var shape = select(m.a, clamp(dot(m.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0), L.s4.z > 1.5);
+        shape = select(shape, 1.0 - shape, L.s4.w > 0.5);
+        styled *= shape;
+    }
     let mode = i32(L.blend + 0.5);
     if (mode == 0) {
         return styled;
@@ -426,10 +528,10 @@ fn shade(v: VOut) -> vec4<f32> {
     // the reference editor's blend: f(backdrop, layer) * la + backdrop * (1 - la), with no backdrop-alpha term.
     let bp = textureLoad(backdrop, vec2<i32>(v.pos.xy), 0);
     let bs = select(vec3<f32>(0.0), bp.rgb / bp.a, bp.a > 0.0);
-    if (styled.a != a) {
-        rgb = styled.rgb / styled.a;
+    var f = vec3<f32>(blend_channel(mode, bs.r, rgb.r), blend_channel(mode, bs.g, rgb.g), blend_channel(mode, bs.b, rgb.b));
+    if (mode >= 15) {
+        f = blend_hsl(mode, bs, rgb);
     }
-    let f = vec3<f32>(blend_channel(mode, bs.r, rgb.r), blend_channel(mode, bs.g, rgb.g), blend_channel(mode, bs.b, rgb.b));
     return vec4<f32>(f * styled.a + bp.rgb * (1.0 - styled.a), styled.a + bp.a * (1.0 - styled.a));
 }
 

@@ -876,7 +876,10 @@ impl Frames {
             if !layer.transition_in_enabled {
                 base.transition_in = None;
             }
-            let fx = motion::transition(&base, layer.transition_start, layer.item.end, t, cw, ch);
+            if layer.fade < 1.0 && base.fx.echo.is_some_and(|echo| echo.mode == plastic_core::fx::EchoMode::Lighten) {
+                base.blend = plastic_core::model::BlendMode::Lighten;
+            }
+            let fx = motion::transition(&base, layer.transition_start, layer.item.end, layer.item.start + layer.local, cw, ch);
             (!fx.mask_glitch).then_some((n, layer, base, fx))
         }).collect();
         self.skipped_code = false;
@@ -951,9 +954,17 @@ impl Frames {
             look.opacity = anim.opacity * fx.opacity;
             if let Some(dim) = layout.as_ref().and_then(|frame| frame.dim) { look.opacity *= dim; }
             look.radius_px = anim.radius;
+            look.opacity *= layer.fade;
+            look.crop = anim.crop;
             if let Some(c) = fx.crop {
-                look.crop = c;
+                // A wipe uncovers what the item's own crop left.
+                let (w, h) = (100.0 - look.crop.left - look.crop.right, 100.0 - look.crop.top - look.crop.bottom);
+                look.crop.left += w * c.left / 100.0;
+                look.crop.right += w * c.right / 100.0;
+                look.crop.top += h * c.top / 100.0;
+                look.crop.bottom += h * c.bottom / 100.0;
             }
+            look.fx.stretch = (anim.stretch != [1.0, 1.0]).then(|| plastic_core::fx::Stretch { x: anim.stretch[0].into(), y: anim.stretch[1].into() });
             let mut sliders = if self.grades { base.color.sliders.clone() } else { None };
             if [fx.exposure, fx.temperature, fx.tint, fx.contrast, fx.saturation, fx.gamma].iter().any(Option::is_some) {
                 let mut s = sliders.unwrap_or_default();
@@ -1008,6 +1019,10 @@ impl Frames {
                     blur: anim.blur,
                     post: None,
                     transition: (fx.shader != 0).then_some((fx.shader, fx.shader_progress, fx.shader_invert)),
+                    matte_item: layer.matte_only.then(|| item.id.clone()),
+                    // A matte whose item is gone or hidden leaves the layer whole; `verify` reports it.
+                    track_matte: base.fx.track_matte.clone().filter(|m| !layer.matte_only
+                        && project.tracks.iter().flat_map(|t| &t.items).any(|i| !i.hidden && m.uses(&i.id))),
                     clip_rect,
                     source_uv: stabilize.map(|s| s.uv),
                     fx: crate::fx::input::deflicker(
@@ -1129,10 +1144,10 @@ impl Frames {
                     pending.push(p);
                 }
                 Source::Text { text, style } => {
-                    let tfx = style.animation.as_ref().map(|a| motion::text_fx(a, layer.local));
+                    let (resolved_text, tfx) = motion::text_frame(text, style, layer.local, item.end - item.start);
+                    let style = &*tfx.map_or(std::borrow::Cow::Borrowed(*style), |f| f.style(style));
                     let chars = tfx.and_then(|f| f.chars);
                     let shown = chars.map_or(u32::MAX, |c| (c * 10_000.0) as u32);
-                    let resolved_text = style.animation.as_ref().map_or_else(|| text.to_string(), |a| motion::glitch_text(text, a, layer.local));
                     let options = TextPaintOptions { chars, box_radius: base.radius_px, blur: tfx.map_or(0.0, |f| f.blur), border_progress: tfx.and_then(|f| f.border_progress) };
                     let mut hash = std::collections::hash_map::DefaultHasher::new();
                     (&resolved_text, serde_json::to_string(style)?, shown, options.box_radius.to_bits(), options.blur.to_bits(), options.border_progress.map(f32::to_bits)).hash(&mut hash);
@@ -1170,7 +1185,7 @@ impl Frames {
                         plastic_core::model::ShaderRegion::Subject => 1,
                         plastic_core::model::ShaderRegion::Background => 2,
                     };
-                    pending.push(Pending::post(format!("s:{}", item.id), PendingPost::Shader { source: sh.source.clone(), params: sh.params.clone(), time, duration: dur, weight, region }));
+                    pending.push(Pending::post(format!("s:{}", item.id), PendingPost::Shader { source: sh.source.clone(), params: sh.params_at(layer.local), time, duration: dur, weight, region }));
                 }
                 Source::Effects(list) => {
                     let effects = crate::pass::Effects::from_placement(
@@ -1210,6 +1225,8 @@ impl Frames {
                             clip_rect: None,
                             source_uv: None,
                             fx: None,
+                            matte_item: None,
+                            track_matte: None,
                         }
                     };
                     if !crate::caption::is_editorial_preset(&style.preset) {
@@ -1274,6 +1291,12 @@ impl Frames {
                     clip_rect: p.clip_rect,
                     source_uv: p.source_uv,
                     pro: p.fx.as_ref(),
+                    matte_only: p.matte_item.is_some(),
+                    track_matte: p.track_matte.as_ref().map(|m| crate::gpu::MatteUse {
+                        layer: pending.iter().position(|q| q.matte_item.as_deref().is_some_and(|id| m.uses(id))),
+                        luma: m.mode == plastic_core::fx::MatteMode::Luma,
+                        invert: m.invert,
+                    }),
                     post: p.post.as_ref().map(|post| match post {
                         PendingPost::Shader { source, params, time, duration, weight, region } => crate::pass::Post::Shader(crate::pass::ShaderPass {
                             source,
@@ -1328,6 +1351,9 @@ struct Pending {
     clip_rect: Option<[f64; 4]>,
     source_uv: Option<[[f32; 3]; 2]>,
     fx: Option<crate::fx::Prepared>,
+    /// The item another layer names in `trackMatte`; set on layers that only shape others.
+    matte_item: Option<String>,
+    track_matte: Option<plastic_core::fx::TrackMatte>,
 }
 
 enum PendingPost {
@@ -1356,6 +1382,8 @@ impl Pending {
             clip_rect: None,
             source_uv: None,
             fx: None,
+            matte_item: None,
+            track_matte: None,
         }
     }
 }
@@ -3717,9 +3745,9 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
 
         let Content::Code { look, .. } = &mut project.tracks[0].items[0].content else { unreachable!() };
         look.keyframes.push(KeyframeTrack { property: KeyProp::Opacity, ease_in_out: false, keyframes: vec![
-            Keyframe { time: Time::ZERO, value: 1.0 },
-            Keyframe { time: Time::of_frame(N - 1, 60), value: 0.0 },
-        ] });
+            Keyframe { time: Time::ZERO, value: 1.0, ease: None },
+            Keyframe { time: Time::of_frame(N - 1, 60), value: 0.0, ease: None },
+        ], repeat: None });
         frames.set_project(Arc::new(project.clone()));
         assert_eq!(prerender_code(&mut frames, 0..N, &root, 4, &cancel)?, 0);
         assert_eq!(frames.render(0)?, red);
@@ -4135,6 +4163,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         base.content = Content::Shader(Box::new(ShaderItem {
             source: "void main() { fragColor = vec4(0., 0., 1., 1.); }".into(),
             params: BTreeMap::new(), amount: 1.0, fade_in: 0.0, fade_out: 0.0, region: Default::default(),
+            param_keys: Default::default(),
         }));
         let effect = &mut track.items[1];
         effect.start = Time::from_millis(1000);
@@ -4143,6 +4172,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         effect.content = Content::Shader(Box::new(ShaderItem {
             source: "void main() { fragColor = vec4(1., 0., 0., 1.); }".into(),
             params: BTreeMap::new(), amount: 0.5, fade_in: 1.0, fade_out: 0.5, region: Default::default(),
+            param_keys: Default::default(),
         }));
         let mut frames = Frames::new(Arc::new(project), Path::new("."), 16, 16)?;
         for (frame, expected_red) in [(0, 0), (60, 0), (90, 64), (120, 128), (165, 64), (180, 0)] {
@@ -4497,7 +4527,7 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         p.tracks[0].items.truncate(1);
         let item = &mut p.tracks[0].items[0];
         item.end = Time::from_millis(1000);
-        let keys = |first, last| [Keyframe { time: Time::ZERO, value: first }, Keyframe { time: Time::from_millis(1000), value: last }];
+        let keys = |first, last| [Keyframe { time: Time::ZERO, value: first, ease: None }, Keyframe { time: Time::from_millis(1000), value: last, ease: None }];
         let pcm = |p: &Project, name: &str, frames| -> Result<Vec<u8>> {
             let opts = ExportOptions { out: dir.join(name), frames, bitrate_mbps: 4, repo_root: PathBuf::new(), code_workers: 1,
                 cancel: Default::default(), codec: Codec::ProRes4444, size: None, fps: None };

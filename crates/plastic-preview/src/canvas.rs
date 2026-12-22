@@ -44,6 +44,7 @@ pub struct Painters {
 }
 
 fn transformed_bounds(center: (f32, f32), size: (f32, f32), anim: motion::Animated, look: &Look) -> (Rect, Rect) {
+    let size = (size.0 * anim.stretch[0], size.1 * anim.stretch[1]);
     let (sin, cos) = anim.rotation.to_radians().sin_cos();
     let map = |x: f32, y: f32| {
         let x = x * anim.scale * if look.transform.flip_x { -1. } else { 1. };
@@ -59,7 +60,7 @@ fn transformed_bounds(center: (f32, f32), size: (f32, f32), anim: motion::Animat
         w: size.0 * anim.scale,
         h: size.1 * anim.scale,
     };
-    let c = &look.crop;
+    let c = &anim.crop;
     let shift = map(size.0 * (c.left - c.right) / 200., size.1 * (c.top - c.bottom) / 200.);
     let w = full.w * (1. - (c.left + c.right) / 100.);
     let h = full.h * (1. - (c.top + c.bottom) / 100.);
@@ -95,7 +96,7 @@ pub fn placed(project: &Project, k: u64, painters: &mut Painters) -> Vec<Placed>
     let (cw, ch) = (width as f32, height as f32);
     let design = ch / 1080.;
     let mut out = Vec::new();
-    for layer in plan_frame(project, k) {
+    for layer in plan_frame(project, k).into_iter().filter(|layer| layer.fade == 1.0) {
         let look = layer.look.cloned().unwrap_or_default();
         let anim = motion::animate(&look, layer.local);
         let center = (cw / 2. + anim.x * design, ch / 2. + anim.y * design);
