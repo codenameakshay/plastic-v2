@@ -133,31 +133,46 @@ const renderEmblem = (size, accentHex) => {
 
   const renderCornerChrome = (op = 1) => {
     const padX = isPortrait ? width * 0.060 : width * 0.044;
-    const padY = isPortrait ? height * 0.032 : height * 0.042;
-    const embSize = Math.round(Math.max(height * 0.038, U * 0.044));
-    const brandFs = Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
-    const figFs = Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const padY = isPortrait ? height * 0.026 : height * 0.042;
+    const embSize = isPortrait ? Math.round(U * 0.048) : Math.round(Math.max(height * 0.038, U * 0.044));
+    const brandFs = isPortrait
+      ? fitFontSize(C.brandName, U * 0.040, width * 0.44, false)
+      : Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
+    const availW = width - 2 * padX;
+    const figFsBase = isPortrait ? MIN_CAP : Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const brandEstW = embSize + Math.round(embSize * 0.24) + estEmWidth(C.brandName, false) * brandFs * 1.08;
+    const figText = String(C.figTag || '');
+    const figEstW = figText.length * 0.65 * figFsBase;
+    const stackFig = isPortrait && C.figTag && (brandEstW + figEstW + 32 > availW);
+    const figFs = isPortrait
+      ? (stackFig
+        ? Math.min(figFsBase, Math.max(22, Math.floor(availW / Math.max(1, figText.length * 0.65))))
+        : figFsBase)
+      : figFsBase;
     const citeFs = Math.max(MIN_CAP + 3, Math.round(height * 0.021));
     return (
       <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: op }}>
         <div style={{ position: 'absolute', left: padX, top: padY, display: 'flex', alignItems: 'center', gap: Math.round(embSize * 0.24) }}>
           {renderEmblem(embSize, C.accent)}
-          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1 }}>
+          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1, whiteSpace: 'nowrap' }}>
             {C.brandName}
           </span>
         </div>
         {C.figTag ? (
           <div style={{
-            position: 'absolute', right: padX, top: padY + Math.round((embSize - figFs) * 0.42),
-            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: '0.09em',
-            color: C.accent, textTransform: 'uppercase', opacity: 0.92,
+            position: 'absolute',
+            ...(stackFig
+              ? { left: padX, top: padY + embSize + 10 }
+              : { right: padX, top: padY + Math.round((embSize - figFs) * 0.42) }),
+            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: isPortrait ? '0.04em' : '0.09em',
+            color: C.accent, textTransform: 'uppercase', opacity: 0.92, whiteSpace: 'nowrap',
           }}>
             {C.figTag}
           </div>
         ) : null}
         {C.citation ? (
           <div style={{
-            position: 'absolute', left: padX, bottom: padY * 0.85,
+            position: 'absolute', left: padX, ...(isPortrait ? { right: padX } : {}), bottom: padY * 0.85,
             fontFamily: SANS, fontSize: citeFs, fontWeight: 400, letterSpacing: '0.005em',
             color: mixHex(C.ink, C.paper, 0.34),
           }}>
@@ -323,12 +338,14 @@ const subFs = Math.max(MIN_CAP + 2, Math.round(height * 0.020));
 const noteFs = Math.max(MIN_CAP + 8, Math.round(height * (isPortrait ? 0.024 : 0.032)));
 const headMaskPad = Math.ceil(headFs * 0.30);
 
-const engH = isPortrait ? height * 0.52 : height * 0.88;
+const engH = isPortrait ? height * 0.44 : height * 0.88;
 const engW = engH * (360 / 560);
-const engLeft = isPortrait ? (width - engW) * 0.50 : width * 0.525;
-const engTop = isPortrait ? height * 0.40 : (height - engH) * 0.52;
+const engLeft = isPortrait ? (width - engW) * 0.46 : width * 0.525;
+const engTop = isPortrait ? height * 0.445 : (height - engH) * 0.52;
 const breathe = 1 + 0.008 * Math.sin(time * 1.6);
-const leaderSvgFs = Math.max(20, Math.round(height * 0.022 * (560 / Math.max(200, engH))));
+const leaderSvgFs = isPortrait
+  ? Math.max(18, Math.round(height * 0.0185 * (560 / Math.max(200, engH))))
+  : Math.max(20, Math.round(height * 0.022 * (560 / Math.max(200, engH))));
 
 return (
   <div style={{ position: 'relative', width, height, background: C.paper, overflow: 'hidden' }}>
@@ -405,15 +422,26 @@ return (
               if (u <= 0.01) return null;
               const pathD = `M ${ld.px} ${ld.py} L ${ld.ex} ${ld.ey} L ${ld.lx} ${ld.ey}`;
               const len = 240;
+              const tx = ld.lx + (ld.align === 'end' ? -6 : 6);
+              let ldFs = leaderSvgFs;
+              if (isPortrait) {
+                const svgScale = engW / 360;
+                const txScreen = engLeft + tx * svgScale;
+                const availScreen = ld.align === 'end' ? (txScreen - 28) : (width - 28 - txScreen);
+                const estScreen = estEmWidth(ld.label, true) * 1.08 * leaderSvgFs * svgScale;
+                if (estScreen > availScreen && availScreen > 40) {
+                  ldFs = Math.max(15, Math.round(leaderSvgFs * (availScreen / estScreen)));
+                }
+              }
               return (
                 <g key={idx}>
                   <path d={pathD} fill="none" stroke={mixHex(C.ink, C.paper, 0.30)}
                     style={{ strokeWidth: 1.1, strokeDasharray: `${len} ${len}`, strokeDashoffset: len * (1 - u) }} />
                   <circle cx={ld.px} cy={ld.py} r={4.6 * u} fill={C.paper} stroke={C.secondary} style={{ strokeWidth: 1.5 }} />
                   <circle cx={ld.px} cy={ld.py} r={2.3 * u} fill={C.secondary} />
-                  <text x={ld.lx + (ld.align === 'end' ? -6 : 6)} y={ld.ey - 6}
+                  <text x={tx} y={ld.ey - 6}
                     fill={C.ink} opacity={clamp((u - 0.42) / 0.58)}
-                    style={{ fontFamily: SERIF, fontSize: leaderSvgFs, fontStyle: 'italic', textAnchor: ld.align }}>
+                    style={{ fontFamily: SERIF, fontSize: ldFs, fontStyle: 'italic', textAnchor: ld.align }}>
                     {ld.label}
                   </text>
                 </g>

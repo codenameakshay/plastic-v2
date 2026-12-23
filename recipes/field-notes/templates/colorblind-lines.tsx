@@ -144,31 +144,46 @@ const renderEmblem = (size, accentHex) => {
 
   const renderCornerChrome = (op = 1) => {
     const padX = isPortrait ? width * 0.060 : width * 0.044;
-    const padY = isPortrait ? height * 0.032 : height * 0.042;
-    const embSize = Math.round(Math.max(height * 0.038, U * 0.044));
-    const brandFs = Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
-    const figFs = Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const padY = isPortrait ? height * 0.026 : height * 0.042;
+    const embSize = isPortrait ? Math.round(U * 0.048) : Math.round(Math.max(height * 0.038, U * 0.044));
+    const brandFs = isPortrait
+      ? fitFontSize(C.brandName, U * 0.040, width * 0.44, false)
+      : Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
+    const availW = width - 2 * padX;
+    const figFsBase = isPortrait ? MIN_CAP : Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const brandEstW = embSize + Math.round(embSize * 0.24) + estEmWidth(C.brandName, false) * brandFs * 1.08;
+    const figText = String(C.figTag || '');
+    const figEstW = figText.length * 0.65 * figFsBase;
+    const stackFig = isPortrait && C.figTag && (brandEstW + figEstW + 32 > availW);
+    const figFs = isPortrait
+      ? (stackFig
+        ? Math.min(figFsBase, Math.max(22, Math.floor(availW / Math.max(1, figText.length * 0.65))))
+        : figFsBase)
+      : figFsBase;
     const citeFs = Math.max(MIN_CAP + 3, Math.round(height * 0.021));
     return (
       <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: op }}>
         <div style={{ position: 'absolute', left: padX, top: padY, display: 'flex', alignItems: 'center', gap: Math.round(embSize * 0.24) }}>
           {renderEmblem(embSize, C.accent)}
-          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1 }}>
+          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1, whiteSpace: 'nowrap' }}>
             {C.brandName}
           </span>
         </div>
         {C.figTag ? (
           <div style={{
-            position: 'absolute', right: padX, top: padY + Math.round((embSize - figFs) * 0.42),
-            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: '0.09em',
-            color: C.accent, textTransform: 'uppercase', opacity: 0.92,
+            position: 'absolute',
+            ...(stackFig
+              ? { left: padX, top: padY + embSize + 10 }
+              : { right: padX, top: padY + Math.round((embSize - figFs) * 0.42) }),
+            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: isPortrait ? '0.04em' : '0.09em',
+            color: C.accent, textTransform: 'uppercase', opacity: 0.92, whiteSpace: 'nowrap',
           }}>
             {C.figTag}
           </div>
         ) : null}
         {C.citation ? (
           <div style={{
-            position: 'absolute', left: padX, bottom: padY * 0.85,
+            position: 'absolute', left: padX, ...(isPortrait ? { right: padX } : {}), bottom: padY * 0.85,
             fontFamily: SANS, fontSize: citeFs, fontWeight: 400, letterSpacing: '0.005em',
             color: mixHex(C.ink, C.paper, 0.34),
           }}>
@@ -195,15 +210,30 @@ const tickFs = Math.max(MIN_CAP + 8, Math.round(height * (isPortrait ? 0.023 : 0
 const axLabelFs = Math.max(MIN_CAP + 12, Math.round(height * (isPortrait ? 0.027 : 0.037)));
 const metaFs = Math.max(MIN_CAP + 5, Math.round(height * (isPortrait ? 0.020 : 0.026)));
 const endLabelBaseFs = Math.max(MIN_CAP + 12, Math.round(height * (isPortrait ? 0.026 : 0.038)));
-const endLabelMaxW = (isPortrait ? 280 : 320) - 36;
+const box = isPortrait
+  ? { x: width * 0.16, y: height * 0.36, w: width * 0.54, h: height * 0.39 }
+  : { x: width * 0.155, y: height * 0.315, w: width * 0.605, h: height * 0.485 };
+const pRBox = isPortrait ? Math.round(width - box.x - box.w - 22) : 320;
+const estBoldSansEm = (text) => {
+  const s = String(text || '');
+  let em = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if ('iljtI1.,:;!|\' '.includes(ch)) em += 0.34;
+    else if ('mwMWQG'.includes(ch)) em += 0.86;
+    else if (ch >= 'A' && ch <= 'Z') em += 0.72;
+    else em += 0.58;
+  }
+  return Math.max(0.6, em);
+};
+const endLabelMaxW = pRBox - 36;
 const endLabelFs = Math.min(
   endLabelBaseFs,
-  ...C.series.map((s) => fitFontSize(s.id, endLabelBaseFs, endLabelMaxW, false)),
+  ...C.series.map((s) => {
+    const est = estBoldSansEm(s.id) * endLabelBaseFs;
+    return est > endLabelMaxW ? Math.max(20, Math.round(endLabelBaseFs * (endLabelMaxW / est))) : endLabelBaseFs;
+  }),
 );
-
-const box = isPortrait
-  ? { x: width * 0.16, y: height * 0.34, w: width * 0.56, h: height * 0.40 }
-  : { x: width * 0.155, y: height * 0.315, w: width * 0.605, h: height * 0.485 };
 
 const mapX = (idx) => (idx / Math.max(1, C.xLabels.length - 1)) * box.w;
 const mapY = (v) => box.h - ((v - C.yDomain[0]) / (C.yDomain[1] - C.yDomain[0])) * box.h;
@@ -335,16 +365,19 @@ return (
 
     {(() => {
       const pL = isPortrait ? 116 : 112;
-      const pR = isPortrait ? 280 : 320;
-      const pT = 86;
+      const pR = pRBox;
+      const pT = isPortrait ? 148 : 86;
       const pB = 112;
       const svgW = box.w + pL + pR;
       const svgH = box.h + pT + pB;
+      const clipScanX = scanU >= 0.998 ? (box.w + pR + 40) : scanX;
       return (
     <div style={{ position: 'absolute', left: box.x - pL, top: box.y - pT, width: svgW, height: svgH }}>
       <div style={{
-        position: 'absolute', left: pL, top: pT - Math.max(54, axLabelFs + 22), width: box.w,
-        display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 14, flexWrap: 'wrap',
+        position: 'absolute', left: pL,
+        top: isPortrait ? pT - Math.max(118, axLabelFs + metaFs + 46) : pT - Math.max(54, axLabelFs + 22),
+        width: isPortrait ? (width - box.x - 40) : box.w,
+        display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: isPortrait ? 8 : 14, flexWrap: 'wrap',
       }}>
         <span style={{ fontFamily: SANS, fontSize: axLabelFs, fontWeight: 700, color: C.ink }}>
           {C.chartTitle}
@@ -357,10 +390,10 @@ return (
       <svg width={svgW} height={svgH} viewBox={`${-pL} ${-pT} ${svgW} ${svgH}`} style={{ display: 'block' }}>
         <defs>
           <clipPath id="cbColorSide">
-            <rect x={scanX} y={-80} width={box.w + 380} height={box.h + 190} />
+            <rect x={clipScanX} y={-80} width={box.w + pR + 80} height={box.h + 190} />
           </clipPath>
           <clipPath id="cbMonoSide">
-            <rect x={-130} y={-80} width={Math.max(0, scanX + 130)} height={box.h + 190} />
+            <rect x={-130} y={-80} width={Math.max(0, clipScanX + 130)} height={box.h + 190} />
           </clipPath>
         </defs>
 

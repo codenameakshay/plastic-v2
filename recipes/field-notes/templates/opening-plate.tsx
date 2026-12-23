@@ -283,25 +283,28 @@ const titleMaxW = isPortrait ? width * 0.87 : width * 0.425;
 const titleLayout = layoutTitleLines(
   C.title,
   isPortrait ? width * 0.23 : height * 0.31,
-  isPortrait ? width * 0.195 : height * 0.222,
+  isPortrait ? width * 0.148 : height * 0.222,
   titleMaxW,
   false,
 );
 const titleFs = titleLayout.fs;
 const titleLines = titleLayout.lines;
 const subFs = Math.min(
-  fitFontSize(C.subtitleLine1, isPortrait ? width * 0.074 : height * 0.072, titleMaxW, false),
-  fitFontSize(C.subtitleLine2, isPortrait ? width * 0.074 : height * 0.072, titleMaxW, true),
+  fitFontSize(C.subtitleLine1, isPortrait ? width * 0.068 : height * 0.072, titleMaxW, false),
+  fitFontSize(C.subtitleLine2, isPortrait ? width * 0.068 : height * 0.072, titleMaxW, true),
 );
-const eyeFs = Math.max(MIN_CAP + 2, Math.round(height * 0.020));
+const eyeBaseFs = Math.max(MIN_CAP + 2, Math.round(height * 0.020));
+const eyeFs = isPortrait
+  ? Math.min(eyeBaseFs, Math.max(24, Math.floor((titleMaxW - 50) / Math.max(1, String(C.eyebrow || '').length * 0.68))))
+  : eyeBaseFs;
 
-const engH = isPortrait ? height * 0.46 : height * 0.88;
+const engH = isPortrait ? (titleLines.length > 1 ? height * 0.41 : height * 0.46) : height * 0.88;
 const engW = engH * (360 / 560);
 const engLeft = isPortrait ? (width - engW) * 0.32 : width * 0.510;
-const engTop = isPortrait ? height * 0.32 : (height - engH) * 0.52;
+const engTop = isPortrait ? (titleLines.length > 1 ? height * 0.38 : height * 0.32) : (height - engH) * 0.52;
 
 const mini0 = isPortrait
-  ? { x: width * 0.42, y: height * 0.80, w: width * 0.50, h: width * 0.19 }
+  ? { x: width * 0.42, y: titleLines.length > 1 ? height * 0.815 : height * 0.80, w: width * 0.50, h: width * 0.19 }
   : { x: width * 0.804, y: height * 0.675, w: width * 0.156, h: height * 0.205 };
 const targetS2 = isPortrait
   ? { x: width * 0.15, y: height * 0.48, w: width * 0.76, h: height * 0.35 }

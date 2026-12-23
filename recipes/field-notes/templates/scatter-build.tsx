@@ -136,31 +136,46 @@ const renderEmblem = (size, accentHex) => {
 
   const renderCornerChrome = (op = 1) => {
     const padX = isPortrait ? width * 0.060 : width * 0.044;
-    const padY = isPortrait ? height * 0.032 : height * 0.042;
-    const embSize = Math.round(Math.max(height * 0.038, U * 0.044));
-    const brandFs = Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
-    const figFs = Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const padY = isPortrait ? height * 0.026 : height * 0.042;
+    const embSize = isPortrait ? Math.round(U * 0.048) : Math.round(Math.max(height * 0.038, U * 0.044));
+    const brandFs = isPortrait
+      ? fitFontSize(C.brandName, U * 0.040, width * 0.44, false)
+      : Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
+    const availW = width - 2 * padX;
+    const figFsBase = isPortrait ? MIN_CAP : Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const brandEstW = embSize + Math.round(embSize * 0.24) + estEmWidth(C.brandName, false) * brandFs * 1.08;
+    const figText = String(C.figTag || '');
+    const figEstW = figText.length * 0.65 * figFsBase;
+    const stackFig = isPortrait && C.figTag && (brandEstW + figEstW + 32 > availW);
+    const figFs = isPortrait
+      ? (stackFig
+        ? Math.min(figFsBase, Math.max(22, Math.floor(availW / Math.max(1, figText.length * 0.65))))
+        : figFsBase)
+      : figFsBase;
     const citeFs = Math.max(MIN_CAP + 3, Math.round(height * 0.021));
     return (
       <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: op }}>
         <div style={{ position: 'absolute', left: padX, top: padY, display: 'flex', alignItems: 'center', gap: Math.round(embSize * 0.24) }}>
           {renderEmblem(embSize, C.accent)}
-          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1 }}>
+          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1, whiteSpace: 'nowrap' }}>
             {C.brandName}
           </span>
         </div>
         {C.figTag ? (
           <div style={{
-            position: 'absolute', right: padX, top: padY + Math.round((embSize - figFs) * 0.42),
-            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: '0.09em',
-            color: C.accent, textTransform: 'uppercase', opacity: 0.92,
+            position: 'absolute',
+            ...(stackFig
+              ? { left: padX, top: padY + embSize + 10 }
+              : { right: padX, top: padY + Math.round((embSize - figFs) * 0.42) }),
+            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: isPortrait ? '0.04em' : '0.09em',
+            color: C.accent, textTransform: 'uppercase', opacity: 0.92, whiteSpace: 'nowrap',
           }}>
             {C.figTag}
           </div>
         ) : null}
         {C.citation ? (
           <div style={{
-            position: 'absolute', left: padX, bottom: padY * 0.85,
+            position: 'absolute', left: padX, ...(isPortrait ? { right: padX } : {}), bottom: padY * 0.85,
             fontFamily: SANS, fontSize: citeFs, fontWeight: 400, letterSpacing: '0.005em',
             color: mixHex(C.ink, C.paper, 0.34),
           }}>
@@ -184,18 +199,36 @@ const headFade = 1 - easeOut3(prog(time, C.zoomStart + 0.08, 0.36));
 
 const padX = isPortrait ? width * 0.064 : width * 0.050;
 const leftW = isPortrait ? width * 0.87 : width * 0.385;
+const box = isPortrait
+  ? { x: width * 0.17, y: height * 0.49, w: width * 0.75, h: height * 0.34 }
+  : { x: width * 0.475, y: height * 0.215, w: width * 0.465, h: height * 0.56 };
+const estSerifSafeEm = (text, italic = false) => {
+  const s = String(text || '');
+  let em = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if ('ilfjI1.,:;!|\' '.includes(ch)) em += 0.26;
+    else if ('rt'.includes(ch)) em += 0.35;
+    else if ('mwMWQG'.includes(ch)) em += 0.74;
+    else if (ch >= 'A' && ch <= 'Z') em += 0.62;
+    else em += 0.47;
+  }
+  return Math.max(0.6, em * (italic ? 0.84 : 1.0));
+};
+const safeHeadMaxW = isPortrait ? leftW : (box.x - padX - 116);
+const fitSafeHead = (text, basePx, italic) => {
+  const f1 = fitFontSize(text, basePx, leftW, italic);
+  const est = estSerifSafeEm(text, italic) * f1;
+  return est > safeHeadMaxW ? Math.max(18, Math.round(f1 * (safeHeadMaxW / est))) : f1;
+};
 const headFs = Math.min(
-  fitFontSize(C.headlineLine1, isPortrait ? width * 0.132 : height * 0.122, leftW, false),
-  fitFontSize(C.headlineLine2, isPortrait ? width * 0.132 : height * 0.122, leftW, true),
+  fitSafeHead(C.headlineLine1, isPortrait ? width * 0.132 : height * 0.122, false),
+  fitSafeHead(C.headlineLine2, isPortrait ? width * 0.132 : height * 0.122, true),
 );
 const subFs = Math.max(MIN_CAP + 8, Math.round(height * (isPortrait ? 0.025 : 0.036)));
 const tickFs = Math.max(MIN_CAP + 6, Math.round(height * (isPortrait ? 0.022 : 0.029)));
 const axLabelFs = Math.max(MIN_CAP + 10, Math.round(height * (isPortrait ? 0.026 : 0.035)));
 const headMaskPad = Math.ceil(headFs * 0.30);
-
-const box = isPortrait
-  ? { x: width * 0.17, y: height * 0.49, w: width * 0.75, h: height * 0.34 }
-  : { x: width * 0.475, y: height * 0.215, w: width * 0.465, h: height * 0.56 };
 
 const mapX = (v) => ((v - C.xDomain[0]) / (C.xDomain[1] - C.xDomain[0])) * box.w;
 const mapY = (v) => box.h - ((v - C.yDomain[0]) / (C.yDomain[1] - C.yDomain[0])) * box.h;

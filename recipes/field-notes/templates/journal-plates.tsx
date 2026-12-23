@@ -157,31 +157,46 @@ const renderEmblem = (size, accentHex) => {
 
   const renderCornerChrome = (op = 1) => {
     const padX = isPortrait ? width * 0.060 : width * 0.044;
-    const padY = isPortrait ? height * 0.032 : height * 0.042;
-    const embSize = Math.round(Math.max(height * 0.038, U * 0.044));
-    const brandFs = Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
-    const figFs = Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const padY = isPortrait ? height * 0.026 : height * 0.042;
+    const embSize = isPortrait ? Math.round(U * 0.048) : Math.round(Math.max(height * 0.038, U * 0.044));
+    const brandFs = isPortrait
+      ? fitFontSize(C.brandName, U * 0.040, width * 0.44, false)
+      : Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
+    const availW = width - 2 * padX;
+    const figFsBase = isPortrait ? MIN_CAP : Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const brandEstW = embSize + Math.round(embSize * 0.24) + estEmWidth(C.brandName, false) * brandFs * 1.08;
+    const figText = String(C.figTag || '');
+    const figEstW = figText.length * 0.65 * figFsBase;
+    const stackFig = isPortrait && C.figTag && (brandEstW + figEstW + 32 > availW);
+    const figFs = isPortrait
+      ? (stackFig
+        ? Math.min(figFsBase, Math.max(22, Math.floor(availW / Math.max(1, figText.length * 0.65))))
+        : figFsBase)
+      : figFsBase;
     const citeFs = Math.max(MIN_CAP + 3, Math.round(height * 0.021));
     return (
       <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: op }}>
         <div style={{ position: 'absolute', left: padX, top: padY, display: 'flex', alignItems: 'center', gap: Math.round(embSize * 0.24) }}>
           {renderEmblem(embSize, C.accent)}
-          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1 }}>
+          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1, whiteSpace: 'nowrap' }}>
             {C.brandName}
           </span>
         </div>
         {C.figTag ? (
           <div style={{
-            position: 'absolute', right: padX, top: padY + Math.round((embSize - figFs) * 0.42),
-            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: '0.09em',
-            color: C.accent, textTransform: 'uppercase', opacity: 0.92,
+            position: 'absolute',
+            ...(stackFig
+              ? { left: padX, top: padY + embSize + 10 }
+              : { right: padX, top: padY + Math.round((embSize - figFs) * 0.42) }),
+            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: isPortrait ? '0.04em' : '0.09em',
+            color: C.accent, textTransform: 'uppercase', opacity: 0.92, whiteSpace: 'nowrap',
           }}>
             {C.figTag}
           </div>
         ) : null}
         {C.citation ? (
           <div style={{
-            position: 'absolute', left: padX, bottom: padY * 0.85,
+            position: 'absolute', left: padX, ...(isPortrait ? { right: padX } : {}), bottom: padY * 0.85,
             fontFamily: SANS, fontSize: citeFs, fontWeight: 400, letterSpacing: '0.005em',
             color: mixHex(C.ink, C.paper, 0.34),
           }}>
@@ -212,10 +227,28 @@ const dimFs = Math.max(MIN_CAP + 8, Math.round(height * (isPortrait ? 0.022 : 0.
 const cardLabelFs = Math.ceil(height * (isPortrait ? 0.0215 : 0.0235)); // 26px @ 1080p, 42px @ 1920h
 const cardTitleFs = Math.ceil(height * (isPortrait ? 0.0240 : 0.0265)); // 29px @ 1080p, 47px @ 1920h
 
+const estCardSansEm = (text) => {
+  const s = String(text || '');
+  let em = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if ('iljtI1.,:;!|\' '.includes(ch)) em += 0.34;
+    else if ('mwMWQG'.includes(ch)) em += 0.85;
+    else if (ch >= 'A' && ch <= 'Z') em += 0.72;
+    else em += 0.58;
+  }
+  return Math.max(0.6, em);
+};
+const fitCardFs = (text, baseFs, maxW) => {
+  const est = estCardSansEm(text) * baseFs;
+  return est > maxW ? Math.max(18, Math.round(baseFs * (maxW / est))) : baseFs;
+};
+
 const isSecond = (x) => C.splitX != null && (C.secondarySide === 'right' ? x >= C.splitX : x < C.splitX);
 const labelToneCol = (tone) => tone === 'accent' ? C.accent : tone === 'secondary' ? C.secondary : C.ink;
 
 const renderHistogram = (w, h) => {
+  const titleFs = fitCardFs(C.histTitle, cardTitleFs, Math.max(80, w - 16));
   const px = 12;
   const py = cardTitleFs + 18;
   const pw = Math.max(40, w - 24);
@@ -227,7 +260,7 @@ const renderHistogram = (w, h) => {
   const barPad = barGap / 2;
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
-      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: cardTitleFs, fontWeight: 700 }}>{C.histTitle}</text>
+      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: titleFs, fontWeight: 700 }}>{C.histTitle}</text>
       <line x1={px} y1={py + ph} x2={px + pw} y2={py + ph} stroke={C.ink} style={{ strokeWidth: 1.5 }} />
       {C.histBins.map((b, i) => {
         const bh = (b.count / maxCnt) * ph;
@@ -247,11 +280,16 @@ const renderHistogram = (w, h) => {
 };
 
 const renderLookup = (w, h) => {
+  const titleFs = fitCardFs(C.tableTitle, cardTitleFs, Math.max(80, w - 16));
+  const rowFs = Math.min(
+    cardLabelFs,
+    ...C.lookupRows.map((r) => fitCardFs(`${r.input ?? ''}   ${r.output ?? ''}`, cardLabelFs, Math.max(80, w - 52))),
+  );
   const topY = cardTitleFs + 18;
   const rowH = Math.max(44, (h - topY) / C.lookupRows.length);
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
-      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: cardTitleFs, fontWeight: 700 }}>{C.tableTitle}</text>
+      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: titleFs, fontWeight: 700 }}>{C.tableTitle}</text>
       {C.lookupRows.map((r, i) => {
         const y = topY + i * rowH;
         const boxH = Math.max(36, rowH - 12);
@@ -263,12 +301,12 @@ const renderLookup = (w, h) => {
             <rect x={6} y={y} width={w - 12} height={boxH} rx={7}
               fill={i % 2 === 0 ? mixHex(C.accent, '#FFFFFF', 0.94) : '#FFFFFF'}
               stroke={mixHex(C.ink, '#FFFFFF', 0.86)} style={{ strokeWidth: 1.2 }} />
-            <text x={20} y={y + boxH * 0.50 + cardLabelFs * 0.34} fill={C.ink}
-              style={{ fontFamily: SANS, fontSize: cardLabelFs, fontWeight: 600 }}>
+            <text x={20} y={y + boxH * 0.50 + rowFs * 0.34} fill={C.ink}
+              style={{ fontFamily: SANS, fontSize: rowFs, fontWeight: 600 }}>
               {leftText}
             </text>
-            <text x={w - 20} y={y + boxH * 0.50 + cardLabelFs * 0.34} fill={col}
-              style={{ fontFamily: SANS, fontSize: cardLabelFs, fontWeight: 700, textAnchor: 'end' }}>
+            <text x={w - 20} y={y + boxH * 0.50 + rowFs * 0.34} fill={col}
+              style={{ fontFamily: SANS, fontSize: rowFs, fontWeight: 700, textAnchor: 'end' }}>
               {rightText}
             </text>
           </g>
@@ -279,6 +317,7 @@ const renderLookup = (w, h) => {
 };
 
 const renderForecastScatter = (w, h) => {
+  const titleFs = fitCardFs(C.scatterTitle, cardTitleFs, Math.max(80, w - 16));
   const px = Math.round(cardLabelFs * 2.1);
   const py = cardTitleFs + 22;
   const pw = Math.max(40, w - px - 16);
@@ -297,7 +336,7 @@ const renderForecastScatter = (w, h) => {
   const scStep = C.scatterPoints.length > 160 ? 2 : 1;
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
-      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: cardTitleFs, fontWeight: 700 }}>{C.scatterTitle}</text>
+      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: titleFs, fontWeight: 700 }}>{C.scatterTitle}</text>
       {bh > 0 ? <polygon points={band} fill={rgba(C.accent, 0.14)} /> : null}
       {C.yTicks.map((tk) => (
         <g key={tk}>
@@ -321,6 +360,7 @@ const renderForecastScatter = (w, h) => {
 };
 
 const renderBinnedCurve = (w, h) => {
+  const titleFs = fitCardFs(C.curveTitle, cardTitleFs, Math.max(80, w - 16));
   const px = Math.round(cardLabelFs * 2.1);
   const py = cardTitleFs + 22;
   const pw = Math.max(40, w - px - 16);
@@ -333,7 +373,7 @@ const renderBinnedCurve = (w, h) => {
   const pts = C.binnedCurve.map((p) => [mx(p.x), my(p.y), p]);
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
-      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: cardTitleFs, fontWeight: 700 }}>{C.curveTitle}</text>
+      <text x={8} y={cardTitleFs} fill={C.ink} style={{ fontFamily: SANS, fontSize: titleFs, fontWeight: 700 }}>{C.curveTitle}</text>
       {cyTicks.map((tk) => (
         <g key={tk}>
           <line x1={px} y1={my(tk)} x2={px + pw} y2={my(tk)} stroke={mixHex(C.ink, '#FFFFFF', 0.86)} style={{ strokeWidth: 1.1 }} />

@@ -132,31 +132,46 @@ const renderEmblem = (size, accentHex) => {
 
   const renderCornerChrome = (op = 1) => {
     const padX = isPortrait ? width * 0.060 : width * 0.044;
-    const padY = isPortrait ? height * 0.032 : height * 0.042;
-    const embSize = Math.round(Math.max(height * 0.038, U * 0.044));
-    const brandFs = Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
-    const figFs = Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const padY = isPortrait ? height * 0.026 : height * 0.042;
+    const embSize = isPortrait ? Math.round(U * 0.048) : Math.round(Math.max(height * 0.038, U * 0.044));
+    const brandFs = isPortrait
+      ? fitFontSize(C.brandName, U * 0.040, width * 0.44, false)
+      : Math.round(Math.max(MIN_CAP * 1.55, U * 0.042));
+    const availW = width - 2 * padX;
+    const figFsBase = isPortrait ? MIN_CAP : Math.max(MIN_CAP + 2, Math.round(height * 0.019));
+    const brandEstW = embSize + Math.round(embSize * 0.24) + estEmWidth(C.brandName, false) * brandFs * 1.08;
+    const figText = String(C.figTag || '');
+    const figEstW = figText.length * 0.65 * figFsBase;
+    const stackFig = isPortrait && C.figTag && (brandEstW + figEstW + 32 > availW);
+    const figFs = isPortrait
+      ? (stackFig
+        ? Math.min(figFsBase, Math.max(22, Math.floor(availW / Math.max(1, figText.length * 0.65))))
+        : figFsBase)
+      : figFsBase;
     const citeFs = Math.max(MIN_CAP + 3, Math.round(height * 0.021));
     return (
       <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: op }}>
         <div style={{ position: 'absolute', left: padX, top: padY, display: 'flex', alignItems: 'center', gap: Math.round(embSize * 0.24) }}>
           {renderEmblem(embSize, C.accent)}
-          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1 }}>
+          <span style={{ fontFamily: SERIF, fontSize: brandFs, fontWeight: 500, color: C.accent, letterSpacing: '-0.01em', lineHeight: 1, whiteSpace: 'nowrap' }}>
             {C.brandName}
           </span>
         </div>
         {C.figTag ? (
           <div style={{
-            position: 'absolute', right: padX, top: padY + Math.round((embSize - figFs) * 0.42),
-            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: '0.09em',
-            color: C.accent, textTransform: 'uppercase', opacity: 0.92,
+            position: 'absolute',
+            ...(stackFig
+              ? { left: padX, top: padY + embSize + 10 }
+              : { right: padX, top: padY + Math.round((embSize - figFs) * 0.42) }),
+            fontFamily: MONO, fontSize: figFs, fontWeight: 500, letterSpacing: isPortrait ? '0.04em' : '0.09em',
+            color: C.accent, textTransform: 'uppercase', opacity: 0.92, whiteSpace: 'nowrap',
           }}>
             {C.figTag}
           </div>
         ) : null}
         {C.citation ? (
           <div style={{
-            position: 'absolute', left: padX, bottom: padY * 0.85,
+            position: 'absolute', left: padX, ...(isPortrait ? { right: padX } : {}), bottom: padY * 0.85,
             fontFamily: SANS, fontSize: citeFs, fontWeight: 400, letterSpacing: '0.005em',
             color: mixHex(C.ink, C.paper, 0.34),
           }}>
@@ -320,24 +335,35 @@ return (
         </div>
 
         <div style={{ marginTop: isPortrait ? 24 : 44, display: 'flex', flexDirection: 'column', gap: isPortrait ? 18 : 26 }}>
-          {C.items.map((item, idx) => {
-            const u = idx === 0 ? row1U : row2U;
-            const col = item.tone === 'accent' ? C.accent : C.secondary;
-            return (
-              <div key={idx} style={{
-                display: 'flex', alignItems: 'center', gap: 16,
-                opacity: u, transform: `translateY(${12 * (1 - u)}px)`,
-              }}>
-                <div style={{ width: itemFs * 0.42, height: itemFs * 0.42, borderRadius: '50%', background: col, flexShrink: 0 }} />
-                <span style={{ fontFamily: SANS, fontSize: itemFs * 0.90, fontWeight: 700, color: col, fontVariantNumeric: 'tabular-nums', minWidth: itemFs * 1.85 }}>
-                  {item.count}
-                </span>
-                <span style={{ fontFamily: SERIF, fontSize: itemFs * 1.08, fontStyle: 'italic', color: C.ink, whiteSpace: 'nowrap' }}>
-                  {item.label}
-                </span>
-              </div>
+          {(() => {
+            const availItemLabelW = Math.max(160, leftW - (itemFs * 0.42 + itemFs * 1.85 + 36));
+            const baseItemLabelFs = itemFs * 1.08;
+            const itemLabelFs = Math.min(
+              baseItemLabelFs,
+              ...C.items.map((it) => {
+                const est = estEmWidth(it.label, true) * 1.15 * baseItemLabelFs;
+                return est > availItemLabelW ? Math.max(MIN_CAP, Math.round(baseItemLabelFs * (availItemLabelW / est))) : baseItemLabelFs;
+              }),
             );
-          })}
+            return C.items.map((item, idx) => {
+              const u = idx === 0 ? row1U : row2U;
+              const col = item.tone === 'accent' ? C.accent : C.secondary;
+              return (
+                <div key={idx} style={{
+                  display: 'flex', alignItems: 'center', gap: 16,
+                  opacity: u, transform: `translateY(${12 * (1 - u)}px)`,
+                }}>
+                  <div style={{ width: itemFs * 0.42, height: itemFs * 0.42, borderRadius: '50%', background: col, flexShrink: 0 }} />
+                  <span style={{ fontFamily: SANS, fontSize: itemFs * 0.90, fontWeight: 700, color: col, fontVariantNumeric: 'tabular-nums', minWidth: itemFs * 1.85, flexShrink: 0 }}>
+                    {item.count}
+                  </span>
+                  <span style={{ fontFamily: SERIF, fontSize: itemLabelFs, fontStyle: 'italic', color: C.ink, whiteSpace: itemLabelFs <= MIN_CAP ? 'normal' : 'nowrap' }}>
+                    {item.label}
+                  </span>
+                </div>
+              );
+            });
+          })()}
         </div>
 
         <div style={{

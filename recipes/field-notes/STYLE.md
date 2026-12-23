@@ -108,7 +108,7 @@ Keep ONE code graphic active per frame on the main `Scenes` video track. Cut cle
 
 ## Sound map
 
-- **Music bed (no voice):** Generate a quiet, warm chamber or felt-piano bed with `plastic music` (layered so it never sounds like one loop), or search `plastic stock --audio` as an alternative (Openverse may rate-limit with HTTP 429 without a key; fall back to `plastic music` or local synthesis). Align downbeats with scene entries (`0.0, 3.8, 6.1, 9.0, 13.0, 18.0, 22.0, 27.0, 30.0, 33.0 s`).
+- **Music bed (no voice):** Generate a quiet, warm chamber or felt-piano bed with `plastic music` (layered so it never sounds like one loop), or search `plastic stock --audio` as an alternative (Openverse may rate-limit with HTTP 429 without a key; fall back to `plastic music` or local synthesis). Align downbeats with scene entries (`0.0, 3.8, 6.1, 9.0, 13.0, 18.0, 22.0, 27.0, 30.0, 32.8 s`).
 - **Pre-reveal breath (Rule 9):** Dip the music gently across `32.48–32.80 s` during S09's closing iris, then land a warm resolving chord at `33.00 s` as S10's mark blossoms, decaying to silence by `37.00 s`.
 - **Foley (4 tactile jobs only):** Soft pen-on-paper scratches during drawing & trend sweeps, archival paper slides on cuts & sheet drops, delicate drafting ticks on locks & cycle beats, and airy iris breaths bridging circular wipes.
 - **Loudness:** Export at `-14 LUFS`, true peak `<= -1.0 dBTP`.
