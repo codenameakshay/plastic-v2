@@ -162,9 +162,16 @@ export default function Graphic({ time, frame, width, height, fps }) {
   // Auto-fit font size to fill ~88% of frame width cleanly for 3-letter and 14-letter names without clipping vertically
   const fitFontSize = (textStr, fontSpec, targetW, maxH) => {
     const wLen = weightedLen(textStr, fontSpec.tr);
-    const effRatio = fontSpec.cr + Math.max(0, fontSpec.ls);
+    const cr = isPortrait && fontSpec.fam === 'Michroma' ? 1.08 : fontSpec.cr;
+    const effRatio = cr + Math.max(0, fontSpec.ls);
     const byW = targetW / (wLen * effRatio);
     return Math.round(Math.max(26, Math.min(maxH, byW)));
+  };
+
+  // Clamp secondary smallprint/sublines to their available column width without altering default fits
+  const fitSubFs = (str, desiredFs, maxWidth, charEm) => {
+    const est = Math.max(1, String(str || '').length) * charEm;
+    return Math.max(12, Math.min(desiredFs, Math.floor(maxWidth / est)));
   };
 
   // For very short names (<= 4 chars) when vertical cap limits height, gently open tracking so the mark still commands ~75-86% width
@@ -579,11 +586,12 @@ export default function Graphic({ time, frame, width, height, fps }) {
           <div style={{
             fontFamily: 'Space Grotesk, sans-serif',
             fontWeight: 700,
-            fontSize: Math.max(20, Math.round(unit * 0.028)),
+            fontSize: fitSubFs(sub, Math.max(20, Math.round(unit * 0.028)), availW * 0.96, 1.02),
             color: fg,
             letterSpacing: '0.34em',
             textTransform: 'uppercase',
             marginTop: Math.round(unit * 0.022),
+            whiteSpace: 'nowrap',
           }}>{sub}</div>
         </div>
       );
@@ -840,7 +848,8 @@ export default function Graphic({ time, frame, width, height, fps }) {
     if (heroId === 0) {
       const boxW = Math.min(availW, unit * (isPortrait ? 0.88 : 1.02));
       const fs = fitFontSize(rawName, FONTS[11], boxW * 0.88, Math.min(availH * 0.30, unit * 0.14));
-      const subFs = Math.max(20, Math.round(fs * 0.56));
+      const subStr0 = getSub(13).split(',')[0];
+      const subFs = fitSubFs(subStr0, Math.max(20, Math.round(fs * 0.56)), boxW * 0.90, 0.96);
       return (
         <div style={{
           background: fg,
@@ -943,7 +952,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
       const maxH = Math.min(availH * 0.56, unit * (isPortrait ? 0.32 : 0.44));
       const fs = fitFontSize(rawName, FONTS[2], textMaxW, maxH);
       const ls = shortBonusLs(rawName, -0.025, FONTS[2], textMaxW, maxH);
-      const subFs = Math.max(22, Math.round(fs * 0.165));
+      const subFs = fitSubFs(getSub(0), Math.max(22, Math.round(fs * 0.165)), textMaxW, 0.62);
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: gapPx }}>
           {renderEmblem('sunrise', badgeSz, fg, bg)}
@@ -984,7 +993,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
       const gapPx = Math.round(unit * 0.020);
       const rightW = boxW - embSz - gapPx;
       const fs = fitFontSize(hyphenName, FONTS[6], rightW * 0.90, unit * (isPortrait ? 0.20 : 0.25));
-      const subFs = Math.max(22, Math.round(fs * 0.32));
+      const subFs = fitSubFs(getSub(1), Math.max(22, Math.round(fs * 0.32)), Math.max(120, rightW - Math.round(unit * 0.065)), 1.18);
       const borderW = Math.max(6, Math.round(unit * 0.0085));
       return (
         <div style={{ display: 'flex', alignItems: 'stretch', gap: gapPx, width: boxW, justifyContent: 'center' }}>
@@ -1035,8 +1044,12 @@ export default function Graphic({ time, frame, width, height, fps }) {
     if (heroId === 5) {
       const wedgeW = availW;
       const maxH = Math.min(availH * 0.42, unit * (isPortrait ? 0.28 : 0.34));
-      const fs = fitFontSize(rawName, FONTS[7], wedgeW * 0.90, maxH);
+      const fs = Math.min(
+        fitFontSize(rawName, FONTS[7], wedgeW * 0.90, maxH),
+        fitFontSize(rawName, { ...FONTS[7], tr: 'uppercase', cr: 0.77, ls: 0.03 }, width * 0.96, maxH)
+      );
       const barH = Math.max(36, Math.round(fs * 0.30));
+      const subFs5 = fitSubFs(getSub(2), Math.max(18, Math.round(barH * 0.62)), wedgeW * 0.84, 0.95);
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: wedgeW }}>
           <div style={{
@@ -1073,7 +1086,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
               fontFamily: 'Montserrat, sans-serif',
               fontWeight: 900,
               fontStyle: 'italic',
-              fontSize: Math.max(18, Math.round(barH * 0.62)),
+              fontSize: subFs5,
               color: bg,
               letterSpacing: '0.20em',
             }}>
@@ -1091,7 +1104,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
       const textMaxW = availW - badgeSz - gapPx;
       const maxH = Math.min(availH * 0.56, unit * (isPortrait ? 0.32 : 0.44));
       const fs = fitFontSize(rawName, FONTS[5], textMaxW, maxH);
-      const subFs = Math.max(22, Math.round(fs * 0.175));
+      const subFs = fitSubFs(getSub(3), Math.max(22, Math.round(fs * 0.175)), textMaxW, 1.12);
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: gapPx }}>
           {renderEmblem('diamond-mono', badgeSz, fg, bg)}
@@ -1200,11 +1213,12 @@ export default function Graphic({ time, frame, width, height, fps }) {
           <div style={{
             fontFamily: 'JetBrains Mono, monospace',
             fontWeight: 700,
-            fontSize: Math.max(22, Math.round(unit * 0.032)),
+            fontSize: fitSubFs(getSub(3), Math.max(22, Math.round(unit * 0.032)), boxW * 0.68, 1.04),
             color: fg,
             letterSpacing: '0.32em',
             marginTop: Math.round(unit * 0.024),
             textTransform: 'uppercase',
+            whiteSpace: 'nowrap',
           }}>
             {getSub(3)}
           </div>
@@ -1282,7 +1296,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
       const badgeSz = Math.round(unit * (isPortrait ? 0.22 : 0.34));
       const gapPx = Math.round(unit * 0.032);
       const fs = fitFontSize(rawName, FONTS[10], availW - badgeSz - gapPx, unit * (isPortrait ? 0.34 : 0.48));
-      const subFs = Math.max(22, Math.round(fs * 0.165));
+      const subFs = fitSubFs(getSub(3), Math.max(22, Math.round(fs * 0.165)), availW - badgeSz - gapPx, 1.12);
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: gapPx }}>
           {renderEmblem('ribbon-mono', badgeSz, fg, bg)}
@@ -1373,7 +1387,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <div style={baseTextStyle(fs, tw, mh)}>{displayText}</div>
             <div style={{
-              fontFamily: 'Space Grotesk, sans-serif', fontWeight: 700, fontSize: Math.max(18, Math.round(fs * 0.16)),
+              fontFamily: 'Space Grotesk, sans-serif', fontWeight: 700, fontSize: fitSubFs(sub, Math.max(18, Math.round(fs * 0.16)), tw, 0.80),
               color: fg, letterSpacing: '0.14em', marginTop: 8, textTransform: 'uppercase',
             }}>{sub}</div>
           </div>
@@ -1397,7 +1411,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
           <div style={baseTextStyle(fs, maxW * 0.90, mh)}>{displayText}</div>
           <div style={{ width: '100%', height: Math.max(3, bw - 2), background: fg, margin: `${Math.round(unit * 0.016)}px 0` }} />
           <div style={{
-            fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, fontSize: Math.max(18, Math.round(unit * 0.028)),
+            fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, fontSize: fitSubFs(sub, Math.max(18, Math.round(unit * 0.028)), maxW * 0.88, 0.96),
             color: fg, letterSpacing: '0.28em', textTransform: 'uppercase',
           }}>{sub}</div>
         </div>
@@ -1415,7 +1429,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
           <div style={{ ...baseTextStyle(fs, maxW * 0.96, mh), textAlign: 'center' }}>{displayText}</div>
           <div style={{ height: barH, background: fg, marginTop: Math.round(unit * 0.018) }} />
           <div style={{
-            fontFamily: 'Inter Tight, sans-serif', fontWeight: 700, fontSize: Math.max(22, Math.round(unit * 0.038)),
+            fontFamily: 'Inter Tight, sans-serif', fontWeight: 700, fontSize: fitSubFs(sub, Math.max(22, Math.round(unit * 0.038)), maxW * 0.94, 0.64),
             color: fg, letterSpacing: '0.04em', marginTop: Math.round(unit * 0.016),
           }}>{sub}</div>
         </div>
@@ -1490,7 +1504,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <div style={baseTextStyle(fs, tw, mh)}>{displayText}</div>
             <div style={{
-              fontFamily: 'Space Grotesk, sans-serif', fontWeight: 500, fontSize: Math.max(20, Math.round(fs * 0.17)),
+              fontFamily: 'Space Grotesk, sans-serif', fontWeight: 500, fontSize: fitSubFs(sub, Math.max(20, Math.round(fs * 0.17)), tw, 1.02),
               color: fg, letterSpacing: '0.38em', marginTop: Math.round(fs * 0.12),
             }}>{sub.toLowerCase()}</div>
           </div>
@@ -1602,7 +1616,8 @@ export default function Graphic({ time, frame, width, height, fps }) {
     if (b === 11) {
       const mh = Math.min(availH * 0.44, unit * (isPortrait ? 0.24 : 0.32));
       const fs = fitFontSize(displayText, fSpec, maxW * 0.62, mh);
-      const tagFs = Math.max(22, Math.round(fs * 0.42));
+      const tagStr11 = getSub(5);
+      const tagFs = fitSubFs(tagStr11, Math.max(22, Math.round(fs * 0.42)), maxW * 0.30, 0.78);
       const bw = Math.max(4, Math.round(unit * 0.006));
       return (
         <div style={{
@@ -1669,8 +1684,9 @@ export default function Graphic({ time, frame, width, height, fps }) {
 
     // 14: Diagonal slash split inside hairline frame (Italic / Bold)
     if (b === 14) {
-      const fsA = fitFontSize(partA, FONTS[18], maxW * 0.44, unit * (isPortrait ? 0.26 : 0.34));
-      const fsB = fitFontSize(partB || rawName, FONTS[6], maxW * 0.44, unit * (isPortrait ? 0.22 : 0.28));
+      const sideW14 = isPortrait ? Math.max(120, (maxW - unit * 0.18) * 0.45) : maxW * 0.44;
+      const fsA = fitFontSize(partA, FONTS[18], sideW14, unit * (isPortrait ? 0.26 : 0.34));
+      const fsB = fitFontSize(partB || rawName, isPortrait ? { ...FONTS[6], ls: 0.08 } : FONTS[6], sideW14, unit * (isPortrait ? 0.22 : 0.28));
       const bw = Math.max(4, Math.round(unit * 0.0055));
       return (
         <div style={{
@@ -1748,7 +1764,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
           <div style={{ flex: 1, minWidth: '38%', height: barH17, background: fg }} />
           <div style={{
             fontFamily: 'Montserrat, sans-serif', fontWeight: 900, fontStyle: 'italic',
-            fontSize: Math.max(20, Math.round(fs17 * 0.165)), color: fg, whiteSpace: 'nowrap',
+            fontSize: fitSubFs(shortSub17, Math.max(20, Math.round(fs17 * 0.165)), maxW * 0.56, 0.66), color: fg, whiteSpace: 'nowrap',
           }}>{shortSub17}</div>
         </div>
       </div>
@@ -1757,10 +1773,15 @@ export default function Graphic({ time, frame, width, height, fps }) {
 
   // Render Swiss Catalog Index Card
   const renderCatalogCard = (fg, bg) => {
-    const label = `${rawName} ${getSub(active.subIdx || 11).replace(new RegExp(rawName, 'ig'), '').trim()}`;
+    const escName = rawName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const subClean = getSub(active.subIdx || 11).replace(new RegExp(escName, 'ig'), '').trim();
+    const label = subClean ? `${rawName} ${subClean}` : rawName;
     const numStr = String(active.catalogNum || 112);
-    const fs = Math.round(unit * (isPortrait ? 0.062 : 0.058));
+    const baseFs = Math.round(unit * (isPortrait ? 0.062 : 0.058));
     const padX = Math.round(width * 0.045);
+    const availCatW = width - padX * 2 - Math.round(baseFs * 1.2);
+    const estCatChars = label.length + numStr.length + 2;
+    const fs = Math.max(20, Math.min(baseFs, Math.floor(availCatW / Math.max(1, estCatChars * 0.48))));
     return (
       <div style={{
         position: 'relative',

@@ -39,7 +39,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
 
   const rawName = String(C.name || 'Plastic').trim() || 'Plastic';
   const initial1 = rawName[0].toUpperCase();
-  const subText = String(C.subline || 'laboratories').toLowerCase();
+  const subText = String(C.subline != null ? C.subline : 'laboratories').toLowerCase();
 
   const stepF = Math.max(2, C.framesPerStep || 5);
   const totalSteps = Math.max(4, C.totalSteps || 10);
@@ -89,7 +89,10 @@ export default function Graphic({ time, frame, width, height, fps }) {
   const gapPx = Math.round(unit * 0.032);
   const textMaxW = safeW - badgeSz - gapPx;
   const fs = Math.round(Math.max(68, Math.min(unit * (isPortrait ? 0.34 : 0.46), textMaxW / (wLen * 0.44))));
-  const subFs = Math.max(22, Math.round(fs * 0.165));
+  const baseSubFs = Math.max(22, Math.round(fs * 0.165));
+  const subFs = subText
+    ? Math.max(14, Math.min(baseSubFs, Math.floor(textMaxW / Math.max(1, subText.length * 1.12))))
+    : baseSubFs;
 
   // Subtle worn-print grain on alternating beats
   const usePrintGrain = stepIdx % 2 === 1;

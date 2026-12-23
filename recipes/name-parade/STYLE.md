@@ -107,7 +107,7 @@ Never flash full-screen saturated red (`accent`) or bright white faster than `3 
 ## Sound map (no voice)
 
 - **Tempo**: `144 BPM` locked to `24 fps` (`10f` quarter beat, `5f` eighth note).
-- **Opening hits & drum machine (`0.000–25.417 s`)**: Six sharp shutter + tight sub-kick hits locked to the exact 1-frame white opening flashes (`f=0, 8, 17, 25, 34, 42`), then full driving 808/909 kick, crisp tape snare, metallic 16th hi-hats, gritty overdrive bass, and analog tape hiss slamming in at `f=48` (`2.000 s`). Drops briefly on the Wall's catalog card (`23.917–24.333 s`).
+- **Opening hits & drum machine (`0.000–25.417 s`)**: Start the music bed with `plastic music <project> upbeat --bpm 144` (or `plastic stock "hard industrial electronic drum loop" --audio --category music` as an alternative), layered with six sharp shutter + tight sub-kick hits locked to the exact 1-frame white opening flashes (`f=0, 8, 17, 25, 34, 42`), then a full driving drum-machine kick, crisp tape snare, metallic 16th hi-hats, gritty overdrive bass, and analog tape hiss slamming in at `f=48` (`2.000 s`). Drops briefly on the Wall's catalog card (`23.917–24.333 s`).
 - **Shutter clicks & bridges**: Alternating-pan mechanical camera shutter clicks synced to every `2f–5f` cut in the blitz runs and step-zoom, plus low-pass tape whooshes bridging the sliding macro crops.
 - **Total silence drop (`25.417–26.417 s`, frames `610–634`)**: `10 ms` clickless fade right before frame `610`, then `1.000 s` of absolute digital silence on pure black.
 - **Final mark (`26.417–30.000 s`, frames `634–720`)**: One soft mechanical click + subtle warm analog tape fifth/octave chord fading smoothly to silence by `29.85 s`.
@@ -119,10 +119,10 @@ Copy each template into `work/scenes/`, edit only its `CONFIG` block, and verify
 
 | Template | Purpose | Key `CONFIG` fields |
 |---|---|---|
-| `mark-parade.tsx` | Core 34-font × 18-badge + 13-hero + 7-custom-join engine + worn-print/tape-tear treatments + Swiss catalog cards | `name`, `smallprint`, `colours`, `seed`, `runMode` (`opening`/`industrial`/`outline`/`blitz`/`custom`), `cuts`, `fps`, `duration` |
+| `mark-parade.tsx` | Core 34-font × 18-badge + 13-hero + 7-custom-join engine + worn-print/tape-tear treatments + Swiss catalog cards | `name`, `smallprint`, `colours`, `seed`, `catalogNumbers`, `runMode` (`opening`/`industrial`/`outline`/`blitz`/`custom`), `cuts`, `fps`, `duration` |
 | `macro-crops.tsx` | Extreme `0.92–1.18x` letter crops (Venetian, whip-slide, split-band, concentric, stencil, RGB split, scan-slice) with worn-print & tape-tear | `name`, `colours`, `seed`, `variant` (`crops-1`/`crops-2`/`custom`), `cuts`, `fps`, `duration` |
 | `step-zoom.tsx` | 10-step exponential beat push-in opening at ~88% width on ribbon monogram + condensed wordmark | `name`, `subline`, `colours`, `framesPerStep`, `totalSteps`, `fps`, `duration` |
-| `mark-wall.tsx` | 5-row (8-row portrait) counter-scrolling wall of 25+ marks (including custom-join tiles) + catalog card intercut | `name`, `smallprint`, `colours`, `seed`, `fps`, `duration` |
+| `mark-wall.tsx` | 5-row (8-row portrait) counter-scrolling wall of 25+ marks (including custom-join tiles) + catalog card intercut | `name`, `smallprint`, `catalogLabel`, `catalogNumber`, `colours`, `seed`, `fps`, `duration` |
 | `final-mark.tsx` | Pure black silence hold + calm, clean centered architectural final lockup (~60% width on 16:9, ~84% on 9:16, zero damage) | `name`, `colours`, `final_mark` (`tag`, `lowercase`, `showEmblem`, `emblemPath`), `silenceFrames`, `fps`, `duration` |
 
 ## Common failures checklist

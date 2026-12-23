@@ -77,7 +77,7 @@ export default function Graphic({ time, frame, width, height, fps }) {
   const nameFs = Math.round(Math.max(28, Math.min(innerH * 0.66, availNameW / (wLen * 0.57))));
 
   const availTagW = Math.max(80, rightChamberW);
-  const tagFs = Math.round(Math.max(18, Math.min(innerH * 0.20, availTagW / (Math.max(3, tagText.length) * 0.72))));
+  const tagFs = Math.round(Math.max(12, Math.min(innerH * 0.20, availTagW / (Math.max(3, tagText.length) * 0.72))));
   const pillBorder = Math.max(3, Math.round(unit * 0.0042));
 
   return (

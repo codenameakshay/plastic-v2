@@ -85,7 +85,7 @@
       "configKeys": ["name", "colours", "seed", "variant", "fps", "duration"],
       "rules": [2, 4, 6, 7, 11],
       "events": [
-        { "at": 0.000, "to": 3.333, "what": "14 extreme macro letter crops (2.6x-4.5x height) bleeding off all edges: Venetian bars, sliding whip crops with MotionBlur, colour inversions across consecutive cuts, concentric outline echoes, worn-print specks/misregistration, and tape-tear horizontal bands" }
+        { "at": 0.000, "to": 3.333, "what": "14 extreme macro letter crops (0.92-1.18x unit height) bleeding off all edges: Venetian bars, sliding whip crops with MotionBlur, colour inversions across consecutive cuts, concentric outline echoes, worn-print specks/misregistration, and tape-tear horizontal bands" }
       ]
     },
     {

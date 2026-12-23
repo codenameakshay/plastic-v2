@@ -67,7 +67,13 @@ export default function Graphic({ time, frame, width, height, fps }) {
 
   // Swiss catalog index card intercut
   if (beat.kind === 'catalog') {
-    const fs = Math.round(unit * (isPortrait ? 0.062 : 0.058));
+    const catLabel = C.catalogLabel != null ? String(C.catalogLabel) : 'Laboratories';
+    const fullLabel = catLabel ? `${rawName} ${catLabel}` : rawName;
+    const baseFs = Math.round(unit * (isPortrait ? 0.062 : 0.058));
+    const padX = Math.round(width * 0.045);
+    const availCatW = width - padX * 2 - Math.round(baseFs * 1.2);
+    const estCatChars = fullLabel.length + String(beat.num).length + 2;
+    const fs = Math.max(20, Math.min(baseFs, Math.floor(availCatW / Math.max(1, estCatChars * 0.48))));
     return (
       <div style={{
         width,
@@ -76,13 +82,13 @@ export default function Graphic({ time, frame, width, height, fps }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: `0 ${Math.round(width * 0.045)}px`,
+        padding: `0 ${padX}px`,
         boxSizing: 'border-box',
       }}>
-        <div style={{ fontFamily: 'Barlow Condensed, sans-serif', fontWeight: 700, fontSize: fs, color: beat.fg }}>
-          {`${rawName} ${C.catalogLabel || 'Laboratories'}`}
+        <div style={{ fontFamily: 'Barlow Condensed, sans-serif', fontWeight: 700, fontSize: fs, color: beat.fg, whiteSpace: 'nowrap' }}>
+          {fullLabel}
         </div>
-        <div style={{ fontFamily: 'Barlow Condensed, sans-serif', fontWeight: 700, fontSize: fs, color: beat.fg }}>
+        <div style={{ fontFamily: 'Barlow Condensed, sans-serif', fontWeight: 700, fontSize: fs, color: beat.fg, whiteSpace: 'nowrap' }}>
           {beat.num}
         </div>
       </div>
