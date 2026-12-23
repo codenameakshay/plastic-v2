@@ -34,7 +34,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
   const sheetTop = Math.round((height - sheetH) / 2 + height * 0.01);
 
   // Massive lowercase Didone headline filling ~88% of sheet width
-  const headText = String(C.headline || "no name.");
+  const headText = String(C.headline || "");
   const headSize = Math.round(
     Math.min(
       isPortrait ? height * 0.13 : height * 0.27,
@@ -44,7 +44,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
   const scriptSize = Math.round(
     Math.min(
       isPortrait ? height * 0.055 : height * 0.090,
-      (sheetW * 0.80) / Math.max(8, C.handwriting.length * (isPortrait ? 0.50 : 0.40))
+      (sheetW * 0.78) / Math.max(8, C.handwriting.length * (isPortrait ? 0.52 : 0.54))
     )
   );
 

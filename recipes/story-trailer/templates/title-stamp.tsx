@@ -30,8 +30,8 @@ export default function Graphic({ time, fps, width, height, assets }) {
   const smoothstep = (u) => u * u * (3 - 2 * u);
 
   // Auto-fit massive tight Didone title filling ~88% of canvas width for any length (3 to 16+ letters)
-  const titleText = String(C.title || "title");
-  const targetWidthRatio = isPortrait ? 0.90 : 0.89;
+  const titleText = String(C.title || "");
+  const targetWidthRatio = isPortrait ? 0.84 : 0.89;
   const maxFontH = isPortrait ? height * 0.24 : height * 0.50;
   const charWFactor = 0.435;
   const fittedSize = Math.min(
@@ -43,6 +43,16 @@ export default function Graphic({ time, fps, width, height, assets }) {
   // Bold oversized archival rubber stamp
   const stampW = Math.round(Math.min(width * (isPortrait ? 0.74 : 0.46), height * 0.70));
   const stampH = Math.round(stampW * 0.46);
+  const fitStampLine = (text, baseFs, baseLs, maxW) => {
+    const n = Math.max(1, String(text || "").length);
+    const est = n * (baseFs * 0.65 + baseLs) - baseLs;
+    if (est <= maxW) return { fs: baseFs, ls: baseLs };
+    const scale = maxW / est;
+    return { fs: Math.max(12, Math.floor(baseFs * scale)), ls: Math.max(1, Math.floor(baseLs * scale)) };
+  };
+  const stTopFit = fitStampLine(C.stampTop, 26, 4, 352);
+  const stMidFit = fitStampLine(C.stampMid, 58, 8, 352);
+  const stBotFit = fitStampLine(C.stampBot, 23, 4, 352);
 
   // Subtle living paper grain (12 fps stepped, deterministic)
   const grainStep = Math.floor(time * 12);
@@ -261,8 +271,8 @@ export default function Graphic({ time, fps, width, height, assets }) {
                       style={{
                         fontFamily: `"${C.stampFont}", monospace`,
                         fontWeight: 700,
-                        fontSize: "26px",
-                        letterSpacing: "4px",
+                        fontSize: `${stTopFit.fs}px`,
+                        letterSpacing: `${stTopFit.ls}px`,
                         textAnchor: "middle",
                       }}
                     >
@@ -275,8 +285,8 @@ export default function Graphic({ time, fps, width, height, assets }) {
                       style={{
                         fontFamily: `"${C.stampFont}", monospace`,
                         fontWeight: 700,
-                        fontSize: "58px",
-                        letterSpacing: "8px",
+                        fontSize: `${stMidFit.fs}px`,
+                        letterSpacing: `${stMidFit.ls}px`,
                         textAnchor: "middle",
                       }}
                     >
@@ -289,8 +299,8 @@ export default function Graphic({ time, fps, width, height, assets }) {
                       style={{
                         fontFamily: `"${C.stampFont}", monospace`,
                         fontWeight: 700,
-                        fontSize: "23px",
-                        letterSpacing: "4px",
+                        fontSize: `${stBotFit.fs}px`,
+                        letterSpacing: `${stBotFit.ls}px`,
                         textAnchor: "middle",
                       }}
                     >

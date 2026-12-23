@@ -29,7 +29,7 @@ Never copy another book's props. Keep the **same eight-beat story structure, typ
 
 | Beat | *Treasure Island* (Stevenson, 1883) | *The Hound of the Baskervilles* (Doyle, 1902) | *Dracula* (Stoker, 1897) |
 |---|---|---|---|
-| 1 Title stamp | `treasure island` / `CASSELL 1883 / TREASURE` | `baskervilles` / `LONDON 1902 / CASE OPEN` | `dracula` / `WHITBY 1897 / QUARANTINE` |
+| 1 Title stamp | `treasure island` / `LONDON 1883 / TREASURE` | `baskervilles` / `LONDON 1902 / CASE OPEN` | `dracula` / `WHITBY 1897 / QUARANTINE` |
 | 2 Printed plate | `plateKind: "chart"` (Flint's island map + red `X`) | `plateKind: "broadsheet"` (Devon chronicle + redactions) | `plateKind: "broadsheet"` (*Demeter* manifest + redactions) |
 | 3 Eye in lens | `frameKind: "brass-lens"` (spyglass compass bezel) | `frameKind: "keyhole"` (watching through keyhole) | `frameKind: "keyhole"` (castle door keyhole) |
 | 4 Pinned letter | *"dead men bite no more"* | *"keep away from the moor"* | *"the castle is a prison"* |
@@ -45,7 +45,7 @@ Never copy another book's props. Keep the **same eight-beat story structure, typ
 - **Paper must look physical:** layer BOTH a stained aged parchment texture (`paper`) AND a real creased/folded paper texture (`paperFold`) over SVG fold creases, foxing stains, paper fibres, and an uneven hand-torn deckled edge.
 - **Real set typography on printed pages:** every plate or broadsheet uses real serif/monospace columns, double hairline rules, and captions in both 16:9 and 9:16 — never grey placeholder bars.
 - **Zero recognisable stock faces with names, numbers, or crimes:** heavily halftone or discrete-threshold portraits until nobody can identify the model. On the map board (Scene 6), use moody location photos.
-- **Opening eye (`eye`):** run `plastic media filmstrip` on the eye clip first to find the exact `in` second where the eyelids begin opening (`0.68 s` for clip `12041905`).
+- **Opening eye (`eye`):** run `plastic media filmstrip` on the eye clip first to find the exact `in` second where the eyelids begin opening (e.g. `0.68 s` in the reference cut).
 - Save every Pexels credit line in `work/credits.txt` and inspect every pick at full size for logos or watermarks.
 
 ## Type and colour
@@ -85,7 +85,7 @@ Cut every scene on an exact `frame / 24` boundary. Keep one code graphic active 
 ## Motion rules (with numbers)
 
 - **Easing:** never linear on moves or entrances. Use `expoIn` / power curves (`u^2.25..2.75`) for plunges and portal expansion; `expoOut` (`1 - 2^(-10*u)`) for stamp impacts, word snaps, assembly (`0.54 s`), stitches/bearings (`0.14 s`), and pullback (`0.42 s`); subtle creep (`1.00 -> 1.05..1.07x`) during holds.
-- **`MotionBlur`:** active ONLY during fast moves (`fps={24}`, `shutter={180}`, `samples={14..20}` — `samples={8}` on `map-pinboard.tsx`), crisp unblurred frames on holds.
+- **`MotionBlur`:** active ONLY during fast moves (`fps={24}`, `shutter={180}`, `samples={14..20}`), crisp unblurred frames on holds.
 - **Camera recoil:** `3–4` frames (`0.12–0.16 s`) damped sine vibration (`±0.7%` W, `±1.0%` H) on stamp impacts in Scenes 1 and 6.
 - **Stepped film grain:** `12 fps` deterministic monochrome grain baked inside each graphic at `5.5%–6%` opacity.
 

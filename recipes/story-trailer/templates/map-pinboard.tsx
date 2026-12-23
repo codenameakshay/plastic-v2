@@ -42,12 +42,13 @@ export default function Graphic({ time, fps, width, height, assets }) {
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
   const expoOut = (u) => (u >= 1 ? 1 : 1 - Math.pow(2, -10 * u));
 
-  const words = String(C.headline || "he takes everyone.").split(/\s+/).filter(Boolean);
+  const words = String(C.headline || "").split(/\s+/).filter(Boolean);
   // Massive ~86% width headline across the top of the antique map
+  const portraitChars = Math.max(Math.max(...words.map((w) => w.length), 6), Math.ceil(String(C.headline || "").length / 2.0));
   const headlineSize = Math.round(
     Math.min(
       isPortrait ? height * 0.098 : height * 0.205,
-      (width * (isPortrait ? 0.90 : 0.88)) / Math.max(5.5, (isPortrait ? Math.max(...words.map((w) => w.length), 6) : C.headline.length) * 0.43)
+      (width * (isPortrait ? 0.88 : 0.88)) / Math.max(5.5, isPortrait ? portraitChars * 0.50 : String(C.headline || "").length * 0.43)
     )
   );
 
@@ -118,6 +119,17 @@ export default function Graphic({ time, fps, width, height, assets }) {
     </svg>
   );
 
+  const fitStampLine = (text, baseFs, baseLs, maxW) => {
+    const n = Math.max(1, String(text || "").length);
+    const est = n * (baseFs * 0.65 + baseLs) - baseLs;
+    if (est <= maxW) return { fs: baseFs, ls: baseLs };
+    const scale = maxW / est;
+    return { fs: Math.max(10, Math.floor(baseFs * scale)), ls: Math.max(1, Math.floor(baseLs * scale)) };
+  };
+  const stTopFit = fitStampLine(C.stampTop, 18, 4, 208);
+  const stMidFit = fitStampLine(C.stampMid, 44, 6, 208);
+  const stBotFit = fitStampLine(C.stampBot, 14, 3, 208);
+
   const renderStampSvg = (w, h) => (
     <svg width={w} height={h} viewBox="0 0 260 120" style={{ display: "block", overflow: "visible" }}>
       <rect x="6" y="6" width="248" height="108" rx="6" fill="none" stroke={stampDeep} style={{ strokeWidth: 9 }} />
@@ -126,7 +138,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
         x="130"
         y="38"
         fill={stampDeep}
-        style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: "18px", letterSpacing: "4px", textAnchor: "middle" }}
+        style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: `${stTopFit.fs}px`, letterSpacing: `${stTopFit.ls}px`, textAnchor: "middle" }}
       >
         {C.stampTop}
       </text>
@@ -134,7 +146,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
         x="130"
         y="78"
         fill={C.accent}
-        style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: "44px", letterSpacing: "6px", textAnchor: "middle" }}
+        style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: `${stMidFit.fs}px`, letterSpacing: `${stMidFit.ls}px`, textAnchor: "middle" }}
       >
         {C.stampMid}
       </text>
@@ -142,7 +154,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
         x="130"
         y="100"
         fill={stampDeep}
-        style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: "14px", letterSpacing: "3px", textAnchor: "middle" }}
+        style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: `${stBotFit.fs}px`, letterSpacing: `${stBotFit.ls}px`, textAnchor: "middle" }}
       >
         {C.stampBot}
       </text>

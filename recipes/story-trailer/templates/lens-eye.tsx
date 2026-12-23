@@ -35,12 +35,13 @@ export default function Graphic({ time, fps, width, height, assets }) {
   const headlineSize = Math.round(
     Math.min(
       isPortrait ? height * 0.11 : height * 0.23,
-      (width * (isPortrait ? 0.90 : 0.85)) / Math.max(3.8, longestLine * 0.44)
+      (width * (isPortrait ? 0.90 : 0.85)) / Math.max(3.8, longestLine * (isPortrait ? 0.50 : 0.48))
     )
   );
 
   // Round antique brass lantern-slide lens centered slightly below upper text
-  const lensD = Math.round(Math.min(width * (isPortrait ? 0.66 : 0.34), height * (isPortrait ? 0.36 : 0.56)));
+  const portraitLensRatio = C.frameKind === "brass-lens" ? 0.60 : 0.66;
+  const lensD = Math.round(Math.min(width * (isPortrait ? portraitLensRatio : 0.34), height * (isPortrait ? 0.36 : 0.56)));
   const lensCx = width * 0.50;
   const lensCy = height * (isPortrait ? 0.56 : 0.55);
 
