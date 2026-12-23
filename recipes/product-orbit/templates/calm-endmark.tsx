@@ -34,7 +34,10 @@ export default function Graphic({ time, width, height }: { time: number; width: 
   const markSize = shortSide * (isPortrait ? 0.172 : 0.152);
   const maxTextW = width * (isPortrait ? 0.80 : 0.54);
   const nameSize = Math.min(shortSide * (isPortrait ? 0.072 : 0.058), maxTextW / Math.max(4, CONFIG.productName.length * 0.72));
-  const subSize = Math.max(15, nameSize * 0.38);
+  const baseSubSize = Math.max(15, nameSize * 0.38);
+  const subSize = CONFIG.subline
+    ? Math.min(baseSubSize, Math.max(12, (width * (isPortrait ? 0.88 : 0.78)) / Math.max(1, CONFIG.subline.length * 0.86)))
+    : baseSubSize;
 
   // Build the closing mark from the exact asymmetric pebble language across tall, square, and round:
   // asymmetric pebble shell + slim top speaker slot + small round screen + large lower-center accent button + side loop

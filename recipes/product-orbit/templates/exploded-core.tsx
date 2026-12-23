@@ -23,6 +23,7 @@ export default function Graphic({ time, width, height }: { time: number; width: 
   const CONFIG = {
     productName: "PEBBLE ONE",
     // Battery label text (used when "cell" is in `parts`). Supported characters: A-Z, 0-9, space, '.', '-', '+' (other chars render as space).
+    cellLabel: "LI-ION CELL", // Secondary cell chemistry/module line ("" omits the line)
     cellSpec: "3.85V 1480MAH 5.7WH",
     cellVoltage: "3.85V", // Printed between "+ ... -" on the cell label (same supported character set; "" omits the line)
     // Internal parts between front shell and rear shell, front to back. Spacing adapts automatically to the list length.
@@ -419,8 +420,8 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     return tex;
   };
 
-  // Procedural printed label DataTexture for the lithium battery cell (uses CONFIG.productName, CONFIG.cellSpec & CONFIG.cellVoltage)
-  const makeCellLabelTexture = (title: string, spec: string, voltage: string, accentHex: string) => {
+  // Procedural printed label DataTexture for the battery cell (uses CONFIG.productName, CONFIG.cellLabel, CONFIG.cellSpec & CONFIG.cellVoltage)
+  const makeCellLabelTexture = (title: string, label: string, spec: string, voltage: string, accentHex: string) => {
     const w = 512;
     const h = 512;
     const data = new Uint8Array(w * h * 4);
@@ -528,7 +529,10 @@ export default function Graphic({ time, width, height }: { time: number; width: 
     // Printed product name from CONFIG (left-shifted slightly so full name reads cleanly behind PCB in 3/4 view)
     const titleScale = Math.max(4, Math.min(7, Math.floor(330 / (Math.max(4, title.length) * 6))));
     drawText(title, 232, 114, titleScale, 240, 242, 246);
-    drawText("LI-ION CELL", 232, 206, 3, 165, 170, 180);
+    if (label) {
+      const labelScale = Math.max(2, Math.min(3, Math.floor(340 / (Math.max(11, label.length) * 6))));
+      drawText(label, 232, 206, labelScale, 165, 170, 180);
+    }
     const specScale = Math.max(3, Math.min(4, Math.floor(340 / (Math.max(8, spec.length) * 6))));
     drawText(spec, 232, 252, specScale, 234, 236, 242);
     if (voltage) {
@@ -818,7 +822,7 @@ export default function Graphic({ time, width, height }: { time: number; width: 
   const screenTex = CONFIG.face.dial !== "none" ? makeRoundScreenTexture(accent, time, CONFIG.face.dial) : undefined;
   const cleanContourTex = isCleanFront ? makeCleanContourTexture(CONFIG.bodyColor, bt) : undefined;
   const loopMap = CONFIG.loop ? makeWovenLoopTextures(CONFIG.loopColor, accent) : undefined;
-  const cellLabelTex = makeCellLabelTexture(CONFIG.productName, CONFIG.cellSpec, CONFIG.cellVoltage, accent);
+  const cellLabelTex = makeCellLabelTexture(CONFIG.productName, CONFIG.cellLabel, CONFIG.cellSpec, CONFIG.cellVoltage, accent);
   const pcbTex = makePcbTexture();
   const isDark = new Color(CONFIG.bodyColor).getHSL({ h: 0, s: 0, l: 0 }).l < 0.38;
   const shellCurveSegs = bt === "round" ? 72 : 32;
@@ -1297,7 +1301,7 @@ export default function Graphic({ time, width, height }: { time: number; width: 
           {showInternals &&
             screwCoords.map(([x, y], si) => (
               <group key={`sc-${si}`}>
-                {/* Rear chassis Torx stainless screw */}
+                {/* Rear chassis star-head stainless screw */}
                 <group position={[x, y, screwsBackZ]} rotation={[Math.PI / 2, 0, 0]}>
                   <mesh position={[0, -0.06, 0]}>
                     <cylinderGeometry args={[0.046, 0.046, 0.028, 18]} />

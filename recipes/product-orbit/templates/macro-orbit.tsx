@@ -857,7 +857,7 @@ export default function Graphic({ time, width, height }: { time: number; width: 
             <meshStandardMaterial color="#d2d5dc" roughness={0.26} metalness={0.88} envMapIntensity={1.4} />
           </mesh>
 
-          {/* Recessed USB-C port on bottom edge */}
+          {/* Recessed charging port on bottom edge */}
           <mesh position={[0, -dim.h * 0.5 + 0.018, 0]}>
             <boxGeometry args={[0.26, 0.042, 0.095]} />
             <meshStandardMaterial color="#181a1f" roughness={0.75} metalness={0.42} />

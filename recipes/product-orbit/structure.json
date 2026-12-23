@@ -6,7 +6,7 @@
   "fps": 50,
   "sourceDuration": 31.0,
   "bpm": 100,
-  "note": "Seven back-to-back single-track scenes (six Three.js @react-three/fiber 3D studio scenes plus one pure HTML/SVG calm endmark) on seamless near-white (#F6F6F6), locked to 50 fps (1550 frames) and 100 BPM (0.60 s = 30 frames per beat). Fits any small industrial-design product via shared CONFIG settings across all 7 templates: `body` ('tall' | 'square' | 'round', 72 curve segments on round), `loop` (true | false), `surface` ('polymer' | 'metal' satin aluminium), `face` ({ slot: 'grille' | 'bar' | 'none', dial: 'audio' | 'sun' | 'ring' | 'none', button: true | false }), plus `parts` ('gasket' | 'coil' | 'magnet' | 'board' | 'cell' | 'frame' | 'led' | 'lens' | 'insulation'), `cellSpec` and `cellVoltage` in exploded-core.tsx, and a reserved `glbModel` slot. Default example is Pebble One (pocket voice recorder: tall polymer body, loop on, grille/audio/button, Bone #F5F2EA + Saffron #E09F1F, Forest #203A2F + Coral #E86B58, Plum #44263D + Pale Blue #8ABCE6). Templates adapt automatically to 1920x1080 and 1080x1920. Pass mid-frame times (frame + 0.5) / 50 to plastic look --at.",
+  "note": "Seven back-to-back single-track scenes (six Three.js @react-three/fiber 3D studio scenes plus one pure HTML/SVG calm endmark) on seamless near-white (#F6F6F6), locked to 50 fps (1550 frames) and 100 BPM (0.60 s = 30 frames per beat). Fits any small industrial-design product via shared CONFIG settings across all 7 templates: `body` ('tall' | 'square' | 'round', 72 curve segments on round), `loop` (true | false), `surface` ('polymer' | 'metal' satin aluminium), `face` ({ slot: 'grille' | 'bar' | 'none', dial: 'audio' | 'sun' | 'ring' | 'none', button: true | false }), plus `parts` ('gasket' | 'coil' | 'magnet' | 'board' | 'cell' | 'frame' | 'led' | 'lens' | 'insulation'), `cellLabel`, `cellSpec` and `cellVoltage` in exploded-core.tsx, and a reserved `glbModel` slot. Default example is Pebble One (pocket voice recorder: tall polymer body, loop on, grille/audio/button, Bone #F5F2EA + Saffron #E09F1F, Forest #203A2F + Coral #E86B58, Plum #44263D + Pale Blue #8ABCE6). Templates adapt automatically to 1920x1080 and 1080x1920. Pass mid-frame times (frame + 0.5) / 50 to plastic look --at.",
   "palette": {
     "studioBg": "#F6F6F6",
     "heroBody": "lightest neutral body hex (example #F5F2EA Bone)",
@@ -51,7 +51,7 @@
       "from": 0.271,
       "to": 0.4142,
       "template": ["exploded-core.tsx"],
-      "configKeys": ["productName", "cellSpec", "cellVoltage", "parts", "accent", "studioBg", "body", "loop", "surface", "face", "glbModel", "bodyColor", "loopColor", "factBig", "factSmall", "dims", "explodeStart", "closeStart"],
+      "configKeys": ["productName", "cellLabel", "cellSpec", "cellVoltage", "parts", "accent", "studioBg", "body", "loop", "surface", "face", "glbModel", "bodyColor", "loopColor", "factBig", "factSmall", "dims", "explodeStart", "closeStart"],
       "rules": [1, 2, 4, 6, 7, 11],
       "events": [
         { "at": 0.0, "to": 1.48, "what": "single hero unit carries spin momentum from flower into diagonal axis alignment and pushes close as the seam cracks open" },

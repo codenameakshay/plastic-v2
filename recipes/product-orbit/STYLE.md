@@ -65,7 +65,7 @@ Every template exposes the exact same product settings at the top of `CONFIG`, w
 | `face.dial` | `"audio"` \| `"sun"` \| `"ring"` \| `"none"` | Upper-middle flush dial: `"audio"` (OLED REC dot + animated EQ bars), `"sun"` (warm sunrise horizon dome), `"ring"` (multi-ring optical camera lens/aperture), or `"none"`. |
 | `face.button` | `true` \| `false` | Large lower-center concave anodized accent button. When `slot: "none"`, `dial: "none"`, and `button: false` are all off, the front switches to a clean minimalist face with a precision inset hairline contour and tiny accent status jewel. |
 | `parts` (`exploded-core.tsx`) | Array of part kinds, front to back | Default: `["gasket", "coil", "magnet", "board", "cell", "frame"]`. Add or substitute `"led"`, `"lens"`, or `"insulation"` to fit lamps, cameras, or bottles. |
-| `cellSpec` & `cellVoltage` (`exploded-core.tsx`) | Strings (default `"3.85V 1480MAH 5.7WH"`, `"3.85V"`) | Silkscreened on the pouch cell label. Supported characters: `A-Z`, `0-9`, space, `.`, `-`, `+` (any other character renders as space). Set `cellVoltage: ""` to omit the voltage line. |
+| `cellLabel`, `cellSpec` & `cellVoltage` (`exploded-core.tsx`) | Strings (default `"LI-ION CELL"`, `"3.85V 1480MAH 5.7WH"`, `"3.85V"`) | Silkscreened on the pouch cell label. Supported characters: `A-Z`, `0-9`, space, `.`, `-`, `+` (any other character renders as space). Set `cellLabel: ""` or `cellVoltage: ""` to omit either line. |
 
 Example presets:
 - **Voice recorder (default — Pebble One)**: `body: "tall"`, `loop: true`, `surface: "polymer"`, `face: { slot: "grille", dial: "audio", button: true }`, `parts: ["gasket", "coil", "magnet", "board", "cell", "frame"]`.
@@ -107,7 +107,7 @@ Example presets:
 
 100 BPM (`0.60 s` per beat = `30` frames at 50 fps), stereo 48 kHz, exported at `-14 LUFS`, true peak `<= -1.0 dBTP`. No voiceover.
 
-1. **Tight electronic music bed**: Sparse ambient pulse (`0.00–4.00 s`), locking into a tight 100 BPM dry kick + offbeat rim-snap + 16th micro hi-hat + plucked minimal minor bass (`4.00–26.60 s`), with subtle stereo tech arps during flower & pinwheel, a clean `0.38 s` silence breath right before the family drop (`24.92–25.30 s`), a warm fading pad over the family hold (`25.32–28.60 s`), and a single glassy chime tail on the end mark (`28.96–30.95 s`). Layer with `plastic music upbeat --bpm 100 --volume 15` if stock audio is unavailable or rate-limited.
+1. **Tight electronic music bed**: Start with `plastic music <project> upbeat --bpm 100 --from 4.0 --to 24.85 --volume 15` layered with clean 48 kHz 100 BPM synthesis (or use `plastic stock "minimal electronic beat" --audio --category music` as an alternative). Keep a sparse ambient pulse (`0.00–4.00 s`), locking into a tight 100 BPM dry kick + offbeat rim-snap + 16th micro hi-hat + plucked minimal minor bass (`4.00–26.60 s`), with subtle stereo tech arps during flower & pinwheel, a clean `0.38 s` silence breath right before the family drop (`24.92–25.30 s`), a warm fading pad over the family hold (`25.32–28.60 s`), and a single glassy chime tail on the end mark (`28.96–30.95 s`).
 2. **Mechanical hardware SFX**: One sound per physical action — crisp micro-click on macro detail cut (`1.12 s`) and colourway swaps (`5.64, 6.00, 6.36 s`), air whooshes panning across whip-spins (`4.70, 22.40, 24.86 s`), motorized servo slide + mechanical latch on the exploded core open (`9.88 s`) and snap-shut (`12.42–12.80 s`), lid hinge open (`14.92 s`) + 6 rhythmic clock ticks on the beat (`15.40–18.40 s`), stereo-panned signal dot ticks (`19.30–22.25 s`), callout micro-ticks (`23.22, 23.48 s`), and a tight sub-hit + settle clicks on the family lineup landing (`25.32 s`).
 
 ## Templates
@@ -118,7 +118,7 @@ Copy all seven files from `<project>/recipe/templates/` into `work/`, edit only 
 |---|---|---|
 | `macro-orbit.tsx` | `4.08` | `productName`, `accent`, `studioBg`, `body`, `loop`, `surface`, `face`, `glbModel`, `bodyColor`, `loopColor`, `dims`, `cuts` |
 | `colour-flower.tsx` | `4.32` | `accent`, `studioBg`, `body`, `loop`, `surface`, `face`, `glbModel`, `factBig`, `factSmall`, `colours`, `dims`, `cuts` |
-| `exploded-core.tsx` | `4.44` | `productName`, `cellSpec`, `cellVoltage`, `parts`, `accent`, `studioBg`, `body`, `loop`, `surface`, `face`, `glbModel`, `bodyColor`, `loopColor`, `factBig`, `factSmall`, `dims`, `explodeStart`, `closeStart` |
+| `exploded-core.tsx` | `4.44` | `productName`, `cellLabel`, `cellSpec`, `cellVoltage`, `parts`, `accent`, `studioBg`, `body`, `loop`, `surface`, `face`, `glbModel`, `bodyColor`, `loopColor`, `factBig`, `factSmall`, `dims`, `explodeStart`, `closeStart` |
 | `pinwheel-battery.tsx` | `5.84` | `accent`, `studioBg`, `body`, `loop`, `surface`, `face`, `glbModel`, `factBig`, `factSmall`, `colours`, `dims`, `cutToClock`, `beatPeriod` |
 | `signal-pulse.tsx` | `4.16` | `accent`, `studioBg`, `body`, `loop`, `surface`, `face`, `glbModel`, `bodyColor`, `loopColor`, `factBig`, `factSmall`, `dims` |
 | `callout-lineup.tsx` | `6.12` | `productName`, `tagline`, `accent`, `studioBg`, `body`, `loop`, `surface`, `face`, `glbModel`, `factBig`, `factSmall`, `calloutTop`, `calloutBottom`, `colours`, `dims`, `cutToLineup` |
