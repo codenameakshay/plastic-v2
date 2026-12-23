@@ -17,23 +17,29 @@ const W = 1280, H = 720;
 const BLANK_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 function rgba(bytes) {
-  let at = 8, width = 0, height = 0;
+  let at = 8, width = 0, height = 0, colorType = 6;
   const idat = [];
   while (at < bytes.length) {
     const length = bytes.readUInt32BE(at), kind = bytes.toString("latin1", at + 4, at + 8);
     const body = bytes.subarray(at + 8, at + 8 + length);
-    if (kind === "IHDR") [width, height] = [body.readUInt32BE(0), body.readUInt32BE(4)];
+    if (kind === "IHDR") [width, height, colorType] = [body.readUInt32BE(0), body.readUInt32BE(4), body[9]];
     if (kind === "IDAT") idat.push(body);
     at += 12 + length;
   }
-  const raw = inflateSync(Buffer.concat(idat)), stride = width * 4, out = Buffer.alloc(stride * height);
+  const bpp = colorType === 2 ? 3 : 4;
+  const raw = inflateSync(Buffer.concat(idat)), stride = width * bpp, dec = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let x = 0; x < stride; x++) {
-      const a = x >= 4 ? out[y * stride + x - 4] : 0, b = y ? out[(y - 1) * stride + x] : 0, c = x >= 4 && y ? out[(y - 1) * stride + x - 4] : 0;
+      const a = x >= bpp ? dec[y * stride + x - bpp] : 0, b = y ? dec[(y - 1) * stride + x] : 0, c = x >= bpp && y ? dec[(y - 1) * stride + x - bpp] : 0;
       const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-      out[y * stride + x] = (row[x] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter]) & 255;
+      dec[y * stride + x] = (row[x] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter]) & 255;
     }
+  }
+  if (bpp === 4) return { width, height, px: dec };
+  const out = Buffer.alloc(width * height * 4);
+  for (let i = 0, j = 0; i < dec.length; i += 3, j += 4) {
+    out[j] = dec[i]; out[j + 1] = dec[i + 1]; out[j + 2] = dec[i + 2]; out[j + 3] = 255;
   }
   return { width, height, px: out };
 }
@@ -83,10 +89,10 @@ function browserVersionTag(browserPath) {
   return fileSig(browserPath);
 }
 
-function v8PlanKey(source, browserPath) {
+function planKeyForSalt(salt, source, browserPath) {
   const fontFacesCss = userFontFaces(source);
   const browserSalt = sha256Hex(
-    `plastic-fast-atlas-v8|${W}x${H}|0|exact|${browserPath}|${browserVersionTag(browserPath)}|${fileSig(fontPath)}|${sha256Hex(fontFacesCss)}`,
+    `${salt}|${W}x${H}|0|exact|${browserPath}|${browserVersionTag(browserPath)}|${fileSig(fontPath)}|${sha256Hex(fontFacesCss)}`,
   ).slice(0, 12);
   const h = createHash("sha256");
   h.update(`${browserSalt}|30|1|1|`);
@@ -155,7 +161,7 @@ test("absolute auto-width text still wraps at the canvas edge", { timeout: 180_0
   assert.ok(h > 60, `label slot is ${h} px tall; it should wrap`);
 });
 
-test("stale plastic-fast-atlas-v8 plan cache is not reused", { timeout: 180_000 }, async (t) => {
+test("stale plastic-fast-atlas-v8 and v13 plan caches are not reused", { timeout: 180_000 }, async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "plastic-shrink-v8-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const browserPath = resolveBrowser({ discover: true }).path;
@@ -168,37 +174,39 @@ test("stale plastic-fast-atlas-v8 plan cache is not reused", { timeout: 180_000 
   const source = `export default ({ width }) => <div style={{ position: "absolute", inset: 0 }}>${bg}
   <div style={{ position: "absolute", left: 32, top: 18, fontSize: 28, color: "#fff", fontFamily: "Inter" }}>Prompt 3 · stale v8 cache check</div>
 </div>;`;
-  const v8Key = v8PlanKey(source, browserPath);
-  const staleAtlas = path.join(atlasesDir, "stale-v8.png");
-  writeFileSync(staleAtlas, Buffer.from(BLANK_PNG_B64, "base64"));
-  writeFileSync(path.join(plansDir, `${v8Key}.plan.json`), JSON.stringify({
-    atlases: [staleAtlas],
-    frames: {
-      0: {
-        state_hash: 1,
-        opaque_bg: null,
-        video_holes: [],
-        layers: [{
-          atlas_id: 0,
-          src_rect: [0, 0, 110, 240],
-          dst_rect: [30, 16, 110, 240],
-          transform: [1, 0, 0, 1, 0, 0],
-          opacity: 1,
-          clip_inset: null,
-          blur_px: 0,
-          z_order: 1,
-        }],
-        fallback_png: null,
+  for (const salt of ["plastic-fast-atlas-v8", "plastic-fast-atlas-v13"]) {
+    const staleKey = planKeyForSalt(salt, source, browserPath);
+    const staleAtlas = path.join(atlasesDir, `stale-${salt}.png`);
+    writeFileSync(staleAtlas, Buffer.from(BLANK_PNG_B64, "base64"));
+    writeFileSync(path.join(plansDir, `${staleKey}.plan.json`), JSON.stringify({
+      atlases: [staleAtlas],
+      frames: {
+        0: {
+          state_hash: 1,
+          opaque_bg: null,
+          video_holes: [],
+          layers: [{
+            atlas_id: 0,
+            src_rect: [0, 0, 110, 240],
+            dst_rect: [30, 16, 110, 240],
+            transform: [1, 0, 0, 1, 0, 0],
+            opacity: 1,
+            clip_inset: null,
+            blur_px: 0,
+            z_order: 1,
+          }],
+          fallback_png: null,
+        },
       },
-    },
-  }));
-  writeFileSync(path.join(plansDir, `${v8Key}.meta.json`), JSON.stringify({
-    atlases: [staleAtlas],
-    uniqueChains: 1,
-    fallbackChains: 0,
-    uniqueLayers: 1,
-    totalBatches: 1,
-  }));
+    }));
+    writeFileSync(path.join(plansDir, `${staleKey}.meta.json`), JSON.stringify({
+      atlases: [staleAtlas],
+      uniqueChains: 1,
+      fallbackChains: 0,
+      uniqueLayers: 1,
+      totalBatches: 1,
+    }));
+  }
 
   const manifest = path.join(dir, "manifest.json");
   const outPlan = path.join(dir, "plan.json");
@@ -446,6 +454,34 @@ test("multi-clip batch pixel and geometry regressions", { timeout: 180_000 }, as
         assert.ok(hasPixel(atlas, sx, sy, sx + sw, sy + sh, isWhite), "missing white pixels inside unwrapped child slot");
       },
     },
+    {
+      name: "kept-whole padded root matches #stage > * border-box sizing",
+      keepFullScreen: true,
+      source: `export default ({ width, height }) => <div style={{ width, height, padding: 60, background: "#000", display: "flex", justifyContent: "flex-end" }}>
+  <div style={{ width: 80, height: 80, background: "#0f0" }} />
+</div>;`,
+      check(layers, getAtlas) {
+        assert.equal(layers.length, 1);
+        const [sx, sy, sw, sh] = layers[0].src_rect;
+        const atlas = getAtlas(layers[0].atlas_id);
+        assert.equal(sw, W);
+        assert.equal(sh, H);
+        assert.ok(hasPixel(atlas, sx + W - 130, sy + 70, sx + W - 70, sy + 130, isGreen), "border-box right-aligned green box missing inside 60px padding");
+        assert.equal(hasPixel(atlas, sx + W - 50, sy, sx + W, sy + H, isGreen), false, "content-box overflow pushed green box into right padding");
+      },
+    },
+    {
+      name: "kept-whole root with marginTop matches #stage top-margin placement",
+      keepFullScreen: true,
+      source: `export default ({ width, height }) => <div style={{ width, height, marginTop: 40, background: "#0f0" }} />;`,
+      check(layers, getAtlas) {
+        assert.equal(layers.length, 1);
+        const [sx, sy, sw, sh] = layers[0].src_rect;
+        const atlas = getAtlas(layers[0].atlas_id);
+        assert.equal(hasPixel(atlas, sx, sy, sx + sw, sy + 35, isGreen), false, "top 40px margin gap should stay transparent");
+        assert.ok(hasPixel(atlas, sx + 10, sy + 45, sx + 50, sy + 85, isGreen), "root body should start at y=40");
+      },
+    },
   ];
 
   const dir = await mkdtemp(path.join(tmpdir(), "plastic-shrink-batch-"));
@@ -475,8 +511,9 @@ test("multi-clip batch pixel and geometry regressions", { timeout: 180_000 }, as
       const frame = plan.frames[i];
       assert.ok(frame, `missing frame ${i} (${cases[i].name})`);
       assert.equal(frame.fallback_png, null, `unexpected fallback on clip ${i} (${cases[i].name})`);
-      const layers = frame.layers
-        .filter((l) => !(l.z_order === 0 && l.src_rect[2] === W && l.src_rect[3] === H && l.dst_rect[0] === 0 && l.dst_rect[1] === 0))
+      const layers = (cases[i].keepFullScreen
+        ? frame.layers
+        : frame.layers.filter((l) => !(l.z_order === 0 && l.src_rect[2] === W && l.src_rect[3] === H && l.dst_rect[0] === 0 && l.dst_rect[1] === 0)))
         .sort((a, b) => a.z_order - b.z_order);
       cases[i].check(layers, getAtlas);
     });
