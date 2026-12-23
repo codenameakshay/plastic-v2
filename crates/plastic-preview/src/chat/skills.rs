@@ -42,7 +42,9 @@ impl Skill {
 
 pub(super) fn instructions(skills: &[Skill]) -> String {
     let mut body = String::from(
-        "\n\nWhen making a graphic, read the installed Plastic skill's techniques/design-taste.md. \
+        "\n\nBefore cutting a video or making a motion graphic, run plastic docs editing-principles and follow it unless the user asks for something else. \
+         Lock its five lines first and run its check before you report the work done. Skip it for a small fix. \
+         When making a graphic, read the installed Plastic skill's techniques/design-taste.md. \
          Follow its relative links into the same skill's design/ directory before designing. \
          Look for skills/plastic under CLAUDE_CONFIG_DIR or CODEX_HOME when set, or under \
          ~/.claude, ~/.codex, ~/.cursor, or ~/.agents. Use the built-in dataviz skill if the host provides it. \

@@ -9,6 +9,10 @@ Plastic reads and writes a local `.plastic` folder. `project.json` is the saved 
 
 CLI and MCP project writes refuse when an open editor has an older, different, or unverified build. The same refusal covers timeline, transcript, and other shared project saves. Restart Plastic to update, or close the editor and retry; do not bypass the guard or edit project files directly. MCP reports the refusal as a tool error.
 
+## Follow the editing principles
+
+Before you cut a video or make a motion graphic, read [editing principles](techniques/editing-principles.md) and follow them unless the user asks for something else. Lock the idea, sound, look, main move and thread first. Run its check before you call the edit done. Skip it for a small fix such as a trim, a typo or a level change.
+
 ## Edit and check
 
 1. Find the project with `plastic project list`. For a bundle, import it into a new Plastic folder and leave the original alone.

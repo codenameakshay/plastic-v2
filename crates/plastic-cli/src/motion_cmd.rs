@@ -104,10 +104,7 @@ fn place(template: templates::Template, args: Placement) -> Result<Value> {
     let length =
         crate::checked_seconds(args.duration.unwrap_or_else(|| template.default_duration()))
             .context("duration")?;
-    ensure!(
-        length > Time::ZERO,
-        "duration must be positive and span at least one millisecond"
-    );
+    ensure!(length > Time::ZERO, "duration must be positive");
     let end = Time(
         start
             .0

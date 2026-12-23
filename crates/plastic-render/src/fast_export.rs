@@ -368,6 +368,34 @@ fn compute_export_key(
     hasher.finalize().to_hex()[..24].to_string()
 }
 
+/// Masters the audio, and again with a lower limiter when AAC encoding pushed a peak over `ceiling`.
+/// Without this, one loud peak discarded every finished video frame and started the slow export.
+fn master_under_ceiling<M>(
+    ceiling: Option<f64>,
+    mut master: impl FnMut(Option<f64>) -> Result<(M, Option<plastic_media::loudness::Loudness>)>,
+) -> Result<(M, Option<plastic_media::loudness::Loudness>)> {
+    // Matches `master_pcm_in_memory`'s accepted `-20..=0` dBTP ceiling range.
+    const MIN_LIMITER_CEILING_DBTP: f64 = -20.0;
+    let mut limiter = ceiling;
+    for _ in 0..3 {
+        let done = master(limiter)?;
+        let (Some(ceiling), Some(measured)) = (ceiling, &done.1) else { return Ok(done) };
+        if !measured.true_peak_dbtp.is_finite()
+            || crate::export::within_true_peak_ceiling(measured.true_peak_dbtp, ceiling)
+        {
+            return Ok(done);
+        }
+        let next = limiter.map(|limit| {
+            (limit - (measured.true_peak_dbtp - ceiling) - 0.3).max(MIN_LIMITER_CEILING_DBTP)
+        });
+        if next == limiter {
+            return Ok(done);
+        }
+        limiter = next;
+    }
+    master(limiter)
+}
+
 /// Removes abandoned checkpoint dirs under `root`: anything older than 24 hours, and all but the
 /// 3 newest of the rest. `active` and dirs a running export holds are never touched.
 fn prune_resume_dirs(root: &Path, active: &Path) {
@@ -809,24 +837,26 @@ fn run_fast_export_inner(
             std::thread::spawn(move || -> Result<(MasteredAudio, Option<plastic_media::loudness::Loudness>)> {
                 let segs = audio_segments(&p_aud);
                 let lookup = |m: &str| p_aud.media_path(&dir_aud, m);
-                let mastered = fast_bridge::mix_and_master_to_aac(
-                    &segs,
-                    &lookup,
-                    a..b,
-                    sr,
-                    audio_opts.target_lufs,
-                    audio_opts.limiter_ceiling_dbtp,
-                    &m4a_out,
-                    &cancel_aud,
-                )?;
-                // Measure the encoded AAC with ffmpeg's EBU R128 meter, as the legacy export does;
-                // the mux stream-copies these exact packets. Runs while video still encodes.
-                let measured = if audio_opts.target_lufs.is_some() || audio_opts.limiter_ceiling_dbtp.is_some() {
-                    Some(plastic_media::loudness::loudness(&m4a_out, None)?)
-                } else {
-                    None
-                };
-                Ok((mastered, measured))
+                master_under_ceiling(audio_opts.limiter_ceiling_dbtp, |limiter| {
+                    let mastered = fast_bridge::mix_and_master_to_aac(
+                        &segs,
+                        &lookup,
+                        a..b,
+                        sr,
+                        audio_opts.target_lufs,
+                        limiter,
+                        &m4a_out,
+                        &cancel_aud,
+                    )?;
+                    // Measure the encoded AAC with ffmpeg's EBU R128 meter, as the legacy export does;
+                    // the mux stream-copies these exact packets. Runs while video still encodes.
+                    let measured = if audio_opts.enabled() {
+                        Some(plastic_media::loudness::loudness(&m4a_out, None)?)
+                    } else {
+                        None
+                    };
+                    Ok((mastered, measured))
+                })
             })
         };
         for slot in gpu_pool.iter() {
@@ -2233,6 +2263,96 @@ mod tests {
         assert!(strided_tick_due(Some(false), 0, 0, None, stride));
         assert!(!strided_tick_due(None, 11, 0, Some(10), stride));
         assert!(strided_tick_due(None, 12, 0, Some(10), stride));
+    }
+
+    #[test]
+    fn a_loud_aac_peak_masters_the_audio_again_instead_of_failing() {
+        let encode = |overshoot: f64, ceiling| {
+            let mut limits = Vec::new();
+            let (limit, measured) = master_under_ceiling(ceiling, |limiter| {
+                if let Some(v) = limiter {
+                    anyhow::ensure!((-20.0..=0.0).contains(&v), "limiter ceiling must be between -20 and 0 dBTP");
+                }
+                limits.push(limiter);
+                Ok((limiter, limiter.map(|limit| plastic_media::loudness::Loudness {
+                    integrated_lufs: -14.0, range_lu: 5.0, true_peak_dbtp: limit + overshoot, mean_volume_db: -20.0, max_volume_db: -1.0,
+                })))
+            }).unwrap();
+            assert_eq!(limits.last(), Some(&limit));
+            (limits, measured.map(|m| m.true_peak_dbtp))
+        };
+        let (limits, peak) = encode(0.9, Some(-1.0));
+        assert_eq!(limits.len(), 2);
+        assert!(peak.unwrap() <= -1.05, "{peak:?}");
+        assert_eq!(encode(-0.5, Some(-1.0)).0.len(), 1, "audio under the ceiling is mastered once");
+        let (none_limits, none_peak) = encode(0.9, None);
+        assert_eq!((none_limits.len(), none_peak), (1, None));
+
+        // Near the -20 dBTP floor, retries stay within master_pcm_in_memory's -20..=0 range and
+        // stop instead of repeating at -20; the caller's ceiling check still rejects the result.
+        let (floor_limits, floor_peak) = encode(1.0, Some(-19.5));
+        assert_eq!(floor_limits, vec![Some(-19.5), Some(-20.0)]);
+        assert!(!crate::export::within_true_peak_ceiling(floor_peak.unwrap(), -19.5));
+        let (at_floor_limits, at_floor_peak) = encode(0.5, Some(-20.0));
+        assert_eq!(at_floor_limits, vec![Some(-20.0)]);
+        assert!(!crate::export::within_true_peak_ceiling(at_floor_peak.unwrap(), -20.0));
+
+        // If all 4 tries still overshoot, the last try returns a result the caller still rejects.
+        let mut tries = 0;
+        let (_, stuck) = master_under_ceiling(Some(-1.0), |limiter| {
+            tries += 1;
+            Ok((limiter, Some(plastic_media::loudness::Loudness {
+                integrated_lufs: -14.0, range_lu: 5.0, true_peak_dbtp: 0.0, mean_volume_db: -20.0, max_volume_db: 0.0,
+            })))
+        }).unwrap();
+        assert_eq!(tries, 4);
+        assert!(!crate::export::within_true_peak_ceiling(stuck.unwrap().true_peak_dbtp, -1.0));
+    }
+
+    #[test]
+    fn master_under_ceiling_keeps_target_lufs_after_lower_limiter() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("plastic-fast-lufs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let _cleanup = crate::export::TemporaryPath { path: dir.clone(), directory: true };
+        let wav = dir.join("peaky.wav");
+        // Continuous tone plus sharp transient bursts that push AAC inter-sample peaks.
+        let mut samples = Vec::with_capacity(96_000 * 2);
+        for i in 0..96_000usize {
+            let t = i as f64 / 48_000.0;
+            let burst = if (t % 0.25) < 0.008 { 0.8 * (2.0 * std::f64::consts::PI * 3000.0 * t).sin() } else { 0.0 };
+            let v = (0.18 * (2.0 * std::f64::consts::PI * 220.0 * t).sin() + burst) as f32;
+            samples.push(v);
+            samples.push(v);
+        }
+        plastic_media::sfx::write_wav(&wav, &samples)?;
+        let m4a = dir.join("mastered.m4a");
+        let segs = vec![plastic_core::plan::AudioSeg {
+            media: "a".into(), src_start: 0, dst_start: 0, dst_end: 96_000,
+            gain: 1.0, fade_in: 0, fade_out: 0, fade_offset: 0, fade_len: 96_000,
+            fade_in_easing: Default::default(), fade_out_easing: Default::default(),
+            rate: 1.0, speed: Default::default(), fx: Default::default(), clip_start: Time::ZERO,
+        }];
+        let lookup = |_: &str| Some(wav.clone());
+        let cancel = Cancel::new();
+        // Force a lowered limiter pass on the first try so we verify LUFS convergence after retry.
+        let mut pass = 0usize;
+        let (_mastered, measured) = master_under_ceiling(Some(-1.0), |limiter| {
+            pass += 1;
+            let mastered = fast_bridge::mix_and_master_to_aac(
+                &segs, &lookup, 0..96_000, 48_000, Some(-14.0), limiter, &m4a, &cancel,
+            )?;
+            let mut m = plastic_media::loudness::loudness(&m4a, None)?;
+            if pass == 1 {
+                m.true_peak_dbtp = -0.2;
+            }
+            Ok((mastered, Some(m)))
+        })?;
+        assert_eq!(pass, 2, "must run a lowered-limiter retry pass");
+        let m = measured.expect("measured loudness");
+        assert!(crate::export::within_true_peak_ceiling(m.true_peak_dbtp, -1.0), "peak {}", m.true_peak_dbtp);
+        assert!((m.integrated_lufs - -14.0).abs() <= 0.5, "lufs {}", m.integrated_lufs);
+        Ok(())
     }
 
     #[test]

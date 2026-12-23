@@ -128,6 +128,12 @@ fn recipe_thumbnail(id: &str) -> gpui::Div {
         "reel.founder-story" => [0x1d1d1d, 0x646800, 0xf9fc8e, 0xfcfc54],
         "reel.retro-explainer" => [0x2b303b, 0xe3262b, 0xe7dcc2, 0x38e84a],
         "reel.recreate-reference" => [0x1a1a1f, 0x5a5f6b, 0xd9d9d9, 0xff3cc8],
+        "reel.app-journey" => [0xf4f4f5, 0xe5202b, 0x549ef8, 0x1c1c1e],
+        "reel.motion-design" => [0x0e0d10, 0xfe4a1d, 0x1b35f5, 0xffc928],
+        "reel.visual-essay" => [0x151216, 0xe02712, 0xf08a24, 0xd9d6da],
+        "launch.story-film" => [0x0b0b0f, 0x318fdd, 0xfdb064, 0xf9ec06],
+        "launch.centered-mark" => [0x0a0a0c, 0x0f52c7, 0xf5f5f7, 0xff2d55],
+        "launch.dark-orbit" => [0x050607, 0x0b3d22, 0x1cf572, 0xf4f4f5],
         "scene.interior" => [0x322324, 0x62504b, 0xbd8656, 0xeac896],
         "scene.night-city" => [0x151737, 0x343557, 0x56648e, 0xd19976],
         "scene.outdoor-golden-hour" => [0x1d342b, 0x5d6840, 0xc5904e, 0xf9cb83],
@@ -218,6 +224,40 @@ fn details(recipe: &Value) -> Details<'_> {
             "templates/halftone-overlay.tsx",
         ],
         "reel.recreate-reference" => &["PROCESS.md", "shotlist.md", "templates/onion-skin.tsx"],
+        "reel.app-journey" => &[
+            "STYLE.md", "structure.json", "templates/calendar-lens.tsx", "templates/clip-wall.tsx",
+            "templates/lens-warp.glsl", "templates/places-card.tsx", "templates/route-ribbon.tsx",
+            "templates/shaders.json", "templates/social-post.tsx",
+        ],
+        "reel.motion-design" => &[
+            "STYLE.md", "structure.json", "templates/bounce-ball.tsx", "templates/halftone-pulse.tsx",
+            "templates/hud-overlay.tsx", "templates/rhythm-shapes.tsx", "templates/ribbons.tsx",
+            "templates/shape-morph.tsx", "templates/split-cube.tsx", "templates/title-lockup.tsx",
+            "templates/toggle-dashboard.tsx", "templates/type-slam.tsx",
+        ],
+        "reel.visual-essay" => &[
+            "STYLE.md", "structure.json", "templates/keyword-card.tsx", "templates/letter-objects.tsx",
+            "templates/opening-question.tsx", "templates/pixel-ring.tsx", "templates/scatter-outro.tsx",
+            "templates/thermal-subject.tsx",
+        ],
+        "launch.story-film" => &[
+            "STYLE.md", "structure.json", "templates/act1-montage.tsx", "templates/act1-opening.tsx",
+            "templates/act2-archive-notifs.tsx", "templates/act2-history-collage.tsx",
+            "templates/act2-macro-screen.tsx", "templates/act2-rain-pile.tsx",
+            "templates/act3-tasks-glow-ring.tsx", "templates/act3-until-now-logo.tsx",
+            "templates/act4-museum-endcard.tsx", "templates/subtitles-overlay.tsx",
+        ],
+        "launch.centered-mark" => &[
+            "STYLE.md", "structure.json", "templates/black-reveal.tsx", "templates/mark-lockup.tsx",
+            "templates/marquee-crop.tsx", "templates/pattern-wall.tsx", "templates/phone-profile.tsx",
+            "templates/radial-orbit.tsx", "templates/rolling-list.tsx", "templates/stock-stage.tsx",
+            "templates/terminal-crt.tsx", "templates/wave-hub.tsx",
+        ],
+        "launch.dark-orbit" => &[
+            "STYLE.md", "structure.json", "templates/mascot-flythrough.tsx", "templates/phone-orbit.tsx",
+            "templates/tagline-wordmark.tsx", "templates/tilted-tokens-type.tsx", "templates/token-dial.tsx",
+            "templates/xray-chat.tsx", "templates/xray-drop-screen.tsx",
+        ],
         id if id.starts_with("scene.") => &["scene.tsx"],
         _ => &[],
     };
@@ -861,9 +901,9 @@ fn u4_recipe_browser_filters_the_bundled_catalog() {
     assert_eq!(ids("golden hour", Kind::Scene), ["scene.outdoor-golden-hour"]);
     assert_eq!(ids("day-for-night", Kind::Grade), ["grade.day-for-night"]);
     assert_eq!(ids("", Kind::Edit), ["match-cut-sfx-edit", "reel.creator-tutorial", "reel.lyric-collage", "reel.founder-story",
-        "reel.retro-explainer", "reel.recreate-reference"]);
-    assert_eq!(ids("reel", Kind::All), ["reel.creator-tutorial", "reel.lyric-collage", "reel.founder-story", "reel.retro-explainer",
-        "reel.recreate-reference"]);
+        "reel.retro-explainer", "reel.recreate-reference", "reel.app-journey", "reel.motion-design",
+        "launch.story-film", "launch.centered-mark", "launch.dark-orbit", "reel.visual-essay"]);
+    assert_eq!(ids("launch", Kind::All), ["launch.story-film", "launch.centered-mark", "launch.dark-orbit"]);
     assert_eq!(ids("founder", Kind::Scene), Vec::<&str>::new());
     assert!(ids("unavailable recipe", Kind::All).is_empty());
 }
@@ -874,7 +914,7 @@ fn recipe_format_filters_distinguish_fixed_output_from_source_dependent_recipes(
     let fixed = matching("", Kind::All).filter(|recipe| FormatFilter::Fixed.accepts(recipe))
         .map(|recipe| field(recipe, "id")).collect::<Vec<_>>();
     assert_eq!(fixed, ["match-cut-sfx-edit"]);
-    assert_eq!(matching("", Kind::All).filter(|recipe| FormatFilter::Flexible.accepts(recipe)).count(), 23);
+    assert_eq!(matching("", Kind::All).filter(|recipe| FormatFilter::Flexible.accepts(recipe)).count(), catalog().len() - 1);
     assert_eq!(FormatFilter::Fixed.label(FormatAxis::Length), "18.4 seconds");
     assert_eq!(FormatFilter::Fixed.label(FormatAxis::Aspect), "4:3");
 }
@@ -906,6 +946,19 @@ fn u4_reel_recipes_list_their_kit_and_inputs() {
     let entry = matching("reel.recreate-reference", Kind::Edit).next().unwrap();
     assert_eq!(details(entry).inputs, ["reference", "rules"]);
     assert_eq!(details(entry).files, ["PROCESS.md", "shotlist.md", "templates/onion-skin.tsx"]);
+    let recipes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../recipes");
+    for id in ["reel.app-journey", "reel.motion-design", "reel.visual-essay",
+        "launch.story-film", "launch.centered-mark", "launch.dark-orbit"] {
+        let entry = matching(id, Kind::Edit).next().unwrap();
+        let folder = recipes.join(id.split_once('.').unwrap().1);
+        let mut on_disk = vec!["STYLE.md".to_owned(), "structure.json".to_owned()];
+        on_disk.extend(std::fs::read_dir(folder.join("templates")).unwrap()
+            .map(|file| format!("templates/{}", file.unwrap().file_name().into_string().unwrap())));
+        on_disk.sort();
+        let mut listed = details(entry).files.to_vec();
+        listed.sort_unstable();
+        assert_eq!(listed, on_disk, "{id}");
+    }
 }
 
 #[cfg(test)]

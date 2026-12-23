@@ -622,8 +622,10 @@ fn gif_range(
     );
     let frame = from.frame_ceil(fps);
     let k = frame - u64::from(Time::of_frame(frame, fps) > from);
+    let count = plastic_core::plan::frames_before(duration, fps);
+    ensure!(count > 0, "GIF time range is empty");
     Ok((
-        k..k + plastic_core::plan::frames_before(duration, fps),
+        k..k + count,
         from - Time::of_frame(k, fps),
     ))
 }
@@ -882,6 +884,34 @@ mod batch_tests {
         assert!(err.to_string().contains("30 fps"), "{err:#}");
         assert_eq!(std::fs::read(youtube)?, b"previous delivery");
         assert!(!dir.0.join("out-reel.mp4").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn gif_range_rejects_sub_half_millisecond_span_as_empty() -> anyhow::Result<()> {
+        let dir = crate::TempDir::new()?;
+        let project_path = dir.0.join("gif.plastic");
+        crate::agent_cli::project(crate::agent_cli::ProjectCmd::Create {
+            name: "Gif".into(), out: Some(project_path.clone()), open: false, focus: false,
+            width: Some(64), height: Some(64), fps: Some(30),
+        })?;
+        let mut p = crate::Project::load(&project_path)?;
+        p.tracks[0].items.push(plastic_core::model::Item {
+            id: "t".into(), name: "t".into(), start: plastic_core::time::Time::ZERO,
+            end: plastic_core::time::Time::from_millis(2000),
+            content: plastic_core::model::Content::Text {
+                text: "hi".into(), style: Default::default(), look: Default::default(),
+            },
+            hidden: false, z_index: 0.0, unsupported: Default::default(),
+        });
+        let cli = crate::Cli::try_parse_from([
+            "plastic", "export", project_path.to_str().unwrap(), dir.0.join("out.gif").to_str().unwrap(),
+            "--from", "0", "--to", "0.0004",
+        ])?;
+        let crate::Cmd::Export(args) = cli.cmd else { unreachable!() };
+        let base = super::plan(args, false)?.base;
+        let err = super::gif_range(&p, &base, 15).unwrap_err();
+        assert!(err.to_string().contains("GIF time range is empty"), "{err:#}");
         Ok(())
     }
 }

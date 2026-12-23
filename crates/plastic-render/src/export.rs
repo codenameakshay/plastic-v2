@@ -68,6 +68,7 @@ pub struct Frames {
     code_stills: HashMap<String, CodePixels>,
     /// Graphics frames being decoded ahead of the frame that draws them (export).
     code_ahead: HashMap<PathBuf, DecodeAhead>,
+    code_repair: CodeFrameWorker,
     code_cache: PathBuf,
     renderer_key: Option<String>,
     renderer_root: Option<PathBuf>,
@@ -120,6 +121,7 @@ impl Frames {
             code_static_proofs: HashMap::new(),
             code_stills: HashMap::new(),
             code_ahead: HashMap::new(),
+            code_repair: CodeFrameWorker::default(),
             code_cache: cache_dir(),
             renderer_key: None,
             renderer_root: None,
@@ -227,6 +229,7 @@ impl Frames {
         self.code_keys.clear();
         self.code_static_proofs.clear();
         self.code_stills.clear();
+        self.code_repair = CodeFrameWorker::default();
         self.preview_repairs.clear();
         Ok(())
     }
@@ -378,6 +381,7 @@ impl Frames {
         self.code_keys.clear();
         self.code_static_proofs.clear();
         self.code_stills.clear();
+        self.code_repair = CodeFrameWorker::default();
         self.preview_repairs.clear();
         let _ = self.refresh_user_fonts();
         self.text_cache.clear();
@@ -1104,10 +1108,29 @@ impl Frames {
                         self.skipped_code = true;
                         continue;
                     }
+                    let ahead = self.code_ahead.remove(&path);
                     let decoded = if let Some(px) = self.code_stills.get(&key) {
+                        if let Some(ahead) = ahead {
+                            let _ = ahead.join();
+                        }
                         Ok(px.clone())
                     } else {
-                        decode_ahead_or_read(&path, self.code_ahead.remove(&path)).and_then(|(w, h, px)| {
+                        let prefetched = ahead.and_then(|decode| decode.join().ok()?.ok());
+                        let pixels = match prefetched {
+                            Some(px) => Ok(px),
+                            None => {
+                                // macOS or a cleanup tool can empty ~/Library/Caches during a long export.
+                                if self.exporting && !path.exists()
+                                    && let Some(root) = self.renderer_root.clone()
+                                {
+                                    let clip = clip_for(&project, &self.dir, media)?;
+                                    self.code_repair.render(&clip, *at, &path, &root, &self.matte_cancel,
+                                        CodeCapture::Export { hardware: true, media, events: None })?;
+                                }
+                                decode_ahead_or_read(&path, None)
+                            }
+                        };
+                        pixels.and_then(|(w, h, px)| {
                             if self.preview_code && let Some(MediaKind::Code { width, height, .. }) =
                                 project.media.get(*media).map(|entry| &entry.kind)
                                 && !code_png_size((*width, *height), (w, h), true)
@@ -1810,7 +1833,41 @@ fn plan_code_jobs<'a>(
             }
         }
     }
+    group_code_jobs(&mut jobs);
     Ok(CodePlan { clips, jobs })
+}
+
+/// A worker holds one graphic open at a time, so graphics that overlap in time would reopen Chromium
+/// twice per frame. Renders each graphic's frames together, half a second at a time. Shorter or
+/// continuing runs are ordered to avoid extra switches across spans, and each job's `frame` becomes
+/// the earliest frame still behind it so the overlap pipeline stays in order without stalling the tail.
+fn group_code_jobs(jobs: &mut [CodeJob<'_>]) {
+    const SPAN: u64 = 30;
+    let mut prev_last: Option<&str> = None;
+    for span in jobs.chunk_by_mut(|a, b| a.frame / SPAN == b.frame / SPAN) {
+        let mut order: Vec<(&str, u64)> = Vec::new();
+        for job in span.iter() {
+            if let Some((_, last)) = order.iter_mut().find(|(media, _)| *media == job.media) {
+                *last = (*last).max(job.frame);
+            } else {
+                order.push((job.media, job.frame));
+            }
+        }
+        let initial = |job: &CodeJob<'_>| order.iter().position(|(media, _)| *media == job.media);
+        if span.is_sorted_by_key(initial) {
+            prev_last = span.last().map(|job| job.media);
+            continue;
+        }
+        order.sort_by_key(|&(media, last)| (last, Some(media) != prev_last));
+        let place = |job: &CodeJob<'_>| order.iter().position(|(media, _)| *media == job.media);
+        span.sort_by_key(place);
+        let mut need = u64::MAX;
+        for job in span.iter_mut().rev() {
+            need = need.min(job.frame);
+            job.frame = need;
+        }
+        prev_last = span.last().map(|job| job.media);
+    }
 }
 
 fn export_worker_count(workers: usize, jobs: usize) -> usize {
@@ -1921,7 +1978,7 @@ impl AssetSources {
     ) -> Result<PathBuf> {
         let (w, h) = (asset.width, asset.height);
         let key = (asset.path.clone(), w, h);
-        if let Some(cached) = self.matted_stills.get(&key) {
+        if let Some(cached) = self.matted_stills.get(&key) && cached.path.is_file() {
             return Ok(cached.path.clone());
         }
         if !self.stills.contains_key(&asset.path) {
@@ -2110,7 +2167,7 @@ pub struct AudioExportOptions {
 }
 
 impl AudioExportOptions {
-    fn enabled(self) -> bool {
+    pub(crate) fn enabled(self) -> bool {
         self.target_lufs.is_some() || self.limiter_ceiling_dbtp.is_some()
     }
 }
@@ -3738,6 +3795,117 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
             });
             assert_eq!(actual, frame, "time-coded bars must reach the encoder in order");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn export_redraws_a_code_frame_that_left_the_cache() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-lost-frame"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let mut project = code_project();
+        let MediaKind::Code { source, .. } = &mut project.media.get_mut("code").unwrap().kind else { unreachable!() };
+        *source = "export default ({ time }) => <div style={{ width: 16, height: 16, background: time > 0 ? '#ff0000' : '#0000ff' }} />".into();
+        let mut frames = Frames::new(Arc::new(project.clone()), &dir, 16, 16)?;
+        frames.code_cache = dir.join("cache");
+        prerender_code(&mut frames, 0..2, &root, 1, &Cancel::new())?;
+        let missing = frames.code_path("code", Time::of_frame(1, 60))?;
+        std::fs::remove_file(&missing)?;
+        assert!(frames.render(1).is_err(), "only an export redraws");
+
+        frames.exporting = true;
+        // A canceled export must abort immediately without recreating the vanished frame.
+        let cancelled = Cancel::new();
+        cancelled.cancel();
+        frames.matte_cancel = cancelled;
+        let err = frames.render(1).unwrap_err();
+        assert!(plastic_media::cancel::is_cancelled(&err), "{err:#}");
+        assert!(!missing.exists(), "canceled export must not redraw");
+
+        // With a live cancel token, the vanished animated frame is redrawn.
+        frames.matte_cancel = Cancel::new();
+        assert_eq!(&frames.render(1)?[..4], &[255, 0, 0, 255]);
+        assert!(missing.is_file());
+
+        // Still frames (`static.png`) that vanish when not held in memory also redraw cleanly, including in HDR mode.
+        let mut still_project = code_project();
+        let MediaKind::Code { source, .. } = &mut still_project.media.get_mut("code").unwrap().kind else { unreachable!() };
+        *source = "export default ({ width }) => <div style={{ width, height: 16, background: '#00ff00' }} />".into();
+        let mut still_frames = Frames::with_hdr(Arc::new(still_project), &dir, 16, 16, true)?;
+        still_frames.gpu.output_nv12(false)?;
+        still_frames.code_cache = dir.join("cache-still");
+        prerender_code(&mut still_frames, 0..2, &root, 1, &Cancel::new())?;
+        let still_path = still_frames.code_path("code", Time::of_frame(0, 60))?;
+        assert_eq!(still_path.file_name().and_then(|n| n.to_str()), Some(STILL_CODE_FRAME));
+        std::fs::remove_file(&still_path)?;
+        still_frames.exporting = true;
+        still_frames.render(0)?;
+        assert!(still_path.is_file());
+
+        // Graphics with a bound video asset also redraw cleanly when their cached frame vanishes.
+        let clip_mp4 = dir.join("red.mp4");
+        let made = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=16x16:r=30:d=0.2", "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+            .arg(&clip_mp4).status()?;
+        ensure!(made.success(), "ffmpeg failed to make test clip");
+        let mut vid_project = code_project();
+        vid_project.media.insert("vid".into(), plastic_core::model::Media {
+            name: "red.mp4".into(), path: clip_mp4,
+            kind: MediaKind::Video { width: 16, height: 16, duration: Time::from_millis(200), has_audio: false },
+        });
+        let MediaKind::Code { source, assets, .. } = &mut vid_project.media.get_mut("code").unwrap().kind else { unreachable!() };
+        *source = "export default ({ assets }) => <img src={assets.v.url} style={{ width: 16, height: 16 }} />".into();
+        assets.insert("v".into(), plastic_core::model::AssetRef::new("vid", 0.0, false));
+        let mut vid_frames = Frames::new(Arc::new(vid_project), &dir, 16, 16)?;
+        vid_frames.code_cache = dir.join("cache-video");
+        prerender_code(&mut vid_frames, 0..2, &root, 1, &Cancel::new())?;
+        let vid_path = vid_frames.code_path("code", Time::of_frame(1, 60))?;
+        std::fs::remove_file(&vid_path)?;
+        vid_frames.exporting = true;
+        let px = vid_frames.render(1)?;
+        assert!(px[0] > 200 && px[1] < 40 && px[2] < 40 && px[3] == 255, "expected red video frame, got {:?}", &px[..4]);
+        assert!(vid_path.is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn overlapping_graphics_render_in_runs_and_stay_in_order_of_use() -> Result<()> {
+        let job = |frame, media| CodeJob {
+            frame, media, at: Time::of_frame(frame, 60),
+            path: PathBuf::from(format!("{media}-{frame}.png")),
+        };
+        let mut jobs: Vec<_> = (10..70).flat_map(|k| [job(k, "hud"), job(k, "scene")]).chain((70..75).map(|k| job(k, "scene"))).collect();
+        group_code_jobs(&mut jobs);
+        let switches = jobs.windows(2).filter(|pair| pair[0].media != pair[1].media).count();
+        assert_eq!(switches, 3, "serpentine spans avoid reopening across span boundaries");
+        assert!(jobs.is_sorted_by_key(|job| job.frame));
+        assert!(jobs.iter().all(|job| job.frame <= job.at.0 as u64 / Time::of_frame(1, 60).0 as u64), "never later than first use");
+        assert_eq!(jobs.len(), 125);
+        // The second media in span 0 streams frame-by-frame instead of stalling frame 10 on all 40 jobs.
+        let span0_scene: Vec<u64> = jobs[20..40].iter().map(|j| j.frame).collect();
+        assert_eq!(span0_scene, (10..30).collect::<Vec<_>>());
+
+        // Feed grouped jobs through the overlap pipeline to ensure no stall and ordered completion.
+        let ready = code_overlap::run(&jobs, 2, &Cancel::new(), |_worker, _job, _cancel| Ok(true), |work| {
+            work.prime(10)?;
+            for k in 10..75 {
+                work.wait_for(k)?;
+            }
+            Ok(work.completed())
+        })?;
+        assert_eq!(ready, jobs.len());
+
+        // An animated graphic paired with a 1-frame still overlay keeps the animated frames streaming.
+        let mut with_still = vec![job(0, "scene"), job(0, "logo")];
+        with_still.extend((1..30).map(|k| job(k, "scene")));
+        group_code_jobs(&mut with_still);
+        assert_eq!(with_still[0].media, "logo");
+        assert_eq!(with_still.iter().skip(1).map(|j| j.frame).collect::<Vec<_>>(), (0..30).collect::<Vec<_>>());
+
+        let mut single: Vec<_> = (0..40).map(|k| job(k, if k < 20 { "a" } else { "b" })).collect();
+        group_code_jobs(&mut single);
+        assert!(single.iter().zip(0..).all(|(job, k)| job.frame == k), "graphics that follow each other keep their frames");
         Ok(())
     }
 

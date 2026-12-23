@@ -38,7 +38,7 @@ fn creative_guides_hold_timelines_that_apply_and_draw() {
     }
     let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/plastic");
     let mut checked = 0;
-    for (guide, least) in [("techniques/edit-playbook.md", 12), ("commands/keyframes.md", 2), ("commands/transitions.md", 1), ("commands/effects.md", 2), ("commands/shader.md", 2), ("techniques/shaders-presets.md", 1)] {
+    for (guide, least) in [("techniques/edit-playbook.md", 12), ("techniques/editing-principles.md", 4), ("commands/keyframes.md", 2), ("commands/transitions.md", 1), ("commands/effects.md", 2), ("commands/shader.md", 2), ("techniques/shaders-presets.md", 1)] {
         let found = timelines(&std::fs::read_to_string(skill.join(guide)).unwrap());
         assert!(found.len() >= least, "{guide}: {} timelines", found.len());
         for (n, timeline) in found.iter().enumerate() {

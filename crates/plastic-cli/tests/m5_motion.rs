@@ -19,6 +19,26 @@ const TEMPLATES: [(&str, f64); 6] = [
     ("explainer-title", 3.),
 ];
 
+/// Kinetic templates have no first version.
+const KINETIC: [(&str, f64); 9] = [
+    ("bounce-ball-v2", 2.5),
+    ("type-slam-v2", 2.5),
+    ("shape-morph-v2", 3.),
+    ("split-cube-v2", 3.),
+    ("halftone-pulse-v2", 3.),
+    ("ribbons-v2", 3.),
+    ("toggle-dashboard-v2", 3.),
+    ("rhythm-shapes-v2", 2.),
+    ("title-lockup-v2", 3.),
+];
+
+/// Every template in the order that `motion list` prints them.
+fn cases() -> Vec<(String, f64)> {
+    let editorial = TEMPLATES.map(|(id, d)| (format!("{id}-v2"), d));
+    let named = |rows: &[(&str, f64)]| rows.iter().map(|(id, d)| ((*id).to_owned(), *d)).collect::<Vec<_>>();
+    [editorial.to_vec(), named(&KINETIC), named(&TEMPLATES)].concat()
+}
+
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -180,9 +200,7 @@ fn m5_cli_creates_and_renders_every_template_with_golden_frames() {
     let path = project.to_str().unwrap();
     let catalog = scratch.run(&["motion", "list"]);
     let entries = catalog["templates"].as_array().unwrap();
-    let cases: Vec<_> = [true, false].into_iter().flat_map(|v2| {
-        TEMPLATES.into_iter().map(move |(id, d)| (if v2 { format!("{id}-v2") } else { id.into() }, d))
-    }).collect();
+    let cases = cases();
     assert_eq!(entries.len(), cases.len());
     let mut actual = BTreeMap::new();
     for ((template, duration), entry) in cases.iter().zip(entries) {
@@ -238,7 +256,7 @@ fn m5_templates_render_the_same_pixels_when_seeking_out_of_order() {
     let cancel = Cancel::new();
     let mut render = CodeRenderer::spawn_for_check(&repo, &cancel, &scratch.0).unwrap();
     let out = scratch.0.join("seek.png");
-    for (template, duration) in TEMPLATES.into_iter().flat_map(|(id, d)| [(id.to_owned(), d), (format!("{id}-v2"), d)]) {
+    for (template, duration) in cases() {
         let placement = scratch.run(&["motion", "new", &template, project.to_str().unwrap()]);
         let source = saved_source(&project, &placement, 0., duration);
         let clip = CodeClip {
@@ -521,7 +539,7 @@ fn m5_motion_graphic_and_source_apply_agree_on_overlap_and_undo() {
         "--duration",
         "2.0004",
     ]);
-    let source = saved_source(&motion_path, &placement, 1.25, 2.);
+    let source = saved_source(&motion_path, &placement, 1.2504, 2.0004);
     let (after, after_rev) = Project::load_revision(&motion_path).unwrap();
     assert_ne!(before_rev, after_rev);
     assert_eq!(placement["track"], track_id);
@@ -607,7 +625,7 @@ fn m5_motion_graphic_and_source_apply_agree_on_overlap_and_undo() {
     *media = placement["media"].as_str().unwrap().into();
     assert_eq!(from_source.tracks, after.tracks);
     assert_eq!(
-        saved_source(&apply_path, &source_placement, 1.25, 2.),
+        saved_source(&apply_path, &source_placement, 1.2504, 2.0004),
         fs::read_to_string(tsx).unwrap()
     );
 
@@ -800,7 +818,12 @@ fn m5_cli_and_mcp_refuse_bad_params_without_writing_and_source_round_trips() {
     ] {
         let mut args = vec!["motion", "new", "explainer-title", path];
         args.extend(flags);
-        assert!(!scratch.output(&args).status.success(), "{args:?}");
+        let out = scratch.output(&args);
+        assert!(!out.status.success(), "{args:?}");
+        if flags == ["--duration", "0"] {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.contains("duration must be positive") && !stderr.contains("millisecond"), "{stderr}");
+        }
         assert_eq!(fs::read(&project_json).unwrap(), before);
     }
     let file = scratch.0.join("params.json");

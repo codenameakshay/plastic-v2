@@ -96,6 +96,16 @@ TEMPLATES = (
         "title": "The Last Train",
         "subtitle": "Why the evening timetable changed",
     }, "The subtitle follows the title by 90 ms. The last tile samples the exit."),
+    # Kinetic templates, with their default parameters.
+    template("bounce-ball", "Bouncing ball", (0, 11, 21, 32, 42, 53, 63, 74), {}, "The ball squashes on contact and fills the frame."),
+    template("type-slam", "Type slam", (0, 11, 21, 32, 42, 53, 63, 74), {}, "Words push each other, then the full stop fills the frame."),
+    template("shape-morph", "Shape morph", (0, 13, 25, 38, 51, 64, 76, 89), {}, "One shape becomes the next with its offset shadows."),
+    template("split-cube", "Split cube", (0, 13, 25, 38, 51, 64, 76, 89), {}, "The cube twists, then bursts at the camera."),
+    template("halftone-pulse", "Halftone pulse", (0, 13, 25, 38, 51, 64, 76, 89), {}, "Dot size follows a lit ring."),
+    template("ribbons", "Ribbons", (0, 13, 25, 38, 51, 64, 76, 89), {}, "Striped ribbons weave over and under each other."),
+    template("toggle-dashboard", "Toggle to dashboard", (0, 13, 25, 38, 51, 64, 76, 89), {}, "The switch grows into the dashboard."),
+    template("rhythm-shapes", "Rhythm shapes", (0, 8, 17, 25, 34, 42, 51, 59), {}, "One centered disc through a new picture on each beat."),
+    template("title-lockup", "Title lockup", (0, 13, 25, 38, 51, 64, 76, 89), {}, "The disc lands as the final period."),
 )
 
 

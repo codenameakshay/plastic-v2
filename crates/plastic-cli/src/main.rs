@@ -1299,9 +1299,9 @@ fn add_media_cmd(project: &Path, file: &Path, id: Option<String>, track: Option<
         };
         // A track id, or a track name in any case ("video" finds the track named "Video").
         let track = p.tracks.iter().find(|t| t.id == track).or_else(|| p.tracks.iter().find(|t| t.name.eq_ignore_ascii_case(&track))).map_or(track, |t| t.id.clone());
-        let start = secs_to_time(at);
+        let start = checked_seconds(at)?;
         let len = match kind {
-            MediaKind::Image { .. } => secs_to_time(still),
+            MediaKind::Image { .. } => checked_seconds(still)?,
             _ => duration,
         };
         let content = match kind {
@@ -1750,7 +1750,7 @@ fn restrict_to_ranges(p: &Project, jobs: Vec<(&str, Time, Time)>, ranges: &[(f64
         return jobs.into_iter().map(|(c, a, b)| (c.to_owned(), a, b)).collect();
     }
     let mut spans: Vec<(Time, Time)> = ranges.iter()
-        .map(|&(r0, r1)| (secs_to_time(r0), secs_to_time(r1)))
+        .filter_map(|&(r0, r1)| Some((Time::try_from_secs(r0)?, Time::try_from_secs(r1)?)))
         .filter(|(r0, r1)| r0 < r1)
         .collect();
     spans.sort_unstable();
@@ -4074,12 +4074,9 @@ fn render_range(p: &Project, from: Option<f64>, to: Option<f64>, fps: Option<u32
 
 /// Seconds as flicks, for a time given on the command line.
 fn checked_seconds(seconds: f64) -> Result<Time> {
-    let millis = (seconds * 1000.0).round();
-    let limit = i64::MAX / (plastic_core::time::FLICKS_PER_SEC / 1000);
-    if !seconds.is_finite() || seconds < 0.0 || millis > limit as f64 {
-        bail!("time must be finite, nonnegative, and representable in flicks");
-    }
-    Ok(Time::from_secs_ms(seconds))
+    Time::try_from_secs(seconds)
+        .filter(|_| seconds >= 0.0)
+        .context("time must be finite, nonnegative, and representable in flicks")
 }
 
 fn ensure_audio(p: &Project) -> Result<()> {
@@ -4392,6 +4389,44 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("plastic-cli-{name}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn typed_times_land_on_60_fps_frames() {
+        for frame in [1, 89, 107] {
+            assert_eq!(checked_seconds(frame as f64 / 60.).unwrap(), Time::of_frame(frame, 60));
+        }
+        assert_eq!(checked_seconds(0.1 + 0.2).unwrap(), Time::from_millis(300));
+        for bad in [-0.001, f64::NAN, f64::INFINITY, 1e30] {
+            assert!(checked_seconds(bad).is_err(), "{bad}");
+        }
+
+        // add_media_cmd and restrict_to_ranges keep full precision instead of rounding to ms.
+        let dir = TempDir::new().unwrap();
+        let project = dir.0.join("exact.plastic");
+        agent_cli::project(agent_cli::ProjectCmd::Create {
+            name: "Exact".into(), out: Some(project.clone()), open: false, focus: false,
+            width: Some(64), height: Some(64), fps: Some(60),
+        }).unwrap();
+        let still = dir.0.join("dot.png");
+        write_png(&still, 2, 2, &[255; 16]).unwrap();
+        add_media_cmd(&project, &still, None, Some("video".into()), 1.0 / 60.0, 2.0 / 60.0).unwrap();
+        let saved = Project::load(&project).unwrap();
+        let placed = &saved.tracks.iter().find(|t| t.name.eq_ignore_ascii_case("video")).unwrap().items[0];
+        assert_eq!(placed.start, Time::of_frame(1, 60));
+        assert_eq!(placed.end, Time::of_frame(3, 60));
+
+        let mut p = saved;
+        p.tracks[0].items.push(plastic_core::model::Item {
+            id: "v".into(), name: "v".into(), start: Time::ZERO, end: Time::of_frame(120, 60),
+            content: plastic_core::model::Content::Video {
+                media: "m".into(), src_in: Time::ZERO, audio: None, audio_source: None,
+                look: Default::default(), speed: Default::default(),
+            },
+            hidden: false, z_index: 0.0, unsupported: Default::default(),
+        });
+        let clipped = restrict_to_ranges(&p, vec![("v", Time::ZERO, Time::of_frame(120, 60))], &[(1.0 / 60.0, 5.0 / 60.0)]);
+        assert_eq!(clipped, vec![("v".into(), Time::of_frame(1, 60), Time::of_frame(5, 60))]);
     }
 
     #[test]

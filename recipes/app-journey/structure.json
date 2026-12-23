@@ -1,0 +1,130 @@
+{
+  "name": "App journey",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 30,
+  "sourceDuration": 36.8,
+  "note": "Calm Mac-app interface turning into a coastal travel story, linked end to end by a brand-accent navigation pin and bent by a top-track barrel-lens shader (templates/lens-warp.glsl). from/to are fractions of total length D (36.8 s); event times are seconds from the scene start in the 36.8 s reference. Also works at 1080x1920 without template edits beyond CONFIG.",
+  "palette": {
+    "paper": "#f3f3f3",
+    "white": "#ffffff",
+    "calendarAccent": "#f50a0a",
+    "darkSurface": "#1d1d1d",
+    "darkHighlight": "#363636",
+    "markerAccent": "#f5e358",
+    "pinAccent": "#0472fb",
+    "glowAccent": "#96f016"
+  },
+  "fonts": ["Plus Jakarta Sans", "Inter"],
+  "shaders": [
+    {
+      "id": "lens_calendar",
+      "template": "lens-warp.glsl",
+      "from": 0.0679,
+      "to": 0.2174,
+      "param": "strength",
+      "peak": 1.35,
+      "what": "Top-track barrel distortion ramps up for the calendar bulge (2.5-5.8s) and eases flat as the sidebar whips to the Place Card (5.8-8.0s)"
+    },
+    {
+      "id": "lens_wall",
+      "template": "lens-warp.glsl",
+      "from": 0.5435,
+      "to": 0.6250,
+      "param": "strength",
+      "peak": 1.15,
+      "what": "Subtle barrel curve on the hero wall pair (21.5s) ramping to strong fisheye bulge during the viewpoint push-in (22.2-23.0s)"
+    },
+    {
+      "id": "lens_ribbon",
+      "template": "lens-warp.glsl",
+      "from": 0.6250,
+      "to": 0.7609,
+      "param": "strength",
+      "peak": 1.20,
+      "what": "Curved accent route ribbon, dark destination panel, and speed lines (23.0-27.4s), easing smoothly to 0.0 by 28.0s before the 3D road tilt"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "calendar",
+      "from": 0.0,
+      "to": 0.1322,
+      "template": ["calendar-lens.tsx", "lens-warp.glsl"],
+      "configKeys": ["accent", "dateHeader", "weekdayHeader", "weekdays", "rows", "startCol", "targetCol"],
+      "events": [
+        { "at": 0.0, "to": 0.35, "what": "macro zoom on soft wobbling accent date blob pulls back to close-framed paper-white calendar with large numbers running off the edges" },
+        { "at": 1.12, "to": 2.65, "what": "accent dot slides across four days with MotionBlur while top-track lens-warp.glsl begins ramping up at 2.5s" },
+        { "at": 3.62, "to": 4.55, "what": "chosen day circle morphs into a square trip photo that tilts and settles under the curved barrel lens" }
+      ]
+    },
+    {
+      "id": "places",
+      "from": 0.1322,
+      "to": 0.4004,
+      "template": ["places-card.tsx", "lens-warp.glsl"],
+      "configKeys": ["accent", "sidebarTitle", "places", "previewIndex", "heroIndex", "heroTitle", "heroSubtitle", "heroDist", "weekdays", "rows", "targetCol", "saveLabel", "savedLabel", "directionsLabel", "thingsToDoLabel"],
+      "events": [
+        { "at": 0.0, "to": 0.62, "what": "dark sidebar slides in from right over the curved calendar photo" },
+        { "at": 1.55, "to": 2.15, "what": "horizontal whip-pan with MotionBlur shifts sidebar left and reveals big preview while lens-warp eases down" },
+        { "at": 2.92, "to": 3.30, "what": "highlight glides up to hero destination and right pane swaps to large hero Place Card" },
+        { "at": 3.82, "to": 4.28, "what": "dark sidebar slides off left while Place Card glides to center" },
+        { "at": 4.98, "what": "card photo hard-cuts on the beat to daylight travel friends looking at the camera inside the card" },
+        { "at": 7.88, "to": 8.42, "what": "accent marker highlight sweeps left-to-right behind place name while card punches boldly closer" },
+        { "at": 9.52, "to": 9.87, "what": "card shrinks rapidly with MotionBlur into a single centered square window tile" }
+      ]
+    },
+    {
+      "id": "wall",
+      "from": 0.4004,
+      "to": 0.6295,
+      "template": ["clip-wall.tsx", "lens-warp.glsl"],
+      "configKeys": ["accent", "recLabel", "placePrefix", "oWordBefore", "oWordAfter"],
+      "events": [
+        { "at": 0.0, "to": 0.35, "what": "single square clip tile with macOS traffic-light dots and Rec badge holds centered on pure white" },
+        { "at": 0.35, "to": 1.65, "what": "thin architectural grid lines draw outward across the canvas" },
+        { "at": 1.72, "to": 3.40, "what": "unique travel clips (no repeats, at least 8 moving videos) pop in tile by tile on the beat to form a living wall" },
+        { "at": 3.42, "to": 5.72, "what": "accent navigation map pin with directional arrow launches from bottom and flies over the wall with MotionBlur" },
+        { "at": 5.72, "to": 6.55, "what": "pin lands in dark tile as the o in the destination word (pin matches letter o height) while lens-warp ramps in" },
+        { "at": 6.82, "to": 7.45, "what": "camera pushes into neighbouring viewpoint clip under curved lens-warp showing traffic-light dots" },
+        { "at": 8.12, "to": 8.43, "what": "fast whip-pan right with MotionBlur lands onto the destination word as the accent route ribbon and cinema bars enter" }
+      ]
+    },
+    {
+      "id": "ribbon",
+      "from": 0.6295,
+      "to": 0.7844,
+      "template": ["route-ribbon.tsx", "lens-warp.glsl"],
+      "configKeys": ["accent", "placePrefix", "oWordBefore", "oWordAfter"],
+      "events": [
+        { "at": 0.0, "to": 1.05, "what": "destination word with o-sized accent pin sits on curved horizontal accent route ribbon inside cinema bars" },
+        { "at": 1.05, "to": 2.25, "what": "accent pin detaches from o and accelerates right along the curved ribbon as letters whip off left and speed lines stream" },
+        { "at": 3.35, "to": 4.20, "what": "accent pin expands and opens into live road/scooter traveller video while cinema bars retract" },
+        { "at": 4.42, "to": 5.66, "what": "lens-warp ramps flat by 28s as ribbon tilts diagonally then pitches into 3D perspective road while puck flattens like a coin" }
+      ]
+    },
+    {
+      "id": "social",
+      "from": 0.7844,
+      "to": 0.9004,
+      "template": ["social-post.tsx"],
+      "configKeys": ["accent", "glowAccent", "handle", "followLabel", "timestamp", "captionPrefix", "nextDestination"],
+      "events": [
+        { "at": 0.0, "to": 0.42, "what": "3D accent route road with flattened coin puck pulls back into a rounded photo attachment inside a dark social post" },
+        { "at": 0.14, "to": 3.12, "what": "caption types character-by-character announcing completed stop and next destination" },
+        { "at": 1.24, "to": 3.30, "what": "camera punches in on the beat and tracks right across the typing caption" },
+        { "at": 3.14, "to": 3.52, "what": "next destination blooms with glowAccent and holds before hard cut to black" }
+      ]
+    },
+    {
+      "id": "tail",
+      "from": 0.9004,
+      "to": 1.0,
+      "template": [],
+      "events": [
+        { "at": 0.0, "to": 3.67, "what": "hard cut to clean black while music groove resolves and fades smoothly to silence" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 30, "bitrate": 12, "lufs": -14 }
+}

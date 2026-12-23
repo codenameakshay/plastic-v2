@@ -1,0 +1,107 @@
+{
+  "name": "Dark orbit product launch",
+  "aspect": "3:2",
+  "frame": [1920, 1280],
+  "supportedAspects": ["3:2", "16:9", "9:16"],
+  "fps": 60,
+  "sourceDuration": 13.0,
+  "bpm": 125,
+  "note": "Seven back-to-back single-track code graphics on pure black (#000000) with tight line-hugging glow, locked to 60 fps and 125 BPM (0.48 s/beat). Signature grammar: full colour when resting, glowing brand-accent X-ray line-art during every fast 3D move. All X-ray strokes, glows, character tints, active labels, waveform and flight streaks derive from CONFIG.accent (default #1CF572). Character is a single CONFIG.character SVG-path value (default: clapperboard with hinged striped top bar and round eyes). from/to are fractions of total length D (13.0 s); event times are seconds from each clip start. Templates adapt automatically to 1920x1280, 1920x1080 and 1080x1920. Pass mid-frame times (frame + 0.5) / 60 to plastic look --at.",
+  "palette": {
+    "background": "#000000",
+    "accent": "brand accent hex (default #1CF572); X-ray strokes, glows, character fill and trails derive automatically",
+    "surface": "#0A0B0D",
+    "card": "#191B20",
+    "text": "#FFFFFF",
+    "muted": "#B6BBC6"
+  },
+  "fonts": ["Plus Jakarta Sans", "Inter", "JetBrains Mono"],
+  "scenes": [
+    {
+      "id": "token-dial",
+      "from": 0.0,
+      "to": 0.1462,
+      "template": ["token-dial.tsx"],
+      "rules": [1, 2, 6, 7, 8, 10, 11],
+      "events": [
+        { "at": 0.0, "to": 0.78, "what": "oversized tilted 3D dial of round tokens steps through 4 names past the small clapperboard character; only the active token is sharp while neighbors fall rapidly into bokeh" },
+        { "at": 0.24, "what": "clapperboard top bar snaps shut on each stepped landing (0.24, 0.50, 0.74 s) and eyes blink at 0.38 s" },
+        { "at": 0.78, "to": 1.80, "what": "instant flip to glowing accent X-ray line-art with DOF preserved as dial spins fast with MotionBlur" },
+        { "at": 1.80, "to": 1.90, "what": "final 6 frames: tokens break off the ring at speed toward lower-right while dark phone edge begins peeking bottom-right" }
+      ]
+    },
+    {
+      "id": "phone-orbit",
+      "from": 0.1462,
+      "to": 0.2654,
+      "template": ["phone-orbit.tsx"],
+      "rules": [2, 4, 5, 6, 8],
+      "events": [
+        { "at": 0.0, "to": 0.133, "what": "first 8 frames: snaps back to full colour as tokens arrive from upper-left moving down-right (matching dial exit) around a thick tilted metallic glass phone (~80% frame width, fully inside frame)" },
+        { "at": 0.08, "to": 1.32, "what": "shallow DOF bokeh on orbiting tokens while clapperboard character arcs over the phone and claps shut on landing; tight accent app icon glow on glass with one soft diagonal reflection" },
+        { "at": 1.38, "to": 1.55, "what": "white user chat pill slides in top-left" }
+      ]
+    },
+    {
+      "id": "xray-chat",
+      "from": 0.2654,
+      "to": 0.4000,
+      "template": ["xray-chat.tsx"],
+      "rules": [2, 3, 5, 6, 11, 13],
+      "events": [
+        { "at": 0.0, "to": 0.65, "what": "accent X-ray wireframe 3D un-tilt spin of chat bubble, clapperboard character and metallic phone bezel with MotionBlur" },
+        { "at": 0.65, "to": 1.44, "what": "snaps flat upright in full colour: user prompt bubble and AI reply with double-clapping talking character and inline action token above phone bezel" },
+        { "at": 1.44, "to": 1.75, "what": "user prompt whips upward with vertical MotionBlur leaving clapperboard character and round action token side by side" }
+      ]
+    },
+    {
+      "id": "xray-drop-screen",
+      "from": 0.4000,
+      "to": 0.6038,
+      "template": ["xray-drop-screen.tsx"],
+      "rules": [1, 2, 3, 4, 7, 8, 11],
+      "events": [
+        { "at": 0.0, "to": 0.88, "what": "accent X-ray close-up: clapperboard character and action token drop into a thick tilted wireframe phone (offset metallic chassis, lit rim, subtle diagonal glass reflection) with MotionBlur" },
+        { "at": 0.88, "to": 2.00, "what": "snaps upright to full colour; camera pulls back from hero card to enlarged metallic phone (~94% height) with high-contrast legible labels, rolling odometer, drawing accent waveform and steps list" },
+        { "at": 2.44, "to": 2.65, "what": "phone whips downward offscreen with vertical MotionBlur, revealing 4 centered round tokens" }
+      ]
+    },
+    {
+      "id": "tilted-tokens-type",
+      "from": 0.6038,
+      "to": 0.6846,
+      "template": ["tilted-tokens-type.tsx"],
+      "rules": [2, 5, 7, 13],
+      "events": [
+        { "at": 0.0, "to": 0.08, "what": "four round colored tokens hold in a tight centered row" },
+        { "at": 0.08, "to": 0.35, "what": "camera tilts -30 deg into heavy white display type with cycling tokens filling the trailing letter slots" },
+        { "at": 0.35, "to": 1.05, "what": "tokens snap to crisp heavy letters on the beat and hold cleanly for 0.70 s" }
+      ]
+    },
+    {
+      "id": "mascot-flythrough",
+      "from": 0.6846,
+      "to": 0.8077,
+      "template": ["mascot-flythrough.tsx"],
+      "rules": [4, 6, 7, 8, 11],
+      "events": [
+        { "at": 0.0, "to": 0.38, "what": "tilted accent X-ray outlined text unwinds flat to horizontal with MotionBlur" },
+        { "at": 0.38, "to": 0.74, "what": "flat centered white line opens horizontally while mini tokens flash inside the widening gap" },
+        { "at": 0.72, "to": 1.60, "what": "clapperboard character blasts through on two thin flickering accent light streaks (~1.45 body lengths) as camera zooms close (2.46x) and banks (-44 deg) with directional motion blur on both split words" }
+      ]
+    },
+    {
+      "id": "tagline-wordmark",
+      "from": 0.8077,
+      "to": 1.0,
+      "template": ["tagline-wordmark.tsx"],
+      "rules": [2, 8, 9, 12, 13],
+      "events": [
+        { "at": 0.0, "to": 0.60, "what": "tilted accent X-ray wireframe tagline sweeps across pure black space and levels out with MotionBlur" },
+        { "at": 0.60, "to": 1.50, "what": "music drops; calm centered white tagline with tight glowing accent square badge holds for 0.90 s" },
+        { "at": 1.50, "to": 2.50, "what": "hard cut on the final beat to centered bold white wordmark on pure black with resonant hit tail" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1280", "fps": 60, "bitrate": 12, "lufs": -14 }
+}

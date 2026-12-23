@@ -199,6 +199,15 @@ impl Template {
             ("equation-derivation", true) => include_str!("v2/equation-derivation.tsx"),
             ("explainer-title", false) => include_str!("explainer-title.tsx"),
             ("explainer-title", true) => include_str!("v2/explainer-title.tsx"),
+            ("bounce-ball", true) => include_str!("v2/bounce-ball.tsx"),
+            ("type-slam", true) => include_str!("v2/type-slam.tsx"),
+            ("shape-morph", true) => include_str!("v2/shape-morph.tsx"),
+            ("split-cube", true) => include_str!("v2/split-cube.tsx"),
+            ("halftone-pulse", true) => include_str!("v2/halftone-pulse.tsx"),
+            ("ribbons", true) => include_str!("v2/ribbons.tsx"),
+            ("toggle-dashboard", true) => include_str!("v2/toggle-dashboard.tsx"),
+            ("rhythm-shapes", true) => include_str!("v2/rhythm-shapes.tsx"),
+            ("title-lockup", true) => include_str!("v2/title-lockup.tsx"),
             _ => unreachable!("catalog template has no TSX"),
         };
         let (left, right) = body.split_once(DATA).expect("template data slot");
@@ -265,6 +274,7 @@ fn validate(schema: &Value, value: &Value, path: &str) -> Result<()> {
         "object" => value.is_object(),
         "array" => value.is_array(),
         "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
         "number" => value.as_f64().is_some_and(f64::is_finite),
         "integer" => value
             .as_f64()

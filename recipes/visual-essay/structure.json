@@ -1,0 +1,165 @@
+{
+  "name": "Visual essay reel",
+  "aspect": "4:3",
+  "frame": [1440, 1080],
+  "fps": 24,
+  "sourceDuration": 20.375,
+  "note": "A short spoken thought shown on alternating textured off-white paper and near-black film stock. About 28-38 words fit a ~20 s reel; up to 55 words fit a ~26-28 s reel. Follow actual voice lengths rather than a fixed frame count. from/to are fractions of the reel length D; event times are seconds from each scene start in the 20.375 s source. Templates adapt automatically to both 1440x1080 (4:3) and 1080x1920 (9:16). Snap every word reveal to its voice onset.",
+  "palette": {
+    "paper": "#dad7db",
+    "paperEdge": "#bcb6bc",
+    "ink": "#2b1e16",
+    "dash": "#7d6356",
+    "dark": "#151216",
+    "white": "#fff6eb",
+    "accent": "#e02712",
+    "flashGold": "#d6a318",
+    "starGlow": "#42f0ff",
+    "starAccent": "#125a9c",
+    "thermalPurple": "#5c116a",
+    "thermalOrange": "#f58216",
+    "thermalHot": "#fffbe0"
+  },
+  "fonts": ["Inter Tight", "Inter"],
+  "scenes": [
+    {
+      "id": "opening-question",
+      "from": 0.0,
+      "to": 0.1922,
+      "template": ["opening-question.tsx"],
+      "configKeys": ["accent", "flashGold", "starAccent", "starGlow", "heroWord", "heroNext", "words", "floatSprites", "sprites"],
+      "events": [
+        { "at": 0.0, "to": 0.125, "what": "hand-drawn scribble hero word, 1-frame accent flash, 1-frame gold flash" },
+        { "at": 0.125, "to": 0.50, "what": "giant tight lowercase first word between horizontal dashed construction lines, panning left" },
+        { "at": 0.54, "to": 0.75, "what": "pixel-block smear collapse dead center" },
+        { "at": 0.75, "to": 1.96, "what": "small tight lowercase sentence word-by-word on voice onsets, pen scribble below, hand-drawn oval on stressed word" },
+        { "at": 2.00, "what": "1-frame accent waveform flash" },
+        { "at": 2.06, "to": 3.88, "what": "sharp 4-pointed star (starAccent/starGlow) sweeps in from left edge turning day to night, 4 floating pixel objects, spotlight collapses on one white word into accent and fades to dark" }
+      ]
+    },
+    {
+      "id": "thermal-person",
+      "from": 0.1922,
+      "to": 0.3231,
+      "template": ["thermal-subject.tsx"],
+      "configKeys": ["mode", "phrase1", "pivotAt", "phrase2", "dayReturnStart", "dayReturnEnd", "burnWipeStart", "burnWipeEnd", "flipX", "subjectScale"],
+      "events": [
+        { "at": 0.0, "to": 0.32, "what": "side-profile person video (matte + thermal gradient) warms from purple to glowing orange-white on the right" },
+        { "at": 0.14, "to": 1.35, "what": "flat answer arrives word by word on the left with brief caret and orbiting head spark" },
+        { "at": 1.42, "to": 2.38, "what": "pivot line builds word by word while night warms back into off-white paper and silhouette cools to dark ink" },
+        { "at": 2.42, "to": 2.667, "what": "fast thermal-burn sweep into the pixel ring" }
+      ]
+    },
+    {
+      "id": "pixel-ring-orbit",
+      "from": 0.3231,
+      "to": 0.4090,
+      "template": ["pixel-ring.tsx"],
+      "configKeys": ["mode", "accent", "order", "sprites"],
+      "events": [
+        { "at": 0.0, "to": 1.75, "what": "tilted 3D perspective ring of 12 thick-outlined pixel-art objects turning continuously on paper with floating dark ink smudges" }
+      ]
+    },
+    {
+      "id": "keyword-1",
+      "from": 0.4090,
+      "to": 0.4499,
+      "template": ["keyword-card.tsx"],
+      "configKeys": ["word", "wordAt", "sprite", "sprites", "accent", "accentShape", "spin", "tiltEnd"],
+      "events": [
+        { "at": 0.0, "to": 0.833, "what": "near-black film card: 1 pixel object with 1 flat accent 4-pointed star glint, first keyword + shrinking white block caret" }
+      ]
+    },
+    {
+      "id": "ring-carousel-1",
+      "from": 0.4499,
+      "to": 0.4888,
+      "template": ["pixel-ring.tsx"],
+      "configKeys": ["mode", "accent", "order", "sprites"],
+      "events": [
+        { "at": 0.0, "to": 0.792, "what": "close-up horizontal pass of the pixel ring across paper with thin accent speed dashes" }
+      ]
+    },
+    {
+      "id": "keyword-2",
+      "from": 0.4888,
+      "to": 0.5194,
+      "template": ["keyword-card.tsx"],
+      "configKeys": ["word", "wordAt", "sprite", "sprites", "accent", "accentShape", "spin", "tiltEnd"],
+      "events": [
+        { "at": 0.0, "to": 0.625, "what": "near-black film card: 1 pixel object with sweeping flat accent diagonal ribbon, second keyword + caret" }
+      ]
+    },
+    {
+      "id": "ring-carousel-2",
+      "from": 0.5194,
+      "to": 0.5440,
+      "template": ["pixel-ring.tsx"],
+      "configKeys": ["mode", "accent", "order", "sprites"],
+      "events": [
+        { "at": 0.0, "to": 0.50, "what": "fast close-up pass of the pixel ring ending in a brief motion smear" }
+      ]
+    },
+    {
+      "id": "keyword-3",
+      "from": 0.5440,
+      "to": 0.5869,
+      "template": ["keyword-card.tsx"],
+      "configKeys": ["word", "wordAt", "sprite", "sprites", "accent", "accentShape", "spin", "tiltEnd"],
+      "events": [
+        { "at": 0.0, "to": 0.875, "what": "near-black film card: pixel object (optional spin) with popping flat accent sparks and curls, third keyword + caret" }
+      ]
+    },
+    {
+      "id": "ring-dissolve",
+      "from": 0.5869,
+      "to": 0.6789,
+      "template": ["pixel-ring.tsx"],
+      "configKeys": ["mode", "accent", "order", "sprites", "explodeAt", "swirlAt", "duration"],
+      "events": [
+        { "at": 0.0, "to": 0.56, "what": "upright circular pixel ring spins fast with ink smear trail" },
+        { "at": 0.56, "to": 1.66, "what": "ring bursts outward; objects collapse one by one into ragged dark ink dots with whipping ink arcs" },
+        { "at": 1.66, "to": 1.875, "what": "blurred dark swirl into the thermal hand" }
+      ]
+    },
+    {
+      "id": "thermal-hand",
+      "from": 0.6789,
+      "to": 0.7812,
+      "template": ["thermal-subject.tsx"],
+      "configKeys": ["mode", "leftWords", "rightWords", "handWarmEndStart", "handWarmEnd", "subjectScale"],
+      "events": [
+        { "at": 0.0, "to": 0.38, "what": "real open hand video (matte + thermal gradient) rises from bottom center on near-black with entrance swirl" },
+        { "at": 0.15, "to": 1.55, "what": "lead-in line splits left and right of the hand dead center, words landing on voice onsets with fingertip sparks" },
+        { "at": 1.72, "to": 2.083, "what": "background warms slightly as silence opens before the final word" }
+      ]
+    },
+    {
+      "id": "final-word-objects",
+      "from": 0.7812,
+      "to": 0.8466,
+      "template": ["letter-objects.tsx"],
+      "configKeys": ["word", "accent", "accentText", "beats", "sprites"],
+      "events": [
+        { "at": 0.0, "to": 0.333, "what": "beat 1 on paper: first letter(s) left + object 1 center + dark halo" },
+        { "at": 0.333, "to": 0.667, "what": "beat 2 on near-black: cumulative letters + object 2 center + accent halo" },
+        { "at": 0.667, "to": 0.917, "what": "beat 3 on flat accent: cumulative letters in accentText + object 3 center + dark halo" },
+        { "at": 0.917, "to": 1.333, "what": "beat 4 on near-black: full resolving word across midline + object 4 center + white halo" }
+      ]
+    },
+    {
+      "id": "scatter-outro",
+      "from": 0.8466,
+      "to": 1.0,
+      "template": ["scatter-outro.tsx"],
+      "configKeys": ["word", "accent", "whipEnd", "scribbleStart", "collapseStart", "duration"],
+      "events": [
+        { "at": 0.0, "to": 0.17, "what": "fast calligraphic ink-whip burst on textured paper" },
+        { "at": 0.17, "to": 1.85, "what": "the resolving word's letters tumble and scatter to the edges with tiny floating ink specks" },
+        { "at": 1.85, "to": 2.94, "what": "thin hand-drawn accent pen scribbles circle each letter on a 12 fps step as they drift inward" },
+        { "at": 2.94, "to": 3.125, "what": "sudden center ink-and-accent scribble tangle collapses all letters (callback to frame 0)" }
+      ]
+    }
+  ],
+  "export": { "size": "1440x1080", "portraitSize": "1080x1920", "fps": 24, "bitrate": 12, "lufs": -14 }
+}
