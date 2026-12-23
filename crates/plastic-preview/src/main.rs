@@ -38,6 +38,7 @@ mod menu_windows;
 mod native_menus;
 mod panels;
 mod playback_rate;
+mod preview_quality;
 mod pro_transport;
 mod pro_tools;
 mod pro_meters;
@@ -827,6 +828,8 @@ fn spawn_renderer(dir: PathBuf, project: Project, cache: PreviewCache) -> Render
             frames.skip_missing_code = true;
             frames.use_editing_proxies();
             let _ = frames.use_preview_code_renderer(&root, cache.path.clone());
+            let quality = preview_quality::percent();
+            frames.set_preview_quality(quality, preview_quality::cache(&cache.path, quality));
             Ok(frames)
         };
         let mut frames = match make_frames(project) {
@@ -855,6 +858,8 @@ fn spawn_renderer(dir: PathBuf, project: Project, cache: PreviewCache) -> Render
             while let Ok((next_revision, project)) = proj_rx.try_recv() {
                 if u6d_aspect::raster(&project.canvas) == u6d_aspect::raster(&frames.project.canvas) {
                     frames.set_project(project);
+                    let quality = preview_quality::percent();
+                    frames.set_preview_quality(quality, preview_quality::cache(&cache.path, quality));
                 } else {
                     frames = match make_frames(project) {
                         Ok(next) => next,
@@ -1092,6 +1097,7 @@ struct Preview {
     playing: Option<(Instant, u64)>,
     playback_rate: PreviewRate,
     rate_picker_open: bool,
+    quality_open: bool,
     /// Keep the clock stopped while the current frame or the start buffer fills.
     buffering: Option<Instant>,
     target: u64,
@@ -3719,6 +3725,7 @@ impl Preview {
             exit_log::record(self.target, &self.app.revision);
             let mut state = state;
             state["playback_rate"] = serde_json::json!(self.playback_rate);
+            state["preview_quality"] = serde_json::json!(preview_quality::percent());
             state["pro"] = serde_json::json!({"transport": self.transport.proof(), "tool": self.tools.proof(), "meters": self.meters.proof(), "viewer": self.viewer.proof(), "workspace": self.workspace_mode.proof(), "source": self.source_marks.proof()});
             self.publish_rate_proof(&mut state, audio);
             state["command_error"] = serde_json::json!(self.app.command_error);
@@ -4132,6 +4139,12 @@ impl Render for Preview {
             }))
             .on_action(cx.listener(|this, action: &playback_rate::SetRate, _, cx| {
                 this.playback_rate_menu(*action, cx);
+            }))
+            .on_action(cx.listener(|this, action: &preview_quality::SetQuality, _, cx| {
+                if !this.editor_modal_open() {
+                    this.set_preview_quality(action.0);
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(|this, action: &w2_timeline_wiring::Shortcut, window, cx| {
                 if !this.timeline_shortcuts_ready(window) {
@@ -4709,6 +4722,9 @@ fn main() -> Result<()> {
     } else {
         None
     };
+    if !benchmarking {
+        preview_quality::load();
+    }
     let cache = PreviewCache::new(benchmarking && !warm)?;
     let (requests, projects, results, detection, ahead, renderer) = spawn_renderer(dir, project, cache);
     let renderer = std::rc::Rc::new(std::cell::RefCell::new(Some(renderer)));
@@ -4838,6 +4854,7 @@ fn main() -> Result<()> {
                         playing: (smoke && total > 0 && !opening).then(|| (Instant::now(), start)),
                         playback_rate: PreviewRate::default(),
                         rate_picker_open: false,
+                        quality_open: false,
                         buffering: (smoke && total > 0 && !opening).then(Instant::now),
                         target: start,
                         generation: 0,

@@ -145,6 +145,8 @@ pub struct CodeRenderer {
     deadline: Option<Arc<DrawDeadline>>,
     /// The open clip's frame rate; `frame_request` derives the integer `frame` from it.
     fps: u32,
+    /// Size of a preview capture relative to the graphic. Only the preview renderer reads it.
+    pub capture_scale: Option<f64>,
 }
 
 struct Sidecar {
@@ -268,6 +270,7 @@ impl CodeRenderer {
             done,
             deadline: deadline.clone(),
             fps: 30,
+            capture_scale: None,
         };
         let mut line = String::new();
         let read = renderer
@@ -389,6 +392,9 @@ impl CodeRenderer {
             json!(frame)
         };
         let mut request = json!({ "op": "frame", "time": time_secs, "frame": frame_json, "fps": self.fps, "out": out_str, "assets": assets });
+        if let Some(scale) = self.capture_scale {
+            request["scale"] = json!(scale);
+        }
         if check {
             request["check"] = json!(true);
         }

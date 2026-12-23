@@ -731,6 +731,8 @@ impl Preview {
         }
         div().absolute().top(px(t::XS)).right(px(49. + t::LG)).flex().items_start().gap(px(t::XS))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // The crop bar needs this room in a narrow viewer.
+            .when(self.u6d_crop.is_none(), |bar| bar.child(self.quality_menu(cx)))
             .child(self.zoom_menu(cx))
             .child(menu)
             .into_any_element()

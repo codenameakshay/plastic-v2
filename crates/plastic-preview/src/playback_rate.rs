@@ -61,6 +61,8 @@ pub(super) fn menu() -> Menu {
         name: "Playback".into(),
         items: PreviewRate::ALL.into_iter()
             .map(|rate| MenuItem::action(format!("Playback at {}", rate.label()), SetRate(rate)))
+            .chain(std::iter::once(MenuItem::separator()))
+            .chain(crate::preview_quality::items())
             .collect(),
     }
 }

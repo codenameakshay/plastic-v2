@@ -76,6 +76,8 @@ pub struct Frames {
     #[cfg(test)]
     user_fonts_dir: Option<PathBuf>,
     preview_code: bool,
+    /// Size of a preview graphic capture relative to the graphic. The editor's quality setting lowers it.
+    preview_scale: f64,
     preview_repairs: HashSet<PathBuf>,
     captions: CaptionPainter,
     texts: TextPainter,
@@ -129,6 +131,7 @@ impl Frames {
             #[cfg(test)]
             user_fonts_dir: None,
             preview_code: false,
+            preview_scale: FULL_PREVIEW_SCALE,
             preview_repairs: HashSet::new(),
             captions: CaptionPainter::new(),
             texts: TextPainter::new(),
@@ -247,6 +250,15 @@ impl Frames {
         Ok(())
     }
 
+    /// Draws preview graphics at `percent` of the normal preview size, into their own `cache`.
+    pub fn set_preview_quality(&mut self, percent: u32, cache: PathBuf) {
+        self.preview_scale = FULL_PREVIEW_SCALE * f64::from(percent) / 100.0;
+        self.code_cache = cache;
+        self.code_static_proofs.clear();
+        self.code_stills.clear();
+        self.preview_repairs.clear();
+    }
+
     pub fn use_preview_code_renderer(&mut self, repo_root: &Path, cache: PathBuf) -> Result<()> {
         self.matte_root = repo_root.into();
         self.renderer_root = Some(repo_root.into());
@@ -339,10 +351,11 @@ impl Frames {
             if let Source::Code { media, at } = layer.source {
                 let path = self.code_path(media, at)?;
                 let needs_repair = self.preview_repairs.contains(&path) &&
-                    !valid_code_png(&path, &self.code_clip(media)?, true);
+                    !valid_code_png(&path, &self.code_clip(media)?, Some(self.preview_scale));
                 if (!path.is_file() || needs_repair) && !jobs.iter().any(|job: &CodeFrameJob| job.path == path) {
                     jobs.push(CodeFrameJob {
                         project: project.clone(), dir: self.dir.clone(), media: media.into(), at, path,
+                        scale: self.preview_scale,
                     });
                 }
             }
@@ -1133,7 +1146,7 @@ impl Frames {
                         pixels.and_then(|(w, h, px)| {
                             if self.preview_code && let Some(MediaKind::Code { width, height, .. }) =
                                 project.media.get(*media).map(|entry| &entry.kind)
-                                && !code_png_size((*width, *height), (w, h), true)
+                                && !code_png_size((*width, *height), (w, h), Some(self.preview_scale))
                             {
                                 bail!("incorrect preview PNG dimensions");
                             }
@@ -1507,15 +1520,21 @@ pub fn interactive_code_workers() -> usize {
 /// A 1080p graphics PNG takes about 12 ms to decode; this many frames decode in parallel ahead of export.
 const CODE_DECODE_AHEAD: u64 = 8;
 
-fn code_png_size((width, height): (u32, u32), (w, h): (u32, u32), preview: bool) -> bool {
-    if preview && width >= 2 && height >= 2 {
-        (w, h) == (width.div_ceil(2), height.div_ceil(2))
-    } else {
-        w == width && h == height
+/// A normal preview capture is half the size of the graphic, which fills the 960 px viewer.
+const FULL_PREVIEW_SCALE: f64 = 0.5;
+
+fn code_png_size((width, height): (u32, u32), (w, h): (u32, u32), preview: Option<f64>) -> bool {
+    match preview {
+        Some(scale) if width >= 2 && height >= 2 => {
+            // Chrome rounds a scaled capture to the nearest pixel, and a half up.
+            let side = |full: u32| (f64::from(full) * scale).round() as u32;
+            (w, h) == (side(width), side(height))
+        }
+        _ => w == width && h == height,
     }
 }
 
-fn valid_code_png(path: &Path, clip: &CodeClip<'_>, preview: bool) -> bool {
+fn valid_code_png(path: &Path, clip: &CodeClip<'_>, preview: Option<f64>) -> bool {
     crate::fast_bridge::png_dimensions(path)
         .is_ok_and(|(w, h)| code_png_size((clip.width, clip.height), (w, h), preview))
         && png_has_iend(path)
@@ -1586,6 +1605,7 @@ pub struct CodeFrameJob {
     dir: PathBuf,
     media: String,
     at: Time,
+    scale: f64,
 }
 
 /// One warm Chrome process and its video-asset decoders. Export and preview share
@@ -1621,7 +1641,7 @@ impl CodeFrameWorker {
                 };
                 if proven { &still } else { &job.path }
             };
-            self.render(&clip, job.at, path, root, cancel, CodeCapture::Preview)
+            self.render(&clip, job.at, path, root, cancel, CodeCapture::Preview { scale: job.scale })
         })();
         if result.is_err() {
             *self = Self::default();
@@ -1657,10 +1677,11 @@ impl CodeFrameWorker {
         let parent = path.parent().context("code frame parent")?;
         let key = parent.file_name().and_then(|n| n.to_str()).context("code clip key")?;
         let (identity, preview) = match capture {
-            CodeCapture::Preview => (key, true),
+            CodeCapture::Preview { .. } => (key, true),
             CodeCapture::Export { media, .. } => (media, false),
         };
-        if valid_code_png(path, clip, preview) {
+        let scale = if let CodeCapture::Preview { scale } = capture { Some(scale) } else { None };
+        if valid_code_png(path, clip, scale) {
             return Ok(false);
         }
         let switching = self.open.as_deref() != Some(identity);
@@ -1700,13 +1721,18 @@ impl CodeFrameWorker {
         let tmp = unique_sibling(path, if preview { "tmp.png" } else { "fast.png" });
         std::fs::File::create_new(&tmp)?;
         let _cleanup = TemporaryPath { path: tmp.clone(), directory: false };
+        // Drawing a full-size camera frame is most of the cost of a graphic that shows one. Reduced
+        // quality hands over a smaller picture; normal quality and exports keep the source size.
+        self.sources.fit = scale.filter(|&scale| scale < FULL_PREVIEW_SCALE)
+            .map(|scale| (f64::from(clip.width) * scale, f64::from(clip.height) * scale));
+        renderer.capture_scale = scale;
         let (video_frames, _video_cleanup) =
             video_asset_frames(&opened_clip, at, &mut self.sources, path, matches!(capture, CodeCapture::Export { hardware: true, .. }), root, cancel)?;
         let retries = renderer.frame_with_retries(at.secs(), &tmp, &video_frames)?;
         if retries > 0 && let CodeCapture::Export { media, events: Some(events), .. } = capture {
             events(CodeSandboxEvent::ScreenshotRetry { media, source_seconds: at.secs(), retries });
         }
-        if !valid_code_png(&tmp, clip, preview) {
+        if !valid_code_png(&tmp, clip, scale) {
             bail!("invalid code frame {}", tmp.display());
         }
         cancel.check()?;
@@ -1717,7 +1743,7 @@ impl CodeFrameWorker {
 
 #[derive(Clone, Copy)]
 enum CodeCapture<'a> {
-    Preview,
+    Preview { scale: f64 },
     Export { hardware: bool, media: &'a str, events: Option<&'a SandboxListener<'a>> },
 }
 
@@ -1970,6 +1996,51 @@ pub(crate) struct AssetSources {
     /// Straight-alpha cutout PNGs of matted image assets, keyed by source path and dimensions.
     matted_stills: HashMap<(PathBuf, u32, u32), TemporaryPath>,
     mattes: crate::source_mattes::Cache,
+    /// Shrink video frames until they only just cover this size.
+    fit: Option<(f64, f64)>,
+}
+
+/// The size of a `w`x`h` video frame that covers `fit`: even, never larger than the source. Of the sizes
+/// just above the smallest one it takes the closest to the source's shape, because the browser derives the
+/// height of an image with no set height from that shape.
+fn fitted_size((w, h): (u32, u32), fit: Option<(f64, f64)>) -> (u32, u32) {
+    let Some((fw, fh)) = fit else { return (w, h) };
+    let scale = (fw / f64::from(w)).max(fh / f64::from(h));
+    if scale >= 1.0 { return (w, h); }
+    let even = |side: f64| ((side / 2.0).round() as u32 * 2).max(2);
+    let smallest = ((f64::from(w) * scale / 2.0).ceil() as u32 * 2).max(2);
+    let shape = f64::from(h) / f64::from(w);
+    (smallest..=w).step_by(2).take(33)
+        .map(|nw| (nw, even(f64::from(nw) * shape).min(h)))
+        .min_by(|a, b| {
+            let error = |&(nw, nh): &(u32, u32)| (f64::from(nh) / f64::from(nw) - shape).abs();
+            error(a).total_cmp(&error(b))
+        })
+        .unwrap_or((w, h))
+}
+
+/// Area-averages an 8-bit NV12 frame down to `nw`x`nh`.
+fn shrink_nv12(nv12: &[u8], (w, h): (u32, u32), (nw, nh): (u32, u32)) -> Vec<u8> {
+    let (w, h, nw, nh) = (w as usize, h as usize, nw as usize, nh as usize);
+    let mut out = Vec::with_capacity(nw * nh * 3 / 2);
+    let mut plane = |src: &[u8], w: usize, h: usize, nw: usize, nh: usize, channels: usize| {
+        for y in 0..nh {
+            let rows = y * h / nh..((y + 1) * h).div_ceil(nh);
+            for x in 0..nw {
+                let columns = x * w / nw..((x + 1) * w).div_ceil(nw);
+                let count = (rows.len() * columns.len()) as u32;
+                for channel in 0..channels {
+                    let sum: u32 = rows.clone().flat_map(|row| columns.clone().map(move |column| (row * w + column) * channels + channel))
+                        .map(|at| u32::from(src[at])).sum();
+                    out.push(((sum + count / 2) / count) as u8);
+                }
+            }
+        }
+    };
+    let (luma, chroma) = nv12.split_at(w * h);
+    plane(luma, w, h, nw, nh, 1);
+    plane(chroma, w / 2, h / 2, nw / 2, nh / 2, 2);
+    out
 }
 
 impl AssetSources {
@@ -2055,17 +2126,24 @@ pub(crate) fn video_asset_frames(
                 }
                 let src = sources.videos.get_mut(&asset.path).context("video source")?;
                 let (frame_idx, nv12) = src.frame_at_with_index(t)?;
+                let source_size = (src.width, src.height);
+                let (width, height) = fitted_size(source_size, sources.fit);
+                let small;
+                let nv12: &[u8] = if (width, height) == source_size { &nv12 } else {
+                    small = shrink_nv12(&nv12, source_size, (width, height));
+                    &small
+                };
                 // Without a matte, a 1x1 opaque one converts NV12 to SDR RGBA (tone-mapping HLG sources).
                 let mut rgba = if asset.matte {
                     let frame_at = src.index.time(frame_idx);
                     let end = Time(src.index.time(src.index.len() - 1).0.saturating_add(1));
                     let mask = sources.mattes.asset_pixels(&asset.path, None, end, frame_at, root, cancel)
                         .with_context(|| format!("matte asset {name}"))?;
-                    crate::source_mattes::mask_nv12(&nv12, src.width, src.height, &mask, src.hlg)
+                    crate::source_mattes::mask_nv12(nv12, width, height, &mask, src.hlg)
                 } else if src.hlg {
-                    plastic_media::matte::hlg_nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
+                    plastic_media::matte::hlg_nv12_with_matte(nv12, width, height, &[235], 1, 1, false)
                 } else {
-                    plastic_media::matte::nv12_with_matte(&nv12, src.width, src.height, &[235], 1, 1, false)
+                    plastic_media::matte::nv12_with_matte(nv12, width, height, &[235], 1, 1, false)
                 };
                 if asset.matte {
                     unpremultiply(&mut rgba);
@@ -2073,7 +2151,7 @@ pub(crate) fn video_asset_frames(
                 let png_path = unique_sibling(near, "video.png");
                 let file = std::fs::File::create_new(&png_path).with_context(|| format!("create {}", png_path.display()))?;
                 guards.push(TemporaryPath { path: png_path.clone(), directory: false });
-                let mut enc = png::Encoder::new(std::io::BufWriter::new(file), src.width, src.height);
+                let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width, height);
                 enc.set_color(png::ColorType::Rgba);
                 enc.set_depth(png::BitDepth::Eight);
                 // Read once by the browser, then deleted.
@@ -4560,6 +4638,130 @@ for await (const line of readline.createInterface({{input:process.stdin}})) {{
         worker.render_preview(&next, &dir, &cancel)?;
         assert_eq!(&decode_png_premultiplied(&next.path)?.2[..4], &[0, 255, 0, 255]);
         assert_eq!(std::fs::read_dir(next.path.parent().unwrap())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn nv12_frames_shrink_to_cover_the_capture() {
+        assert_eq!(fitted_size((1920, 1080), None), (1920, 1080));
+        assert_eq!(fitted_size((1920, 1080), Some((480.0, 270.0))), (480, 270));
+        assert_eq!(fitted_size((1080, 1920), Some((480.0, 270.0))), (486, 864), "a portrait source covers the width");
+        assert_eq!(fitted_size((1920, 1080), Some((720.0, 405.0))), (736, 414), "720x406 would make a full-width image 2.7 px too tall");
+        assert_eq!(fitted_size((2, 2), Some((0.5, 0.5))), (2, 2), "never empty");
+        assert_eq!(fitted_size((320, 180), Some((480.0, 270.0))), (320, 180), "never enlarge");
+        // 4x4: the left half is dark blue-ish, the right half is bright red-ish.
+        let nv12 = [[10, 30, 200, 220]; 4].concat().into_iter().chain([[90, 91, 150, 151]; 2].concat()).collect::<Vec<u8>>();
+        assert_eq!(shrink_nv12(&nv12, (4, 4), (2, 2)), [20, 210, 20, 210, 120, 121]);
+    }
+
+    #[test]
+    fn every_preview_quality_accepts_the_size_chrome_captures() -> Result<()> {
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-preview-sizes"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut worker = CodeFrameWorker::default();
+        for (width, height) in [(1081, 607), (1080, 1350), (1366, 768), (5, 9), (3, 2), (1, 7)] {
+            let mut project = code_project();
+            project.media.get_mut("code").unwrap().kind = MediaKind::Code {
+                source: r#"export default (_input) => <div style={{width:"100%",height:"100%",background:"lime"}} />"#.into(),
+                width, height, assets: BTreeMap::new(),
+            };
+            let mut frames = Frames::new(Arc::new(project), &dir, 16, 16)?;
+            frames.use_preview_code_renderer(&repo, dir.join("100"))?;
+            for percent in [100, 75, 50] {
+                frames.set_preview_quality(percent, dir.join(percent.to_string()));
+                let job = frames.missing_code_jobs(0)?.pop().context("preview job")?;
+                worker.render_preview(&job, &repo, &Cancel::new())
+                    .with_context(|| format!("{width}x{height} at {percent}%"))?;
+                frames.skip_missing_code = true;
+                let _ = frames.render(0)?;
+                assert!(!frames.skipped_code, "{width}x{height} at {percent}%");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_reduced_picture_without_its_own_srcset_changes_its_image_size() -> Result<()> {
+        use plastic_core::model::AssetRef;
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-preview-srcset"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let clip = dir.join("video.mp4");
+        write_solid_video(&clip, "red");
+        write_solid_png(&dir.join("still.png"), [0, 0, 255, 255]);
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        // The file is 16x16. A project can record another size after the file is replaced.
+        let draw = |recorded: u32, percent: u32, image: &str| -> Result<(u32, Vec<u8>)> {
+            let mut project = code_project();
+            project.media.extend(video_project(&clip).media);
+            if let Some(MediaKind::Video { width, height, .. }) = project.media.get_mut("video").map(|m| &mut m.kind) {
+                (*width, *height) = (recorded, recorded);
+            }
+            project.media.insert("still".into(), plastic_core::model::Media {
+                name: "still".into(), path: dir.join("still.png"), kind: MediaKind::Image { width: 16, height: 16 },
+            });
+            project.media.get_mut("code").unwrap().kind = MediaKind::Code {
+                source: format!(r#"export default ({{assets}}) => <img style={{{{display: "block"}}}} src={{assets.clip.url}} {image} />"#),
+                width: 32, height: 32,
+                assets: ["clip", "still"].into_iter().zip(["video", "still"])
+                    .map(|(name, media)| (name.into(), AssetRef::new(media, 0.0, false))).collect(),
+            };
+            let mut frames = Frames::new(Arc::new(project), &dir, 16, 16)?;
+            let cache = unique_sibling(&dir.join("cache"), "test");
+            frames.use_preview_code_renderer(&repo, cache.clone())?;
+            frames.set_preview_quality(percent, cache);
+            let job = frames.missing_code_jobs(0)?.pop().context("preview job")?;
+            CodeFrameWorker::default().render_preview(&job, &repo, &Cancel::new())?;
+            let (w, _, px) = decode_png_premultiplied(&job.path)?;
+            Ok((w, px))
+        };
+        let (w, px) = draw(32, 100, "")?;
+        assert_eq!(px[((12 * w + 12) * 4 + 3) as usize], 0, "full quality keeps the natural size of the file");
+        let own = r#"srcSet={assets.still.url + " 1x"} width={32} height={32}"#;
+        for percent in [100, 50] {
+            let (_, px) = draw(16, percent, own)?;
+            assert_eq!(&px[..4], &[0, 0, 255, 255], "the graphic's own srcset wins at {percent}%");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reduced_preview_quality_shrinks_the_picture_but_not_the_layout() -> Result<()> {
+        use plastic_core::model::AssetRef;
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-preview-quality"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let clip = dir.join("video.mp4");
+        write_solid_video(&clip, "red");
+        let video = video_project(&clip);
+        let mut project = code_project();
+        project.media.extend(video.media);
+        let Some(MediaKind::Video { width, height, .. }) = project.media.get("video").map(|m| m.kind.clone()) else { panic!("video fixture") };
+        // An <img> with no size takes the natural size of its source: here a quarter of the graphic.
+        project.media.get_mut("code").unwrap().kind = MediaKind::Code {
+            source: r#"export default ({assets}) => <img style={{display: "block"}} src={assets.clip.url} />"#.into(),
+            width: width * 2, height: height * 2,
+            assets: BTreeMap::from([("clip".into(), AssetRef::new("video", 0.0, false))]),
+        };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut frames = Frames::new(Arc::new(project), &dir, 16, 16)?;
+        frames.use_preview_code_renderer(&repo, dir.join("full"))?;
+        let mut worker = CodeFrameWorker::default();
+        let full = frames.missing_code_jobs(0)?.pop().context("full job")?;
+        worker.render_preview(&full, &repo, &Cancel::new())?;
+        frames.set_preview_quality(50, dir.join("half"));
+        let half = frames.missing_code_jobs(0)?.pop().context("a new quality needs its own frame")?;
+        assert_ne!(full.path, half.path);
+        worker.render_preview(&half, &repo, &Cancel::new())?;
+        assert!(frames.missing_code_jobs(0)?.is_empty(), "the smaller picture is complete");
+        for (job, scale) in [(&full, 1), (&half, 2)] {
+            let (w, h, px) = decode_png_premultiplied(&job.path)?;
+            assert_eq!((w, h), (width / scale, height / scale));
+            let alpha = |x: u32, y: u32| px[((y * w + x) * 4 + 3) as usize];
+            assert_eq!((alpha(w / 2 - 2, h / 2 - 2), alpha(w / 2 + 2, h / 2 + 2)), (255, 0), "image layout size at 1/{scale}");
+        }
         Ok(())
     }
 

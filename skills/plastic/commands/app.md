@@ -29,6 +29,8 @@ MCP also exposes `seek`, `play`, and `pause` directly. These commands return an 
 
 Use `--rate` on the CLI or a numeric `rate` in MCP. The supported values are `1`, `1.25`, `1.5`, and `2`. If you omit the rate, the editor keeps the current rate for that window. Preview speed does not change the saved project or exports.
 
+If playback stutters on code graphics, the user can lower **Quality** above the viewer, or in the Playback menu, to 75% or 50%. Lower quality draws only code graphics smaller, stays set for later sessions, and does not change the saved project or exports. `app context` reports it as `preview_quality`.
+
 In the editor, use the speed picker next to Play or the Playback menu. Press Shift+. to go faster and Shift+, to go slower.
 
 ```json mcp
