@@ -1,6 +1,6 @@
 // size: 1920x1080 or 1080x1920
-// Field notes: real alternating geyser waits after a short vs long eruption cross cleanly,
-// gain redundant dash + shape encoding, and pass a live monochrome scanner sweep.
+// Field notes: 2-4 comparison series draw across xLabels, gain redundant dash + shape encoding
+// and direct labels, and pass a live monochrome scanner sweep (default: Old Faithful).
 // Edit CONFIG only. Times are seconds from the start of THIS clip.
 
 export default function Graphic({ time, width, height }) {
@@ -11,6 +11,8 @@ const CONFIG = {
   monoInk: '#262A30',
   accent: '#284B9A',
   secondary: '#B85A28',
+  tertiary: '#2A6F4E',
+  quaternary: '#7B4F8A',
   warmGlow: '#D98A2B',
   brandName: 'Field Notes',
   figTag: 'FIG. 06  /  NEXT THREE WAITS',
@@ -22,9 +24,11 @@ const CONFIG = {
   xLabels: ['Wait 1', 'Wait 2', 'Wait 3'],
   yDomain: [48, 88],
   yTicks: [55, 70, 80],
+  unitLabel: 'm',
+  valueDecimals: 0,
   series: [
-    { id: 'After short', values: [54.6,80.2,65.6], tone: 'secondary', dash: '18 10', shape: 'square', labelDy: 24 },
-    { id: 'After long', values: [80.0,65.7,73.9], tone: 'accent', dash: '5 9', shape: 'triangle', labelDy: -14 },
+    { id: 'After short', values: [54.6,80.2,65.6], tone: 'secondary', dash: '18 10', shape: 'square', valDys: [42, -28, 42], endLabelDy: 0 },
+    { id: 'After long', values: [80.0,65.7,73.9], tone: 'accent', dash: '5 9', shape: 'triangle', valDys: [-28, 46, -28], endLabelDy: 0 },
   ],
   emblem: {"viewBox":"0 0 40 40","strokes":[{"d":"M 19.5 32.5 C 19.5 25.5, 20.0 19.5, 21.6 13.0","w":2.35},{"d":"M 13.5 32.5 C 13.2 27.5, 13.0 23.0, 12.6 18.8","w":1.85},{"d":"M 25.5 32.5 C 26.2 28.0, 27.4 24.0, 29.0 20.5","w":1.7},{"d":"M 7.5 35.5 Q 19.5 33.0, 32.5 35.5","w":1.45}],"drop":"M 22.8 3.6 C 21.4 5.9, 20.8 7.1, 20.8 8.0 A 2.0 2.0 0 1 0 24.8 8.0 C 24.8 7.1, 24.2 5.9, 22.8 3.6 Z"},
   lineDrawStart: 0.16,
@@ -190,13 +194,18 @@ const headFs = Math.min(
 const tickFs = Math.max(MIN_CAP + 8, Math.round(height * (isPortrait ? 0.023 : 0.031)));
 const axLabelFs = Math.max(MIN_CAP + 12, Math.round(height * (isPortrait ? 0.027 : 0.037)));
 const metaFs = Math.max(MIN_CAP + 5, Math.round(height * (isPortrait ? 0.020 : 0.026)));
-const endLabelFs = Math.max(MIN_CAP + 12, Math.round(height * (isPortrait ? 0.026 : 0.038)));
+const endLabelBaseFs = Math.max(MIN_CAP + 12, Math.round(height * (isPortrait ? 0.026 : 0.038)));
+const endLabelMaxW = (isPortrait ? 280 : 320) - 36;
+const endLabelFs = Math.min(
+  endLabelBaseFs,
+  ...C.series.map((s) => fitFontSize(s.id, endLabelBaseFs, endLabelMaxW, false)),
+);
 
 const box = isPortrait
   ? { x: width * 0.16, y: height * 0.34, w: width * 0.56, h: height * 0.40 }
   : { x: width * 0.155, y: height * 0.315, w: width * 0.605, h: height * 0.485 };
 
-const mapX = (idx) => (idx / (C.xLabels.length - 1)) * box.w;
+const mapX = (idx) => (idx / Math.max(1, C.xLabels.length - 1)) * box.w;
 const mapY = (v) => box.h - ((v - C.yDomain[0]) / (C.yDomain[1] - C.yDomain[0])) * box.h;
 
 const scanX = -40 + (box.w + 300) * scanU;
@@ -206,29 +215,40 @@ const startDotAbsX = box.x + mapX(0);
 const startDotAbsY = box.y + mapY(C.series[0].values[0]);
 const maxIrisR = Math.hypot(width, height) * 1.05;
 
+const seriesColor = (tone) => {
+  if (tone === 'accent') return C.accent;
+  if (tone === 'secondary') return C.secondary;
+  if (tone === 'tertiary') return C.tertiary || '#2A6F4E';
+  if (tone === 'quaternary') return C.quaternary || '#7B4F8A';
+  if (tone === 'warm') return C.warmGlow;
+  return C.ink;
+};
+
 const renderSeriesGroup = (monochrome) => (
   <g>
-    {C.series.map((s) => {
-      const col = monochrome ? C.monoInk : (s.tone === 'accent' ? C.accent : C.secondary);
+    {C.series.map((s, sIdx) => {
+      const col = monochrome ? C.monoInk : seriesColor(s.tone);
       const pts = s.values.map((v, idx) => [mapX(idx), mapY(v)]);
-      const seg1 = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
-      const seg2 = Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1]);
-      const total = seg1 + seg2;
-      const cur = total * drawU;
+      const segLens = [];
+      let total = 0;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const l = Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+        segLens.push(l);
+        total += l;
+      }
+      let rem = total * drawU;
       let dStr = `M ${pts[0][0]} ${pts[0][1]}`;
-      if (cur > 0) {
-        const u1 = clamp(cur / seg1);
-        const mx = pts[0][0] + (pts[1][0] - pts[0][0]) * u1;
-        const my = pts[0][1] + (pts[1][1] - pts[0][1]) * u1;
-        dStr += ` L ${mx} ${my}`;
-        if (cur > seg1) {
-          const u2 = clamp((cur - seg1) / seg2);
-          const ex = pts[1][0] + (pts[2][0] - pts[1][0]) * u2;
-          const ey = pts[1][1] + (pts[2][1] - pts[1][1]) * u2;
-          dStr += ` L ${ex} ${ey}`;
-        }
+      for (let k = 0; k < segLens.length; k++) {
+        if (rem <= 0) break;
+        const uSeg = clamp(rem / Math.max(0.0001, segLens[k]));
+        const nx = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * uSeg;
+        const ny = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * uSeg;
+        dStr += ` L ${nx} ${ny}`;
+        rem -= segLens[k];
       }
       const useDash = encodeU > 0.25 ? s.dash : undefined;
+      const lastPt = pts[pts.length - 1];
+      const decimals = C.valueDecimals ?? 0;
       return (
         <g key={s.id}>
           <path d={dStr} fill="none" stroke={col}
@@ -240,19 +260,29 @@ const renderSeriesGroup = (monochrome) => (
             }} />
 
           {pts.map(([px, py], pi) => {
-            const threshold = pi === 0 ? 0 : pi === 1 ? 0.44 : 0.80;
+            const threshold = pts.length <= 1 ? 0
+              : (pts.length === 3 ? (pi === 0 ? 0 : pi === 1 ? 0.44 : 0.80) : (pi / (pts.length - 1)) * 0.80);
             const mU = easeOutBack(clamp((drawU - threshold) / 0.16));
             if (mU <= 0.02) return null;
-            const valLabel = `${Math.round(s.values[pi])}m`;
-            const valDy = (s.tone === 'secondary' ? (pi === 1 ? -28 : 42) : (pi === 1 ? 46 : -28));
+            const rawVal = decimals > 0 ? Number(s.values[pi]).toFixed(decimals) : String(Math.round(s.values[pi]));
+            const valLabel = `${rawVal}${C.unitLabel ?? ''}`;
+            const valDy = Array.isArray(s.valDys) && s.valDys[pi] != null
+              ? s.valDys[pi]
+              : (typeof s.labelDy === 'number' ? s.labelDy : (sIdx % 2 === 0 ? -28 : 42));
             const sqHalf = isPortrait ? 13 : 14.5;
             const triR = isPortrait ? 16 : 18;
+            const diaR = isPortrait ? 15 : 17;
+            const cirR = isPortrait ? 12.5 : 14;
             return (
               <g key={pi}>
                 {encodeU > 0.28 ? (
                   s.shape === 'square'
                     ? <rect x={px - sqHalf * mU} y={py - sqHalf * mU} width={sqHalf * 2 * mU} height={sqHalf * 2 * mU} fill={col} stroke={C.paper} style={{ strokeWidth: 2.6 }} />
-                    : <polygon points={`${px},${py - triR * mU} ${px + triR * mU},${py + triR * 0.85 * mU} ${px - triR * mU},${py + triR * 0.85 * mU}`} fill={col} stroke={C.paper} style={{ strokeWidth: 2.6 }} />
+                    : s.shape === 'diamond'
+                      ? <polygon points={`${px},${py - diaR * mU} ${px + diaR * mU},${py} ${px},${py + diaR * mU} ${px - diaR * mU},${py}`} fill={col} stroke={C.paper} style={{ strokeWidth: 2.6 }} />
+                      : s.shape === 'circle'
+                        ? <circle cx={px} cy={py} r={cirR * mU} fill={col} stroke={C.paper} style={{ strokeWidth: 2.6 }} />
+                        : <polygon points={`${px},${py - triR * mU} ${px + triR * mU},${py + triR * 0.85 * mU} ${px - triR * mU},${py + triR * 0.85 * mU}`} fill={col} stroke={C.paper} style={{ strokeWidth: 2.6 }} />
                 ) : (
                   <circle cx={px} cy={py} r={12 * mU} fill={col} stroke={C.paper} style={{ strokeWidth: 2.6 }} />
                 )}
@@ -264,7 +294,7 @@ const renderSeriesGroup = (monochrome) => (
             );
           })}
 
-          <text x={pts[2][0] + 28} y={pts[2][1] + Math.round(endLabelFs * 0.34)} fill={monochrome ? C.monoInk : col} opacity={labelU}
+          <text x={lastPt[0] + 28} y={lastPt[1] + Math.round(endLabelFs * 0.34) + (s.endLabelDy || 0)} fill={monochrome ? C.monoInk : col} opacity={labelU}
             style={{ fontFamily: SANS, fontSize: endLabelFs, fontWeight: 700, textAnchor: 'start' }}>
             {s.id}
           </text>
@@ -334,10 +364,10 @@ return (
           </clipPath>
         </defs>
 
-        {C.yTicks.map((tk) => (
+        {C.yTicks.map((tk, idx) => (
           <g key={`y${tk}`}>
             <line x1={0} y1={mapY(tk)} x2={box.w} y2={mapY(tk)}
-              stroke={mixHex(C.ink, C.paper, tk === 70 ? 0.80 : 0.89)} style={{ strokeWidth: 1.4 }} />
+              stroke={mixHex(C.ink, C.paper, (C.yTicks.length >= 3 && idx === Math.floor(C.yTicks.length / 2)) ? 0.80 : 0.89)} style={{ strokeWidth: 1.4 }} />
             <text x={-22} y={mapY(tk) + tickFs * 0.34} fill={C.ink}
               style={{ fontFamily: SANS, fontSize: tickFs, fontWeight: 500, textAnchor: 'end' }}>{tk}</text>
           </g>

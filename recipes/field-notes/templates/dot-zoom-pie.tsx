@@ -1,6 +1,6 @@
 // size: 1920x1080 or 1080x1920
-// Field notes: zoomed dot opens cleanly into a proportional cobalt/terracotta pie (64% long vs 36% short)
-// answering how big each group is and how long you wait after each.
+// Field notes: zoomed dot opens into a proportional pie computed directly from CONFIG.items counts,
+// answering how big each group is and its average (default: Old Faithful).
 // Edit CONFIG only. Times are seconds from the start of THIS clip.
 
 export default function Graphic({ time, width, height }) {
@@ -15,7 +15,6 @@ const CONFIG = {
   citation: 'Azzalini & Bowman (1990)  ·  n = 272',
   headlineLine1: 'Two thirds long.',
   headlineLine2: 'One third short.',
-  primaryShare: 0.643, // 175 / 272 = 64.3%
   items: [
     { count: '175', label: 'Long (≥ 3 min) → 80 min wait', tone: 'accent' },
     { count: '97', label: 'Short (< 3 min) → 55 min wait', tone: 'secondary' },
@@ -210,7 +209,18 @@ for (let i = 0; i < 60; i++) {
 }
 
 const curPieR = Math.max(4, pieR * (0.16 + 0.84 * pieOpenU));
-const share = clamp(C.primaryShare, 0.05, 0.95);
+const parseCount = (v) => {
+  const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+};
+const count0 = parseCount(C.items[0]?.count);
+const count1 = parseCount(C.items[1]?.count);
+const share = clamp((count0 + count1) > 0 ? count0 / (count0 + count1) : 0.5, 0.05, 0.95);
+const pct1 = Math.round(share * 100);
+const pct2 = 100 - pct1;
+const toneCol = (t) => t === 'secondary' ? C.secondary : t === 'warm' ? C.warmGlow : C.accent;
+const wedge1Col = toneCol(C.items[0]?.tone || 'accent');
+const wedge2Col = toneCol(C.items[1]?.tone || 'secondary');
 const a0 = -Math.PI / 2;
 const a1 = a0 + share * Math.PI * 2;
 const x0 = pieCx + Math.cos(a0) * curPieR;
@@ -221,6 +231,12 @@ const large1 = share > 0.5 ? 1 : 0;
 const large2 = share < 0.5 ? 1 : 0;
 const wedge1D = `M ${pieCx} ${pieCy} L ${x0} ${y0} A ${curPieR} ${curPieR} 0 ${large1} 1 ${x1} ${y1} Z`;
 const wedge2D = `M ${pieCx} ${pieCy} L ${x1} ${y1} A ${curPieR} ${curPieR} 0 ${large2} 1 ${x0} ${y0} Z`;
+const mid1 = a0 + share * Math.PI;
+const mid2 = a1 + (1 - share) * Math.PI;
+const lbl1X = pieCx + Math.cos(mid1) * curPieR * 0.444;
+const lbl1Y = pieCy + Math.sin(mid1) * curPieR * 0.345;
+const lbl2X = pieCx + Math.cos(mid2) * curPieR * 0.500;
+const lbl2Y = pieCy + Math.sin(mid2) * curPieR * 0.345;
 
 // Safe exclusion zones so background gray dots NEVER touch the headline, rows, top chrome, or bottom citation!
 const textSafeRight = padX + leftW + 24;
@@ -266,16 +282,16 @@ return (
         <circle cx={pieCx} cy={pieCy} r={ringR * (0.28 + 0.72 * pieOpenU)}
           fill={C.paper} stroke={C.secondary} style={{ strokeWidth: 3.0 }} />
 
-        <path d={wedge1D} fill={C.accent} stroke={C.paper} style={{ strokeWidth: 4.5 }} />
-        <path d={wedge2D} fill={C.secondary} stroke={C.paper} style={{ strokeWidth: 4.5 }} />
+        <path d={wedge1D} fill={wedge1Col} stroke={C.paper} style={{ strokeWidth: 4.5 }} />
+        <path d={wedge2D} fill={wedge2Col} stroke={C.paper} style={{ strokeWidth: 4.5 }} />
 
-        <text x={pieCx + curPieR * 0.40} y={pieCy + curPieR * 0.15} fill={C.paper} opacity={clamp((pieOpenU - 0.5) * 2)}
+        <text x={lbl1X} y={lbl1Y} fill={C.paper} opacity={clamp((pieOpenU - 0.5) * 2)}
           style={{ fontFamily: SANS, fontSize: Math.max(MIN_CAP + 8, Math.round(curPieR * 0.24)), fontWeight: 700, textAnchor: 'middle' }}>
-          64%
+          {`${pct1}%`}
         </text>
-        <text x={pieCx - curPieR * 0.45} y={pieCy - curPieR * 0.15} fill={C.paper} opacity={clamp((pieOpenU - 0.5) * 2)}
+        <text x={lbl2X} y={lbl2Y} fill={C.paper} opacity={clamp((pieOpenU - 0.5) * 2)}
           style={{ fontFamily: SANS, fontSize: Math.max(MIN_CAP + 6, Math.round(curPieR * 0.22)), fontWeight: 700, textAnchor: 'middle' }}>
-          36%
+          {`${pct2}%`}
         </text>
       </svg>
 

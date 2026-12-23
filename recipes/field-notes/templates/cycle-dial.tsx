@@ -1,6 +1,6 @@
 // size: 1920x1080 or 1080x1920
-// Field notes: circular geyser cycle dial showing Fill -> Heat -> Erupt -> Rest around an
-// animated miniature geyser cutaway while the tabular counter runs through the 70.9 min mean cycle.
+// Field notes: circular cycle dial showing CONFIG.phases around an animated CONFIG.medallion
+// cutaway while the tabular counter runs startValue -> endValue (default: Old Faithful).
 // Edit CONFIG only. Times are seconds from the start of THIS clip.
 
 export default function Graphic({ time, width, height }) {
@@ -18,14 +18,48 @@ const CONFIG = {
   headlineLine2a: 'fill, heat,',
   headlineLine2b: 'erupt, rest.',
   unitLabel: 'min',
+  valueDecimals: 1,
   startValue: 0.0,
   endValue: 70.9,
   phases: [
-    { key: 'Fill',  start: 0.00, end: 0.42, title: '1. Fill',  desc: 'Ground water refills the crooked pipe.' },
-    { key: 'Heat',  start: 0.42, end: 0.80, title: '2. Heat',  desc: 'Deep rock superheats the trapped water.' },
-    { key: 'Erupt', start: 0.80, end: 0.90, title: '3. Erupt', desc: 'Steam bursts a 3.5-min water column.' },
-    { key: 'Rest',  start: 0.90, end: 1.01, title: '4. Rest',  desc: 'Conduit drains and settles to begin again.' },
+    { key: 'Fill',  start: 0.00, end: 0.42, title: '1. Fill',  desc: 'Ground water refills the crooked pipe.', tone: 'accent', rOff: 64, level: [0.20, 0.92], glow: [0.12, 0.12] },
+    { key: 'Heat',  start: 0.42, end: 0.80, title: '2. Heat',  desc: 'Deep rock superheats the trapped water.', tone: 'warm', rOff: 68, level: [0.92, 0.92], glow: [0.12, 1.00], glowStart: 0.38 },
+    { key: 'Erupt', start: 0.80, end: 0.90, title: '3. Erupt', desc: 'Steam bursts a 3.5-min water column.', tone: 'secondary', rOff: 74, level: [0.92, 0.24], glow: [1.00, 0.35], active: true },
+    { key: 'Rest',  start: 0.90, end: 1.01, title: '4. Rest',  desc: 'Conduit drains and settles to begin again.', tone: 'accent', rOff: 62, labelMid: 0.955, level: [0.24, 0.24], glow: [0.22, 0.22] },
   ],
+  medallion: {
+    viewBox: '-189 -189 378 378',
+    pivot: [0, -7.56],
+    motion: 'rise',
+    fillBounds: [7.56, 128.52],
+    glowCenter: [6, 142.52, 105.84],
+    activeRange: [0.78, 0.92],
+    washes: [
+      { d: 'M -189 6.44 Q -32 0.44, -10 -7.56 L 10 -7.56 Q 38 2.44, 189 8.44 L 189 189 L -189 189 Z', tone: 'light', op: 1, part: 'ground' },
+      { d: 'M -7 -7.56 C -10 18.44, -18 34.44, -8 54.44 C -2 68.44, -48 74.44, -46 118.52 C -44 138.52, 52 138.52, 54 118.52 C 56 74.44, 18 66.44, 12 48.44 C 8 30.44, 6 14.44, 7 -7.56 Z', tone: 'paper', op: 1, part: 'interior' },
+      { d: 'M -7 -7.56 C -10 18.44, -18 34.44, -8 54.44 C -2 68.44, -48 74.44, -46 118.52 C -44 138.52, 52 138.52, 54 118.52 C 56 74.44, 18 66.44, 12 48.44 C 8 30.44, 6 14.44, 7 -7.56 Z', tone: 'accent', op: 0.55, part: 'fill' },
+      { d: 'M -6 -7.56 C -8 -80.7, -4 -137.6, 8 -170.1 C 22 -124.6, 16 -64.4, 7 -7.56 Z', tone: 'accent', op: 0.55, part: 'plume' },
+    ],
+    strokes: [
+      { d: 'M -7 -7.56 C -10 18.44, -18 34.44, -8 54.44 C -2 68.44, -48 74.44, -46 118.52 C -44 138.52, 52 138.52, 54 118.52 C 56 74.44, 18 66.44, 12 48.44 C 8 30.44, 6 14.44, 7 -7.56 Z', w: 2.2, tone: 'ink', op: 1, part: 'ground', cap: 'butt' },
+      { d: 'M -189 6.44 Q -32 0.44, -10 -7.56 M 10 -7.56 Q 38 2.44, 189 8.44', w: 2.2, tone: 'ink', op: 1, part: 'ground', cap: 'butt' },
+      { d: 'M -2 -7.56 C -2 -88.83, 2 -137.59, 10 -170.1', w: 2.6, tone: 'ink', op: 1, part: 'plume', cap: 'round' },
+      { d: 'M 3 -7.56 C 5 -80.7, 12 -129.46, 22 -158.1', w: 2.0, tone: 'accent', op: 1, part: 'plume', cap: 'round' },
+    ],
+    dots: [
+      { cx: 0, cy: 116.52, r: 3.0, tone: 'secondary', op: 0.82, part: 'heat', idx: 0 },
+      { cx: 0, cy: 116.52, r: 4.0, tone: 'secondary', op: 0.82, part: 'heat', idx: 1 },
+      { cx: 0, cy: 116.52, r: 3.0, tone: 'secondary', op: 0.82, part: 'heat', idx: 2 },
+      { cx: 0, cy: 116.52, r: 4.0, tone: 'secondary', op: 0.82, part: 'heat', idx: 3 },
+      { cx: 0, cy: 116.52, r: 3.0, tone: 'secondary', op: 0.82, part: 'heat', idx: 4 },
+      { cx: 6, cy: -174.1, r: 2.8, tone: 'accent', op: 1, part: 'plume' },
+      { cx: 14, cy: -164.1, r: 2.8, tone: 'accent', op: 1, part: 'plume' },
+      { cx: 22, cy: -154.1, r: 2.8, tone: 'accent', op: 1, part: 'plume' },
+      { cx: 30, cy: -174.1, r: 2.8, tone: 'accent', op: 1, part: 'plume' },
+      { cx: 38, cy: -164.1, r: 2.8, tone: 'accent', op: 1, part: 'plume' },
+      { cx: 46, cy: -154.1, r: 2.8, tone: 'accent', op: 1, part: 'plume' },
+    ],
+  },
   emblem: {"viewBox":"0 0 40 40","strokes":[{"d":"M 19.5 32.5 C 19.5 25.5, 20.0 19.5, 21.6 13.0","w":2.35},{"d":"M 13.5 32.5 C 13.2 27.5, 13.0 23.0, 12.6 18.8","w":1.85},{"d":"M 25.5 32.5 C 26.2 28.0, 27.4 24.0, 29.0 20.5","w":1.7},{"d":"M 7.5 35.5 Q 19.5 33.0, 32.5 35.5","w":1.45}],"drop":"M 22.8 3.6 C 21.4 5.9, 20.8 7.1, 20.8 8.0 A 2.0 2.0 0 1 0 24.8 8.0 C 24.8 7.1, 24.2 5.9, 22.8 3.6 Z"},
   countStart: 0.28,
   countDur: 3.55,
@@ -215,22 +249,33 @@ const makeArc = (r, a0, a1) => {
   return `M ${sx} ${sy} A ${r} ${r} 0 ${large} 1 ${ex} ${ey}`;
 };
 
-const fillLevel = countU < 0.42
-  ? 0.20 + 0.72 * (countU / 0.42)
-  : countU < 0.80
-    ? 0.92
-    : countU < 0.90
-      ? 0.92 - 0.68 * ((countU - 0.80) / 0.10)
-      : 0.24;
-const heatIntensity = countU < 0.38
-  ? 0.12
-  : countU < 0.80
-    ? 0.12 + 0.88 * ((countU - 0.38) / 0.42)
-    : countU < 0.90
-      ? 1.0 - 0.65 * ((countU - 0.80) / 0.10)
-      : 0.22;
-const eruptIntensity = (countU >= 0.78 && countU <= 0.92)
-  ? Math.sin(((countU - 0.78) / 0.14) * Math.PI)
+const phaseTone = (tone) => {
+  if (tone === 'secondary') return C.secondary;
+  if (tone === 'warm') return C.warmGlow;
+  if (tone === 'tertiary') return C.tertiary || '#2A6F4E';
+  return C.accent;
+};
+const phaseLabelColor = (tone) => (tone === 'secondary' || tone === 'warm') ? C.secondary : C.accent;
+
+// Drive fillLevel, heatIntensity (glow), and activeIntensity purely from CONFIG.phases & CONFIG.medallion
+const curSpan = Math.max(0.001, Math.min(1, curPhase.end) - curPhase.start);
+const phaseLocalU = clamp((countU - curPhase.start) / curSpan);
+const fillLevel = Array.isArray(curPhase.level)
+  ? curPhase.level[0] + (curPhase.level[1] - curPhase.level[0]) * phaseLocalU
+  : clamp(countU);
+
+const glowPhase = C.phases.find((p) => p.glowStart != null && countU >= p.glowStart && countU < Math.min(1, p.end));
+const heatIntensity = glowPhase && Array.isArray(glowPhase.glow)
+  ? glowPhase.glow[0] + (glowPhase.glow[1] - glowPhase.glow[0]) * clamp((countU - glowPhase.glowStart) / Math.max(0.001, Math.min(1, glowPhase.end) - glowPhase.glowStart))
+  : Array.isArray(curPhase.glow)
+    ? curPhase.glow[0] + (curPhase.glow[1] - curPhase.glow[0]) * phaseLocalU
+    : (curPhase.tone === 'warm' || curPhase.tone === 'secondary' ? 0.85 : 0.15);
+
+const activePhase = C.phases.find((p) => p.active) || C.phases.find((p) => p.tone === 'secondary');
+const actLo = C.medallion?.activeRange ? C.medallion.activeRange[0] : (activePhase ? activePhase.start : 0.75);
+const actHi = C.medallion?.activeRange ? C.medallion.activeRange[1] : (activePhase ? Math.min(1, activePhase.end) : 0.92);
+const activeIntensity = (countU >= actLo && countU <= actHi)
+  ? Math.sin(((countU - actLo) / Math.max(0.001, actHi - actLo)) * Math.PI)
   : 0;
 
 const outerTicks = [];
@@ -246,19 +291,34 @@ for (let i = 0; i < 72; i++) {
   });
 }
 
-const stageLabels = [
-  { key: 'Fill',  mid: 0.21, rOff: 64 },
-  { key: 'Heat',  mid: 0.61, rOff: 68 },
-  { key: 'Erupt', mid: 0.85, rOff: 74 },
-  { key: 'Rest',  mid: 0.955, rOff: 62 },
-];
+const stageLabels = C.phases.map((p) => ({
+  key: p.key,
+  tone: p.tone || 'accent',
+  mid: p.labelMid ?? (p.start + Math.min(1, p.end)) / 2,
+  rOff: p.rOff || 66,
+}));
 
 const maxIrisR = Math.hypot(width, height) * 1.05;
-
-const mBot = cy + innerR;
-const ventY = cy - innerR * 0.04;
-const chBot = cy + innerR * 0.68;
-const waterY = chBot - fillLevel * (chBot - ventY - innerR * 0.08);
+const med = C.medallion || {};
+const medVb = (med.viewBox || '-189 -189 378 378').split(/\s+/).map(Number);
+const medHalf = (medVb[2] || 378) / 2;
+const medScale = innerR / medHalf;
+const medFillTop = med.fillBounds ? med.fillBounds[0] : -medHalf * 0.6;
+const medFillBot = med.fillBounds ? med.fillBounds[1] : medHalf * 0.72;
+const medWaterY = medFillBot - fillLevel * (medFillBot - medFillTop);
+const medPivot = med.pivot || [0, 0];
+const medMotion = med.motion || 'rise';
+const medTone = (tone) => {
+  if (tone === 'ink') return C.ink;
+  if (tone === 'accent') return C.accent;
+  if (tone === 'secondary') return C.secondary;
+  if (tone === 'mid') return mixHex(C.accent, C.paper, 0.34);
+  if (tone === 'light') return mixHex(C.accent, C.paper, 0.80);
+  if (tone === 'deep') return mixHex(C.accent, C.ink, 0.36);
+  if (tone === 'paper') return C.paper;
+  if (tone === 'warm') return C.warmGlow;
+  return C.accent;
+};
 
 return (
   <div style={{ position: 'relative', width, height, background: C.paper, overflow: 'hidden' }}>
@@ -317,11 +377,11 @@ return (
             fontFamily: SANS, fontSize: counterFs, fontWeight: 700, color: C.ink,
             fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.025em', lineHeight: 1.04,
           }}>
-            {val.toFixed(1)} {C.unitLabel}
+            {val.toFixed(C.valueDecimals ?? 1)} {C.unitLabel}
           </div>
           <div style={{
             marginTop: 14, fontFamily: SANS, fontSize: phaseTitleFs, fontWeight: 700,
-            color: curPhase.key === 'Erupt' || curPhase.key === 'Heat' ? C.secondary : C.accent,
+            color: phaseLabelColor(curPhase.tone),
           }}>
             {curPhase.title}
           </div>
@@ -337,13 +397,13 @@ return (
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}
         style={{ position: 'absolute', inset: 0, display: 'block', pointerEvents: 'none' }}>
         <defs>
-          <clipPath id="geyserMedallionClip">
+          <clipPath id="medallionClip">
             <circle cx={cx} cy={cy} r={innerR - 2} />
           </clipPath>
-          <clipPath id="medallionWaterClip">
-            <rect x={cx - innerR} y={waterY} width={innerR * 2} height={mBot - waterY + 10} />
+          <clipPath id="medallionFillClip">
+            <rect x={-medHalf} y={medWaterY} width={medHalf * 2} height={medHalf - medWaterY + 10} />
           </clipPath>
-          <radialGradient id="heatBedGlow" cx="50%" cy="50%" r="50%">
+          <radialGradient id="medallionGlow" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor={C.warmGlow} stopOpacity={0.78 * heatIntensity} />
             <stop offset="55%" stopColor={C.secondary} stopOpacity={0.28 * heatIntensity} />
             <stop offset="100%" stopColor={C.warmGlow} stopOpacity="0" />
@@ -359,9 +419,7 @@ return (
         {C.phases.map((p) => {
           const a0 = startA + p.start * Math.PI * 2;
           const a1 = startA + Math.min(1, p.end) * Math.PI * 2;
-          const isErupt = p.key === 'Erupt';
-          const isHeat = p.key === 'Heat';
-          const arcCol = isErupt ? C.secondary : isHeat ? C.warmGlow : C.accent;
+          const arcCol = phaseTone(p.tone);
           const active = p.key === curPhase.key;
           return (
             <g key={p.key}>
@@ -377,7 +435,7 @@ return (
 
         {countU > 0.005 ? (
           <path d={makeArc(dialR, startA, curA)} fill="none"
-            stroke={curPhase.key === 'Erupt' ? C.secondary : C.accent}
+            stroke={curPhase.tone === 'secondary' ? C.secondary : C.accent}
             style={{ strokeWidth: 5.2, strokeLinecap: 'round' }} />
         ) : null}
 
@@ -386,7 +444,7 @@ return (
           const lx = cx + Math.cos(a) * (dialR + sl.rOff);
           const ly = cy + Math.sin(a) * (dialR + sl.rOff) + stageTagFs * 0.34;
           const active = sl.key === curPhase.key;
-          const col = active ? (sl.key === 'Erupt' || sl.key === 'Heat' ? C.secondary : C.accent) : mixHex(C.ink, C.paper, 0.34);
+          const col = active ? phaseLabelColor(sl.tone) : mixHex(C.ink, C.paper, 0.34);
           return (
             <text key={sl.key} x={lx} y={ly} fill={col}
               style={{ fontFamily: SANS, fontSize: stageTagFs, fontWeight: active ? 700 : 500, textAnchor: 'middle' }}>
@@ -396,65 +454,80 @@ return (
         })}
 
         <circle cx={cx} cy={cy} r={innerR} fill={C.paper} stroke={mixHex(C.accent, C.paper, 0.42)} style={{ strokeWidth: 2.0 }} />
-        <g clipPath="url(#geyserMedallionClip)">
-          <path d={`M ${cx - innerR} ${ventY + 14} Q ${cx - 32} ${ventY + 8}, ${cx - 10} ${ventY} L ${cx + 10} ${ventY} Q ${cx + 38} ${ventY + 10}, ${cx + innerR} ${ventY + 16} L ${cx + innerR} ${mBot} L ${cx - innerR} ${mBot} Z`}
-            fill={mixHex(C.accent, C.paper, 0.80)} />
-          <circle cx={cx + 6} cy={chBot + 14} r={innerR * 0.56} fill="url(#heatBedGlow)" />
-
-          {(() => {
-            const pipeD = `M ${cx - 7} ${ventY} C ${cx - 10} ${ventY + 26}, ${cx - 18} ${ventY + 42}, ${cx - 8} ${ventY + 62} C ${cx - 2} ${ventY + 76}, ${cx - 48} ${ventY + 82}, ${cx - 46} ${chBot - 10} C ${cx - 44} ${chBot + 10}, ${cx + 52} ${chBot + 10}, ${cx + 54} ${chBot - 10} C ${cx + 56} ${ventY + 82}, ${cx + 18} ${ventY + 74}, ${cx + 12} ${ventY + 56} C ${cx + 8} ${ventY + 38}, ${cx + 6} ${ventY + 22}, ${cx + 7} ${ventY} Z`;
-            return (
-              <g>
-                <path d={pipeD} fill={C.paper} />
-                <g clipPath="url(#medallionWaterClip)">
-                  <path d={pipeD} fill={mixHex(C.accent, C.warmGlow, heatIntensity * 0.45)} opacity={0.55} />
-                </g>
-                <path d={pipeD} fill="none" stroke={C.ink} style={{ strokeWidth: 2.2 }} />
-              </g>
-            );
-          })()}
-
-          <path d={`M ${cx - innerR} ${ventY + 14} Q ${cx - 32} ${ventY + 8}, ${cx - 10} ${ventY} M ${cx + 10} ${ventY} Q ${cx + 38} ${ventY + 10}, ${cx + innerR} ${ventY + 16}`}
-            fill="none" stroke={C.ink} style={{ strokeWidth: 2.2 }} />
-
-          {heatIntensity > 0.30 ? (
-            <g opacity={heatIntensity}>
-              {[0, 1, 2, 3, 4].map((b) => {
-                const cyB = chBot - 12 - (((time * 48 + b * 24) % 92));
-                const cxB = cx + Math.sin(b * 2.1 + time * 4) * (cyB > ventY + 75 ? 24 : 5);
-                return <circle key={b} cx={cxB} cy={cyB} r={3.0 + (b % 2)} fill={C.secondary} opacity={0.82} />;
-              })}
+        <g clipPath="url(#medallionClip)">
+          <g transform={`translate(${cx} ${cy}) scale(${medScale})`}>
+            {(med.washes || []).filter((w) => w.part === 'ground' || !w.part).map((w, i) => (
+              <path key={`mw${i}`} d={w.d} fill={medTone(w.tone)} opacity={w.op ?? 1} />
+            ))}
+            {med.glowCenter ? (
+              <circle cx={med.glowCenter[0]} cy={med.glowCenter[1]} r={med.glowCenter[2]} fill="url(#medallionGlow)" />
+            ) : null}
+            {(med.washes || []).filter((w) => w.part === 'interior').map((w, i) => (
+              <path key={`mi${i}`} d={w.d} fill={medTone(w.tone)} opacity={w.op ?? 1} />
+            ))}
+            <g clipPath="url(#medallionFillClip)">
+              {(med.washes || []).filter((w) => w.part === 'fill').map((w, i) => (
+                <path key={`mf${i}`} d={w.d} fill={mixHex(medTone(w.tone), C.warmGlow, heatIntensity * 0.45)} opacity={w.op ?? 0.55} />
+              ))}
             </g>
-          ) : null}
-
-          {eruptIntensity > 0.02 ? (
-            <g opacity={eruptIntensity}>
-              {(() => {
-                const ph = innerR * 0.86 * eruptIntensity;
-                const topY = ventY - ph;
-                return (
-                  <g>
-                    <path d={`M ${cx - 6} ${ventY} C ${cx - 8} ${ventY - ph * 0.45}, ${cx - 4} ${ventY - ph * 0.8}, ${cx + 8} ${topY} C ${cx + 22} ${ventY - ph * 0.72}, ${cx + 16} ${ventY - ph * 0.35}, ${cx + 7} ${ventY} Z`}
-                      fill={C.accent} opacity={0.55} />
-                    <path d={`M ${cx - 2} ${ventY} C ${cx - 2} ${ventY - ph * 0.5}, ${cx + 2} ${ventY - ph * 0.8}, ${cx + 10} ${topY}`}
-                      fill="none" stroke={C.ink} style={{ strokeWidth: 2.6, strokeLinecap: 'round' }} />
-                    <path d={`M ${cx + 3} ${ventY} C ${cx + 5} ${ventY - ph * 0.45}, ${cx + 12} ${ventY - ph * 0.75}, ${cx + 22} ${topY + 12}`}
-                      fill="none" stroke={C.accent} style={{ strokeWidth: 2.0, strokeLinecap: 'round' }} />
-                    {[0, 1, 2, 3, 4, 5].map((d) => (
-                      <circle key={d} cx={cx + 6 + d * 8} cy={topY + (d % 3) * 10 - 4} r={2.8} fill={C.accent} />
+            {(med.strokes || []).filter((s) => s.part !== 'plume' && s.part !== 'active').map((s, i) => (
+              <path key={`ms${i}`} d={s.d} fill="none" stroke={medTone(s.tone)} opacity={s.op ?? 1}
+                style={{ strokeWidth: s.w || 2.2, ...(s.cap ? { strokeLinecap: s.cap } : { strokeLinecap: 'round', strokeLinejoin: 'round' }) }} />
+            ))}
+            {heatIntensity > 0.30 ? (
+              <g opacity={heatIntensity}>
+                {(med.dots || []).filter((d) => d.part === 'heat').map((d, b) => {
+                  const idx = d.idx ?? b;
+                  const cyB = d.cy - (((time * 48 + idx * 24) % 92));
+                  const cxB = d.cx + Math.sin(idx * 2.1 + time * 4) * (cyB > (medPivot[1] + 75) ? 24 : 5);
+                  return <circle key={`mh${b}`} cx={cxB} cy={cyB} r={d.r} fill={medTone(d.tone)} opacity={d.op ?? 0.82} />;
+                })}
+              </g>
+            ) : null}
+            {(med.dots || []).filter((d) => d.part === 'ground').map((d, i) => (
+              <circle key={`mgd${i}`} cx={d.cx} cy={d.cy} r={d.r} fill={medTone(d.tone)} opacity={d.op ?? 1} />
+            ))}
+            {activeIntensity > 0.02 ? (() => {
+              const [px, py] = medPivot;
+              const activeTransform = medMotion === 'drift'
+                ? `translate(${(activeIntensity - 0.5) * 38} ${Math.sin(time * 2.2) * 4})`
+                : medMotion === 'pulse'
+                  ? `translate(${px} ${py}) scale(${0.55 + 0.45 * activeIntensity + 0.06 * Math.sin(time * 4)}) translate(${-px} ${-py})`
+                  : `translate(${px} ${py}) scale(1 ${activeIntensity}) translate(${-px} ${-py})`;
+              const activeWashes = (med.washes || []).filter((w) => w.part === 'plume' || w.part === 'active');
+              const activeStrokes = (med.strokes || []).filter((s) => s.part === 'plume' || s.part === 'active');
+              const activeDots = (med.dots || []).filter((d) => d.part === 'plume' || d.part === 'active');
+              return (
+                <g opacity={activeIntensity}>
+                  <g transform={activeTransform}>
+                    {activeWashes.map((w, i) => (
+                      <path key={`mpw${i}`} d={w.d} fill={medTone(w.tone)} opacity={w.op ?? 0.55} />
+                    ))}
+                    {activeStrokes.map((s, i) => (
+                      <path key={`mps${i}`} d={s.d} fill="none" stroke={medTone(s.tone)} opacity={s.op ?? 1}
+                        style={{ strokeWidth: s.w || 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' }} />
                     ))}
                   </g>
-                );
-              })()}
-            </g>
-          ) : null}
+                  {activeDots.map((d, i) => {
+                    const dx = medMotion === 'drift' ? d.cx + (activeIntensity - 0.5) * 38
+                      : medMotion === 'pulse' ? px + (d.cx - px) * (0.55 + 0.45 * activeIntensity)
+                      : d.cx;
+                    const dy = medMotion === 'drift' ? d.cy + Math.sin(time * 2.2 + i) * 4
+                      : medMotion === 'pulse' ? py + (d.cy - py) * (0.55 + 0.45 * activeIntensity)
+                      : py + (d.cy - py) * activeIntensity;
+                    return <circle key={`mpd${i}`} cx={dx} cy={dy} r={d.r} fill={medTone(d.tone)} opacity={d.op ?? 1} />;
+                  })}
+                </g>
+              );
+            })() : null}
+          </g>
         </g>
 
         <line x1={cx + Math.cos(curA) * (innerR + 4)} y1={cy + Math.sin(curA) * (innerR + 4)}
           x2={ptrX} y2={ptrY} stroke={mixHex(C.ink, C.paper, 0.54)}
           style={{ strokeWidth: 1.5, strokeDasharray: '4 5' }} />
 
-        <circle cx={ptrX} cy={ptrY} r={14} fill={C.paper} stroke={curPhase.key === 'Erupt' ? C.secondary : C.accent} style={{ strokeWidth: 3.8 }} />
+        <circle cx={ptrX} cy={ptrY} r={14} fill={C.paper} stroke={curPhase.tone === 'secondary' ? C.secondary : C.accent} style={{ strokeWidth: 3.8 }} />
         <circle cx={ptrX} cy={ptrY} r={6} fill={C.secondary} />
       </svg>
     </div>

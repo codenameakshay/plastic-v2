@@ -1,6 +1,6 @@
 // size: 1920x1080 or 1080x1920
-// Field notes: full 272-eruption scatter plot reveals the striking bimodal split
-// (short vs long, few in between) and zooms smoothly into the ringed dot for S03.
+// Field notes: full scatter plot reveals the primary split and optional empty/target band,
+// separates secondarySide, and zooms smoothly into highlightDot for S03 (default: Old Faithful).
 // Edit CONFIG only. Times are seconds from the start of THIS clip.
 
 export default function Graphic({ time, width, height }) {
@@ -23,6 +23,9 @@ const CONFIG = {
   xTicks: [2, 3, 4, 5],
   yTicks: [40, 60, 80, 100],
   splitX: 3.0,
+  splitLabel: '3 min split',
+  bandRange: [2.5, 3.5],
+  secondarySide: 'left',
   highlightDot: [4.5, 83],
   scatterPoints: [[3.6,79.0],[1.8,54.0],[3.333,74.0],[2.283,62.0],[4.533,85.0],[2.883,55.0],[4.7,88.0],[3.6,85.0],[1.95,51.0],[4.35,85.0],[1.833,54.0],[3.917,84.0],[4.2,78.0],[1.75,47.0],[4.7,83.0],[2.167,52.0],[1.75,62.0],[4.8,84.0],[1.6,52.0],[4.25,79.0],[1.8,51.0],[1.75,47.0],[3.45,78.0],[3.067,69.0],[4.533,74.0],[3.6,83.0],[1.967,55.0],[4.083,76.0],[3.85,78.0],[4.433,79.0],[4.3,73.0],[4.467,77.0],[3.367,66.0],[4.033,80.0],[3.833,74.0],[2.017,52.0],[1.867,48.0],[4.833,80.0],[1.833,59.0],[4.783,90.0],[4.35,80.0],[1.883,58.0],[4.567,84.0],[1.75,58.0],[4.533,73.0],[3.317,83.0],[3.833,64.0],[2.1,53.0],[4.633,82.0],[2.0,59.0],[4.8,75.0],[4.716,90.0],[1.833,54.0],[4.833,80.0],[1.733,54.0],[4.883,83.0],[3.717,71.0],[1.667,64.0],[4.567,77.0],[4.317,81.0],[2.233,59.0],[4.5,84.0],[1.75,48.0],[4.8,82.0],[1.817,60.0],[4.4,92.0],[4.167,78.0],[4.7,78.0],[2.067,65.0],[4.7,73.0],[4.033,82.0],[1.967,56.0],[4.5,79.0],[4.0,71.0],[1.983,62.0],[5.067,76.0],[2.017,60.0],[4.567,78.0],[3.883,76.0],[3.6,83.0],[4.133,75.0],[4.333,82.0],[4.1,70.0],[2.633,65.0],[4.067,73.0],[4.933,88.0],[3.95,76.0],[4.517,80.0],[2.167,48.0],[4.0,86.0],[2.2,60.0],[4.333,90.0],[1.867,50.0],[4.817,78.0],[1.833,63.0],[4.3,72.0],[4.667,84.0],[3.75,75.0],[1.867,51.0],[4.9,82.0],[2.483,62.0],[4.367,88.0],[2.1,49.0],[4.5,83.0],[4.05,81.0],[1.867,47.0],[4.7,84.0],[1.783,52.0],[4.85,86.0],[3.683,81.0],[4.733,75.0],[2.3,59.0],[4.9,89.0],[4.417,79.0],[1.7,59.0],[4.633,81.0],[2.317,50.0],[4.6,85.0],[1.817,59.0],[4.417,87.0],[2.617,53.0],[4.067,69.0],[4.25,77.0],[1.967,56.0],[4.6,88.0],[3.767,81.0],[1.917,45.0],[4.5,82.0],[2.267,55.0],[4.65,90.0],[1.867,45.0],[4.167,83.0],[2.8,56.0],[4.333,89.0],[1.833,46.0],[4.383,82.0],[1.883,51.0],[4.933,86.0],[2.033,53.0],[3.733,79.0],[4.233,81.0],[2.233,60.0],[4.533,82.0],[4.817,77.0],[4.333,76.0],[1.983,59.0],[4.633,80.0],[2.017,49.0],[5.1,96.0],[1.8,53.0],[5.033,77.0],[4.0,77.0],[2.4,65.0],[4.6,81.0],[3.567,71.0],[4.0,70.0],[4.5,81.0],[4.083,93.0],[1.8,53.0],[3.967,89.0],[2.2,45.0],[4.15,86.0],[2.0,58.0],[3.833,78.0],[3.5,66.0],[4.583,76.0],[2.367,63.0],[5.0,88.0],[1.933,52.0],[4.617,93.0],[1.917,49.0],[2.083,57.0],[4.583,77.0],[3.333,68.0],[4.167,81.0],[4.333,81.0],[4.5,73.0],[2.417,50.0],[4.0,85.0],[4.167,74.0],[1.883,55.0],[4.583,77.0],[4.25,83.0],[3.767,83.0],[2.033,51.0],[4.433,78.0],[4.083,84.0],[1.833,46.0],[4.417,83.0],[2.183,55.0],[4.8,81.0],[1.833,57.0],[4.8,76.0],[4.1,84.0],[3.966,77.0],[4.233,81.0],[3.5,87.0],[4.366,77.0],[2.25,51.0],[4.667,78.0],[2.1,60.0],[4.35,82.0],[4.133,91.0],[1.867,53.0],[4.6,78.0],[1.783,46.0],[4.367,77.0],[3.85,84.0],[1.933,49.0],[4.5,83.0],[2.383,71.0],[4.7,80.0],[1.867,49.0],[3.833,75.0],[3.417,64.0],[4.233,76.0],[2.4,53.0],[4.8,94.0],[2.0,55.0],[4.15,76.0],[1.867,50.0],[4.267,82.0],[1.75,54.0],[4.483,75.0],[4.0,78.0],[4.117,79.0],[4.083,78.0],[4.267,78.0],[3.917,70.0],[4.55,79.0],[4.083,70.0],[2.417,54.0],[4.183,86.0],[2.217,50.0],[4.45,90.0],[1.883,54.0],[1.85,54.0],[4.283,77.0],[3.95,79.0],[2.333,64.0],[4.15,75.0],[2.35,47.0],[4.933,86.0],[2.9,63.0],[4.583,85.0],[3.833,82.0],[2.083,57.0],[4.367,82.0],[2.133,67.0],[4.35,74.0],[2.2,54.0],[4.45,83.0],[3.567,73.0],[4.5,73.0],[4.15,88.0],[3.817,80.0],[3.917,71.0],[4.45,83.0],[2.0,56.0],[4.283,79.0],[4.767,78.0],[4.533,84.0],[1.85,58.0],[4.25,83.0],[1.983,43.0],[2.25,60.0],[4.75,75.0],[4.117,81.0],[2.15,46.0],[4.417,90.0],[1.817,46.0],[4.467,74.0]],
   emblem: {"viewBox":"0 0 40 40","strokes":[{"d":"M 19.5 32.5 C 19.5 25.5, 20.0 19.5, 21.6 13.0","w":2.35},{"d":"M 13.5 32.5 C 13.2 27.5, 13.0 23.0, 12.6 18.8","w":1.85},{"d":"M 25.5 32.5 C 26.2 28.0, 27.4 24.0, 29.0 20.5","w":1.7},{"d":"M 7.5 35.5 Q 19.5 33.0, 32.5 35.5","w":1.45}],"drop":"M 22.8 3.6 C 21.4 5.9, 20.8 7.1, 20.8 8.0 A 2.0 2.0 0 1 0 24.8 8.0 C 24.8 7.1, 24.2 5.9, 22.8 3.6 Z"},
@@ -261,21 +264,34 @@ return (
         const pB = isPortrait ? 140 : 126;
         const svgW = box.w + pL + pR;
         const svgH = box.h + pT + pB;
-        const gapX1 = mapX(2.5);
-        const gapX2 = mapX(3.5);
+        const hasBand = Array.isArray(C.bandRange) && C.bandRange.length === 2;
+        const gapX1 = hasBand ? mapX(C.bandRange[0]) : 0;
+        const gapX2 = hasBand ? mapX(C.bandRange[1]) : 0;
+        const isSecond = (x) => C.splitX != null && (C.secondarySide === 'right' ? x >= C.splitX : x < C.splitX);
+        const xTol = (C.xDomain[1] - C.xDomain[0]) * 0.002;
+        const yTol = (C.yDomain[1] - C.yDomain[0]) * 0.01;
+        const targetCol = isSecond(C.highlightDot[0]) ? C.secondary : C.accent;
         return (
       <div style={{ position: 'absolute', left: box.x - pL, top: box.y - pT, width: svgW, height: svgH }}>
         <svg width={svgW} height={svgH} viewBox={`${-pL} ${-pT} ${svgW} ${svgH}`} style={{ display: 'block' }}>
           <g opacity={axisU * axisFade}>
-            <rect x={gapX1} y={0} width={gapX2 - gapX1} height={box.h}
-              fill={rgba(C.secondary, 0.075 * splitU)} />
-            <line x1={mapX(C.splitX)} y1={0} x2={mapX(C.splitX)} y2={box.h}
-              stroke={mixHex(C.secondary, C.paper, 0.36)} opacity={splitU}
-              style={{ strokeWidth: 1.8, strokeDasharray: '7 6' }} />
-            <text x={mapX(C.splitX)} y={-14} fill={C.secondary} opacity={splitU}
-              style={{ fontFamily: SANS, fontSize: tickFs, fontWeight: 700, textAnchor: 'middle' }}>
-              3 min split
-            </text>
+            {hasBand ? (
+              <rect x={Math.min(gapX1, gapX2)} y={0} width={Math.abs(gapX2 - gapX1)} height={box.h}
+                fill={rgba(C.secondary, 0.075 * splitU)} />
+            ) : null}
+            {C.splitX != null ? (
+              <>
+                <line x1={mapX(C.splitX)} y1={0} x2={mapX(C.splitX)} y2={box.h}
+                  stroke={mixHex(C.secondary, C.paper, 0.36)} opacity={splitU}
+                  style={{ strokeWidth: 1.8, strokeDasharray: '7 6' }} />
+                {C.splitLabel ? (
+                  <text x={mapX(C.splitX)} y={-14} fill={C.secondary} opacity={splitU}
+                    style={{ fontFamily: SANS, fontSize: tickFs, fontWeight: 700, textAnchor: 'middle' }}>
+                    {C.splitLabel}
+                  </text>
+                ) : null}
+              </>
+            ) : null}
 
             {C.yTicks.map((tk) => (
               <line key={`g${tk}`} x1={0} y1={mapY(tk)} x2={box.w} y2={mapY(tk)}
@@ -309,13 +325,12 @@ return (
           </g>
 
           {C.scatterPoints.map((pt, i) => {
-            const isTarget = Math.abs(pt[0] - C.highlightDot[0]) < 0.005 && Math.abs(pt[1] - C.highlightDot[1]) < 0.5;
+            const isTarget = Math.abs(pt[0] - C.highlightDot[0]) < xTol && Math.abs(pt[1] - C.highlightDot[1]) < yTol;
             const px = mapX(pt[0]);
             const py = mapY(pt[1]);
-            const isShort = pt[0] < C.splitX;
-            const baseCol = isShort ? mixHex(C.accent, C.secondary, splitU * 0.92) : C.accent;
+            const baseCol = isSecond(pt[0]) ? mixHex(C.accent, C.secondary, splitU * 0.92) : C.accent;
             const dotOp = isTarget ? 1 : (0.88 - 0.55 * zoomU);
-            const dotColor = isTarget ? C.accent : mixHex(baseCol, mixHex(C.accent, C.paper, 0.84), zoomU * 0.76);
+            const dotColor = isTarget ? targetCol : mixHex(baseCol, mixHex(C.accent, C.paper, 0.84), zoomU * 0.76);
             return (
               <circle key={i} cx={px} cy={py} r={isPortrait ? 7.4 : 6.5} fill={dotColor} opacity={dotOp} />
             );
