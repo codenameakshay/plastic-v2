@@ -913,7 +913,7 @@ fn burn_label(src: &Path, label: &str, tile_width: u32, dst: &Path, decoded: &Pa
     // Only as many characters as fit across the frame (each is 5 cells wide plus 1 gap, with a 1-cell margin each side).
     let fit = (w.saturating_sub(s) / (6 * s)).min(chars.len());
     if fit == 0 {
-        return crate::write_png(dst, w as u32, h as u32, &px);
+        return crate::write_temp_png(dst, w as u32, h as u32, &px);
     }
     let box_w = (fit * 6 * s + s).min(w);
     let box_h = (9 * s).min(h);
@@ -944,7 +944,7 @@ fn burn_label(src: &Path, label: &str, tile_width: u32, dst: &Path, decoded: &Pa
             }
         }
     }
-    crate::write_png(dst, w as u32, h as u32, &px)
+    crate::write_temp_png(dst, w as u32, h as u32, &px)
 }
 
 /// Times from a "--range A,B --every S" request: A, A+S, ... < B, plus B itself when it is inside the project. At least one time.

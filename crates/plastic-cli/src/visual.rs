@@ -188,8 +188,8 @@ impl Against {
             let (mad, _) = crate::inspect::compare(&reference, rgba)?;
             let scratch = crate::TempDir::new()?;
             let (a, b) = (scratch.0.join("reference.png"), scratch.0.join("project.png"));
-            crate::write_png(&a, canvas.width, canvas.height, &reference)?;
-            crate::write_png(&b, canvas.width, canvas.height, rgba)?;
+            crate::write_temp_png(&a, canvas.width, canvas.height, &reference)?;
+            crate::write_temp_png(&b, canvas.width, canvas.height, rgba)?;
             let round = |x: f64, places: i32| (x * 10f64.powi(places)).round() / 10f64.powi(places);
             let report = serde_json::json!({ "frame": path, "time": at + self.offset, "ssim": round(ssim(&a, &b)?, 6), "mad": round(mad, 3) });
             Ok((path, report))
@@ -227,7 +227,7 @@ pub(crate) fn against_sheet(project: &[std::path::PathBuf], reference: &[Option<
     let blank = scratch.0.join("blank.png");
     let mut black = vec![0u8; (tile_width as usize) * (tile_height as usize) * 4];
     for px in black.as_chunks_mut::<4>().0 { px[3] = 255; }
-    crate::write_png(&blank, tile_width, tile_height, &black)?;
+    crate::write_temp_png(&blank, tile_width, tile_height, &black)?;
     let (mut tiles, mut labels) = (Vec::new(), Vec::new());
     for cell in cells {
         let (tile, label) = match cell {

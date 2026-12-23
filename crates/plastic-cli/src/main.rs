@@ -2443,6 +2443,21 @@ fn resolve_transcript(p: &Project, project: &Path, mut heard: Vec<Heard>) -> Vec
     project_words(p, &heard)
 }
 
+/// Projects transcript words onto clips that may hold speech, matching `verify`'s retake/fragment checks.
+fn resolve_speech_transcript(p: &Project, project: &Path, heard: Vec<Heard>) -> Vec<ProjectedWord> {
+    let mut speech = p.clone();
+    for ti in 0..speech.tracks.len() {
+        for ii in 0..speech.tracks[ti].items.len() {
+            let hide = speech.tracks[ti].items[ii].content.sound()
+                .is_some_and(|(media, ..)| !joins::item_may_hold_speech(p, ti, &p.tracks[ti].items[ii], media));
+            if hide {
+                speech.tracks[ti].items[ii].hidden = true;
+            }
+        }
+    }
+    resolve_transcript(&speech, project, heard)
+}
+
 fn phrase_hits(words: &[ProjectedWord], phrase: &str) -> Result<Vec<serde_json::Value>> {
     let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let want: Vec<_> = phrase.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
@@ -4345,6 +4360,23 @@ fn new_project(video: &Path, out: &Path) -> Result<Project> {
     Ok(p)
 }
 
+/// Fast PNG write for throwaway scratch images read once by a helper tool and deleted.
+fn write_temp_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+    let expected = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4));
+    if w == 0 || h == 0 || expected != Some(rgba.len()) {
+        bail!("invalid RGBA dimensions for {}", path.display());
+    }
+    let file = std::fs::File::create(path).with_context(|| format!("create {}", path.display()))?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::Fast);
+    let mut writer = enc.write_header().with_context(|| format!("write PNG header {}", path.display()))?;
+    writer.write_image_data(rgba).with_context(|| format!("write PNG pixels {}", path.display()))?;
+    writer.finish().with_context(|| format!("finish PNG {}", path.display()))?;
+    Ok(())
+}
+
 fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let expected = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4));
@@ -4721,6 +4753,27 @@ mod tests {
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         assert_eq!(&bytes[16..24], &[0, 0, 0, 1, 0, 0, 0, 1]);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn temp_png_decodes_losslessly_including_straight_alpha() {
+        let dir = test_dir("temp-png");
+        let fast = dir.join("fast.png");
+        let slow = dir.join("slow.png");
+        assert!(write_temp_png(&fast, 2, 2, &[1, 2, 3, 4]).is_err());
+        let px = [255, 0, 0, 255, 10, 200, 30, 128, 0, 0, 255, 1, 250, 240, 230, 0];
+        write_temp_png(&fast, 2, 2, &px).unwrap();
+        write_png(&slow, 2, 2, &px).unwrap();
+        let decode = |path: &Path| {
+            let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap())).read_info().unwrap();
+            let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+            let info = reader.next_frame(&mut buf).unwrap();
+            buf.truncate(info.buffer_size());
+            buf
+        };
+        assert_eq!(decode(&fast), px);
+        assert_eq!(decode(&fast), decode(&slow));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
