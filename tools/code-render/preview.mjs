@@ -23,10 +23,20 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { errors, prepareFrame, settle } from "./runtime/core.js";
 let frameKey = 0;
-window.__render = async (props) => {
+const reduced = new Set();
+window.__render = async (props, widths) => {
   errors.length = 0;
   const tree = prepareFrame(Graphic(props), ++frameKey);
   flushSync(() => root.render(tree));
+  // A reduced camera frame must keep the layout size of the full one in an <img> with no set size.
+  // Setting srcset in the same task replaces the src load. Widths, not "0.5x": beside a density the
+  // browser also offers src at 1x and picks that.
+  // ponytail: an unsized CSS background still uses the reduced size; add image-set() if a graphic needs it.
+  for (const img of document.images) {
+    const url = img.getAttribute("src"), size = widths[url];
+    if (size) { img.sizes = size.full + "px"; img.srcset = url + " " + size.reduced + "w"; reduced.add(img); }
+    else if (reduced.delete(img)) { img.removeAttribute("srcset"); img.removeAttribute("sizes"); }
+  }
   await settle();
   if (errors.length) throw new Error(errors.join(" | "));
 };
@@ -203,9 +213,11 @@ async function loadPage({ width, height, assets, matteAssets, html, previewKey }
   }
 }
 
-async function draw(props) {
+async function draw(props, widths) {
   clip.pageErrors.length = 0;
-  await page.evaluate((props) => window.__render(props), props);
+  // Widths are sent by asset name, so a large data URL crosses to the page once.
+  await page.evaluate(([props, widths]) => window.__render(props,
+    Object.fromEntries(Object.entries(widths).map(([name, width]) => [props.assets[name].url, width]))), [props, widths]);
   await page.evaluate(async () => {
     await Promise.all([...document.images].map((img) => img.decode().catch(() => {})));
     await document.fonts.ready;
@@ -213,29 +225,33 @@ async function draw(props) {
   if (clip.pageErrors.length) throw new Error(clip.pageErrors.join("\n"));
 }
 
-async function frame({ time, frame, fps, out, assets: videoFrames }) {
+async function frame({ time, frame, fps, out, scale = 0.5, assets: videoFrames }) {
   if (!page) throw new Error("no clip is open");
   const assets = { ...clip.assets };
+  const widths = {};
   for (const [name, file] of Object.entries(videoFrames ?? {})) {
     if (assets[name]?.kind !== "video" && !clip.matteAssets?.has(name)) throw new Error(`frame override for ${name}, which is not a video or matted asset`);
     const bytes = await readFile(file);
+    // Bytes 16 to 19 of a PNG hold its width.
+    const width = bytes.readUInt32BE(16), full = assets[name].width;
+    if (width < full) widths[name] = { reduced: width, full };
     assets[name] = { ...assets[name], url: `data:image/png;base64,${bytes.toString("base64")}` };
   }
   const props = { time, frame, fps, width: clip.width, height: clip.height, assets };
-  await draw(props);
+  await draw(props, widths);
   const { bytes, retries } = await captureWithRetry(
     // Leave room for drawing inside the 30-second interactive watchdog.
     [3_000, 5_000, 10_000],
     async (timeout) => {
       const { data } = await captureWithin(clip.cdp.send("Page.captureScreenshot", {
         format: "png", optimizeForSpeed: true,
-        clip: { x: 0, y: 0, width: clip.width, height: clip.height, scale: Math.min(clip.width, clip.height) < 2 ? 1 : 0.5 },
+        clip: { x: 0, y: 0, width: clip.width, height: clip.height, scale: Math.min(clip.width, clip.height) < 2 ? 1 : scale },
       }), timeout);
       return Buffer.from(data, "base64");
     },
     async () => {
       await loadPage(clip);
-      await draw(props);
+      await draw(props, widths);
     },
   );
   await writeFile(out, bytes);
