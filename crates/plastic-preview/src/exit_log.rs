@@ -1,9 +1,10 @@
 //! Leaves a trace of every editor exit in `<project>/.plastic/editor.log`, next to app.json.
 //! The start line records the process group and session, so a launcher that kills its group is
 //! visible. Panics, SIGTERM, SIGHUP, SIGINT and clean quits each add a line with the last frame and
-//! revision, and a launch that ends by returning from `main` adds an exit line. A start line with no
-//! line after it means SIGKILL or a native crash, which can't be caught here.
-// ponytail: the log only grows by a few lines per launch; rotate it if it ever matters.
+//! revision, and a launch that ends by returning from `main` adds an exit line. Viewer errors add a
+//! line while the editor runs. A start line with only those after it means SIGKILL or a native crash,
+//! which can't be caught here.
+// ponytail: the log only grows by a few lines per launch and per new viewer error; rotate it if it ever matters.
 
 use std::fs::{File, OpenOptions};
 use std::os::fd::IntoRawFd;
@@ -90,6 +91,10 @@ pub(crate) fn quit() {
     end(&format!("quit {}{}", last_frame(), last_revision()));
 }
 
+/// Longest viewer error the log keeps. A code graphic's error can carry 64 KB of Chrome output that
+/// differs on every retry.
+const MAX_ERROR: usize = 4096;
+
 /// Logs a viewer error once, not on every tick or every frame that repeats it.
 pub(crate) fn preview_error(frame: Option<u64>, message: &str) {
     static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -97,7 +102,13 @@ pub(crate) fn preview_error(frame: Option<u64>, message: &str) {
     if *last == message { return; }
     message.clone_into(&mut last);
     let frame = frame.map_or_else(String::new, |frame| format!(" frame {frame}"));
-    line(&format!("preview error{frame}: {message}"));
+    if message.len() <= MAX_ERROR {
+        return line(&format!("preview error{frame}: {message}"));
+    }
+    // The start names the step that failed and the end holds the cause.
+    let start = &message[..message.floor_char_boundary(MAX_ERROR / 2)];
+    let end = &message[message.ceil_char_boundary(message.len() - MAX_ERROR / 2)..];
+    line(&format!("preview error{frame}: {start} [...] {end}"));
 }
 
 /// Writes the one line that says how the process ended without a signal.
@@ -187,12 +198,16 @@ mod tests {
         quit();
         drop(Session);
         for frame in [767, 768] { preview_error(Some(frame), "rendering graphic: no such file"); }
+        preview_error(Some(769), &format!("rendering graphic: {}: renderer exited", "\u{e9}".repeat(32 * 1024)));
         FD.store(-1, Ordering::SeqCst);
         let text = std::fs::read_to_string(&log).unwrap();
         let lines: Vec<_> = text.lines().collect();
-        assert_eq!(lines.len(), 2, "{text}");
+        assert_eq!(lines.len(), 3, "{text}");
         assert!(lines[0].ends_with(" exit main returned"), "{text}");
         assert!(lines[1].ends_with(" preview error frame 767: rendering graphic: no such file"), "{text}");
+        assert!(lines[2].len() < MAX_ERROR + 100, "one error wrote {} bytes", lines[2].len());
+        assert!(lines[2].contains(" preview error frame 769: rendering graphic: "), "{text}");
+        assert!(lines[2].ends_with(": renderer exited"), "{text}");
         std::fs::remove_dir_all(project).unwrap();
     }
 

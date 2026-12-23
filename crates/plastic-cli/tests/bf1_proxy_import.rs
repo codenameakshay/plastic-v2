@@ -17,8 +17,12 @@ fn incompatible(f: &Fixture) {
 }
 
 fn mcp(f: &Fixture, name: &str, arguments: Value) -> Value {
+    mcp_with(f.command(), name, arguments)
+}
+
+fn mcp_with(mut cmd: Command, name: &str, arguments: Value) -> Value {
     let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}});
-    let out = f.output(&["mcp"], Some(&format!("{request}\n")));
+    let out = run(cmd.arg("mcp"), Some(&format!("{request}\n")));
     let result = &parse_json(&passed(out))["result"];
     assert_eq!(result["isError"], false, "{result}");
     parse_json(result["content"][0]["text"].as_str().unwrap())
@@ -50,6 +54,7 @@ fn bf1_proxy_job_exits_import_reports_progress_and_publishes() {
     f.write("bin/ffmpeg", r#"#!/bin/bash
 set -euo pipefail
 if [[ "${1:-}" == -progress ]]; then
+  printf '%s' "$TMPDIR" > "$BF1_PROXY_TMPDIR"
   printf 'out_time_us=800000\nspeed=0.5x\nprogress=continue\n' > "$2"
   shift 3
   for ((i=0;i<200;i++)); do
@@ -63,10 +68,15 @@ exec "$BF1_PROXY_FFMPEG" "$@"
     fs::set_permissions(f.path("bin/ffmpeg"), fs::Permissions::from_mode(0o755)).unwrap();
     let path = std::env::join_paths(std::iter::once(f.path("bin"))
         .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
-    let output: Output = run(f.command()
-        .env("PATH", path)
-        .env("BF1_PROXY_RELEASE", f.path("release"))
-        .env("BF1_PROXY_FFMPEG", real.trim())
+    let command = || {
+        let mut cmd = f.command();
+        cmd.env("PATH", &path)
+            .env("BF1_PROXY_RELEASE", f.path("release"))
+            .env("BF1_PROXY_FFMPEG", real.trim())
+            .env("BF1_PROXY_TMPDIR", f.path("proxy-tmpdir"));
+        cmd
+    };
+    let output: Output = run(command()
         .args(["--json", "media", "add"])
         .arg(&f.project)
         .args(["incompatible.mkv", "--proxy-later"]), None);
@@ -109,8 +119,12 @@ exec "$BF1_PROXY_FFMPEG" "$@"
     assert_eq!(stream["nb_frames"], "24");
     let from_mcp = mcp(&f, "proxy_job_status", json!({"job_id":id}));
     assert_eq!(from_mcp, complete);
-    let via_mcp = mcp(&f, "add_media", json!({
-        "project": f.project, "file": f.path("incompatible.mkv"), "id": "deferred-mcp", "proxyLater": true
+    fs::remove_file(f.path("proxy-tmpdir")).unwrap();
+    // New footage: the first file's finished proxy would be reused without an encode.
+    passed(Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-i"]).arg(f.path("incompatible.mkv"))
+        .args(["-t", "1", "-c", "copy"]).arg(f.path("second.mkv")).output().unwrap());
+    let via_mcp = mcp_with(command(), "add_media", json!({
+        "project": f.project, "file": f.path("second.mkv"), "id": "deferred-mcp", "proxyLater": true
     }));
     let id = via_mcp["added"][0]["proxy_status"]["jobId"].as_str().unwrap();
     let deadline = Instant::now() + Duration::from_secs(12);
@@ -123,4 +137,6 @@ exec "$BF1_PROXY_FFMPEG" "$@"
         assert!(Instant::now() < deadline, "{job}");
         std::thread::sleep(Duration::from_millis(100));
     }
+    // The job outlives the tool call, whose own temp folder is deleted.
+    assert_eq!(Path::new(&fs::read_to_string(f.path("proxy-tmpdir")).unwrap()), f.dir.0);
 }
