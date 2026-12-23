@@ -15,6 +15,18 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// Gives `cmd` a temp folder that outlives this process. An MCP tool worker's own `TMPDIR` is
+/// deleted when the call returns, so an editor that kept it could not draw one code graphic.
+pub(super) fn keep_temp_dir(cmd: &mut Command) {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new(crate::MCP_WORKER_ARG))
+        // `<server temp dir>/<call folder>/request.json`
+        && let Some(temp) = args.next().as_deref().and_then(|input| Path::new(input).ancestors().nth(2))
+    {
+        cmd.env("TMPDIR", temp);
+    }
+}
+
 pub fn call(params: &Value) -> Result<Value> {
     call_with_progress(params, None)
 }
@@ -323,7 +335,7 @@ fn run_worker(
         .then(|| plastic_media::code::BrowserScratch::for_command(&mut command))
         .transpose()?;
     let mut worker = command
-        .arg("--mcp-tool-worker")
+        .arg(crate::MCP_WORKER_ARG)
         .arg(input)
         .stdin(Stdio::piped())
         .stdout(Stdio::from(File::create(&output)?))

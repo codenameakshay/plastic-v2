@@ -232,6 +232,9 @@ fn mcp_open_waits_for_the_requested_project_and_leaves_focus_alone_by_default() 
     let args = f.project.join("launch-args");
     let launch = format!("{}\n--at\n1.25\n--no-activate\n", f.project.display());
     assert_eq!(fs::read_to_string(&args).unwrap(), launch);
+    // The tool call's own temp folder is gone by now. An editor that kept it cannot draw code graphics.
+    let tmpdir = fs::read_to_string(f.project.join("launch-tmpdir")).unwrap();
+    assert_eq!(Path::new(&tmpdir), f.dir.0, "the editor must get the MCP server's temp folder");
 
     let reopened = mcp_report(&mcp(&f, "open_in_app", json!({"project":f.project})));
     assert_eq!(reopened["already_open"], true);

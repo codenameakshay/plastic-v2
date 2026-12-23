@@ -394,23 +394,32 @@ fn text_patch(item: &Item, text: &str) -> Option<serde_json::Value> {
     }
 }
 
+/// The one clip that "Remove failed clip" may delete for the viewer error `detail` at `frame`.
+fn failed_clip(project: &Project, dir: &std::path::Path, frame: u64, detail: &str) -> Option<String> {
+    // A graphic's error can come from the machine, and can name the camera file it draws. Neither
+    // means a clip is bad, so do not offer to delete one.
+    if detail.starts_with("rendering graphic:") || detail.starts_with("preparing graphic:") {
+        return None;
+    }
+    let candidates: std::collections::BTreeSet<_> =
+        plan_frame(project, frame).into_iter()
+            .filter(|layer| match layer.source {
+                Source::Video { media, .. } | Source::Image { media } => {
+                    project.media_path(dir, media).is_some_and(|path| {
+                        !path.is_file() || detail.contains(path.to_string_lossy().as_ref())
+                    })
+                }
+                _ => false,
+            })
+            .map(|layer| layer.item.id.clone())
+            .collect();
+    if candidates.len() == 1 { candidates.into_iter().next() } else { None }
+}
+
 impl Preview {
     fn failed_visible_clip(&self) -> Option<String> {
         let (Some(frame), detail) = self.error.as_ref()? else { return None };
-        let candidates: std::collections::BTreeSet<_> =
-            plan_frame(&self.project, *frame).into_iter()
-                .filter(|layer| match layer.source {
-                    Source::Video { media, .. } | Source::Image { media } => {
-                        self.project.media_path(&self.dir, media).is_some_and(|path| {
-                            !path.is_file() || detail.contains(path.to_string_lossy().as_ref())
-                        })
-                    }
-                    Source::Code { .. } => detail.starts_with("rendering graphic:") || detail.starts_with("preparing graphic:"),
-                    _ => false,
-                })
-                .map(|layer| layer.item.id.clone())
-                .collect();
-        if candidates.len() == 1 { candidates.into_iter().next() } else { None }
+        failed_clip(&self.project, &self.dir, *frame, detail)
     }
 
     fn placed_now(&mut self) -> Vec<Placed> {
@@ -1116,6 +1125,23 @@ mod tests {
                 assert_eq!(fit.origin.y + fit.size.height / 2., origin.y + px(h / 2.));
                 assert!(fit.size.width < px(w) && fit.size.height < px(h));
             }
+        }
+    }
+
+    #[test]
+    fn only_a_media_error_offers_to_remove_a_clip() {
+        let mut project = crate::tests::project();
+        project.media.insert("media".into(), plastic_core::model::Media {
+            name: "Camera".into(), path: "camera.mp4".into(),
+            kind: MediaKind::Video { duration: plastic_core::time::Time::from_millis(2000), width: 320, height: 180, has_audio: false },
+        });
+        // The camera file does not exist in this folder.
+        let dir = std::path::Path::new("/nonexistent");
+        let missing = "open /nonexistent/camera.mp4: No such file or directory";
+        assert_eq!(failed_clip(&project, dir, 0, missing).as_deref(), Some("clip"));
+        for step in ["rendering graphic", "preparing graphic"] {
+            assert_eq!(failed_clip(&project, dir, 0, &format!("{step}: {missing}")), None,
+                "a graphic error must not offer to delete the camera clip");
         }
     }
 

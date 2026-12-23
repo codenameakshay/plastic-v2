@@ -295,6 +295,7 @@ pub(crate) fn recover_failed_open(project: &Path, at: Option<f64>, error: anyhow
     if let Some(at) = at {
         command.args(["--at", &at.to_string()]);
     }
+    crate::mcp_worker::keep_temp_dir(&mut command);
     let detail: String = format!("{error:#}").chars().take(4096).collect();
     let mut child = command.args(["--failed-cli-open", &detail])
         .env("PLASTIC_HOME", repo_root())
@@ -351,6 +352,7 @@ fn open_project(project: &Path, at: Option<f64>, focus: bool, inherit: bool) -> 
     cmd.arg(&project)
         .env("PLASTIC_HOME", repo_root())
         .env_remove(plastic_core::history::WRITER_ENV);
+    crate::mcp_worker::keep_temp_dir(&mut cmd);
     if !inherit {
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     }
