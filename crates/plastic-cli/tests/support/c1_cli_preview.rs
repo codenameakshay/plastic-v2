@@ -8,6 +8,8 @@ pub fn executable(f: &Fixture, name: &str, script: &str) {
 
 pub fn stub_preview(f: &Fixture) {
     fs::create_dir_all(f.path("bin")).unwrap();
+    // macOS kills a signed binary that is overwritten in place after it has run.
+    let _ = fs::remove_file(f.path("bin/plastic"));
     fs::copy(env!("CARGO_BIN_EXE_plastic"), f.path("bin/plastic")).unwrap();
     executable(
         f,
