@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v11";
+const RENDERER_SALT = "plastic-fast-atlas-v14";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -152,6 +152,7 @@ html,body{margin:0;background:transparent;width:${atlasWidth}px;height:${atlasHe
 body{font-family:Inter,sans-serif;color:white}
 #atlas{width:${atlasWidth}px;height:${atlasHeight}px;position:relative;overflow:hidden}
 #measure{position:absolute;left:0;top:0;width:${width}px;height:${height}px;visibility:hidden;pointer-events:none}
+.stage{width:${width}px;height:${height}px;position:relative}.stage>*{box-sizing:border-box}
 </style></head><body><div id="measure"></div><div id="atlas"></div>
 <script>${safeBundle}</script>
 <script>
@@ -294,6 +295,150 @@ const atlasEl = document.getElementById("atlas");
 const measureEl = document.getElementById("measure");
 const GAP = 4;
 
+const SVG_LEAF_SELECTOR = "path,rect,circle,ellipse,line,polyline,polygon,text,image,use";
+
+function transformRect(x, y, w, h, m) {
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const [px, py] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+    const sx = m.a * px + m.c * py + m.e;
+    const sy = m.b * px + m.d * py + m.f;
+    if (sx < l) l = sx; if (sx > r) r = sx;
+    if (sy < t) t = sy; if (sy > b) b = sy;
+  }
+  return [l, t, r, b];
+}
+
+function svgClipBounds(dom, anc, clipVal) {
+  const m = /^url\\(\\s*['"]?#([^)'"]+)['"]?\\s*\\)$/.exec(clipVal);
+  if (m) {
+    const id = m[1];
+    const cp = dom.querySelector?.("#" + CSS.escape(id)) ?? document.getElementById(id);
+    if (!cp || cp.localName !== "clipPath") return null;
+    const ctm = anc.getScreenCTM?.();
+    if (!ctm) return null;
+    const isObb = cp.clipPathUnits?.baseVal === 2;
+    const ab = isObb && anc.getBBox ? anc.getBBox() : null;
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const child of cp.querySelectorAll(SVG_LEAF_SELECTOR)) {
+      if (!child.getBBox) continue;
+      const bb = child.getBBox();
+      let bx = bb.x, by = bb.y, bw = bb.width, bh = bb.height;
+      let mat = ctm;
+      if (isObb) {
+        if (!ab) return null;
+        bx = ab.x + bx * ab.width; by = ab.y + by * ab.height;
+        bw *= ab.width; bh *= ab.height;
+      } else {
+        const local = child.transform?.baseVal?.consolidate?.()?.matrix;
+        if (local) mat = ctm.multiply(local);
+      }
+      const [cl, ct, cr, cb] = transformRect(bx, by, bw, bh, mat);
+      if (cl < l) l = cl; if (ct < t) t = ct;
+      if (cr > r) r = cr; if (cb > b) b = cb;
+    }
+    return Number.isFinite(l) ? [l, t, r, b] : [0, 0, 0, 0];
+  }
+  if (/^(?:inset|circle|ellipse|polygon|rect|xywh)\\(/i.test(clipVal) && !/-\\d/.test(clipVal)) {
+    const ar = anc.getBoundingClientRect();
+    return [ar.left, ar.top, ar.right, ar.bottom];
+  }
+  return null;
+}
+
+function clampPads(a, b, avail) {
+  if (a + b <= avail) return [a, b];
+  const half = Math.floor(avail / 2);
+  if (a <= half) return [a, avail - a];
+  if (b <= half) return [avail - b, b];
+  return [half, avail - half];
+}
+
+// How far an SVG with overflow: visible draws outside the layer's own box, as [left, top, right, bottom].
+function svgOverflow(dom, box) {
+  const out = [0, 0, 0, 0];
+  if (!dom.querySelectorAll) return out;
+  const domCs = getComputedStyle(dom);
+  if (domCs.overflowX !== "visible" && domCs.overflowY !== "visible") return out;
+  const svgs = [...(dom.localName === "svg" ? [dom] : []), ...dom.querySelectorAll("svg")];
+  if (!svgs.some((s) => { const cs = getComputedStyle(s); return cs.overflowX === "visible" || cs.overflowY === "visible"; })) {
+    return out;
+  }
+  const styleCache = new Map([[dom, domCs]]);
+  const rectCache = new Map([[dom, box]]);
+  const styleOf = (el) => {
+    let cs = styleCache.get(el);
+    if (!cs) { cs = getComputedStyle(el); styleCache.set(el, cs); }
+    return cs;
+  };
+  const rectOf = (el) => {
+    let r = rectCache.get(el);
+    if (!r) {
+      if (el.localName === "svg" && el.ownerSVGElement && el.parentElement?.getScreenCTM) {
+        const pm = el.parentElement.getScreenCTM();
+        const [l, t, ri, b] = transformRect(el.x.baseVal.value, el.y.baseVal.value, el.width.baseVal.value, el.height.baseVal.value, pm);
+        r = { left: l, top: t, right: ri, bottom: b, width: ri - l, height: b - t };
+      } else {
+        r = el.getBoundingClientRect();
+      }
+      rectCache.set(el, r);
+    }
+    return r;
+  };
+  for (const el of dom.querySelectorAll(SVG_LEAF_SELECTOR)) {
+    if (!el.getBBox || el.closest("defs, clipPath, mask, pattern, symbol, marker")) continue;
+    const cs = styleOf(el);
+    if (parseFloat(cs.opacity) === 0) continue;
+    const vis = el.style?.visibility || el.getAttribute("visibility");
+    if (vis === "hidden" || vis === "collapse") continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    let strokeX = 1, strokeY = 1;
+    if (cs.stroke && cs.stroke !== "none") {
+      let sw = parseFloat(cs.strokeWidth);
+      if (cs.strokeWidth.endsWith("%") && Number.isFinite(sw)) {
+        const owner = el.ownerSVGElement;
+        const vb = owner?.viewBox?.baseVal;
+        const vw = (vb && vb.width > 0) ? vb.width : (owner ? rectOf(owner).width : 0);
+        const vh = (vb && vb.height > 0) ? vb.height : (owner ? rectOf(owner).height : 0);
+        sw = (sw / 100) * Math.hypot(vw, vh) / Math.SQRT2;
+      }
+      if (Number.isFinite(sw) && sw > 0) {
+        if (cs.vectorEffect === "non-scaling-stroke") {
+          strokeX = 1 + sw;
+          strokeY = 1 + sw;
+        } else {
+          const m = el.getScreenCTM?.();
+          strokeX = 1 + sw * (m ? Math.hypot(m.a, m.c) : 1);
+          strokeY = 1 + sw * (m ? Math.hypot(m.b, m.d) : 1);
+        }
+      }
+    }
+    let l = r.left - strokeX, t = r.top - strokeY, ri = r.right + strokeX, b = r.bottom + strokeY;
+    let hidden = false;
+    for (let anc = el; anc; anc = anc === dom ? null : anc.parentElement) {
+      const acs = styleOf(anc);
+      if (parseFloat(acs.opacity) === 0) { hidden = true; break; }
+      if (anc !== el && (acs.overflowX !== "visible" || acs.overflowY !== "visible")) {
+        const ar = rectOf(anc);
+        if (acs.overflowX !== "visible") { l = Math.max(l, ar.left); ri = Math.min(ri, ar.right); }
+        if (acs.overflowY !== "visible") { t = Math.max(t, ar.top); b = Math.min(b, ar.bottom); }
+      }
+      if (acs.clipPath && acs.clipPath !== "none") {
+        const cb = svgClipBounds(dom, anc, acs.clipPath);
+        if (cb) {
+          l = Math.max(l, cb[0]); t = Math.max(t, cb[1]);
+          ri = Math.min(ri, cb[2]); b = Math.min(b, cb[3]);
+        }
+      }
+      if (l >= ri || t >= b) { hidden = true; break; }
+    }
+    if (hidden) continue;
+    const sides = [box.left - l, box.top - t, ri - box.right, b - box.bottom];
+    sides.forEach((side, i) => { if (side > 0) out[i] = Math.max(out[i], Math.ceil(side)); });
+  }
+  return out;
+}
+
 // Batch-level measure + height-sorted shelf-pack inside browser V8:
 // 1. Build ALL items in the batch ONCE in #measure (1 reflow total!)
 // 2. Sort by ACTUAL measured height descending (maximizes 1920x1080 packing density!)
@@ -310,7 +455,8 @@ window.__prepareBatch = (tuples) => {
   if (tuples.length === 1 && tuples[0][8]) {
     const t = tuples[0];
     const { layers, imageUrls } = getFrameLayers(t[0], t[1]);
-    const dom = buildDom(layers[t[2]].vdom, imageUrls);
+    const layer = layers[t[2]];
+    const dom = buildDom(layer.vdom, imageUrls);
     let node = null;
     if (dom) {
       const box = document.createElement("div");
@@ -320,7 +466,14 @@ window.__prepareBatch = (tuples) => {
       box.style.width = CANVAS_W + "px";
       box.style.height = CANVAS_H + "px";
       box.style.overflow = "hidden";
-      box.appendChild(dom);
+      if (layer.stageChild) {
+        const stage = document.createElement("div");
+        stage.className = "stage";
+        stage.appendChild(dom);
+        box.appendChild(stage);
+      } else {
+        box.appendChild(dom);
+      }
       node = box;
     }
     PACKED_PAGES.push({
@@ -376,19 +529,19 @@ window.__prepareBatch = (tuples) => {
   const rects = built.map((b) => (b.dom.getBoundingClientRect ? b.dom.getBoundingClientRect() : b.wrap.getBoundingClientRect()));
 
   const items = [];
+  const overflows = built.map((b, i) => svgOverflow(b.dom, rects[i]));
   for (let i = 0; i < built.length; i++) {
     const b = built[i];
     const r = rects[i];
     const ew = Math.max(1, Math.ceil(r.width));
     const eh = Math.max(1, Math.ceil(r.height));
     const off = (Math.abs(r.left) > 0.01 || Math.abs(r.top) > 0.01) ? [r.left, r.top] : null;
-    const [, , , hash, padL, padT, padR, padB] = b.tuple;
+    const hash = b.tuple[3];
+    const [padL, padT, padR, padB] = overflows[i].map((side, k) => Math.max(side, b.tuple[4 + k]));
     const slotW = Math.min(CANVAS_W, ew + padL + padR);
     const slotH = Math.min(CANVAS_H, eh + padT + padB);
-    const pL = slotW < ew + padL + padR ? Math.max(0, Math.floor((slotW - ew) / 2)) : padL;
-    const pT = slotH < eh + padT + padB ? Math.max(0, Math.floor((slotH - eh) / 2)) : padT;
-    const pR = Math.max(0, slotW - ew - pL);
-    const pB = Math.max(0, slotH - eh - pT);
+    const [pL, pR] = clampPads(padL, padR, Math.max(0, slotW - ew));
+    const [pT, pB] = clampPads(padT, padB, Math.max(0, slotH - eh));
     const slot = document.createElement("div");
     slot.style.position = "absolute";
     slot.style.width = slotW + "px";
@@ -1769,6 +1922,10 @@ async function run(manifest) {
                 const atlasPath = path.join(atlasesDir, fileName);
                 if (!hasValidPngSignature(atlasPath)) {
                   pngWrites.push(atomicWriteFile(atlasPath, pngBuf));
+                  if (pngWrites.length >= 16) {
+                    await Promise.all(pngWrites);
+                    pngWrites.length = 0;
+                  }
                 }
                 chromeWriteMs += performance.now() - tWr0;
                 renderedAtlasPages++;

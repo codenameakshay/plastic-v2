@@ -260,7 +260,7 @@ pub fn run(options: Options, include_dead_air: bool) -> Result<Value> {
         );
     }
     if fillers || retakes {
-        let projected = crate::resolve_transcript(
+        let projected = crate::resolve_speech_transcript(
             &p,
             &project,
             crate::read_transcript(&project).context("parse transcript for word removal")?,

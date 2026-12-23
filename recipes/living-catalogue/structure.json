@@ -1,0 +1,156 @@
+{
+  "name": "Living catalogue",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "portraitSize": "1080x1920",
+  "fps": 24,
+  "sourceDuration": 39.75,
+  "note": "A tactile colour-and-object shop window for repaired furniture, lamps, homewares, or craft brands. Flat full-bleed fields of a tight 4-colour palette (primary, paper, deep, warm), warm geometric sans paired with high-contrast serif on stressed words, bright line-height cut-out objects inside the opening sentence, four opening colour panels with oversized edge-breaking objects, fanned pigment swatches, a configurable brand mark (CONFIG.mark) that evolves from inline glyph to sculptural frame to light emitter to closing iris, sunlit tabletop objects leaping into a closing 3D paperboard box, two bright sunlit rooms with uniform grading and drifting light, two curved-arc product pages, and a match-cut hero vessel landing inside a sunlit room before the mark iris closes into the logo. from/to are fractions of total film length D; event times are seconds from scene start in the 39.75 s cut.",
+  "palette": {
+    "primary": "#183B7A",
+    "paper": "#F4F3EF",
+    "deep": "#B84426",
+    "warm": "#E8B030"
+  },
+  "mark": {
+    "viewBox": "0 0 100 100",
+    "path": "M 31.3 92.0 A 46 46 0 1 1 68.7 92.0 L 59.8 71.9 A 24 24 0 1 0 40.2 71.9 Z",
+    "irisPath": "M 31.3 92.0 A 46 46 0 1 1 68.7 92.0 L 50 70 Z"
+  },
+  "fonts": ["DM Sans", "Cormorant Garamond"],
+  "scenes": [
+    {
+      "id": "inline-sentence",
+      "from": 0.0,
+      "to": 0.1153,
+      "template": ["inline-sentence.tsx"],
+      "configKeys": ["palette", "mark", "tokens", "lineBreaksWide", "lineBreaksTall", "exitStart", "exitEnd"],
+      "rules": [2, 5, 8, 10],
+      "events": [
+        { "at": 0.00, "to": 4.18, "what": "Full-bleed primary field; words, CONFIG.mark glyph, and three bright line-height cut-out objects pop in on voice cadence with lively motion" },
+        { "at": 4.18, "to": 4.583, "what": "Entire sentence sweeps swiftly left with MotionBlur as the paper edge of Scene 02 enters from the right" }
+      ]
+    },
+    {
+      "id": "split-canvas",
+      "from": 0.1153,
+      "to": 0.1792,
+      "template": ["split-canvas.tsx"],
+      "configKeys": ["palette", "leftWords", "rightWords", "enterDur", "lineStart", "lineEnd", "exitStart", "exitEnd"],
+      "rules": [2, 4, 8],
+      "events": [
+        { "at": 0.00, "to": 0.28, "what": "50/50 vertical primary/paper split pushes in from right carrying S01 momentum" },
+        { "at": 0.08, "to": 1.70, "what": "Centered inverted split card draws a continuous deep-accent line across the seam while left and right phrases reveal word-by-word" },
+        { "at": 2.34, "to": 2.542, "what": "Deep-accent vertical shutter enters from the right edge carrying directly into Scene 03" }
+      ]
+    },
+    {
+      "id": "panel-reveal",
+      "from": 0.1792,
+      "to": 0.2684,
+      "template": ["panel-reveal.tsx"],
+      "configKeys": ["palette", "panels", "exitStart", "exitEnd"],
+      "rules": [1, 2, 6, 10],
+      "events": [
+        { "at": 0.00, "to": 1.04, "what": "Four colour panels (deep, paper, primary, warm) open accordion-style from right to left (2x2 grid in 9:16)" },
+        { "at": 0.14, "to": 3.16, "what": "One short label and one matching oversized cut-out object (words fit the object in their panel) drop, turn, float, and break across adjacent panel seams" },
+        { "at": 3.16, "to": 3.542, "what": "All four panels sweep swiftly off to the left with MotionBlur revealing the paper field" }
+      ]
+    },
+    {
+      "id": "swatch-fan",
+      "from": 0.2684,
+      "to": 0.3008,
+      "template": ["swatch-fan.tsx"],
+      "configKeys": ["palette", "leadText", "heroWord", "swatches", "fanStart", "fanDur", "collapseStart", "collapseEnd"],
+      "rules": [2, 7, 8, 13],
+      "events": [
+        { "at": 0.00, "to": 0.60, "what": "11 numbered pigment sheets fan diagonally upward-right while top-left serif stressed word cycles through 5 hues before locking on primary" },
+        { "at": 1.06, "to": 1.292, "what": "Swatches collapse into a single solid primary-colour square matching Scene 05's start" }
+      ]
+    },
+    {
+      "id": "mark-form",
+      "from": 0.3008,
+      "to": 0.3449,
+      "template": ["mark-form.tsx"],
+      "configKeys": ["palette", "mark", "leadText", "heroWord", "morphDur", "swapAt", "shrinkStart", "shrinkEnd"],
+      "rules": [5, 7, 13],
+      "events": [
+        { "at": 0.00, "to": 0.30, "what": "Collapsed primary square morphs cleanly into the CONFIG.mark brand shape" },
+        { "at": 0.04, "to": 1.48, "what": "Two oversized sculptural cut-out vessels turn, float, and break past the mark edge over the bottom-left serif display word" },
+        { "at": 1.48, "to": 1.75, "what": "Large mark shrinks smoothly to a tiny centered CONFIG.mark emblem pinned at frame center" }
+      ]
+    },
+    {
+      "id": "light-beam",
+      "from": 0.3449,
+      "to": 0.4203,
+      "template": ["light-beam.tsx"],
+      "configKeys": ["palette", "mark", "bridgeSymbol", "leftBeforeBeam", "lightWords", "rightWord", "rightWordAt", "beamFlipAt", "shadowFlipAt", "wipeStart", "wipeEnd"],
+      "rules": [5, 7, 8, 9],
+      "events": [
+        { "at": 0.00, "to": 1.00, "what": "Tiny centered primary CONFIG.mark holds on paper while left words reveal" },
+        { "at": 1.00, "to": 1.94, "what": "Instant palette flip to primary ground and paper mark as a sweeping warm sunlight triangle pours downward from the mark" },
+        { "at": 1.94, "to": 2.86, "what": "Instant flip back to paper with primary shadow triangle, '&' inside the deep-accent mark, and right phrase revealing" },
+        { "at": 2.86, "to": 3.00, "what": "Fast upward curtain wipe with MotionBlur into daylight" }
+      ]
+    },
+    {
+      "id": "daylight-box",
+      "from": 0.4203,
+      "to": 0.5891,
+      "template": ["daylight-box.tsx"],
+      "configKeys": ["palette", "brandName", "headlineLine1", "highlightWord", "highlightAt", "underlineAt", "objects", "liftStart", "boxEnterAt", "packStart", "packEnd", "closeStart", "leafSwipeStart", "leafSwipeEnd", "spinExitStart"],
+      "rules": [1, 4, 6, 7, 11],
+      "events": [
+        { "at": 0.00, "to": 3.10, "what": "Five oversized cut-out objects lined up on a sunlit stone shelf with drifting dappled leaf shadows under a brand headline with hand-drawn deep-accent underline" },
+        { "at": 3.10, "to": 4.46, "what": "Objects lift smoothly off the table into mid-air with parallax" },
+        { "at": 4.46, "to": 5.54, "what": "Open 3D branded paperboard shipping box (primary interior flaps, serif brand name on front) rises at center; all five objects leap inside as a blurred foreground leaf sweeps across while flaps fold shut" },
+        { "at": 5.54, "to": 6.708, "what": "Closed 3D paperboard box floats and turns gently in dappled daylight before twisting into Scene 08" }
+      ]
+    },
+    {
+      "id": "room-showcase",
+      "from": 0.5891,
+      "to": 0.6834,
+      "template": ["room-showcase.tsx"],
+      "configKeys": ["palette", "roomGrade", "room1Words", "room2Words", "swapAt", "wipeStart", "wipeEnd"],
+      "rules": [2, 4, 5, 10],
+      "events": [
+        { "at": 0.00, "to": 2.15, "what": "Bright sunlit real interior room pushing in slowly with drifting window sunlight and soft centered darkening behind wide-tracked white uppercase capitals" },
+        { "at": 2.15, "to": 3.36, "what": "Hard cut to second bright sunlit real interior room with identical daylight grade and moving sunlight behind second phrase" },
+        { "at": 3.36, "to": 3.75, "what": "Smooth feathered paper quarter-circle expands from bottom-right corner with zero stair-stepping into Scene 09" }
+      ]
+    },
+    {
+      "id": "product-pages",
+      "from": 0.6834,
+      "to": 0.8019,
+      "template": ["product-pages.tsx"],
+      "configKeys": ["palette", "mark", "page1", "page2", "clickSwatchAt", "wipeStart", "wipeEnd", "whipOutStart", "whipOutEnd"],
+      "rules": [2, 3, 5, 6, 8],
+      "events": [
+        { "at": 0.00, "to": 2.78, "what": "Product Page 1 on paper with warm curved corner arc, CONFIG.mark badge, bold primary uppercase headline + arrow, swatch click pulse, CTA pill, pager, and oversized hero lamp breaking past the arc edge" },
+        { "at": 2.78, "to": 3.16, "what": "Smooth feathered curved radial wipe transitions right-to-left with zero stair-stepping into Product Page 2" },
+        { "at": 3.16, "to": 4.50, "what": "Product Page 2 on primary with paper curved corner arc, white bold headline, warm CTA, and oversized hero ceramic vessel breaking past the arc edge while turning gently" },
+        { "at": 4.50, "to": 4.708, "what": "Strong vertical whip-down with MotionBlur launching the hero vessel into Scene 10" }
+      ]
+    },
+    {
+      "id": "vase-landing-endcard",
+      "from": 0.8019,
+      "to": 1.0,
+      "template": ["vase-landing-endcard.tsx"],
+      "configKeys": ["palette", "mark", "brandName", "tagline", "roomGrade", "tableXFrac", "tableYFrac", "heroFilter", "landAt", "markCloseStart", "markCloseEnd", "wordRevealStart", "wordRevealDur", "taglineAt"],
+      "rules": [4, 5, 6, 7, 9, 12, 13],
+      "events": [
+        { "at": 0.00, "to": 2.38, "what": "Match-cut hero vessel tumbles down into a bright sunlit living room (same roomGrade and moving sunlight as Scene 08) as the camera pulls back, landing directly ON the open coffee table surface at believable room scale (<=14% H) with a tight contact shadow" },
+        { "at": 2.38, "to": 3.55, "what": "Hold on the settled vessel inside the sunlit living room while music drops to a quiet breath" },
+        { "at": 3.55, "to": 4.02, "what": "Primary-colour iris mask in CONFIG.mark silhouette closes smoothly around the living room and solidifies into the chalk-paper brand mark" },
+        { "at": 3.86, "to": 7.875, "what": "Serif wordmark glides out letter-by-letter beside the CONFIG.mark emblem, small sans tagline fades in beneath, holding cleanly on full primary colour to the final frame" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "portraitSize": "1080x1920", "fps": 24, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

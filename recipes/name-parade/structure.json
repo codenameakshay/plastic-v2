@@ -1,0 +1,170 @@
+{
+  "name": "Name parade",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 24,
+  "frames": 720,
+  "bpm": 144,
+  "sourceDuration": 30.0,
+  "note": "One brand name (CONFIG.name, 3 to 14 letters, 1 or 2 words) rendered across 100+ corporate identities from different decades (34 Google Font lettering styles, 18 badge/frame constructions, 13 hand-tuned hero marks, 7 custom letter joins, ~88% frame width) with seeded worn-print and tape-tear damage on ~50% of marks. Opens with 6 one-frame white flashes on black (0-2 s) before flat screaming colour slams in on a 144 BPM / 24 fps grid, interrupted by extreme sliding/splitting/tape-torn macro crops, a 10-step crescendo push-in, a scrolling wall of all marks at once, 1.0 s of total silence on pure black, and one calm, undamaged ~60%-wide final mark. WCAG 2.3.1 photosensitivity safe: opening 1f flashes space 8-9f apart on black and fastest 2f-3f runs stay on pure dark grounds (#000000) so saturated red or white never flashes full-screen faster than 3 Hz. from/to are fractions of total length D (30.0 s).",
+  "palette": {
+    "black": "#000000",
+    "white": "#F5F5F5",
+    "accent": "#F81420",
+    "magenta": "#FF00B8",
+    "green": "#14F44E",
+    "yellow": "#F8E800",
+    "cyan": "#00E8F8",
+    "blue": "#1424FF",
+    "orange": "#FF6400",
+    "violet": "#8808FF"
+  },
+  "fonts": [
+    "Anton",
+    "Bebas Neue",
+    "Archivo Black",
+    "Syne",
+    "Space Grotesk",
+    "Inter Tight",
+    "Montserrat",
+    "Rubik",
+    "Barlow Condensed",
+    "Orbitron",
+    "Audiowide",
+    "Alfa Slab One",
+    "Roboto Slab",
+    "Bodoni Moda",
+    "Playfair Display",
+    "Old Standard TT",
+    "Fraunces",
+    "Rammetto One",
+    "Limelight",
+    "Black Ops One",
+    "Bungee",
+    "Bungee Inline",
+    "Bungee Shade",
+    "Monoton",
+    "Silkscreen",
+    "JetBrains Mono",
+    "Pacifico",
+    "Michroma",
+    "UnifrakturMaguntia"
+  ],
+  "scenes": [
+    {
+      "id": "s01-opening",
+      "from": 0.0000,
+      "to": 0.1111,
+      "frames24": 80,
+      "template": ["mark-parade.tsx"],
+      "configKeys": ["name", "smallprint", "colours", "seed", "catalogNumbers", "runMode", "fps", "duration"],
+      "rules": [2, 5, 8, 10, 12],
+      "events": [
+        { "at": 0.000, "to": 2.000, "what": "Six single-frame white marks on pure black spaced every 8-9 frames (f=0,8,17,25,34,42) in different sizes (58-90%) and places (top-left, top-center, center, mid-right, bottom-left, center-full), 4 with worn-print edges" },
+        { "at": 2.000, "to": 3.333, "what": "Screaming flat colour enters at ~88% width: Venetian striped hero swaps black/yellow (worn-print), hollow condensed swaps white/accent (tape-tear), sunrise company lockup lands with worn-print specks" }
+      ]
+    },
+    {
+      "id": "s02-industrial-run",
+      "from": 0.1111,
+      "to": 0.2222,
+      "frames24": 80,
+      "template": ["mark-parade.tsx"],
+      "configKeys": ["name", "smallprint", "colours", "seed", "catalogNumbers", "runMode", "fps", "duration"],
+      "rules": [1, 2, 5, 7, 8, 10],
+      "events": [
+        { "at": 0.000, "to": 3.333, "what": "16 corporate and custom-join marks (~88% width) at 5f cuts showcasing all 7 custom letter joins (swap-shape, shared-crossbar, reversed-block, cut-through, step-scale, stacked-halves, boxed-tiles), sheets/aero/sunrise/aperture heroes, and ~55% worn-print & tape-tear damage" }
+      ]
+    },
+    {
+      "id": "s03-macro-crops-1",
+      "from": 0.2222,
+      "to": 0.3333,
+      "frames24": 80,
+      "template": ["macro-crops.tsx"],
+      "configKeys": ["name", "colours", "seed", "variant", "fps", "duration"],
+      "rules": [2, 4, 6, 7, 11],
+      "events": [
+        { "at": 0.000, "to": 3.333, "what": "14 extreme macro letter crops (0.92-1.18x unit height) bleeding off all edges: Venetian bars, sliding whip crops with MotionBlur, colour inversions across consecutive cuts, concentric outline echoes, worn-print specks/misregistration, and tape-tear horizontal bands" }
+      ]
+    },
+    {
+      "id": "s04-outline-italic-runs",
+      "from": 0.3333,
+      "to": 0.4444,
+      "frames24": 80,
+      "template": ["mark-parade.tsx"],
+      "configKeys": ["name", "smallprint", "colours", "seed", "catalogNumbers", "runMode", "fps", "duration"],
+      "rules": [2, 5, 7, 8, 10],
+      "events": [
+        { "at": 0.000, "to": 1.667, "what": "8 all-outline / inline / wireframe / shared-crossbar / stadium / blueprint marks (5f each, ~88% width) across black, acid green, cyan, and violet, half with worn-print or tape-tear" },
+        { "at": 1.667, "to": 3.333, "what": "8 all-italic / speed-bar / brush-script / cut-through / step-scale marks (5f each, ~88% width) across cobalt blue, black, white, and hot magenta, half with worn-print or tape-tear" }
+      ]
+    },
+    {
+      "id": "s05-neon-blitz-catalog",
+      "from": 0.4444,
+      "to": 0.5833,
+      "frames24": 100,
+      "template": ["mark-parade.tsx"],
+      "configKeys": ["name", "smallprint", "colours", "seed", "catalogNumbers", "runMode", "fps", "duration"],
+      "rules": [1, 2, 6, 8, 10],
+      "events": [
+        { "at": 0.000, "to": 4.167, "what": "36 ultra-fast 2f-3f neon-on-black cuts cycling across all 34 font styles, 18 badges, 13 heroes, and 7 custom joins (~60% print/tape damaged, WCAG 2.3.1 safe dark ground), punctuated every 7 cuts by calm 6f Swiss catalog index cards" }
+      ]
+    },
+    {
+      "id": "s06-macro-crops-2",
+      "from": 0.5833,
+      "to": 0.6667,
+      "frames24": 60,
+      "template": ["macro-crops.tsx"],
+      "configKeys": ["name", "colours", "seed", "variant", "fps", "duration"],
+      "rules": [2, 4, 6, 11],
+      "events": [
+        { "at": 0.000, "to": 2.500, "what": "14 rapid 4f-5f macro crops featuring RGB cyan/accent chromatic split, tape-tear horizontal bands, worn-print grain, and whip-slides with MotionBlur on dark and held cobalt/violet grounds" }
+      ]
+    },
+    {
+      "id": "s07-step-zoom",
+      "from": 0.6667,
+      "to": 0.7361,
+      "frames24": 50,
+      "template": ["step-zoom.tsx"],
+      "configKeys": ["name", "subline", "colours", "framesPerStep", "totalSteps", "fps", "duration"],
+      "rules": [2, 4, 5, 7, 10],
+      "events": [
+        { "at": 0.000, "to": 2.083, "what": "10-step exponential beat push-in (1.00x -> 2.48x, 5f per beat) opening at ~88% width on one ribbon monogram + tall condensed lowercase wordmark, shifting from held accent ground into dark ground with neon ink swaps and alternating print grain" }
+      ]
+    },
+    {
+      "id": "s08-mark-wall",
+      "from": 0.7361,
+      "to": 0.8472,
+      "frames24": 80,
+      "template": ["mark-wall.tsx"],
+      "configKeys": ["name", "smallprint", "catalogLabel", "catalogNumber", "colours", "seed", "fps", "duration"],
+      "rules": [4, 6, 8, 10],
+      "events": [
+        { "at": 0.000, "to": 0.917, "what": "5-row counter-scrolling wall of all marks at once (including custom-join tiles) in archival-grained black & white ink with optical MotionBlur" },
+        { "at": 0.917, "to": 1.833, "what": "Hard colourway cut to screaming electric yellow & cobalt blue accelerating wall with print grain" },
+        { "at": 1.833, "to": 2.250, "what": "10f Swiss catalog index card breath (118) on pure black" },
+        { "at": 2.250, "to": 3.333, "what": "High-speed cyan & acid-green wall on black driving straight into the silence cut" }
+      ]
+    },
+    {
+      "id": "s09-s10-silence-and-final-mark",
+      "from": 0.8472,
+      "to": 1.0000,
+      "frames24": 110,
+      "template": ["final-mark.tsx"],
+      "configKeys": ["name", "colours", "final_mark", "silenceFrames", "fps", "duration"],
+      "rules": [9, 12, 13],
+      "events": [
+        { "at": 0.000, "to": 1.000, "what": "24f (1.000 s) total silence on pure #000000 black" },
+        { "at": 1.000, "to": 4.583, "what": "Calm, undamaged final architectural lockup (~60% frame width on 16:9, ~84% on 9:16) with brand emblem, crisp wordmark, and a tag behind a hairline rule; 6f micro-settle then serene hold to end" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 24, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

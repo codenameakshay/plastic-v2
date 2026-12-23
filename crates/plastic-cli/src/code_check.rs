@@ -162,7 +162,7 @@ fn sheet_tile(sheet: Option<&Path>, dir: &Path, index: usize, at: f64, size: (u3
     }
     // The sheet shows transparent areas as a grey checkerboard.
     let tile = dir.join(format!("tile-{index}.png"));
-    crate::write_png(&tile, size.0, size.1, &over_checkerboard(rgba, size.0))?;
+    crate::write_temp_png(&tile, size.0, size.1, &over_checkerboard(rgba, size.0))?;
     Ok(Some((tile, format!("{at:.2}s"))))
 }
 

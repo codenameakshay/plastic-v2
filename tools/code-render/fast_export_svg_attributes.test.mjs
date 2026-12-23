@@ -81,3 +81,61 @@ test("SVG href, xlinkHref precedence and bound image assets match React", { time
 </svg>;`);
   assert.ok(fo.plan.frames["0"]?.fallback_png, "foreignObject renders via fallback");
 });
+
+// Labels outside an overflow: visible chart were cut off at its box, and a percent-sized SVG fell back to 300x150.
+test("an SVG keeps what it draws outside its box and fills a percent size", { timeout: 180_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-svg-overflow-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const page = (svg) => `export default ({ width, height }) => <div style={{ position: "relative", width, height, background: "#000", overflow: "hidden" }}>${svg}</div>;`;
+  const slots = ({ plan }) => Object.values(plan.frames).flatMap((frame) => frame.layers).map((layer) => layer.src_rect.slice(2));
+  const [[chartW, chartH]] = slots(fastExport(dir, "overflow", page(`<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60 }}>
+    <svg width={80} height={60} style={{ display: "block", overflow: "visible" }}><rect width={80} height={60} fill="#fff" /><circle cx={40} cy={90} r={10} fill="#f00" /><circle cx={-60} cy={30} r={10} fill="#0f0" /></svg></div>`)));
+  assert.ok(chartW >= 80 + 70 && chartW < 170, `width ${chartW} holds the green dot 70 px to the left`);
+  assert.ok(chartH >= 60 + 40 && chartH < 120, `height ${chartH} holds the red dot 40 px below`);
+  const [[fillW, fillH]] = slots(fastExport(dir, "percent", page(`<div style={{ position: "absolute", left: 60, top: 10, width: 160, height: 150, transform: "scale(1.01)" }}><div style={{ position: "absolute", inset: 0 }}>
+    <svg width="100%" height="100%" viewBox="0 0 10 10" style={{ display: "block" }}><rect width={10} height={10} fill="#fff" /></svg></div></div>`)));
+  assert.ok(Math.abs(fillW - 160) < 14 && Math.abs(fillH - 150) < 14, `fills its parent, got ${fillW}x${fillH}`);
+});
+
+test("SVG overflow handles attribute form, clipping ancestors, scaled/flipped strokes and asymmetric clamping", { timeout: 180_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-svg-overflow-edge-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const page = (svg) => `export default ({ width, height }) => <div style={{ position: "relative", width, height, background: "#000", overflow: "hidden" }}>${svg}</div>;`;
+  const layers = ({ plan }) => Object.values(plan.frames).flatMap((frame) => frame.layers);
+
+  // overflow="visible" as an SVG presentation attribute (not style).
+  const [attrLayer] = layers(fastExport(dir, "attr-vis", page(`<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60 }}>
+    <svg width={80} height={60} overflow="visible" style={{ display: "block" }}><rect width={80} height={60} fill="#fff" /><circle cx={-50} cy={30} r={10} fill="#0f0" /></svg></div>`)));
+  assert.ok(attrLayer.src_rect[2] >= 80 + 60, `attr overflow width ${attrLayer.src_rect[2]} must hold circle 60px left`);
+
+  // Clipped elements (parent overflow:hidden, nested SVG, clipPath, opacity:0) must not bloat atlas slots.
+  for (const [name, markup] of [
+    ["parent-hidden", `<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60, overflow: "hidden" }}><svg width={80} height={60} style={{ display: "block", overflow: "visible" }}><rect width={80} height={60} fill="#fff" /><circle cx={40} cy={140} r={10} fill="#f00" /></svg></div>`],
+    ["nested-outer-hidden", `<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60 }}><svg width={80} height={60} style={{ display: "block" }}><rect width={80} height={60} fill="#fff" /><svg x={0} y={0} width={80} height={60} style={{ overflow: "visible" }}><circle cx={40} cy={140} r={10} fill="#f00" /></svg></svg></div>`],
+    ["nested-inner-hidden", `<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60 }}><svg width={80} height={60} style={{ display: "block", overflow: "visible" }}><rect width={80} height={60} fill="#fff" /><svg x={0} y={0} width={80} height={60}><circle cx={40} cy={140} r={10} fill="#f00" /></svg></svg></div>`],
+    ["clip-path", `<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60 }}><svg width={80} height={60} style={{ display: "block", overflow: "visible" }}><defs><clipPath id="c"><rect x={0} y={0} width={80} height={60} /></clipPath></defs><rect width={80} height={60} fill="#fff" /><g clipPath="url(#c)"><circle cx={40} cy={140} r={10} fill="#f00" /></g></svg></div>`],
+    ["opacity-zero", `<div style={{ position: "absolute", left: 100, top: 40, width: 80, height: 60 }}><svg width={80} height={60} style={{ display: "block", overflow: "visible" }}><rect width={80} height={60} fill="#fff" /><circle cx={40} cy={140} r={10} fill="#f00" style={{ opacity: 0 }} /></svg></div>`],
+  ]) {
+    const [layer] = layers(fastExport(dir, name, page(markup)));
+    assert.ok(layer.src_rect[3] <= 76, `${name}: clipped/invisible element bloated slot height to ${layer.src_rect[3]}`);
+  }
+
+  // Non-uniform viewBox Y scale, nested <g transform="scale(5)">, and negative scaleX(-1) CTM strokes stay unclipped.
+  const [nonUnif] = layers(fastExport(dir, "nonunif", page(`<div style={{ position: "absolute", left: 100, top: 60, width: 100, height: 60 }}>
+    <svg width={100} height={60} viewBox="0 0 100 10" preserveAspectRatio="none" style={{ display: "block", overflow: "visible" }}><line x1={0} y1={-4} x2={100} y2={-4} stroke="#0f0" strokeWidth={4} /></svg></div>`)));
+  assert.ok(nonUnif.src_rect[3] >= 60 + 36, `non-uniform Y stroke height ${nonUnif.src_rect[3]} clipped`);
+
+  const [scaledG] = layers(fastExport(dir, "scaled-g", page(`<div style={{ position: "absolute", left: 100, top: 60, width: 80, height: 60 }}>
+    <svg width={80} height={60} style={{ display: "block", overflow: "visible" }}><g transform="scale(5)"><line x1={0} y1={-4} x2={16} y2={-4} stroke="#0f0" strokeWidth={4} /></g></svg></div>`)));
+  assert.ok(scaledG.src_rect[3] >= 60 + 30, `<g scale(5)> stroke height ${scaledG.src_rect[3]} clipped`);
+
+  const [flipped] = layers(fastExport(dir, "flipped", page(`<div style={{ position: "absolute", left: 100, top: 60, width: 80, height: 60 }}>
+    <svg width={80} height={60} style={{ display: "block", overflow: "visible", transform: "scaleX(-1)" }}><line x1={-30} y1={30} x2={-30} y2={50} stroke="#0f0" strokeWidth={20} /></svg></div>`)));
+  assert.ok(flipped.src_rect[2] >= 80 + 40, `flipped CTM stroke width ${flipped.src_rect[2]} clipped`);
+
+  // Asymmetric overflow wider than the canvas keeps the visible right side instead of centering empty padding on the left.
+  const [asym] = layers(fastExport(dir, "asym", page(`<div style={{ position: "absolute", left: 20, top: 40, width: 40, height: 60 }}>
+    <svg width={40} height={60} style={{ display: "block", overflow: "visible" }}><rect width={40} height={60} fill="#fff" /><rect x={200} y={10} width={60} height={40} fill="#0f0" /><rect x={400} y={10} width={100} height={40} fill="#f00" /></svg></div>`)));
+  assert.equal(asym.src_rect[2], 320);
+  assert.ok(asym.dst_rect[0] >= 10 && asym.dst_rect[0] + asym.dst_rect[2] >= 280, `asymmetric dst_rect ${JSON.stringify(asym.dst_rect)} cut off visible right overflow`);
+});

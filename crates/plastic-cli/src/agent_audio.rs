@@ -117,7 +117,7 @@ fn transcript_identity(path: &Path, model: &Path, requested: &str) -> Result<(Pa
     Ok((file, hex::encode(Sha256::digest(identity.as_bytes()))))
 }
 
-fn is_generated_voice_id(id: &str) -> bool {
+pub(crate) fn is_generated_voice_id(id: &str) -> bool {
     id.strip_prefix("voice-")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }

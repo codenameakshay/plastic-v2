@@ -1,0 +1,128 @@
+{
+  "name": "Story trailer",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 24,
+  "sourceDuration": 15.125,
+  "note": "A whole book or story told in ~15 seconds across eight tactile print & darkroom beats using eight objects drawn from the book itself: folded aged paper, deep ink black, weathered neutrals, and one stamp crimson. Every scene is driven by CONFIG only in both 16:9 and 9:16; from/to are fractions of total film length D, and event times are seconds from scene start in the 15.125 s cut.",
+  "palette": {
+    "agedPaper": "#c6ba9c",
+    "posterCream": "#cbcab8",
+    "inkBlack": "#0a1316",
+    "stampRed": "#a21b19",
+    "portalCrimson": "#5a0000",
+    "lensTint": "#74806e",
+    "windowGlow": "#efe5c6",
+    "mapParchment": "#b7aa8b",
+    "fogLight": "#d4ceb8",
+    "nightDark": "#050706"
+  },
+  "fonts": ["Playfair Display", "Cedarville Cursive", "Archivo Black", "Courier Prime"],
+  "scenes": [
+    {
+      "id": "title-stamp",
+      "from": 0.0,
+      "to": 0.0992,
+      "template": ["title-stamp.tsx"],
+      "configKeys": ["title", "subtitleTop", "stampTop", "stampMid", "stampBot", "paper", "ink", "accent", "titleFont", "stampFont", "stampStart", "stampLand", "zoomStart", "zoomEnd", "duration"],
+      "rules": [2, 6, 7, 8, 13],
+      "events": [
+        { "at": 0.042, "to": 0.125, "what": "Tilted red rubber stamp slams onto folded, deckled aged title page (~89% W lowercase title) with MotionBlur and 3-frame recoil shake" },
+        { "at": 0.125, "to": 0.750, "what": "Slow deliberate push-in holding the stamped title for a clean read" },
+        { "at": 0.750, "to": 1.500, "what": "Exponential zoom plunge with MotionBlur straight into the dark ink letters, blacking out on the cut" }
+      ]
+    },
+    {
+      "id": "assembled-plate",
+      "from": 0.0992,
+      "to": 0.2342,
+      "template": ["assembled-plate.tsx"],
+      "configKeys": ["plateKind", "plateHeader", "issueLine", "leftColHeading", "leftColText", "leftColMeta", "rightColHeading", "rightColText", "rightColMeta", "figLabels", "chartLabels", "captionLine", "lines", "wordTimes", "assembleStart", "assembleEnd", "stitchTimes", "paper", "ink", "accent", "tableBg", "font", "monoFont", "zoomStart", "zoomEnd", "duration"],
+      "rules": [1, 2, 5, 6],
+      "events": [
+        { "at": 0.000, "to": 0.160, "what": "Emerges onto a folded, deckled archival plate (anatomy, chart, or broadsheet) with two real set text columns in both 16:9 and 9:16" },
+        { "at": 0.080, "to": 1.180, "what": "Engraved book-object pieces slide into alignment while stitches, plotted bearings + crimson cross, or redaction bars lock on beat beneath ~85% W headline" },
+        { "at": 1.240, "to": 2.042, "what": "Exponential MotionBlur zoom into a dark horizontal slit, match-cutting into Scene 3's opening eyelids" }
+      ]
+    },
+    {
+      "id": "lens-eye",
+      "from": 0.2342,
+      "to": 0.3719,
+      "template": ["lens-eye.tsx"],
+      "configKeys": ["frameKind", "slideLabelTop", "slideLabelBot", "plateCode", "lines", "wordTimes", "paper", "lensTint", "ink", "nextPaper", "font", "monoFont", "pullEnd", "zoomStart", "zoomEnd", "duration"],
+      "rules": [4, 5, 6, 14],
+      "events": [
+        { "at": 0.000, "to": 0.420, "what": "Fast expo-out pullback from opening eye video inside a lantern-slide, brass-lens compass bezel, or keyhole escutcheon mounted on folded aged paper" },
+        { "at": 0.280, "to": 1.380, "what": "Two-line ~85% W lowercase Didone phrase reveals word by word across specimen paper & optical rim during slow creeping push" },
+        { "at": 1.380, "to": 2.083, "what": "Exponential MotionBlur zoom straight into the dark pupil, opening Scene 4's pinned letter inside the iris on final 4 frames" }
+      ]
+    },
+    {
+      "id": "pinned-letter",
+      "from": 0.3719,
+      "to": 0.4904,
+      "template": ["pinned-letter.tsx"],
+      "configKeys": ["headline", "letterMeta", "handwriting", "writeStart", "writeEnd", "paper", "wall", "ink", "accent", "headlineFont", "scriptFont", "monoFont", "portalStart", "portalEnd", "duration"],
+      "rules": [5, 7, 8, 14],
+      "events": [
+        { "at": 0.000, "to": 0.200, "what": "Tri-folded, stained, deckled letter with brass pins and grounded inkwell/quill emerges out of the eye pupil" },
+        { "at": 0.080, "to": 1.060, "what": "Joined cursive line writes itself left-to-right via WriteOn beneath the ~88% sheet-width lowercase headline" },
+        { "at": 1.292, "to": 1.792, "what": "Deep crimson square portal sprouts and expands exponentially with MotionBlur, revealing Scene 5's matching window geometry in both 16:9 and 9:16" }
+      ]
+    },
+    {
+      "id": "window-silhouette",
+      "from": 0.4904,
+      "to": 0.6116,
+      "template": ["window-silhouette.tsx"],
+      "configKeys": ["windowScene", "windowPeople", "lines", "wordTimes", "bg", "lightColor", "windowGlow", "ink", "accent", "font", "portalFinishEnd", "wipeStart", "wipeEnd", "duration"],
+      "rules": [4, 6, 8, 14],
+      "events": [
+        { "at": 0.000, "to": 0.125, "what": "Crimson portal border recedes off all four edges onto one clear standing silhouette outside a glowing cottage, cabin, or city window showing family, plotters, alone, or empty interior" },
+        { "at": 0.020, "to": 1.375, "what": "Huge ~85% W lowercase serif phrase reveals word by word over bright warm light mist so every black letter reads cleanly during slow push" },
+        { "at": 1.375, "to": 1.833, "what": "Diagonal black shadow wipe sweeps left-to-right into 2 frames of pitch black" }
+      ]
+    },
+    {
+      "id": "map-pinboard",
+      "from": 0.6116,
+      "to": 0.7273,
+      "template": ["map-pinboard.tsx"],
+      "configKeys": ["headline", "wordTimes", "mapStyle", "coastPaths", "seaLabels", "placeLine", "routePath", "compassPos", "stops", "stampTop", "stampMid", "stampBot", "stampTimes", "pullStart", "pullEnd", "mapPaper", "framePaper", "ink", "accent", "font", "monoFont", "duration"],
+      "rules": [2, 6, 8, 10, 12],
+      "events": [
+        { "at": 0.000, "to": 0.440, "what": "Hard cut from darkness to folded engraved map (europe-arctic, atlantic-island, plain grid, or custom coastlines) with stop-following dashed route, taut red string, and 3 heavily-halftoned plates" },
+        { "at": 0.460, "to": 0.740, "what": "Three red rubber stamps slam onto the pinned map plates with MotionBlur and recoil (callback to Scene 1)" },
+        { "at": 0.900, "to": 1.750, "what": "Red string pulls sharply upward into an inverted V as the map board slides downward into darkness" }
+      ]
+    },
+    {
+      "id": "ice-lantern",
+      "from": 0.7273,
+      "to": 0.8705,
+      "template": ["ice-lantern.tsx"],
+      "configKeys": ["setting", "wallParts", "revealOrder", "revealTimes", "lampOnAt", "fogLight", "skyMid", "roomDark", "ink", "font", "duration"],
+      "rules": [2, 4, 9, 12],
+      "events": [
+        { "at": 0.000, "to": 0.125, "what": "Pitch-dark night with faint glint on a single low hanging lantern" },
+        { "at": 0.125, "to": 0.240, "what": "Lantern flicks on with 1-frame flicker, lighting wide luminous pale fog behind the text band and ice, deck, street, or floor below (with or without a background photo)" },
+        { "at": 0.240, "to": 2.167, "what": "Colossal ~88% W Didone equation stamps piece by piece behind the grounded standing silhouette (with real contact shadow); music drops to silence before cut" }
+      ]
+    },
+    {
+      "id": "woodcut-poster",
+      "from": 0.8705,
+      "to": 1.0,
+      "template": ["woodcut-poster.tsx"],
+      "configKeys": ["word1", "word2", "figureMode", "word1At", "word2At", "paper", "ink", "font", "faceCropY", "duration"],
+      "rules": [2, 5, 9, 12, 13],
+      "events": [
+        { "at": 0.000, "to": 0.042, "what": "Hard slam cut out of silence locking Scene 7's cleanly cut standing silhouette onto aged folded cream poster paper under stark two-tone woodcut eyes" },
+        { "at": 0.042, "to": 0.350, "what": "Giant heavy uppercase closing words stamp in flanking the baseline-grounded standing figure (or with the figure replacing I)" },
+        { "at": 0.350, "to": 1.958, "what": "Deliberate poster hold with subtle 2.5% creep and living print grain to final frame" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 24, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

@@ -640,10 +640,10 @@ export function computeBleedPadding(node) {
           padT = Math.max(padT, r); padB = Math.max(padB, r);
         }
       }
-      if (st.overflow === "visible" && n.t === "svg") {
-        padL = Math.max(padL, 6); padR = Math.max(padR, 6);
-        padT = Math.max(padT, 6); padB = Math.max(padB, 6);
-      }
+    }
+    if (n.t === "svg" && (st?.overflow === "visible" || n.p?.overflow === "visible")) {
+      padL = Math.max(padL, 6); padR = Math.max(padR, 6);
+      padT = Math.max(padT, 6); padB = Math.max(padB, 6);
     }
     if (n.p?.children) walk(n.p.children);
   }
@@ -707,6 +707,123 @@ function allChildrenAbsolute(node) {
     hasEl = true;
   }
   return hasEl;
+}
+
+const UA_MARGIN_TAGS = new Set([
+  "h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "dl", "dd",
+  "blockquote", "figure", "pre", "hr", "fieldset", "form",
+]);
+
+const INLINE_LEVEL_TAGS = new Set([
+  "span", "a", "strong", "em", "b", "i", "u", "s", "small", "sub", "sup",
+  "code", "kbd", "samp", "var", "mark", "abbr", "cite", "q", "time", "label",
+  "img", "svg", "br", "wbr", "input", "button", "select", "textarea",
+]);
+
+const BLOCK_FILL_TAGS = new Set([
+  "div", "section", "article", "header", "footer", "main", "nav", "aside",
+  "h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "li", "dl", "dt", "dd",
+  "blockquote", "figure", "figcaption", "pre", "form", "fieldset", "address",
+]);
+
+function hasUnhoistedGpuStyle(baseStyle) {
+  if (!baseStyle) return false;
+  return (baseStyle.transform != null && baseStyle.transform !== "none") ||
+    (baseStyle.filter != null && baseStyle.filter !== "none") ||
+    (baseStyle.clipPath != null && baseStyle.clipPath !== "none") ||
+    baseStyle.opacity != null;
+}
+
+function hasExplicitAbsPos(st) {
+  const hasX = st.left != null || st.right != null || st.inset != null ||
+    st.insetInline != null || st.insetInlineStart != null || st.insetInlineEnd != null;
+  const hasY = st.top != null || st.bottom != null || st.inset != null ||
+    st.insetBlock != null || st.insetBlockStart != null || st.insetBlockEnd != null;
+  return hasX && hasY;
+}
+
+function isZeroFlowWrapper(node) {
+  if (!node || typeof node !== "object" || node.t !== "div") return false;
+  const st = node.p?.style;
+  if (st) {
+    for (const k of Object.keys(st)) {
+      if (st[k] === undefined) continue;
+      if (k === "position" && st[k] === "static") continue;
+      if (k === "pointerEvents") continue;
+      return false;
+    }
+  }
+  const kids = flattenKids(node.p?.children);
+  return kids.every((c) => {
+    if (typeof c !== "object") return false;
+    const cst = c.p?.style;
+    if (cst?.position === "absolute" || cst?.position === "fixed") return hasExplicitAbsPos(cst);
+    return isZeroFlowWrapper(c);
+  });
+}
+
+function containsAbsoluteDescendant(node) {
+  if (!node || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some(containsAbsoluteDescendant);
+  if (node.t === FRAG) return containsAbsoluteDescendant(node.p?.children);
+  const st = node.p?.style;
+  if (st?.position === "absolute") return true;
+  if ((st?.position && st.position !== "static") || (st?.transform && st.transform !== "none") || (st?.filter && st.filter !== "none")) {
+    return false;
+  }
+  return containsAbsoluteDescendant(node.p?.children);
+}
+
+// Children that leave their container are drawn at its top left corner. That is right for absolute
+// children and for one child in the normal flow. With more, each child's place depends on the ones before it.
+function flowsFromCorner(children, parentStyle, canvasW = 0, canvasH = 0) {
+  let inFlow = 0;
+  const parentAlign = parentStyle?.textAlign;
+  const hasAlign = parentAlign != null && parentAlign !== "left" && parentAlign !== "start";
+  for (const node of flattenKids(children)) {
+    if (node == null || typeof node === "boolean") continue;
+    if (typeof node !== "object") return false;
+    const st = node.p?.style;
+    if (st?.position === "absolute" || st?.position === "fixed") {
+      if (inFlow > 0 && !hasExplicitAbsPos(st)) return false;
+      continue;
+    }
+    if (isZeroFlowWrapper(node)) continue;
+    inFlow++;
+    if (inFlow > 1) return false;
+    if (st && Object.keys(st).some((k) => k.startsWith("margin") && st[k])) return false;
+    if (st?.float && st.float !== "none") return false;
+    if (UA_MARGIN_TAGS.has(node.t) && st?.margin !== 0) return false;
+    if (hasAlign) {
+      const disp = st?.display;
+      const isInline = (typeof disp === "string" && disp.startsWith("inline")) || (!disp && INLINE_LEVEL_TAGS.has(node.t));
+      if (isInline) return false;
+    }
+    if (st?.position === "relative" && (st.right != null || st.bottom != null || hasPctStr(st.left) || hasPctStr(st.top))) {
+      return false;
+    }
+    const establishesCb = !!((st?.position && st.position !== "static") || (st?.transform && st.transform !== "none") || (st?.filter && st.filter !== "none"));
+    if (!establishesCb && !isPureWrapper(node, canvasW, canvasH) && containsAbsoluteDescendant(node.p?.children)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const ROOT_HARMLESS_STYLES = new Set(["background", "backgroundColor", "boxSizing", "userSelect", "isolation"]);
+
+// The root's paint and inherited text styles survive the split. Any other style, such as a flex
+// layout, padding or a perspective, would be lost, so those roots stay in one piece.
+function canUnwrapRoot(node, baseStyle, canvasW, canvasH) {
+  if (hasUnhoistedGpuStyle(baseStyle)) return false;
+  const st = node.p.style;
+  if (st.overflow != null && st.overflow !== "hidden" && st.overflow !== "visible" && st.overflow !== "clip") return false;
+  for (const k of Object.keys(st)) {
+    if (st[k] == null || WRAPPER_ALLOWED_STYLES.has(k) || ROOT_HARMLESS_STYLES.has(k) || INHERITED_ROOT_STYLES.includes(k)) continue;
+    if ((k === "display" && st[k] === "block") || (/^(margin|padding)/.test(k) && (st[k] === 0 || st[k] === "0"))) continue;
+    return false;
+  }
+  return flowsFromCorner(node.p.children, st, canvasW, canvasH);
 }
 
 // Split hoistable GPU props from a style object, ONLY hoisting props our GPU compositor supports 100% accurately!
@@ -936,7 +1053,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     return { t: vdom.t, p: { ...vdom.p, style: merged } };
   }
 
-  function pushLayer(vdom, posX, posY, parentMat, localGpu, opacity, blurPx, clipInset, clipRect, maskRadial, fullScreen, estW, estH) {
+  function pushLayer(vdom, posX, posY, parentMat, localGpu, opacity, blurPx, clipInset, clipRect, maskRadial, fullScreen, estW, estH, stageChild = false) {
     if (opacity <= 0.001) return;
     const z = zCounter++;
     const finalVdom = applyRootInherited(vdom);
@@ -953,6 +1070,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
       clipRect,
       maskRadial,
       fullScreen,
+      stageChild,
       estW,
       estH,
       pad,
@@ -996,17 +1114,29 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     return parseRadialMaskGradient(maskStr, canvasW, canvasH);
   }
 
-  function walk(node, parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, isRoot, parentClip, parentMask) {
+  function walk(node, parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, isRoot, parentClip, parentMask, isStageChild = false) {
     if (unhoistedVideo || node == null || typeof node === "boolean") return;
+    if (isRoot && (Array.isArray(node) || (typeof node === "object" && node.t === FRAG))) {
+      const kids = Array.isArray(node) ? node : node.p?.children;
+      if (!flowsFromCorner(kids, null, canvasW, canvasH)) {
+        pushLayer(node, 0, 0, parentMat, null, parentOpacity, parentBlur, null, parentClip, parentMask, true, canvasW, canvasH, true);
+        return;
+      }
+    }
     if (Array.isArray(node)) {
       for (let i = 0; i < node.length; i++) {
-        walk(node[i], parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, false, parentClip, parentMask);
+        walk(node[i], parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, false, parentClip, parentMask, isStageChild);
       }
       return;
     }
-    if (typeof node !== "object") return;
+    if (typeof node !== "object") {
+      if (isRoot) {
+        pushLayer(node, 0, 0, parentMat, null, parentOpacity, parentBlur, null, parentClip, parentMask, true, canvasW, canvasH, true);
+      }
+      return;
+    }
     if (node.t === FRAG) {
-      walk(node.p?.children, parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, isRoot, parentClip, parentMask);
+      walk(node.p?.children, parentMat, parentOpacity, parentBlur, originX, originY, parentW, parentH, isRoot, parentClip, parentMask, isStageChild);
       return;
     }
 
@@ -1046,20 +1176,28 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     const effBlur = parentBlur + localBlur;
 
     // 1. Root full-canvas opaque div (e.g. width:1920, height:1080, background:'#000')
+    const rootNoOffset = st &&
+      (st.left == null || st.left === 0) &&
+      (st.top == null || st.top === 0) &&
+      (st.inset == null || st.inset === 0);
+    const rootFillsCanvas = rootNoOffset && (
+      (st.width === canvasW && st.height === canvasH) ||
+      (st.inset === 0 && (st.position === "absolute" || st.position === "fixed") &&
+        (st.width == null || st.width === canvasW) && (st.height == null || st.height === canvasH))
+    );
     if (
-      isRoot && node.t === "div" && st &&
-      ((st.width === canvasW && st.height === canvasH) || st.inset === 0) &&
+      isRoot && node.t === "div" && rootFillsCanvas &&
       !gpu?.mat && !gpu?.blur && !gpu?.clipInset && effOp >= 0.999
     ) {
       const solid = parseOpaqueColor(baseStyle?.background ?? baseStyle?.backgroundColor);
-      if (solid && !baseStyle?.backgroundImage && !baseStyle?.boxShadow && !baseStyle?.border) {
+      if (solid && canUnwrapRoot(node, baseStyle, canvasW, canvasH)) {
         opaqueBg = solid;
         let inh = null;
         for (const k of INHERITED_ROOT_STYLES) {
           if (baseStyle[k] !== undefined) (inh ??= {})[k] = baseStyle[k];
         }
         rootInherited = inh;
-        walk(node.p?.children, parentMat, effOp, effBlur, 0, 0, canvasW, canvasH, false, parentClip, parentMask);
+        walk(node.p?.children, parentMat, effOp, effBlur, 0, 0, canvasW, canvasH, false, parentClip, parentMask, false);
         return;
       }
     }
@@ -1121,7 +1259,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     }
 
     // 2. Transparent wrapper (strict allowlist: no paint, no inherited typography/mask/flex, no non-zero offset)
-    if (isPureWrapper(node, canvasW, canvasH) && !gpu?.clipInset) {
+    if (isPureWrapper(node, canvasW, canvasH) && !gpu?.clipInset && !hasUnhoistedGpuStyle(baseStyle) && flowsFromCorner(node.p?.children, st, canvasW, canvasH)) {
       const hasOffset = st && (
         (st.left != null && st.left !== 0) ||
         (st.top != null && st.top !== 0) ||
@@ -1173,6 +1311,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
       node.t === "div" &&
       st &&
       !gpu?.clipInset &&
+      !hasUnhoistedGpuStyle(baseStyle) &&
       canSplitContainerStyles(st) &&
       !(isOvHiddenBox && st.border) &&
       ((st.width === canvasW && st.height === canvasH &&
@@ -1226,34 +1365,39 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
 
     // 4. Atomic paintable leaf layer: resolve inset/percent against (parentW, parentH) + normalize (left, top) -> (0, 0)
     let finalStyle = baseStyle;
+    if (isStageChild && finalStyle?.boxSizing == null) {
+      finalStyle = finalStyle ? { ...finalStyle, boxSizing: "border-box" } : { boxSizing: "border-box" };
+    }
     let posX = originX, posY = originY;
     const rawEstW = numVal(baseStyle?.width, 0);
     const rawEstH = numVal(baseStyle?.height, 0);
+    const isFullInset = baseStyle?.inset === 0 && (baseStyle.position === "absolute" || baseStyle.position === "fixed") &&
+      baseStyle.width == null && baseStyle.height == null;
     const isOversizedOrRootInset =
-      (baseStyle?.inset === 0 && originX === 0 && originY === 0 && parentW === canvasW && parentH === canvasH) ||
+      (isFullInset && originX === 0 && originY === 0 && parentW === canvasW && parentH === canvasH) ||
       (rawEstW >= canvasW && rawEstH >= canvasH);
 
     if (isOversizedOrRootInset) {
       posX = 0;
       posY = 0;
       const leafVdom = finalStyle !== st ? { t: node.t, p: { ...node.p, style: finalStyle } } : node;
-      pushLayer(leafVdom, 0, 0, parentMat, gpu, effOp, effBlur, gpu?.clipInset ?? null, parentClip, parentMask, true, canvasW, canvasH);
+      pushLayer(leafVdom, 0, 0, parentMat, gpu, effOp, effBlur, gpu?.clipInset ?? null, parentClip, parentMask, true, canvasW, canvasH, isStageChild);
       return;
     }
 
-    if (baseStyle && baseStyle.position === "absolute") {
-      if (baseStyle.inset === 0) {
-        finalStyle = { ...baseStyle, inset: undefined, left: 0, top: 0, width: parentW, height: parentH };
+    if (finalStyle && finalStyle.position === "absolute") {
+      if (isFullInset) {
+        finalStyle = { ...finalStyle, inset: undefined, left: 0, top: 0, width: parentW, height: parentH };
       } else {
-        let resolvedStyle = baseStyle;
-        const pctW = resolvePctPx(baseStyle.width, parentW);
-        const pctMaxW = resolvePctPx(baseStyle.maxWidth, parentW);
-        const pctMinW = resolvePctPx(baseStyle.minWidth, parentW);
-        const pctH = resolvePctPx(baseStyle.height, parentH);
-        const pctMaxH = resolvePctPx(baseStyle.maxHeight, parentH);
-        const pctMinH = resolvePctPx(baseStyle.minHeight, parentH);
+        let resolvedStyle = finalStyle;
+        const pctW = resolvePctPx(finalStyle.width, parentW);
+        const pctMaxW = resolvePctPx(finalStyle.maxWidth, parentW);
+        const pctMinW = resolvePctPx(finalStyle.minWidth, parentW);
+        const pctH = resolvePctPx(finalStyle.height, parentH);
+        const pctMaxH = resolvePctPx(finalStyle.maxHeight, parentH);
+        const pctMinH = resolvePctPx(finalStyle.minHeight, parentH);
         if (pctW !== null || pctMaxW !== null || pctMinW !== null || pctH !== null || pctMaxH !== null || pctMinH !== null) {
-          resolvedStyle = { ...baseStyle };
+          resolvedStyle = { ...finalStyle };
           if (pctW !== null) resolvedStyle.width = pctW;
           if (pctMaxW !== null) resolvedStyle.maxWidth = pctMaxW;
           if (pctMinW !== null) resolvedStyle.minWidth = pctMinW;
@@ -1372,8 +1516,12 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
         else if (parentH !== canvasH && (finalStyle.bottom != null || finalStyle.inset != null || hasLogicalY)) cbh = parentH;
       }
     } else {
-      if (hasPctStr(finalStyle?.width)) cbw = parentW;
-      if (hasPctStr(finalStyle?.height)) cbh = parentH;
+      const isSvg = node.t === "svg";
+      const disp = finalStyle?.display;
+      const isBlockFill = BLOCK_FILL_TAGS.has(node.t) && (disp == null || disp === "block" || disp === "flex" || disp === "grid" || disp === "flow-root" || disp === "list-item");
+      const hasUnresolvedPctW = UNRESOLVED_PCT_W_KEYS.some((k) => hasPctStr(finalStyle?.[k]));
+      if (hasPctStr(finalStyle?.width) || hasUnresolvedPctW || (isBlockFill && isAutoSize(finalStyle?.width)) || (isSvg && isAutoSize(finalStyle?.width) && (node.p?.width == null || hasPctStr(node.p.width)))) cbw = parentW;
+      if (hasPctStr(finalStyle?.height) || hasPctStr(finalStyle?.maxHeight) || hasPctStr(finalStyle?.minHeight) || (isSvg && isAutoSize(finalStyle?.height) && hasPctStr(node.p?.height))) cbh = parentH;
     }
     const rCbw = Math.round(cbw);
     const rCbh = Math.round(cbh);
@@ -1385,10 +1533,10 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     }
     const estW = numVal(finalStyle?.width, node.t === "svg" ? numVal(node.p?.width, 0) : 0);
     const estH = numVal(finalStyle?.height, node.t === "svg" ? numVal(node.p?.height, 0) : 0);
-    pushLayer(leafVdom, posX, posY, parentMat, gpu, effOp, effBlur, gpu?.clipInset ?? null, parentClip, parentMask, false, estW, estH);
+    pushLayer(leafVdom, posX, posY, parentMat, gpu, effOp, effBlur, gpu?.clipInset ?? null, parentClip, parentMask, false, estW, estH, isStageChild);
   }
 
-  walk(tree, IDENTITY_MAT, 1, 0, 0, 0, canvasW, canvasH, true, null, null);
+  walk(tree, IDENTITY_MAT, 1, 0, 0, 0, canvasW, canvasH, true, null, null, true);
   if (unhoistedVideo) return { ok: false, reason: "unhoistable-video" };
   return { ok: true, opaqueBg, videoHoles, layers };
 }

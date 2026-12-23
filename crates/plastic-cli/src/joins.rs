@@ -124,13 +124,43 @@ struct JoinWindows<'a> {
     skipped: Option<SourceWindow>,
 }
 
+/// Whisper hears words in clicks, hits and drums. `plastic sfx` and `plastic music` put those on
+/// tracks with these names, so the checks that compare words leave them out unless the clip itself
+/// is marked as speech or carries video audio.
+pub(crate) fn item_may_hold_speech(project: &Project, track: usize, item: &Item, media: &str) -> bool {
+    let track = &project.tracks[track];
+    if track.kind != TrackKind::Audio || !matches!(item.content, Content::Audio { .. }) {
+        return true;
+    }
+    let voiceover = item.unsupported.get("voiceoverText")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|text| !text.trim().is_empty());
+    let media_name = project.media.get(media).map_or("", |m| m.name.as_str());
+    if voiceover
+        || crate::agent_audio::is_generated_voice_id(media)
+        || crate::inspect::has_role(
+            &[item.name.as_str(), media, media_name],
+            &["dialogue", "dialog", "voice", "voiceover", "narration", "speech"],
+        )
+    {
+        return true;
+    }
+    !["SFX", "Music"].iter().any(|name| track.name.trim().eq_ignore_ascii_case(name))
+}
+
+fn may_hold_speech(project: &Project, clip: &Clip<'_>) -> bool {
+    item_may_hold_speech(project, clip.track, clip.item, clip.media)
+}
+
 fn plan_retake_windows<'a>(project: &Project, sorted: &'a [Clip<'a>]) -> Vec<JoinWindows<'a>> {
     let span = Time::from_millis(2000);
     let slop = Time::of_frame(1, project.canvas.fps.max(1));
     sorted.windows(2).filter_map(|pair| {
         let (left, right) = (&pair[0], &pair[1]);
         let gap = right.item.start - left.item.end;
-        if left.track != right.track || gap < Time::ZERO || gap > slop {
+        if left.track != right.track || gap < Time::ZERO || gap > slop
+            || !may_hold_speech(project, left) || !may_hold_speech(project, right)
+        {
             return None;
         }
         let (left_in, left_out) = left.source_window(media_end(project, left.media))?;
@@ -702,6 +732,7 @@ pub(crate) fn fragment_findings(project: &Project, dir: &Path, range: Option<&Ra
     let mut findings = Vec::new();
     let context = Time::from_millis(1500);
     for clip in clips.iter().filter(|clip| clip.item.end - clip.item.start < Time::from_millis(450)
+        && may_hold_speech(project, clip)
         && range.is_none_or(|range| crate::timeline_scope::overlaps(range, clip.item))) {
         let mut check = || -> Result<bool> {
             let Some(path) = project.media_path(dir, clip.media) else { return Ok(false) };
@@ -1007,7 +1038,8 @@ impl<'a> Scan<'a> {
                         }
                     };
                     let signal::EdgeSignal { mid_speech, continuation, continuation_dip, mid_cut: mid_cut_bounds, bounded_valley } = edge;
-                    if side == Side::In && self.restoration_check != RestorationCheck::Acoustic
+                    let speech = may_hold_speech(self.project, clip);
+                    if speech && side == Side::In && self.restoration_check != RestorationCheck::Acoustic
                         && let Some(bounds) = mid_cut_bounds
                         && (bounded_valley || (!mid_speech && continuation.is_none())
                             || (model.is_file() && (bounds.before.is_some() || bounds.after.is_some())))
@@ -1024,7 +1056,7 @@ impl<'a> Scan<'a> {
                             "the short transcripts did not confirm a repeated or clipped first word"
                         };
                         if self.restoration_check == RestorationCheck::Decode && model.is_file()
-                            && let Some(probe) = MidCutProbe::new(joins.len(), clip, &self.clips, side, source, bounds, bounded_valley)
+                            && let Some(probe) = MidCutProbe::new(self.project, joins.len(), clip, &self.clips, side, source, bounds, bounded_valley)
                         {
                             mid_cuts.push(probe);
                         }
@@ -1038,10 +1070,10 @@ impl<'a> Scan<'a> {
                         });
                         continue;
                     }
-                    let tail_probe = if side == Side::Out && self.restoration_check == RestorationCheck::Decode
+                    let tail_probe = if speech && side == Side::Out && self.restoration_check == RestorationCheck::Decode
                         && model.is_file()
                     {
-                        mid_cut_bounds.and_then(|bounds| MidCutProbe::new(joins.len(), clip, &self.clips, side, source, bounds, false))
+                        mid_cut_bounds.and_then(|bounds| MidCutProbe::new(self.project, joins.len(), clip, &self.clips, side, source, bounds, false))
                             .filter(|probe| probe.trimmed.is_some() && probe.neighbor.is_some())
                     } else { None };
                     let legacy_detected = mid_speech || continuation.is_some();
@@ -1049,7 +1081,7 @@ impl<'a> Scan<'a> {
                         continue;
                     }
                     let ids = word_sources(self.project, &guard.legacy, clip);
-                    let needs_evidence = use_evidence && measured && anchored_words(&words, &ids).next().is_some();
+                    let needs_evidence = speech && use_evidence && measured && anchored_words(&words, &ids).next().is_some();
                     let stop = word_limit(&words, &ids, side, source);
                     let edge = word_edge(&words, &ids, side, source);
                     let word = stop_at_word(side, edge, stop);
@@ -1107,7 +1139,7 @@ impl<'a> Scan<'a> {
                         Err(reason) => (None, Some(reason.to_owned())),
                     };
                     let advisory = needs_evidence || verify_dip;
-                    if verify_dip && fix.is_some() && (self.restoration_check != RestorationCheck::Decode || !model.is_file()) {
+                    if verify_dip && fix.is_some() && (!speech || self.restoration_check != RestorationCheck::Decode || !model.is_file()) {
                         fix = None;
                         kept_reason = Some("a quiet dip separates the suspected tail; no word was confirmed beyond it".into());
                     }
@@ -1161,7 +1193,7 @@ impl<'a> Scan<'a> {
                             });
                         }
                     }
-                    if verify_dip && self.restoration_check == RestorationCheck::Decode
+                    if speech && verify_dip && self.restoration_check == RestorationCheck::Decode
                         && !needs_evidence && model.is_file()
                         && let Some(candidate) = &fix
                     {
@@ -1608,7 +1640,8 @@ struct MidCutProbe<'a, 'p> {
 }
 
 impl<'a, 'p> MidCutProbe<'a, 'p> {
-    fn new(index: usize, clip: &'a Clip<'p>, clips: &[Clip<'p>], side: Side, at: f64, bounds: signal::MidCutBounds, bounded_valley: bool) -> Option<Self> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(project: &Project, index: usize, clip: &'a Clip<'p>, clips: &[Clip<'p>], side: Side, at: f64, bounds: signal::MidCutBounds, bounded_valley: bool) -> Option<Self> {
         let at = Time::try_from_secs(at)?;
         let context = Time::from_millis(1600);
         let (start, end) = clip.source_window(f64::INFINITY)?;
@@ -1628,7 +1661,8 @@ impl<'a, 'p> MidCutProbe<'a, 'p> {
         };
         let neighbor_edge = if side == Side::In { Side::Out } else { Side::In };
         let mut adjacent = clips.iter().filter(|other| other.track == clip.track
-            && neighbor_edge.edge(other.item) == side.edge(clip.item));
+            && neighbor_edge.edge(other.item) == side.edge(clip.item)
+            && may_hold_speech(project, other));
         let neighbor = adjacent.next().filter(|_| adjacent.next().is_none()).and_then(|other| {
             let (start, end) = other.source_window(f64::INFINITY)?;
             let window = match side {
@@ -2669,4 +2703,102 @@ impl Report {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn sound_effects_and_music_are_not_searched_for_repeated_words() {
+    let mut project: Project = serde_json::from_value(serde_json::json!({
+        "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": 48000},
+        "media": {
+            "a": {"name": "a", "type": "audio", "path": "a.wav", "duration": Time::from_millis(1000)},
+            "b": {"name": "b", "type": "audio", "path": "b.wav", "duration": Time::from_millis(1000)},
+        },
+        "tracks": [{"id": "t", "name": "Voice", "kind": "audio", "visible": true, "muted": false, "items": [
+            {"id": "one", "name": "one", "type": "audio", "media": "a", "src_in": 0, "gain": Gain::UNITY, "start": 0, "end": Time::from_millis(1000)},
+            {"id": "two", "name": "two", "type": "audio", "media": "b", "src_in": 0, "gain": Gain::UNITY, "start": Time::from_millis(1000), "end": Time::from_millis(2000)},
+        ]}],
+    })).unwrap();
+    let windows = |project: &Project| plan_retake_windows(project, &clips(project)).len();
+    assert_eq!(windows(&project), 1, "speech joins are compared");
+    for name in ["SFX", "Music", "sfx "] {
+        project.tracks[0].name = name.into();
+        assert_eq!(windows(&project), 0, "{name}");
+    }
+    // Voice clips placed on a track named Music or SFX are still checked, and mixed voice/SFX joins are skipped.
+    project.tracks[0].name = "Music".into();
+    project.tracks[0].items[0].unsupported.insert("voiceoverText".into(), serde_json::json!("hello"));
+    assert_eq!(windows(&project), 0, "voice next to non-speech clip must not pair");
+    project.tracks[0].items[1].name = "Voice take 2".into();
+    assert_eq!(windows(&project), 1, "two voice clips on a Music track are still compared");
+    // Generated narration media IDs on an SFX track are still checked.
+    project.tracks[0].name = "SFX".into();
+    project.tracks[0].items[0].unsupported.clear();
+    project.tracks[0].items[1].name = "two".into();
+    let media_a = project.media.remove("a").unwrap();
+    let media_b = project.media.remove("b").unwrap();
+    project.media.insert("voice-1".into(), media_a);
+    project.media.insert("voice-2".into(), media_b);
+    if let Content::Audio { media, .. } = &mut project.tracks[0].items[0].content { *media = "voice-1".into(); }
+    if let Content::Audio { media, .. } = &mut project.tracks[0].items[1].content { *media = "voice-2".into(); }
+    assert_eq!(windows(&project), 1, "generated voice clips on an SFX track are still compared");
+    // A video track named Music still checks camera speech.
+    project.tracks[0].name = "Music".into();
+    project.tracks[0].kind = TrackKind::Video;
+    project.tracks[0].items[0].name = "a".into();
+    project.tracks[0].items[1].name = "b".into();
+    let video_m = project.media.remove("voice-1").unwrap();
+    let video_m2 = project.media.remove("voice-2").unwrap();
+    project.media.insert("a".into(), video_m);
+    project.media.insert("b".into(), video_m2);
+    if let Content::Audio { media, .. } = &mut project.tracks[0].items[0].content { *media = "a".into(); }
+    if let Content::Audio { media, .. } = &mut project.tracks[0].items[1].content { *media = "b".into(); }
+    assert_eq!(windows(&project), 1, "video track named Music is not skipped");
+}
+
+#[cfg(test)]
+#[test]
+fn jumpcut_and_verify_agree_on_sfx_and_music_tracks() {
+    let dir = crate::TempDir::new().unwrap();
+    let mut project: Project = serde_json::from_value(serde_json::json!({
+        "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": 48000},
+        "media": {
+            "sfx-hit-1": {"name": "sfx-hit-1.wav", "type": "audio", "path": "sfx.wav", "duration": Time::from_millis(2000)},
+            "voice-1": {"name": "voice-1.wav", "type": "audio", "path": "voice.wav", "duration": Time::from_millis(2000)},
+        },
+        "tracks": [
+            {"id": "sfx", "name": "SFX", "kind": "audio", "visible": true, "muted": false, "items": [
+                {"id": "hit", "name": "hit", "type": "audio", "media": "sfx-hit-1", "src_in": 0, "gain": Gain::UNITY, "start": 0, "end": Time::from_millis(2000)},
+                {"id": "vo", "name": "line", "type": "audio", "media": "voice-1", "src_in": 0, "gain": Gain::UNITY, "start": Time::from_millis(2000), "end": Time::from_millis(4000)},
+            ]},
+        ],
+    })).unwrap();
+    let heard = vec![
+        crate::Heard { text: "boom".into(), start: 0.1, end: 0.3, media: Some("sfx-hit-1".into()), src: Some((0.1, 0.3)), aligned: vec![] },
+        crate::Heard { text: "hello".into(), start: 2.1, end: 2.4, media: Some("voice-1".into()), src: Some((0.1, 0.4)), aligned: vec![] },
+    ];
+    let projected = crate::resolve_speech_transcript(&project, &dir.0, heard.clone());
+    let words: Vec<_> = projected.iter().map(|w| w.word.text.as_str()).collect();
+    assert_eq!(words, ["hello"], "jumpcut skips SFX clip words and keeps voice clip words");
+
+    // Verify's IN_MID scan also skips SFX/Music non-speech tracks without invoking Whisper or flagging IN_MID.
+    let sfx_wav = dir.0.join("sfx.wav");
+    let mut samples = vec![0.0_f32; 48_000 * 2 * 2];
+    for frame in (48_000 * 4 / 10)..(48_000 * 14 / 10) {
+        let v = 0.025 * (frame as f32 * 0.05).sin();
+        samples[frame * 2] = v;
+        samples[frame * 2 + 1] = v;
+    }
+    plastic_media::sfx::write_wav(&sfx_wav, &samples).unwrap();
+    project.tracks[0].items.pop();
+    if let Content::Audio { src_in, .. } = &mut project.tracks[0].items[0].content {
+        *src_in = Time::from_millis(600);
+    }
+    project.tracks[0].items[0].end = Time::from_millis(800);
+    project.tracks[0].name = "Voice".into();
+    let voice_report = Scan::new(&project, &dir.0).confirm_restorations(false).report_in(None);
+    assert!(voice_report.joins.iter().any(|j| j.message.contains("IN_MID")), "Voice track fixture should trigger IN_MID: {:?}", voice_report.joins);
+    project.tracks[0].name = "SFX".into();
+    let sfx_report = Scan::new(&project, &dir.0).confirm_restorations(false).report_in(None);
+    assert!(!sfx_report.joins.iter().any(|j| j.message.contains("IN_MID")), "SFX track must not trigger IN_MID: {:?}", sfx_report.joins);
 }

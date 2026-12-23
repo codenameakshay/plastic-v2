@@ -323,3 +323,93 @@ test("negative percentage width is not converted to a negative pixel length", ()
   ));
   assert.equal(layer.vdom.p.style.width, "-50%");
 });
+
+// Splitting used to keep a root's background and drop its layout, so centered content moved to the top left in the export.
+test("a root or wrapper whose layout places its children stays in one piece", () => {
+  const box = (style = {}) => jsx("div", { style: { width: 200, height: 80, background: "#f00", ...style } });
+  const page = (style, ...children) => jsx("div", { style: { width: W, height: H, background: "#000", ...style } }, ...children);
+  for (const [name, tree] of [
+    ["flex", page({ display: "flex", alignItems: "center", justifyContent: "center" }, box())],
+    ["padding", page({ padding: 40, boxSizing: "border-box" }, box())],
+    ["perspective", page({ perspective: 800 }, box({ position: "absolute", transform: "translateX(10px)" }))],
+    ["uppercase", page({ textTransform: "uppercase" }, jsx("div", { style: { position: "absolute" } }, "hello"))],
+    ["stacked", page({}, box(), box())],
+    ["margin", page({}, box({ marginTop: 30 }))],
+  ]) {
+    const layers = layersOf(tree);
+    assert.equal(layers.length, 1, name);
+    assert.equal(layers[0].fullScreen, true, name);
+  }
+  const stack = layersOf(page({ overflow: "hidden" }, jsx("div", {}, box(), box())));
+  assert.equal(stack.length, 1, "two boxes in a plain wrapper keep their order");
+
+  const split = layersOf(page({ fontFamily: "Inter", overflow: "hidden" }, box({ position: "absolute", left: 40, top: 20 }), box({ position: "absolute", left: 90, top: 60 })));
+  assert.deepEqual(split.map((l) => [l.posX, l.posY]), [[40, 20], [90, 60]], "absolute children still split for speed");
+
+  const bareWrappers = layersOf(jsx("div", { style: { position: "absolute", left: 0, top: 0, width: W, height: H, overflow: "hidden" } },
+    jsx("div", {}, box({ position: "absolute", left: 40, top: 20 }), box({ position: "absolute", left: 90, top: 60 })),
+    jsx("div", {}, box({ position: "absolute", left: 140, top: 20 }), box({ position: "absolute", left: 190, top: 60 })),
+  ));
+  assert.equal(bareWrappers.length, 4, "zero-flow wrapper divs around absolute children still split");
+});
+
+test("root unwrapping preserves unhoisted GPU props, offsets, box-sizing and in-flow layout", () => {
+  const box = (style = {}) => jsx("div", { style: { width: 100, height: 60, background: "#f00", ...style } });
+  const abs = (style = {}) => box({ position: "absolute", left: 20, top: 20, ...style });
+  const page = (style, ...children) => jsx("div", { style: { width: W, height: H, background: "#000", ...style } }, ...children);
+
+  for (const [name, tree] of [
+    ["pct-transform", page({ transform: "translateX(20%)" }, abs())],
+    ["grayscale-filter", page({ filter: "grayscale(1)" }, abs())],
+    ["circle-clip", page({ clipPath: "circle(30% at 50% 50%)" }, abs())],
+    ["string-opacity", page({ opacity: "0.5" }, abs())],
+    ["nonzero-inset", page({ position: "absolute", inset: 30 }, abs())],
+    ["nonzero-left", page({ position: "relative", left: 50, top: 30 }, abs())],
+    ["grid", page({ display: "grid", placeItems: "center" }, box())],
+    ["inline-block", page({ display: "inline-block", padding: 20 }, box())],
+    ["table", page({ display: "table" }, box())],
+    ["justify-no-flex", page({ justifyContent: "center" }, box())],
+    ["pct-padding", page({ padding: "10%" }, box())],
+    ["border", page({ border: "16px solid #0f0" })],
+    ["text-align-inline", page({ textAlign: "center" }, jsx("span", {}, "hi"))],
+    ["inflow-plus-static-abs", page({}, box(), jsx("div", { style: { position: "absolute", width: 60, height: 40 } }))],
+    ["float-right", page({}, box({ float: "right" }))],
+    ["static-inflow-abs-desc", page({ position: "relative" }, jsx("div", { style: { height: 40, background: "#222" } }, jsx("div", { style: { position: "absolute", bottom: 20, left: 20 } })))],
+    ["root-text", page({}, "hello")],
+    ["root-fragment-inflow", jsx("#frag", {}, box({ height: 50 }), box({ height: 50 }))],
+  ]) {
+    const res = extractFrame(tree, W, H);
+    assert.equal(res.ok, true, name);
+    assert.equal(res.opaqueBg, null, `${name} must not unwrap into opaqueBg`);
+    assert.equal(res.layers.length, 1, name);
+    assert.equal(res.layers[0].fullScreen, true, name);
+    assert.equal(res.layers[0].stageChild, true, name);
+  }
+
+  // Root inset: 0 only fills the canvas when absolute/fixed with no smaller width/height.
+  const smallInset = extractFrame(jsx("div", { style: { position: "absolute", inset: 0, width: 120, height: 80, background: "#f00" } }), W, H);
+  assert.equal(smallInset.opaqueBg, null);
+  assert.equal(smallInset.layers.length, 1);
+  assert.equal(smallInset.layers[0].fullScreen, false);
+
+  const staticInset = extractFrame(jsx("div", { style: { inset: 0, background: "#f00" } }, box()), W, H);
+  assert.equal(staticInset.opaqueBg, null);
+  assert.equal(staticInset.layers.length, 1);
+
+  // Kept-whole root gets #stage > * { box-sizing: border-box } unless explicitly overridden.
+  const [borderRoot] = layersOf(page({ border: "16px solid #0f0" }));
+  assert.equal(borderRoot.vdom.p.style.boxSizing, "border-box");
+  const [contentBoxRoot] = layersOf(page({ border: "16px solid #0f0", boxSizing: "content-box" }));
+  assert.equal(contentBoxRoot.vdom.p.style.boxSizing, "content-box");
+
+  // Single in-flow auto-width block child keeps full containing-block width.
+  const [autoBlock] = layersOf(page({}, jsx("div", { style: { height: 60, background: "#f00" } }, "hi")));
+  assert.equal(autoBlock.vdom.p["data-plastic-cbw"], W);
+
+  // Pure wrapper with unhoisted transform stays intact.
+  const wrapped = layersOf(page({ position: "relative" },
+    jsx("div", { style: { position: "absolute", inset: 0, transform: "translateX(20%)" } }, abs()),
+  ));
+  assert.equal(wrapped.length, 1);
+  assert.equal(wrapped[0].vdom.p.style.transform, "translateX(20%)");
+});

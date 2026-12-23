@@ -1219,7 +1219,7 @@ pub fn look_frame(path: &Path, canvas: Canvas, width: Option<u32>, rgba: &[u8]) 
     }
     let temp = TempDir::new()?;
     let full = temp.0.join("full.png");
-    crate::write_png(&full, canvas.width, canvas.height, rgba)?;
+    crate::write_temp_png(&full, canvas.width, canvas.height, rgba)?;
     media_tools::grab(&full, 0.0, path, width.unwrap_or(0))
 }
 
