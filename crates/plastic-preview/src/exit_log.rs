@@ -90,6 +90,16 @@ pub(crate) fn quit() {
     end(&format!("quit {}{}", last_frame(), last_revision()));
 }
 
+/// Logs a viewer error once, not on every tick or every frame that repeats it.
+pub(crate) fn preview_error(frame: Option<u64>, message: &str) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    let Ok(mut last) = LAST.lock() else { return };
+    if *last == message { return; }
+    message.clone_into(&mut last);
+    let frame = frame.map_or_else(String::new, |frame| format!(" frame {frame}"));
+    line(&format!("preview error{frame}: {message}"));
+}
+
 /// Writes the one line that says how the process ended without a signal.
 fn end(text: &str) {
     if !ENDED.swap(true, Ordering::SeqCst) { line(text); }
@@ -176,10 +186,13 @@ mod tests {
         drop(Session);
         quit();
         drop(Session);
+        for frame in [767, 768] { preview_error(Some(frame), "rendering graphic: no such file"); }
         FD.store(-1, Ordering::SeqCst);
         let text = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(text.lines().count(), 1, "{text}");
-        assert!(text.ends_with(" exit main returned\n"), "{text}");
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(lines[0].ends_with(" exit main returned"), "{text}");
+        assert!(lines[1].ends_with(" preview error frame 767: rendering graphic: no such file"), "{text}");
         std::fs::remove_dir_all(project).unwrap();
     }
 

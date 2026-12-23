@@ -226,6 +226,7 @@ fn proxy_import(
         .stdin(Stdio::from(lease))
         .stdout(Stdio::null());
     if detach {
+        crate::mcp_worker::keep_temp_dir(&mut cmd);
         let log = path.join("proxy.log");
         let job = path.file_name().and_then(OsStr::to_str).context("missing job ID")?;
         let mut child = cmd.process_group(0).stderr(Stdio::from(fs::File::create(&log)?))

@@ -397,6 +397,11 @@ fn text_patch(item: &Item, text: &str) -> Option<serde_json::Value> {
 impl Preview {
     fn failed_visible_clip(&self) -> Option<String> {
         let (Some(frame), detail) = self.error.as_ref()? else { return None };
+        // A graphic's error can come from the machine, and can name the camera file it draws. Neither
+        // means a clip is bad, so do not offer to delete one.
+        if detail.starts_with("rendering graphic:") || detail.starts_with("preparing graphic:") {
+            return None;
+        }
         let candidates: std::collections::BTreeSet<_> =
             plan_frame(&self.project, *frame).into_iter()
                 .filter(|layer| match layer.source {
@@ -405,7 +410,6 @@ impl Preview {
                             !path.is_file() || detail.contains(path.to_string_lossy().as_ref())
                         })
                     }
-                    Source::Code { .. } => detail.starts_with("rendering graphic:") || detail.starts_with("preparing graphic:"),
                     _ => false,
                 })
                 .map(|layer| layer.item.id.clone())

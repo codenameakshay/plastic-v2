@@ -16,6 +16,7 @@ pub fn stub_preview(f: &Fixture) {
 set -euo pipefail
 # Supports --no-activate; never talks to the desktop.
 printf '%s\n' "$@" > "$1/launch-args"
+printf '%s' "$TMPDIR" > "$1/launch-tmpdir"
 printf '{"pid":%s}\n' "$$" > "$1/.plastic/stub-state"
 /bin/mv "$1/.plastic/stub-state" "$1/.plastic/app.json"
 # Keep the same PID alive until the CLI has observed the published window.

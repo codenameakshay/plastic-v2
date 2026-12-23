@@ -3908,6 +3908,9 @@ impl Preview {
                 }
             }
         }
+        if let Some((frame, message)) = &self.error {
+            exit_log::preview_error(*frame, message);
+        }
         if self.bench.is_some() && (self.error.is_some() || self.renderer_disconnected) {
             if let Some(b) = &mut self.bench {
                 b.fail(
