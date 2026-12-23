@@ -660,34 +660,51 @@ export default function Graphic({ time, width, height, fps = 30, assets }) {
                           boxSizing: "border-box",
                         }}
                       >
-                        {/* 3 quick-reply chips */}
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: Math.round(unit * 0.014) }}>
-                          {(C.quickReplies || []).slice(0, 3).map((label, qi) => (
-                            <div
-                              key={qi}
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                height: Math.round(unit * 0.058),
-                                borderRadius: Math.round(unit * 0.018),
-                                background: "#FFFFFF",
-                                border: "1px solid #E4E6ED",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                padding: "0 10px",
-                                boxSizing: "border-box",
-                                fontSize: Math.round(fontSize * 0.68),
-                                fontWeight: 500,
-                                color: "#1F2937",
-                              }}
-                            >
-                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%", display: "block" }}>
-                                {label}
-                              </span>
+                        {/* 3 quick-reply chips (auto-shrink cleanly when longer labels exceed chip width) */}
+                        {(() => {
+                          const visibleReplies = (C.quickReplies || []).slice(0, 3);
+                          const chipGap = Math.round(unit * 0.014);
+                          const chipCount = Math.max(1, visibleReplies.length);
+                          const baseChipFont = Math.round(fontSize * 0.68);
+                          const availChipW = (innerW - chipGap * (chipCount - 1)) / chipCount - 20;
+                          const maxChipTextW = visibleReplies.reduce(
+                            (mx, lbl) => Math.max(mx, measureTextW(String(lbl || "")) * (baseChipFont / fontSize)),
+                            0
+                          );
+                          const chipFontSize = maxChipTextW > availChipW * 0.86
+                            ? Math.max(12, Math.floor(baseChipFont * ((availChipW * 0.86) / maxChipTextW)))
+                            : baseChipFont;
+                          const chipPadX = chipFontSize < baseChipFont ? 8 : 10;
+                          return (
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: chipGap }}>
+                              {visibleReplies.map((label, qi) => (
+                                <div
+                                  key={qi}
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    height: Math.round(unit * 0.058),
+                                    borderRadius: Math.round(unit * 0.018),
+                                    background: "#FFFFFF",
+                                    border: "1px solid #E4E6ED",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    padding: `0 ${chipPadX}px`,
+                                    boxSizing: "border-box",
+                                    fontSize: chipFontSize,
+                                    fontWeight: 500,
+                                    color: "#1F2937",
+                                  }}
+                                >
+                                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%", display: "block" }}>
+                                    {label}
+                                  </span>
+                                </div>
+                              ))}
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })()}
                         {/* Subtle row of neutral blank keycaps below the chips */}
                         <div style={{ display: "flex", gap: Math.round(unit * 0.010), marginTop: Math.round(unit * 0.016) }}>
                           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => (

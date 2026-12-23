@@ -211,7 +211,10 @@ export default function Graphic({ time, width, height, fps = 30, assets }) {
 
     // Preview card dimensions relative to hero tile (bold, crisp 2-line card sitting cleanly over top edge of icon)
     const previewW = Math.round(tileSize * 1.92);
-    const previewFontSize = Math.round(tileSize * 0.156);
+    const previewLen = String(C.previewText || "").length;
+    const previewFontSize = previewLen > 54
+      ? Math.max(11, Math.round(tileSize * 0.156 * Math.sqrt(54 / previewLen)))
+      : Math.round(tileSize * 0.156);
     const iconRadius = Math.round(tileSize * 0.24);
     const markSvgSize = Math.round(tileSize * 0.60);
 
@@ -287,7 +290,7 @@ export default function Graphic({ time, width, height, fps = 30, assets }) {
                   overflow: "hidden",
                 }}
               >
-                {/* Neutral status bar with tiny pinhole camera dot (no Dynamic Island) */}
+                {/* Neutral status bar with tiny pinhole camera dot */}
                 <div
                   style={{
                     ...A,

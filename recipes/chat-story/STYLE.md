@@ -59,7 +59,7 @@ Use real unbranded Pexels portraits (`plastic stock "smiling young person portra
 ## Sound map
 
 No voiceover. Charm comes from crisp timing, a light musical pulse, and tiny tactile chat sounds:
-- **Music bed (`0.00–14.80 s`)**: Warm minimal plucky electronic groove (`~124 BPM`). Sparse soft marimba ticks during `0.10–3.45 s` (lone icon + preview), full upbeat groove drops cleanly at `3.50 s` right on the phone pull-back whip, cuts to a clean `0.28 s` silence breath (`11.82–12.10 s`) right before the brand wordmark, then hits one warm resolving chord on `12.10 s` fading to calm silence by `14.3 s`.
+- **Music bed (`0.00–14.80 s`)**: Build the upbeat electronic groove (`~124 BPM`) with `plastic music <project> upbeat --bpm 124` (or pull an alternative track with `plastic stock --audio`). Keep sparse soft marimba ticks during `0.10–3.45 s` (lone icon + preview), drop the full upbeat groove cleanly at `3.50 s` right on the phone pull-back whip, cut to a clean `0.28 s` silence breath (`11.82–12.10 s`) right before the brand wordmark, then hit one warm resolving chord on `12.10 s` fading to calm silence by `14.3 s`.
 - **Tactile SFX**:
   - Preview pop (`1.25 s`, centered)
   - Soft airy pull-back whoosh (`3.38 s`) and dive whoosh (`4.48 s`)
@@ -76,7 +76,7 @@ Copy all three templates from `<project>/recipe/templates/` into `work/`, edit o
 
 | Template | Purpose | Key `CONFIG` fields | Assets |
 |---|---|---|---|
-| `icon-to-phone.tsx` | Pure white icon -> preview pop -> neutral phone inbox pull-back -> thread dive | `brandName`, `accent`, `markPath`, `previewText`, `inboxTitle`, `statusTime`, `pinnedLeft`, `pinnedRight`, `inboxRows`, `previewAt`, `pullBackStart`, `pullBackEnd`, `diveStart`, `duration` | `avatar1..avatar4` (optional Pexels portraits) |
+| `icon-to-phone.tsx` | Pure white icon -> preview pop -> neutral phone inbox pull-back -> thread dive | `brandName`, `accent`, `markPath`, `previewText`, `inboxTitle`, `statusTime`, `verified`, `pinnedLeft`, `pinnedRight`, `inboxRows`, `previewAt`, `pullBackStart`, `pullBackEnd`, `diveStart`, `duration` | `avatar1..avatar4` (optional Pexels portraits) |
 | `chat-thread.tsx` | Dynamic 4–14 message thread with typing dots, spring bubbles, picture messages, reactions, camera tracking & closing phone pullback | `brandName`, `accent`, `placeholderPrefix`, `quickReplies`, `messages` (`[{side, text, pause, typing, image?, reaction?}]`), `autoFitDuration`, `endHold`, `duration` | optional picture-message asset keys referenced by `msg.image` |
 | `end-card.tsx` | Pure white editorial wordmark -> hard-cut joke-completing illustration | `brandName`, `accent`, `ink`, `markPath`, `wordmarkFont`, `illustrationMode` (`'muted-call' \| 'coffee-break' \| 'party-hat' \| 'custom'`), `illustrationAt`, `duration` | `illustration` (optional custom image) |
 
