@@ -116,6 +116,16 @@ fn reel_preview(id: &str) -> Option<&'static [&'static str]> {
         "launch.story-film" => Some(&["templates/act2-rain-pile.tsx"]),
         "launch.centered-mark" => Some(&["templates/radial-orbit.tsx"]),
         "launch.dark-orbit" => Some(&["templates/xray-chat.tsx"]),
+        "launch.shape-cuts" => Some(&["templates/horizon-wordmark.tsx"]),
+        "reel.story-trailer" => Some(&["templates/title-stamp.tsx"]),
+        "reel.field-notes" => Some(&["templates/scatter-build.tsx"]),
+        "launch.product-orbit" => Some(&["templates/colour-flower.tsx"]),
+        "launch.archive-film" => Some(&["templates/neon-diagram.tsx"]),
+        "reel.big-type" => Some(&["templates/mark-stop.tsx"]),
+        "reel.lyric-stage" => Some(&["templates/ransom-title.tsx"]),
+        "launch.name-parade" => Some(&["templates/mark-parade.tsx"]),
+        "launch.chat-story" => Some(&["templates/chat-thread.tsx"]),
+        "launch.living-catalogue" => Some(&["templates/swatch-fan.tsx"]),
         _ => None,
     }
 }

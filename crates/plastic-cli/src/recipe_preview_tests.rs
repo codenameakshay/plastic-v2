@@ -124,7 +124,8 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
                 "reel.retro-explainer must slide the title words in by 3.0 s"
             );
         }
-        let own_look = ["reel.app-journey", "reel.motion-design", "reel.visual-essay"];
+        let own_look = ["reel.app-journey", "reel.motion-design", "reel.visual-essay", "reel.story-trailer",
+            "reel.field-notes", "reel.big-type", "reel.lyric-stage"];
         if recipe.id.starts_with("launch.") || own_look.contains(&recipe.id.as_str()) {
             let (at, limit) = ("1.0", 18.);
             let difference = mean_difference(&frame(&sample, at)?, &frame(&rendered.path, at)?);
@@ -150,7 +151,10 @@ fn all_non_scene_starters_export_h264_with_distinct_recipe_frames() -> Result<()
             .filter(|id| id.starts_with("scene.")).collect();
         assert_eq!(scene_ids, SCENE_IDS, "every scene must have a preview verifier");
         for id in ["reel.lyric-collage", "reel.founder-story", "reel.retro-explainer", "reel.app-journey",
-            "reel.motion-design", "reel.visual-essay", "launch.story-film", "launch.centered-mark", "launch.dark-orbit"] {
+            "reel.motion-design", "reel.visual-essay", "launch.story-film", "launch.centered-mark",
+            "launch.dark-orbit", "launch.shape-cuts", "reel.story-trailer", "reel.field-notes",
+            "launch.product-orbit", "launch.archive-film", "reel.big-type", "reel.lyric-stage", "launch.name-parade",
+            "launch.chat-story", "launch.living-catalogue"] {
             let (lo, hi) = (frames[id].iter().min().unwrap(), frames[id].iter().max().unwrap());
             assert!(hi - lo > 30, "{id} preview is blank");
         }
