@@ -1,10 +1,10 @@
 // size: 1920x1080 or 1080x1920
 // Story trailer — Scene 7: Lone standing figure on a fractured Arctic sheet of ice under one low hanging lantern light, with bright pale fog light behind the colossal "maker = monster" words and real grounded contact shadow.
-// Edit CONFIG only. Supports setting: "ice" | "workbench". Times are seconds from start of THIS clip (24 fps).
+// Edit CONFIG only. Supports setting: "ice" | "deck" | "street" | "floor", with or without a background photo (assets.ground or assets.ice). Times are seconds from start of THIS clip (24 fps).
 
 export default function Graphic({ time, width, height, assets }) {
   const CONFIG = {
-    setting: "ice", // "ice" (Arctic sea-ice sheet under low lantern) | "workbench" (dark room workbench)
+    setting: "ice", // "ice" | "deck" | "street" | "floor"
     wallParts: ["maker", "=", "monster"],
     revealOrder: [1, 0, 2],
     revealTimes: [0.24, 0.48, 0.78],
@@ -49,6 +49,7 @@ export default function Graphic({ time, width, height, assets }) {
   const figureBottom = Math.round(height * (isPortrait ? 0.14 : 0.095));
   const grainStep = Math.floor(time * 12);
   const horizonY = isPortrait ? "64%" : "68%";
+  const bgAsset = assets && (assets.ground || assets.ice);
 
   return (
     <div style={{ ...A, inset: 0, width, height, overflow: "hidden", background: C.roomDark }}>
@@ -70,10 +71,10 @@ export default function Graphic({ time, width, height, assets }) {
           }}
         />
 
-        {/* Real Arctic sea-ice & stormy polar sky stock photo — smoothly feathered at top so ZERO horizontal seam appears! */}
-        {C.setting === "ice" && assets && assets.ice ? (
+        {/* Optional environment stock photo (works for any setting when provided; omitted cleanly when absent) */}
+        {bgAsset ? (
           <img
-            src={assets.ice.url}
+            src={bgAsset.url}
             style={{
               ...A,
               left: 0,
@@ -91,7 +92,7 @@ export default function Graphic({ time, width, height, assets }) {
           />
         ) : null}
 
-        {/* Fractured foreground Arctic ice sheet plane with softly feathered lantern sheen & crisp perspective fissures */}
+        {/* Foreground ground plane: ice (default), ship deck, cobblestone street, or interior floor */}
         <div
           style={{
             ...A,
@@ -106,14 +107,63 @@ export default function Graphic({ time, width, height, assets }) {
           }}
         >
           <svg width={width} height={height * 0.36} viewBox="0 0 1920 380" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%" }}>
-            {/* Perspective ice-floe fractures radiating across the sheet of ice */}
-            <g fill="none" stroke="#0d1314" opacity="0.56">
-              <path d="M 120 370 L 420 220 L 580 140 L 720 40" style={{ strokeWidth: 2.8 }} />
-              <path d="M 420 220 L 660 250 L 920 218 L 1240 264 L 1640 340" style={{ strokeWidth: 2.4 }} />
-              <path d="M 1810 365 L 1460 205 L 1310 120 L 1180 35" style={{ strokeWidth: 2.8 }} />
-              <path d="M 660 250 L 590 375 M 1240 264 L 1360 378" style={{ strokeWidth: 2.0 }} />
-              <path d="M 780 125 L 960 112 L 1140 130" style={{ strokeWidth: 1.6 }} opacity="0.45" />
-            </g>
+            {C.setting === "deck" ? (
+              /* Perspective wet wooden ship-deck planks converging toward the rail */
+              <g fill="none" stroke="#0d1314" opacity="0.62">
+                {[120, 340, 560, 760, 960, 1160, 1360, 1580, 1800].map((bx, i) => (
+                  <line key={i} x1={bx} y1="380" x2={960 + (bx - 960) * 0.42} y2="0" style={{ strokeWidth: 2.6 }} />
+                ))}
+                {[65, 145, 245].map((hy, i) => (
+                  <line key={`h-${i}`} x1="0" y1={hy} x2="1920" y2={hy} style={{ strokeWidth: 1.6 }} opacity="0.45" />
+                ))}
+              </g>
+            ) : C.setting === "street" ? (
+              /* Wet cobblestone street with converging curbstones & receding stone courses */
+              <g fill="none" stroke="#0d1314" opacity="0.60">
+                <line x1="210" y1="380" x2="620" y2="0" style={{ strokeWidth: 4.5 }} />
+                <line x1="1710" y1="380" x2="1300" y2="0" style={{ strokeWidth: 4.5 }} />
+                <line x1="270" y1="380" x2="650" y2="0" style={{ strokeWidth: 1.8 }} opacity="0.55" />
+                <line x1="1650" y1="380" x2="1270" y2="0" style={{ strokeWidth: 1.8 }} opacity="0.55" />
+                {[36, 78, 130, 194, 272, 354].map((ry, ri) => (
+                  <path
+                    key={`cr-${ri}`}
+                    d={`M 0 ${ry} Q 960 ${ry - 14} 1920 ${ry}`}
+                    style={{ strokeWidth: 1.6 + ri * 0.25 }}
+                    opacity={0.35 + ri * 0.06}
+                  />
+                ))}
+                {[380, 580, 780, 960, 1140, 1340, 1540].map((cx, ci) => (
+                  <line
+                    key={`cs-${ci}`}
+                    x1={cx}
+                    y1="380"
+                    x2={960 + (cx - 960) * 0.36}
+                    y2="0"
+                    style={{ strokeWidth: 1.6, strokeDasharray: "18 26" }}
+                    opacity="0.48"
+                  />
+                ))}
+              </g>
+            ) : C.setting === "floor" ? (
+              /* Interior stone flagstones / floorboards in 1-point perspective */
+              <g fill="none" stroke="#0d1314" opacity="0.58">
+                {[-360, 40, 380, 680, 960, 1240, 1540, 1880, 2280].map((fx, i) => (
+                  <line key={`fl-${i}`} x1={fx} y1="380" x2={960 + (fx - 960) * 0.28} y2="0" style={{ strokeWidth: 2.2 }} />
+                ))}
+                {[42, 98, 174, 272].map((fy, i) => (
+                  <line key={`fh-${i}`} x1="0" y1={fy} x2="1920" y2={fy} style={{ strokeWidth: 2.0 }} opacity="0.52" />
+                ))}
+              </g>
+            ) : (
+              /* Perspective ice-floe fractures radiating across the sheet of ice */
+              <g fill="none" stroke="#0d1314" opacity="0.56">
+                <path d="M 120 370 L 420 220 L 580 140 L 720 40" style={{ strokeWidth: 2.8 }} />
+                <path d="M 420 220 L 660 250 L 920 218 L 1240 264 L 1640 340" style={{ strokeWidth: 2.4 }} />
+                <path d="M 1810 365 L 1460 205 L 1310 120 L 1180 35" style={{ strokeWidth: 2.8 }} />
+                <path d="M 660 250 L 590 375 M 1240 264 L 1360 378" style={{ strokeWidth: 2.0 }} />
+                <path d="M 780 125 L 960 112 L 1140 130" style={{ strokeWidth: 1.6 }} opacity="0.45" />
+              </g>
+            )}
           </svg>
         </div>
 

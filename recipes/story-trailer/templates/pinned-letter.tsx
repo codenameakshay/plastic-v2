@@ -347,14 +347,14 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   background: "radial-gradient(ellipse 52% 66% at 62% 52%, #c9bf9c 0%, #5b5544 38%, #050706 76%)",
                 }}
               >
-                {/* Lit paned cottage window preview */}
+                {/* Lit paned window preview matching Scene 5 geometry in both 16:9 and 9:16 */}
                 <div
                   style={{
                     ...A,
-                    left: "52%",
-                    top: "36%",
-                    width: width * 0.24,
-                    height: height * 0.36,
+                    left: isPortrait ? "44%" : "52%",
+                    top: isPortrait ? "48%" : "36%",
+                    width: width * (isPortrait ? 0.48 : 0.24),
+                    height: height * (isPortrait ? 0.26 : 0.36),
                     background: "radial-gradient(ellipse at 50% 45%, #ede3c4 0%, #b5a67f 100%)",
                     border: "8px solid #12120f",
                     boxShadow: "0 0 90px rgba(226,214,176,0.65)",
@@ -365,9 +365,9 @@ export default function Graphic({ time, fps, width, height, assets }) {
                     src={assets.figure.url}
                     style={{
                       ...A,
-                      left: "24%",
+                      left: isPortrait ? "6%" : "24%",
                       bottom: "4%",
-                      height: height * 0.64,
+                      height: height * (isPortrait ? 0.42 : 0.64),
                       width: "auto",
                       filter: "brightness(0) contrast(1.4)",
                     }}

@@ -1,12 +1,21 @@
 // size: 1920x1080 or 1080x1920
 // Story trailer — Scene 6: Old folded antique map board with taut red string tracing the book's route and stamped heavily-halftoned archival photos along the way; string pulls up as board drops into darkness.
-// Edit CONFIG only. Times are seconds from the start of THIS clip (24 fps).
+// Edit CONFIG only. Set mapStyle: "europe-arctic" | "atlantic-island" | "grid" (or custom coastPaths). Times are seconds from the start of THIS clip (24 fps).
 import { MotionBlur } from "plastic/motion";
 
 export default function Graphic({ time, fps, width, height, assets }) {
   const CONFIG = {
     headline: "he takes everyone.",
     wordTimes: [0.04, 0.18, 0.34],
+    mapStyle: "europe-arctic", // "europe-arctic" | "atlantic-island" | "grid" (neutral survey grid, no coastlines)
+    coastPaths: null, // optional array of SVG path strings in 1920x1240 space (overrides mapStyle coastlines)
+    seaLabels: [
+      { text: "NORTH SEA", x: 1150, y: 760, size: 34, tracking: 12 },
+      { text: "MARE ARCTICUM", x: 1480, y: 180, size: 32, tracking: 10 },
+    ],
+    placeLine: "HELVETIA · GENEVA · 46°N",
+    routePath: null, // optional SVG path in canvas px; null traces stops automatically
+    compassPos: null, // optional { x, y } in 1920x1240 space
     stops: [
       { label: "GENEVA", sub: "ALPS · 1818", x: 0.20, y: 0.72, tilt: -3.2, assetKey: "photo1" },
       { label: "ORKNEY", sub: "NORTH SEA", x: 0.50, y: 0.56, tilt: 2.4, assetKey: "photo2" },
@@ -34,7 +43,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
   const expoOut = (u) => (u >= 1 ? 1 : 1 - Math.pow(2, -10 * u));
 
   const words = String(C.headline || "he takes everyone.").split(/\s+/).filter(Boolean);
-  // Massive ~86% width headline across the top of the antique map!
+  // Massive ~86% width headline across the top of the antique map
   const headlineSize = Math.round(
     Math.min(
       isPortrait ? height * 0.098 : height * 0.205,
@@ -42,25 +51,72 @@ export default function Graphic({ time, fps, width, height, assets }) {
     )
   );
 
-  // 3 pinned archival photo cards along the route from Geneva -> Orkney -> Arctic North
+  // 3 pinned archival photo cards along the route
   const photoW = Math.round(isPortrait ? width * 0.34 : width * 0.195);
   const photoH = Math.round(photoW * 1.12);
+  const stampW = Math.round(photoW * 1.15);
+  const stampH = Math.round(stampW * 0.46);
 
-  // Resolve stop coordinates cleanly for 16:9 and 9:16
+  // Resolve stop coordinates cleanly for 16:9 and 9:16 (clamped inside frame in portrait)
+  const portraitPadX = Math.max(photoW * 0.56, stampW * 0.52);
   const stopCoords = C.stops.map((s, idx) => {
     if (isPortrait) {
-      const px = idx === 0 ? width * 0.26 : idx === 1 ? width * 0.72 : width * 0.46;
-      const py = idx === 0 ? height * 0.79 : idx === 1 ? height * 0.60 : height * 0.42;
+      const defX = idx === 0 ? 0.26 : idx === 1 ? 0.72 : 0.46;
+      const defY = idx === 0 ? 0.79 : idx === 1 ? 0.60 : 0.42;
+      const rawX = (s.portraitX !== undefined ? s.portraitX : defX) * width;
+      const rawY = (s.portraitY !== undefined ? s.portraitY : defY) * height;
+      const px = Math.max(portraitPadX, Math.min(width - portraitPadX, rawX));
+      const py = Math.max(height * 0.36, Math.min(height * 0.84, rawY));
       return { ...s, px, py };
     }
     return { ...s, px: width * s.x, py: height * s.y };
   });
+
+  // Auto-computed dashed ink route following the positions of the stops
+  const buildRouteD = (pts) => {
+    if (C.routePath) return C.routePath;
+    if (pts.length < 2) return "";
+    if (pts.length === 2) {
+      return `M ${pts[0].px.toFixed(1)} ${pts[0].py.toFixed(1)} L ${pts[1].px.toFixed(1)} ${pts[1].py.toFixed(1)}`;
+    }
+    const m01x = (pts[0].px + pts[1].px) / 2;
+    const m01y = (pts[0].py + pts[1].py) / 2 - height * 0.028;
+    let d = `M ${pts[0].px.toFixed(1)} ${pts[0].py.toFixed(1)} Q ${m01x.toFixed(1)} ${m01y.toFixed(1)} ${pts[1].px.toFixed(1)} ${pts[1].py.toFixed(1)}`;
+    for (let i = 2; i < pts.length; i++) {
+      d += ` T ${pts[i].px.toFixed(1)} ${pts[i].py.toFixed(1)}`;
+    }
+    return d;
+  };
+  const routeD = buildRouteD(stopCoords);
+
+  const compassX = C.compassPos ? C.compassPos.x : isPortrait ? 1080 : 1660;
+  const compassY = C.compassPos ? C.compassPos.y : isPortrait ? 860 : 880;
+  const seaLabels = Array.isArray(C.seaLabels) ? C.seaLabels : [];
 
   const isStampFast = C.stampTimes.some((st) => time >= st - 0.02 && time <= st + 0.10);
   const isPullFast = time >= C.pullStart + 0.14 && time <= C.pullEnd;
   const grainStep = Math.floor(time * 12);
   const stampDeep = `color-mix(in srgb, ${C.accent} 86%, #1f0303)`;
   const mapEdge = `color-mix(in srgb, ${C.mapPaper} 66%, #453924)`;
+
+  // Single hoisted SVG defs outside MotionBlur so filter/pattern IDs are never duplicated across blur samples
+  const svgDefs = (
+    <svg width="0" height="0" style={{ position: "absolute" }}>
+      <defs>
+        <filter id="map-halftone" colorInterpolationFilters="sRGB">
+          <feColorMatrix type="saturate" values="0" result="g" />
+          <feComponentTransfer in="g">
+            <feFuncR type="discrete" tableValues="0.06 0.18 0.42 0.72 0.84" />
+            <feFuncG type="discrete" tableValues="0.07 0.17 0.40 0.69 0.81" />
+            <feFuncB type="discrete" tableValues="0.07 0.15 0.34 0.59 0.71" />
+          </feComponentTransfer>
+        </filter>
+        <pattern id="map-screen" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
+          <line x1="0" y1="0" x2="0" y2="5" stroke={C.ink} style={{ strokeWidth: 1.0 }} opacity="0.22" />
+        </pattern>
+      </defs>
+    </svg>
+  );
 
   const renderStampSvg = (w, h) => (
     <svg width={w} height={h} viewBox="0 0 260 120" style={{ display: "block", overflow: "visible" }}>
@@ -113,32 +169,16 @@ export default function Graphic({ time, fps, width, height, assets }) {
     // Build red string path through all stops (on pull, lifts middle sharply upward!)
     const pinPts = stopCoords.map((s) => ({ x: s.px, y: s.py - photoH * 0.42 }));
     const stringPath =
-      pU < 0.01
-        ? `M ${pinPts[0].x} ${pinPts[0].y} L ${pinPts[1].x} ${pinPts[1].y} L ${pinPts[2].x} ${pinPts[2].y}`
-        : `M ${pinPts[0].x} ${pinPts[0].y} L ${pullApexX} ${pullApexY} L ${pinPts[2].x} ${pinPts[2].y}`;
-
-    const stampW = Math.round(photoW * 1.15);
-    const stampH = Math.round(stampW * 0.46);
+      pinPts.length >= 3
+        ? pU < 0.01
+          ? `M ${pinPts[0].x} ${pinPts[0].y} L ${pinPts[1].x} ${pinPts[1].y} L ${pinPts[2].x} ${pinPts[2].y}`
+          : `M ${pinPts[0].x} ${pinPts[0].y} L ${pullApexX} ${pullApexY} L ${pinPts[2].x} ${pinPts[2].y}`
+        : pinPts.length === 2
+          ? `M ${pinPts[0].x} ${pinPts[0].y} L ${pinPts[1].x} ${pinPts[1].y}`
+          : "";
 
     return (
       <div style={{ ...A, inset: 0, width, height, overflow: "hidden", background: "#050707" }}>
-        {/* Engraved halftone print SVG filter — turns every pinned photo into authentic 19th-c. print plate art */}
-        <svg width="0" height="0" style={{ position: "absolute" }}>
-          <defs>
-            <filter id="map-halftone" colorInterpolationFilters="sRGB">
-              <feColorMatrix type="saturate" values="0" result="g" />
-              <feComponentTransfer in="g">
-                <feFuncR type="discrete" tableValues="0.06 0.18 0.42 0.72 0.84" />
-                <feFuncG type="discrete" tableValues="0.07 0.17 0.40 0.69 0.81" />
-                <feFuncB type="discrete" tableValues="0.07 0.15 0.34 0.59 0.71" />
-              </feComponentTransfer>
-            </filter>
-            <pattern id="map-screen" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
-              <line x1="0" y1="0" x2="0" y2="5" stroke={C.ink} style={{ strokeWidth: 1.0 }} opacity="0.22" />
-            </pattern>
-          </defs>
-        </svg>
-
         <div
           style={{
             ...A,
@@ -160,6 +200,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
           {assets && assets.paper ? (
             <img
               src={assets.paper.url}
+              decoding="sync"
               style={{
                 ...A,
                 inset: 0,
@@ -175,6 +216,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
           {assets && assets.paperFold ? (
             <img
               src={assets.paperFold.url}
+              decoding="sync"
               style={{
                 ...A,
                 inset: 0,
@@ -188,7 +230,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
             />
           ) : null}
 
-          {/* RICH ENGRAVED ANTIQUE EUROPEAN-TO-ARCTIC CARTOGRAPHY SVG */}
+          {/* ENGRAVED ANTIQUE CARTOGRAPHY SVG (europe-arctic, atlantic-island, plain grid, or custom coastPaths) */}
           <svg
             width={width}
             height={height * 1.15}
@@ -206,7 +248,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
             <line x1="0" y1="560" x2="1920" y2="554" stroke="rgba(34,24,12,0.24)" style={{ strokeWidth: 3.5 }} />
             <line x1="0" y1="564" x2="1920" y2="558" stroke="rgba(255,248,225,0.20)" style={{ strokeWidth: 1.8 }} />
 
-            {/* Latitude & Longitude curved graticule + rhumb lines */}
+            {/* Latitude & Longitude curved graticule */}
             {[220, 420, 620, 820, 1020].map((gy, i) => (
               <path key={`lat-${i}`} d={`M 38 ${gy} Q 960 ${gy - 44} 1882 ${gy}`} fill="none" stroke={C.ink} style={{ strokeWidth: 1.0 }} opacity="0.22" />
             ))}
@@ -214,28 +256,65 @@ export default function Graphic({ time, fps, width, height, assets }) {
               <line key={`lon-${i}`} x1={gx} y1="36" x2={gx} y2="1072" stroke={C.ink} style={{ strokeWidth: 1.0 }} opacity="0.20" />
             ))}
 
-            {/* Continental European coastline, Alpine range, British Isles / Orkney & Polar Ice Cap */}
-            <g fill="rgba(72,58,36,0.14)" stroke={C.ink} style={{ strokeWidth: 2.2 }} opacity="0.58">
-              {/* Continental Europe & Swiss Alps (bottom-left to mid) */}
-              <path d="M 40 1068 L 40 690 C 120 675 180 650 250 670 C 340 696 410 660 490 620 C 560 585 650 595 720 640 C 790 685 880 715 950 780 L 980 1068 Z" />
-              {/* Britain & Orkney Islands (center) */}
-              <path d="M 760 490 C 795 450 865 445 890 485 C 912 522 888 610 842 630 C 796 648 750 595 752 548 Z" />
-              <circle cx="940" cy="436" r="14" />
-              <circle cx="964" cy="422" r="9" />
-              {/* Scandinavia & Arctic Polar Pack Ice (top-right) */}
-              <path d="M 1180 410 C 1250 365 1390 345 1510 385 C 1620 420 1760 360 1880 390 L 1880 790 C 1740 770 1600 720 1480 680 C 1350 635 1230 560 1180 490 Z" />
-              {/* Jagged polar ice boundary */}
-              <path d="M 1220 225 L 1340 245 L 1460 218 L 1590 252 L 1730 220 L 1880 240 L 1880 36 L 1220 36 Z" fill="rgba(235,230,214,0.28)" />
-            </g>
+            {/* Coastlines / Terrain — custom coastPaths, plain grid, atlantic-island, or europe-arctic (default) */}
+            {Array.isArray(C.coastPaths) ? (
+              <g fill="rgba(72,58,36,0.14)" stroke={C.ink} style={{ strokeWidth: 2.2 }} opacity="0.58">
+                {C.coastPaths.map((d, ci) => (
+                  <path key={ci} d={d} />
+                ))}
+              </g>
+            ) : C.mapStyle === "grid" ? (
+              <g fill="none" stroke={C.ink} opacity="0.24">
+                {/* Finer engraved survey grid + rhumb lines + scale bar (neutral map for any non-sea book) */}
+                {[120, 320, 520, 720, 920].map((gy, i) => (
+                  <line key={`sg-h-${i}`} x1="38" y1={gy} x2="1882" y2={gy} style={{ strokeWidth: 0.8, strokeDasharray: "6 6" }} />
+                ))}
+                {[120, 400, 680, 960, 1240, 1520, 1800].map((gx, i) => (
+                  <line key={`sg-v-${i}`} x1={gx} y1="36" x2={gx} y2="1072" style={{ strokeWidth: 0.8, strokeDasharray: "6 6" }} />
+                ))}
+                <line x1="38" y1="36" x2="1882" y2="1072" style={{ strokeWidth: 0.8 }} opacity="0.45" />
+                <line x1="1882" y1="36" x2="38" y2="1072" style={{ strokeWidth: 0.8 }} opacity="0.45" />
+                {/* Survey scale bar */}
+                <g opacity="1.9" transform="translate(130, 888)">
+                  <rect x="0" y="0" width="240" height="12" fill="none" style={{ strokeWidth: 1.8 }} />
+                  <rect x="0" y="0" width="60" height="12" fill={C.ink} />
+                  <rect x="120" y="0" width="60" height="12" fill={C.ink} />
+                </g>
+              </g>
+            ) : C.mapStyle === "atlantic-island" ? (
+              <>
+                <g fill="rgba(72,58,36,0.14)" stroke={C.ink} style={{ strokeWidth: 2.2 }} opacity="0.58">
+                  <path d="M 1180 36 L 1880 36 L 1880 360 C 1740 340 1620 390 1510 355 C 1390 320 1250 340 1180 280 Z" />
+                  <circle cx="960" cy="540" r="14" />
+                  <circle cx="992" cy="566" r="8" />
+                  <path d="M 40 1068 L 40 720 C 130 690 240 675 340 715 C 430 750 510 735 585 785 C 650 830 705 910 735 1068 Z" />
+                  <path d="M 790 835 C 835 805 895 815 905 855 C 912 895 855 925 805 902 C 772 886 765 852 790 835 Z" />
+                </g>
+                <g fill="none" stroke={C.ink} style={{ strokeWidth: 1.8 }} opacity="0.50">
+                  <path d="M 220 840 L 256 786 L 292 840 M 280 854 L 322 794 L 364 854 M 355 832 L 392 780 L 429 832" />
+                </g>
+              </>
+            ) : (
+              <>
+                {/* Continental European coastline, Alpine range, British Isles / Orkney & Polar Ice Cap */}
+                <g fill="rgba(72,58,36,0.14)" stroke={C.ink} style={{ strokeWidth: 2.2 }} opacity="0.58">
+                  <path d="M 40 1068 L 40 690 C 120 675 180 650 250 670 C 340 696 410 660 490 620 C 560 585 650 595 720 640 C 790 685 880 715 950 780 L 980 1068 Z" />
+                  <path d="M 760 490 C 795 450 865 445 890 485 C 912 522 888 610 842 630 C 796 648 750 595 752 548 Z" />
+                  <circle cx="940" cy="436" r="14" />
+                  <circle cx="964" cy="422" r="9" />
+                  <path d="M 1180 410 C 1250 365 1390 345 1510 385 C 1620 420 1760 360 1880 390 L 1880 790 C 1740 770 1600 720 1480 680 C 1350 635 1230 560 1180 490 Z" />
+                  <path d="M 1220 225 L 1340 245 L 1460 218 L 1590 252 L 1730 220 L 1880 240 L 1880 36 L 1220 36 Z" fill="rgba(235,230,214,0.28)" />
+                </g>
+                {/* Engraved Alpine mountain hachures near Geneva */}
+                <g fill="none" stroke={C.ink} style={{ strokeWidth: 1.8 }} opacity="0.50">
+                  <path d="M 190 820 L 220 778 L 250 820 M 240 834 L 278 784 L 316 834 M 300 814 L 336 772 L 372 814 M 360 842 L 395 796 L 430 842" />
+                  <path d="M 520 756 L 552 716 L 584 756 M 574 770 L 608 726 L 642 770" />
+                </g>
+              </>
+            )}
 
-            {/* Engraved Alpine mountain hachures near Geneva */}
-            <g fill="none" stroke={C.ink} style={{ strokeWidth: 1.8 }} opacity="0.50">
-              <path d="M 190 820 L 220 778 L 250 820 M 240 834 L 278 784 L 316 834 M 300 814 L 336 772 L 372 814 M 360 842 L 395 796 L 430 842" />
-              <path d="M 520 756 L 552 716 L 584 756 M 574 770 L 608 726 L 642 770" />
-            </g>
-
-            {/* Ornate Antique Compass Rose (lower-right ocean) */}
-            <g transform="translate(1660, 880)" opacity="0.55" stroke={C.ink} fill="none">
+            {/* Ornate Antique Compass Rose */}
+            <g transform={`translate(${compassX}, ${compassY})`} opacity="0.55" stroke={C.ink} fill="none">
               <circle cx="0" cy="0" r="88" style={{ strokeWidth: 2 }} />
               <circle cx="0" cy="0" r="74" style={{ strokeWidth: 1, strokeDasharray: "4 4" }} />
               <polygon points="0,-96 16,-16 0,0 -16,-16" fill={C.ink} />
@@ -246,20 +325,102 @@ export default function Graphic({ time, fps, width, height, assets }) {
               <text x="0" y="124" fill={C.ink} style={{ fontFamily: `"${C.font}", Georgia, serif`, fontWeight: 900, fontSize: "20px", textAnchor: "middle" }}>S</text>
             </g>
 
-            {/* Cartographic sea & region labels */}
-            <text x="1150" y="760" fill={C.ink} opacity="0.40" style={{ fontFamily: `"${C.font}", Georgia, serif`, fontWeight: 700, fontSize: "34px", letterSpacing: "12px", fontStyle: "italic" }}>NORTH SEA</text>
-            <text x="1480" y="180" fill={C.ink} opacity="0.44" style={{ fontFamily: `"${C.font}", Georgia, serif`, fontWeight: 700, fontSize: "32px", letterSpacing: "10px", fontStyle: "italic" }}>MARE ARCTICUM</text>
-            <text x="130" y="960" fill={C.ink} opacity="0.45" style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: "22px", letterSpacing: "6px" }}>HELVETIA · GENEVA · 46°N</text>
-
-            {/* Dashed ink sea-voyage track underneath the red string */}
-            <path
-              d="M 380 780 Q 670 660 960 605 T 1536 464"
-              fill="none"
-              stroke={C.ink}
-              style={{ strokeWidth: 2.8, strokeDasharray: "10 8" }}
-              opacity="0.52"
-            />
+            {/* Cartographic sea & region labels (16:9 inside map SVG; 9:16 rendered in viewport overlay below so never clipped) */}
+            {!isPortrait ? (
+              <>
+                {seaLabels.map((sl, si) => (
+                  <text
+                    key={`sl-${si}`}
+                    x={sl.x ?? 1150}
+                    y={sl.y ?? 760}
+                    fill={C.ink}
+                    opacity={si === 0 ? "0.40" : "0.44"}
+                    style={{
+                      fontFamily: `"${C.font}", Georgia, serif`,
+                      fontWeight: 700,
+                      fontSize: `${sl.size || 32}px`,
+                      letterSpacing: `${sl.tracking ?? 10}px`,
+                      fontStyle: "italic",
+                    }}
+                  >
+                    {sl.text}
+                  </text>
+                ))}
+                {C.placeLine ? (
+                  <text x="130" y="960" fill={C.ink} opacity="0.45" style={{ fontFamily: `"${C.monoFont}", monospace`, fontWeight: 700, fontSize: "22px", letterSpacing: "6px" }}>
+                    {C.placeLine}
+                  </text>
+                ) : null}
+              </>
+            ) : null}
           </svg>
+
+          {/* Dashed ink route following the positions of the stops in canvas coordinates (works in both 16:9 and 9:16!) */}
+          {routeD ? (
+            <svg
+              width={width}
+              height={height}
+              viewBox={`0 0 ${width} ${height}`}
+              style={{ ...A, left: 0, top: 0, pointerEvents: "none", zIndex: 2 }}
+            >
+              <path
+                d={routeD}
+                fill="none"
+                stroke={C.ink}
+                style={{ strokeWidth: 2.8, strokeDasharray: "10 8" }}
+                opacity="0.52"
+              />
+            </svg>
+          ) : null}
+
+          {/* Portrait-safe sea & region labels (always centered inside 9:16 frame, never sliced off) */}
+          {isPortrait ? (
+            <>
+              {seaLabels.slice(0, 2).map((sl, si) => (
+                <div
+                  key={`psl-${si}`}
+                  style={{
+                    ...A,
+                    left: "6%",
+                    right: "6%",
+                    top: si === 0 ? "27%" : "88%",
+                    textAlign: "center",
+                    fontFamily: `"${C.font}", Georgia, serif`,
+                    fontWeight: 700,
+                    fontSize: Math.round(width * 0.036),
+                    letterSpacing: "0.24em",
+                    color: C.ink,
+                    opacity: 0.44,
+                    pointerEvents: "none",
+                    zIndex: 2,
+                  }}
+                >
+                  {sl.text}
+                </div>
+              ))}
+              {C.placeLine ? (
+                <div
+                  style={{
+                    ...A,
+                    left: "5%",
+                    right: "5%",
+                    top: "93.5%",
+                    textAlign: "center",
+                    fontFamily: `"${C.monoFont}", monospace`,
+                    fontWeight: 700,
+                    fontSize: Math.round(width * 0.024),
+                    letterSpacing: "0.14em",
+                    color: C.ink,
+                    opacity: 0.50,
+                    pointerEvents: "none",
+                    zIndex: 2,
+                  }}
+                >
+                  {C.placeLine}
+                </div>
+              ) : null}
+            </>
+          ) : null}
 
           {/* Bottom dark timber map-table ledge */}
           <div
@@ -350,6 +511,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   {photoAsset ? (
                     <img
                       src={photoAsset.url}
+                      decoding="sync"
                       style={{
                         width: "100%",
                         height: "100%",
@@ -426,7 +588,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
             );
           })}
 
-          {/* TAUT RED STRING CONNECTING GENEVA -> ORKNEY -> ARCTIC ICE (PULLS INTO INVERTED V ON EXIT) */}
+          {/* TAUT RED STRING CONNECTING STOPS (PULLS INTO INVERTED V ON EXIT) */}
           <svg
             width={width}
             height={height * 1.50}
@@ -484,9 +646,15 @@ export default function Graphic({ time, fps, width, height, assets }) {
   if (isStampFast || isPullFast) {
     return (
       <div style={{ ...A, inset: 0, width, height, overflow: "hidden" }}>
+        {svgDefs}
         <MotionBlur time={time} fps={fps || 24} shutter={180} samples={16} render={renderScene} />
       </div>
     );
   }
-  return renderScene(time);
+  return (
+    <div style={{ ...A, inset: 0, width, height, overflow: "hidden" }}>
+      {svgDefs}
+      {renderScene(time)}
+    </div>
+  );
 }

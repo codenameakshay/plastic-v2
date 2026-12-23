@@ -8,6 +8,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
     frameKind: "lantern-slide", // "lantern-slide" | "brass-lens" | "keyhole"
     slideLabelTop: "LANTERN SLIDE NO. IV  —  INGOLSTADT LABORATORY",
     slideLabelBot: "OPTICAL SPECIMEN · MAGNIFICATION 4× · NOV. 1818",
+    plateCode: "PL. IV",
     lines: ["it opens", "its eyes."],
     wordTimes: [0.28, 0.42, 0.62, 0.78],
     paper: "#bfb395",
@@ -149,64 +150,121 @@ export default function Graphic({ time, fps, width, height, assets }) {
               />
             ) : null}
 
-            {/* Engraved lantern-slide optical mount markings, fold creases, stains, and specimen rulings */}
+            {/* Engraved optical mount markings, fold creases, stains, and specimen rulings */}
             <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ ...A, inset: 0, pointerEvents: "none" }}>
               {/* Paper fold creases */}
               <line x1={width * 0.5} y1="0" x2={width * 0.498} y2={height} stroke="rgba(42,32,18,0.20)" style={{ strokeWidth: 3 }} />
               <line x1="0" y1={height * 0.55} x2={width} y2={height * 0.548} stroke="rgba(42,32,18,0.18)" style={{ strokeWidth: 2.2 }} />
-              {/* Lantern slide wooden/pasteboard mounting plate corners & optical crosshairs */}
-              <rect
-                x={lensCx - lensD * 0.76}
-                y={lensCy - lensD * 0.66}
-                width={lensD * 1.52}
-                height={lensD * 1.32}
-                rx="6"
-                fill="rgba(34,29,21,0.10)"
-                stroke="rgba(16,22,22,0.48)"
-                style={{ strokeWidth: 2.2 }}
-              />
-              <rect
-                x={lensCx - lensD * 0.72}
-                y={lensCy - lensD * 0.62}
-                width={lensD * 1.44}
-                height={lensD * 1.24}
-                fill="none"
-                stroke="rgba(16,22,22,0.28)"
-                style={{ strokeWidth: 1.2, strokeDasharray: "6 4" }}
-              />
+              {C.frameKind === "brass-lens" ? (
+                <g>
+                  <circle cx={lensCx} cy={lensCy} r={lensD * 0.69} fill="rgba(34,29,21,0.08)" stroke="rgba(16,22,22,0.52)" style={{ strokeWidth: 2.5 }} />
+                  <circle cx={lensCx} cy={lensCy} r={lensD * 0.65} fill="none" stroke="rgba(16,22,22,0.32)" style={{ strokeWidth: 1.2, strokeDasharray: "6 4" }} />
+                  <text x={lensCx} y={lensCy - lensD * 0.72} fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "18px", fontWeight: 700, textAnchor: "middle" }}>N</text>
+                  <text x={lensCx} y={lensCy + lensD * 0.76} fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "18px", fontWeight: 700, textAnchor: "middle" }}>S</text>
+                  <text x={lensCx - lensD * 0.75} y={lensCy + 6} fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "18px", fontWeight: 700, textAnchor: "middle" }}>W</text>
+                  <text x={lensCx + lensD * 0.75} y={lensCy + 6} fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "18px", fontWeight: 700, textAnchor: "middle" }}>E</text>
+                </g>
+              ) : C.frameKind === "keyhole" ? (
+                <g>
+                  {/* Ornate vertical antique escutcheon plate framing the keyhole */}
+                  <path
+                    d={`M ${lensCx - lensD * 0.56} ${lensCy - lensD * 0.62} Q ${lensCx} ${lensCy - lensD * 0.78} ${lensCx + lensD * 0.56} ${lensCy - lensD * 0.62} L ${lensCx + lensD * 0.50} ${lensCy + lensD * 0.78} Q ${lensCx} ${lensCy + lensD * 0.94} ${lensCx - lensD * 0.50} ${lensCy + lensD * 0.78} Z`}
+                    fill="rgba(36,30,22,0.16)"
+                    stroke="rgba(16,22,22,0.58)"
+                    style={{ strokeWidth: 2.8 }}
+                  />
+                  <path
+                    d={`M ${lensCx - lensD * 0.49} ${lensCy - lensD * 0.56} Q ${lensCx} ${lensCy - lensD * 0.70} ${lensCx + lensD * 0.49} ${lensCy - lensD * 0.56} L ${lensCx + lensD * 0.43} ${lensCy + lensD * 0.72} Q ${lensCx} ${lensCy + lensD * 0.86} ${lensCx - lensD * 0.43} ${lensCy + lensD * 0.72} Z`}
+                    fill="none"
+                    stroke="rgba(16,22,22,0.30)"
+                    style={{ strokeWidth: 1.3, strokeDasharray: "6 4" }}
+                  />
+                  {[
+                    [lensCx - lensD * 0.40, lensCy - lensD * 0.52],
+                    [lensCx + lensD * 0.40, lensCy - lensD * 0.52],
+                    [lensCx - lensD * 0.36, lensCy + lensD * 0.68],
+                    [lensCx + lensD * 0.36, lensCy + lensD * 0.68],
+                  ].map(([px, py], pi) => (
+                    <g key={pi}>
+                      <circle cx={px} cy={py} r="7" fill="#3a3020" stroke={C.ink} style={{ strokeWidth: 2 }} />
+                      <circle cx={px - 1.5} cy={py - 1.5} r="2.2" fill="#b8a16b" />
+                    </g>
+                  ))}
+                  {/* Flared lower keyhole ward slot descending beneath the circular eye bore */}
+                  <path
+                    d={`M ${lensCx - lensD * 0.24} ${lensCy + lensD * 0.34} L ${lensCx + lensD * 0.24} ${lensCy + lensD * 0.34} L ${lensCx + lensD * 0.34} ${lensCy + lensD * 0.80} L ${lensCx - lensD * 0.34} ${lensCy + lensD * 0.80} Z`}
+                    fill="#0d0f0e"
+                    stroke="#4b4333"
+                    style={{ strokeWidth: 10, strokeLinejoin: "round" }}
+                  />
+                  <path
+                    d={`M ${lensCx - lensD * 0.20} ${lensCy + lensD * 0.38} L ${lensCx + lensD * 0.20} ${lensCy + lensD * 0.38} L ${lensCx + lensD * 0.28} ${lensCy + lensD * 0.76} L ${lensCx - lensD * 0.28} ${lensCy + lensD * 0.76} Z`}
+                    fill="#060808"
+                    stroke="#6b5e42"
+                    style={{ strokeWidth: 2.5 }}
+                  />
+                </g>
+              ) : (
+                <g>
+                  {/* Lantern slide wooden/pasteboard mounting plate corners */}
+                  <rect
+                    x={lensCx - lensD * 0.76}
+                    y={lensCy - lensD * 0.66}
+                    width={lensD * 1.52}
+                    height={lensD * 1.32}
+                    rx="6"
+                    fill="rgba(34,29,21,0.10)"
+                    stroke="rgba(16,22,22,0.48)"
+                    style={{ strokeWidth: 2.2 }}
+                  />
+                  <rect
+                    x={lensCx - lensD * 0.72}
+                    y={lensCy - lensD * 0.62}
+                    width={lensD * 1.44}
+                    height={lensD * 1.24}
+                    fill="none"
+                    stroke="rgba(16,22,22,0.28)"
+                    style={{ strokeWidth: 1.2, strokeDasharray: "6 4" }}
+                  />
+                </g>
+              )}
               {/* Fine optical axis lines radiating from lens */}
               <line x1={width * 0.05} y1={lensCy} x2={width * 0.95} y2={lensCy} stroke="rgba(16,22,22,0.26)" style={{ strokeWidth: 1.2 }} />
               <line x1={lensCx} y1={height * 0.08} x2={lensCx} y2={height * 0.92} stroke="rgba(16,22,22,0.24)" style={{ strokeWidth: 1.2 }} />
-              {/* Degree tick marks around outer brass ring */}
-              {Array.from({ length: 36 }).map((_, i) => {
-                const ang = (i * 10 * Math.PI) / 180;
-                const r1 = lensD * 0.565;
-                const r2 = lensD * (i % 3 === 0 ? 0.615 : 0.59);
-                return (
-                  <line
-                    key={i}
-                    x1={lensCx + Math.cos(ang) * r1}
-                    y1={lensCy + Math.sin(ang) * r1}
-                    x2={lensCx + Math.cos(ang) * r2}
-                    y2={lensCy + Math.sin(ang) * r2}
-                    stroke={C.ink}
-                    style={{ strokeWidth: i % 3 === 0 ? 2.2 : 1.1 }}
-                    opacity="0.58"
-                  />
-                );
-              })}
+              {/* Degree tick marks around outer brass ring (lantern-slide & brass-lens) */}
+              {C.frameKind !== "keyhole"
+                ? Array.from({ length: 36 }).map((_, i) => {
+                    const ang = (i * 10 * Math.PI) / 180;
+                    const r1 = lensD * 0.565;
+                    const r2 = lensD * (i % 3 === 0 ? 0.615 : 0.59);
+                    return (
+                      <line
+                        key={i}
+                        x1={lensCx + Math.cos(ang) * r1}
+                        y1={lensCy + Math.sin(ang) * r1}
+                        x2={lensCx + Math.cos(ang) * r2}
+                        y2={lensCy + Math.sin(ang) * r2}
+                        stroke={C.ink}
+                        style={{ strokeWidth: i % 3 === 0 ? 2.2 : 1.1 }}
+                        opacity="0.58"
+                      />
+                    );
+                  })
+                : null}
               {/* 4 riveted corner brass pins on the lantern slide plate */}
-              {[
-                [lensCx - lensD * 0.68, lensCy - lensD * 0.58],
-                [lensCx + lensD * 0.68, lensCy - lensD * 0.58],
-                [lensCx - lensD * 0.68, lensCy + lensD * 0.58],
-                [lensCx + lensD * 0.68, lensCy + lensD * 0.58],
-              ].map(([px, py], pi) => (
-                <g key={pi}>
-                  <circle cx={px} cy={py} r="7" fill="#443822" stroke={C.ink} style={{ strokeWidth: 2 }} />
-                  <circle cx={px - 1.5} cy={py - 1.5} r="2.2" fill="#b8a16b" />
-                </g>
-              ))}
+              {C.frameKind === "lantern-slide"
+                ? [
+                    [lensCx - lensD * 0.68, lensCy - lensD * 0.58],
+                    [lensCx + lensD * 0.68, lensCy - lensD * 0.58],
+                    [lensCx - lensD * 0.68, lensCy + lensD * 0.58],
+                    [lensCx + lensD * 0.68, lensCy + lensD * 0.58],
+                  ].map(([px, py], pi) => (
+                    <g key={pi}>
+                      <circle cx={px} cy={py} r="7" fill="#443822" stroke={C.ink} style={{ strokeWidth: 2 }} />
+                      <circle cx={px - 1.5} cy={py - 1.5} r="2.2" fill="#b8a16b" />
+                    </g>
+                  ))
+                : null}
             </svg>
 
             {/* Real set optical specimen typography top & bottom */}
@@ -229,7 +287,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
               }}
             >
               <span>{C.slideLabelTop}</span>
-              <span>PL. IV</span>
+              <span>{C.plateCode || ""}</span>
             </div>
 
             <div

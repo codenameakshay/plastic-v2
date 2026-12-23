@@ -11,9 +11,13 @@ export default function Graphic({ time, fps, width, height, assets }) {
     leftColHeading: "OBSERVATIO I.",
     leftColText:
       "The bones from charnel-houses were collected with profane fingers; the dissecting room and the slaughter-house furnished many of the materials assembled in a solitary chamber at the top of the house.",
+    leftColMeta: ["SCALE 1 : 6.4", "SECTIO CORONALIS", "NO. 1818-IV"],
     rightColHeading: "SUTURA & NERVI.",
     rightColText:
       "His limbs were in proportion, and the features selected as of vast stature. Sinew joined to clavicle, vessel bound to vessel by black waxed thread, awaiting the spark of being.",
+    rightColMeta: ["LIGATURA NIGRA", "CAPUT ET THORAX", "FOLIO IV"],
+    figLabels: ["FIG. I — CRANIUM", "FIG. II — THORAX ET COR", "FIG. III-A", "FIG. III-B"],
+    chartLabels: ["NORTH INLET", "10 FATH.", "SPYGLASS HILL", "REEF", "ANCHORAGE", "ISLAND"],
     captionLine: "FIG. I CRANIUM  ·  FIG. II THORAX  ·  FIG. III ARTICULATIO",
     lines: ["he builds", "a man."],
     wordTimes: [0.06, 0.24, 0.56, 0.74],
@@ -289,8 +293,71 @@ export default function Graphic({ time, fps, width, height, assets }) {
               </div>
             </div>
 
-            {/* Real Set Multi-Column Printed Type (Left & Right Marginalia — NO grey placeholder rectangles!) */}
-            {!isPortrait ? (
+            {/* Real Set Multi-Column Printed Type (16:9 side columns + compact 9:16 lower ledger) */}
+            {isPortrait ? (
+              <div
+                style={{
+                  ...A,
+                  left: "5.5%",
+                  right: "5.5%",
+                  bottom: "9.2%",
+                  display: "flex",
+                  gap: "4%",
+                  borderTop: `1.5px solid rgba(10,17,20,0.45)`,
+                  paddingTop: 14,
+                  color: C.ink,
+                  opacity: 0.78,
+                  zIndex: 4,
+                }}
+              >
+                <div style={{ flex: 1, borderRight: `1px solid rgba(10,17,20,0.38)`, paddingRight: "3%" }}>
+                  <div
+                    style={{
+                      fontFamily: `"${C.font}", Georgia, serif`,
+                      fontWeight: 800,
+                      fontSize: headRuleSize,
+                      letterSpacing: "0.05em",
+                      marginBottom: 6,
+                    }}
+                  >
+                    {C.leftColHeading}
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: `"${C.font}", Georgia, serif`,
+                      fontWeight: 700,
+                      fontSize: bodyTextSize,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {C.leftColText}
+                  </div>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div
+                    style={{
+                      fontFamily: `"${C.font}", Georgia, serif`,
+                      fontWeight: 800,
+                      fontSize: headRuleSize,
+                      letterSpacing: "0.05em",
+                      marginBottom: 6,
+                    }}
+                  >
+                    {C.rightColHeading}
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: `"${C.font}", Georgia, serif`,
+                      fontWeight: 700,
+                      fontSize: bodyTextSize,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {C.rightColText}
+                  </div>
+                </div>
+              </div>
+            ) : (
               <>
                 <div
                   style={{
@@ -329,21 +396,26 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   >
                     {C.leftColText}
                   </div>
-                  <div
-                    style={{
-                      marginTop: 14,
-                      paddingTop: 8,
-                      borderTop: `1px solid rgba(10,17,20,0.35)`,
-                      fontFamily: `"${C.monoFont}", monospace`,
-                      fontSize: Math.max(10, Math.round(bodyTextSize * 0.82)),
-                      letterSpacing: "0.06em",
-                      lineHeight: 1.45,
-                    }}
-                  >
-                    SCALE 1 : 6.4<br />
-                    SECTIO CORONALIS<br />
-                    NO. 1818-IV
-                  </div>
+                  {C.leftColMeta && C.leftColMeta.length > 0 ? (
+                    <div
+                      style={{
+                        marginTop: 14,
+                        paddingTop: 8,
+                        borderTop: `1px solid rgba(10,17,20,0.35)`,
+                        fontFamily: `"${C.monoFont}", monospace`,
+                        fontSize: Math.max(10, Math.round(bodyTextSize * 0.82)),
+                        letterSpacing: "0.06em",
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      {C.leftColMeta.map((line, i) => (
+                        <span key={i}>
+                          {line}
+                          {i < C.leftColMeta.length - 1 ? <br /> : null}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div
@@ -383,34 +455,39 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   >
                     {C.rightColText}
                   </div>
-                  <div
-                    style={{
-                      marginTop: 14,
-                      paddingTop: 8,
-                      borderTop: `1px solid rgba(10,17,20,0.35)`,
-                      fontFamily: `"${C.monoFont}", monospace`,
-                      fontSize: Math.max(10, Math.round(bodyTextSize * 0.82)),
-                      letterSpacing: "0.06em",
-                      lineHeight: 1.45,
-                    }}
-                  >
-                    LIGATURA NIGRA<br />
-                    CAPUT ET THORAX<br />
-                    FOLIO IV
-                  </div>
+                  {C.rightColMeta && C.rightColMeta.length > 0 ? (
+                    <div
+                      style={{
+                        marginTop: 14,
+                        paddingTop: 8,
+                        borderTop: `1px solid rgba(10,17,20,0.35)`,
+                        fontFamily: `"${C.monoFont}", monospace`,
+                        fontSize: Math.max(10, Math.round(bodyTextSize * 0.82)),
+                        letterSpacing: "0.06em",
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      {C.rightColMeta.map((line, i) => (
+                        <span key={i}>
+                          {line}
+                          {i < C.rightColMeta.length - 1 ? <br /> : null}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               </>
-            ) : null}
+            )}
 
-            {/* CENTER ENGRAVED OBJECT — Anatomy Plate (default) OR Halftoned Broadsheet */}
+            {/* CENTER ENGRAVED OBJECT — Broadsheet, Nautical/Survey Chart, or Anatomy Plate (default) */}
             {C.plateKind === "broadsheet" ? (
               <div
                 style={{
                   ...A,
                   left: isPortrait ? "14%" : "29%",
-                  top: isPortrait ? "34%" : "36%",
+                  top: isPortrait ? "30%" : "36%",
                   width: isPortrait ? "72%" : "42%",
-                  height: isPortrait ? "48%" : "52%",
+                  height: isPortrait ? "38%" : "52%",
                   border: `2px solid ${C.ink}`,
                   overflow: "hidden",
                   background: "#968c74",
@@ -420,16 +497,25 @@ export default function Graphic({ time, fps, width, height, assets }) {
                 {assets && assets.portrait ? (
                   <img
                     src={assets.portrait.url}
+                    decoding="sync"
                     style={{
                       width: "100%",
                       height: "100%",
                       objectFit: "cover",
-                      filter: "url(#plate-halftone) contrast(1.25)",
+                      filter: "grayscale(1) sepia(0.24) contrast(2.35) brightness(1.06)",
                     }}
                   />
                 ) : null}
+                <div
+                  style={{
+                    ...A,
+                    inset: 0,
+                    backgroundImage:
+                      "repeating-linear-gradient(-32deg, rgba(10,17,20,0.22) 0px, rgba(10,17,20,0.22) 1px, transparent 1px, transparent 6px)",
+                    pointerEvents: "none",
+                  }}
+                />
                 <svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none" style={{ ...A, inset: 0 }}>
-                  <rect width="1000" height="1000" fill="url(#engrave-hatch)" />
                   {barSpecs.map((b, bi) => {
                     const bt = C.stitchTimes[bi] ?? 0.36 + bi * 0.14;
                     const prog = expoOut(clamp01((t - bt) / 0.13));
@@ -452,6 +538,122 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   })}
                 </svg>
               </div>
+            ) : C.plateKind === "chart" ? (
+              /* Engraved 4-quadrant chart with sliding sectors, compass rose, plotted bearings & crimson X */
+              <svg
+                width={sheetW}
+                height={height * 0.964}
+                viewBox="0 0 1000 920"
+                preserveAspectRatio="xMidYMid meet"
+                style={{ ...A, inset: 0, width: "100%", height: "100%", zIndex: 3, overflow: "visible" }}
+              >
+                {/* Faint nautical rhumb lines & drafting rings */}
+                <g opacity="0.28" stroke={C.ink} fill="none">
+                  <circle cx="500" cy="495" r="320" style={{ strokeWidth: 1.4, strokeDasharray: "6 5" }} />
+                  <circle cx="500" cy="495" r="215" style={{ strokeWidth: 1.0 }} />
+                  <line x1="120" y1="415" x2="880" y2="415" style={{ strokeWidth: 1.1, strokeDasharray: "5 4" }} />
+                  <line x1="500" y1="180" x2="500" y2="810" style={{ strokeWidth: 1.1, strokeDasharray: "8 4" }} />
+                  <line x1="180" y1="260" x2="820" y2="730" style={{ strokeWidth: 0.9 }} />
+                  <line x1="820" y1="260" x2="180" y2="730" style={{ strokeWidth: 0.9 }} />
+                </g>
+
+                {/* QUADRANT 1 (Top-Left) */}
+                <g transform={`translate(${(leftArmDx * 0.65).toFixed(2)}, ${(headDy * 0.65).toFixed(2)})`}>
+                  <rect x="168" y="235" width="330" height="255" fill="rgba(218,208,182,0.52)" stroke={C.ink} style={{ strokeWidth: 1.5, strokeDasharray: "6 3" }} />
+                  <path d="M 498 490 L 498 300 C 446 286 382 292 332 320 C 296 340 278 378 292 418 C 306 456 266 472 254 490 Z" fill="#cfc5a8" stroke={C.ink} style={{ strokeWidth: 3.2 }} />
+                  <path d="M 498 490 L 498 300 C 446 286 382 292 332 320 C 296 340 278 378 292 418 C 306 456 266 472 254 490 Z" fill="url(#engrave-hatch)" />
+                  <path d="M 488 455 C 440 436 392 442 360 468" fill="none" stroke={C.ink} style={{ strokeWidth: 1.5 }} opacity="0.65" />
+                  <text x="330" y="274" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "15px", fontWeight: 700, textAnchor: "middle", letterSpacing: "2px" }}>{(C.chartLabels && C.chartLabels[0]) || ""}</text>
+                  <text x="236" y="400" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "13px", fontWeight: 700, textAnchor: "middle" }}>{(C.chartLabels && C.chartLabels[1]) || ""}</text>
+                </g>
+
+                {/* QUADRANT 2 (Top-Right) */}
+                <g transform={`translate(${(rightArmDx * 0.65).toFixed(2)}, ${(headDy * 0.65).toFixed(2)})`}>
+                  <rect x="502" y="235" width="330" height="255" fill="rgba(218,208,182,0.52)" stroke={C.ink} style={{ strokeWidth: 1.5, strokeDasharray: "6 3" }} />
+                  <path d="M 502 490 L 502 300 C 568 296 638 326 672 368 C 708 412 740 448 730 490 Z" fill="#cfc5a8" stroke={C.ink} style={{ strokeWidth: 3.2 }} />
+                  <path d="M 502 490 L 502 300 C 568 296 638 326 672 368 C 708 412 740 448 730 490 Z" fill="url(#engrave-cross)" />
+                  <path d="M 548 424 L 584 366 L 620 424 M 566 424 L 584 388 L 602 424" fill="none" stroke={C.ink} style={{ strokeWidth: 2.2 }} />
+                  <text x="656" y="274" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "15px", fontWeight: 700, textAnchor: "middle", letterSpacing: "2px" }}>{(C.chartLabels && C.chartLabels[2]) || ""}</text>
+                  <text x="772" y="395" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "13px", fontWeight: 700, textAnchor: "middle" }}>{(C.chartLabels && C.chartLabels[3]) || ""}</text>
+                </g>
+
+                {/* QUADRANT 3 (Bottom-Left + Compass Rose) */}
+                <g transform={`translate(${(leftArmDx * 0.65).toFixed(2)}, ${(torsoDy * 0.72).toFixed(2)})`}>
+                  <rect x="168" y="494" width="330" height="255" fill="rgba(218,208,182,0.50)" stroke={C.ink} style={{ strokeWidth: 1.5, strokeDasharray: "6 3" }} />
+                  <path d="M 498 494 L 254 494 C 242 544 268 610 326 646 C 378 678 442 668 498 638 Z" fill="#cfc5a8" stroke={C.ink} style={{ strokeWidth: 3.2 }} />
+                  <path d="M 498 494 L 254 494 C 242 544 268 610 326 646 C 378 678 442 668 498 638 Z" fill="url(#engrave-hatch)" />
+                  <g transform="translate(242, 668)" stroke={C.ink} fill="none">
+                    <circle cx="0" cy="0" r="46" style={{ strokeWidth: 2 }} />
+                    <circle cx="0" cy="0" r="36" style={{ strokeWidth: 1, strokeDasharray: "3 3" }} />
+                    <polygon points="0,-54 10,-10 0,0 -10,-10" fill={C.ink} />
+                    <polygon points="0,54 8,8 0,0 -8,8" fill="none" style={{ strokeWidth: 1.8 }} />
+                    <polygon points="-54,0 -8,-8 0,0 -8,8" fill="none" style={{ strokeWidth: 1.8 }} />
+                    <polygon points="54,0 8,-8 0,0 8,8" fill={C.ink} opacity="0.65" />
+                    <text x="0" y="-58" fill={C.ink} style={{ fontFamily: `"${C.font}", Georgia, serif`, fontWeight: 900, fontSize: "15px", textAnchor: "middle" }}>N</text>
+                  </g>
+                  <text x="394" y="726" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "14px", fontWeight: 700, textAnchor: "middle", letterSpacing: "2px" }}>{(C.chartLabels && C.chartLabels[4]) || ""}</text>
+                </g>
+
+                {/* QUADRANT 4 (Bottom-Right) */}
+                <g transform={`translate(${(rightArmDx * 0.65).toFixed(2)}, ${(torsoDy * 0.72).toFixed(2)})`}>
+                  <rect x="502" y="494" width="330" height="255" fill="rgba(218,208,182,0.50)" stroke={C.ink} style={{ strokeWidth: 1.5, strokeDasharray: "6 3" }} />
+                  <path d="M 502 494 L 730 494 C 718 552 664 600 606 622 C 562 638 528 632 502 638 Z" fill="#cfc5a8" stroke={C.ink} style={{ strokeWidth: 3.2 }} />
+                  <path d="M 502 494 L 730 494 C 718 552 664 600 606 622 C 562 638 528 632 502 638 Z" fill="url(#engrave-cross)" />
+                  <path d="M 738 614 C 764 596 802 604 806 626 C 808 646 774 662 746 650 C 728 642 724 624 738 614 Z" fill="#cfc5a8" stroke={C.ink} style={{ strokeWidth: 2.6 }} />
+                  <text x="748" y="688" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "14px", fontWeight: 700, textAnchor: "middle", letterSpacing: "1.5px" }}>{(C.chartLabels && C.chartLabels[5]) || ""}</text>
+                </g>
+
+                {/* Plotted ink bearings, sounding ticks & crimson X locking on beat */}
+                {[
+                  { x1: 185, y1: 492, x2: 815, y2: 492, color: C.ink, ticks: 10 },
+                  { x1: 500, y1: 252, x2: 500, y2: 734, color: C.ink, ticks: 8 },
+                  { x1: 242, y1: 668, x2: 584, y2: 416, color: C.ink, ticks: 6 },
+                  { x1: 766, y1: 628, x2: 584, y2: 416, color: C.ink, ticks: 5 },
+                  { x1: 546, y1: 378, x2: 622, y2: 454, color: C.accent, ticks: 0, thick: 12 },
+                  { x1: 622, y1: 378, x2: 546, y2: 454, color: C.accent, ticks: 0, thick: 12 },
+                ].map((s, si) => {
+                  const st = C.stitchTimes[si] ?? 0.34 + si * 0.14;
+                  const prog = expoOut(clamp01((t - st) / 0.14));
+                  if (prog <= 0.001) return null;
+                  const curX2 = s.x1 + (s.x2 - s.x1) * prog;
+                  const curY2 = s.y1 + (s.y2 - s.y1) * prog;
+                  const dx = s.x2 - s.x1;
+                  const dy = s.y2 - s.y1;
+                  const segLen = Math.hypot(dx, dy) || 1;
+                  const nx = -dy / segLen;
+                  const ny = dx / segLen;
+                  const visibleTicks = Math.floor(s.ticks * prog + 0.35);
+                  return (
+                    <g key={si}>
+                      <line
+                        x1={s.x1}
+                        y1={s.y1}
+                        x2={curX2}
+                        y2={curY2}
+                        stroke={s.color}
+                        style={{ strokeWidth: s.thick || 5.2, strokeLinecap: "round" }}
+                      />
+                      {Array.from({ length: visibleTicks }).map((_, ti) => {
+                        const frac = (ti + 0.5) / Math.max(1, s.ticks);
+                        const px = s.x1 + dx * frac;
+                        const py = s.y1 + dy * frac;
+                        const half = 11;
+                        return (
+                          <line
+                            key={ti}
+                            x1={px - nx * half}
+                            y1={py - ny * half}
+                            x2={px + nx * half}
+                            y2={py + ny * half}
+                            stroke={s.color}
+                            style={{ strokeWidth: 3.4, strokeLinecap: "round" }}
+                          />
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+              </svg>
             ) : (
               /* 19th-Century Public-Domain Engraved Anatomy Plate: Cranium, Thorax/Ribcage, Articulated Limbs sliding together + Black Surgical Stitches */
               <svg
@@ -497,7 +699,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   <path d="M 442 294 Q 456 318 474 316 M 558 294 Q 544 318 526 316" fill="none" stroke={C.ink} style={{ strokeWidth: 2.0 }} />
                   {/* Teeth grid */}
                   <path d="M 468 342 L 532 342 M 472 356 L 528 356 M 478 342 L 478 356 M 488 342 L 488 356 M 500 342 L 500 356 M 512 342 L 512 356 M 522 342 L 522 356" fill="none" stroke={C.ink} style={{ strokeWidth: 1.6 }} />
-                  <text x="500" y="168" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "14px", fontWeight: 700, textAnchor: "middle", letterSpacing: "2px" }}>FIG. I — CRANIUM</text>
+                  <text x="500" y="168" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "14px", fontWeight: 700, textAnchor: "middle", letterSpacing: "2px" }}>{(C.figLabels && C.figLabels[0]) || ""}</text>
                 </g>
 
                 {/* PART 2: THORAX, RIBCAGE, CLAVICLES & SPINE — slides up from below */}
@@ -536,7 +738,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   {/* Anatomical Heart & Major Vessels inside ribcage */}
                   <path d="M 505 496 C 482 486 468 514 484 544 C 496 564 522 578 534 556 C 546 534 532 504 505 496 Z" fill={C.ink} opacity="0.72" />
                   <path d="M 505 496 C 504 470 518 462 522 484" fill="none" stroke={C.ink} style={{ strokeWidth: 4 }} />
-                  <text x="500" y="806" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "14px", fontWeight: 700, textAnchor: "middle", letterSpacing: "2px" }}>FIG. II — THORAX ET COR</text>
+                  <text x="500" y="806" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "14px", fontWeight: 700, textAnchor: "middle", letterSpacing: "2px" }}>{(C.figLabels && C.figLabels[1]) || ""}</text>
                 </g>
 
                 {/* PART 3: LEFT ARM & ARTICULATED SKELETAL HAND — slides in from left (organic 19th-c. bone engraving) */}
@@ -555,7 +757,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   <g fill={C.ink}>
                     <circle cx="236" cy="774" r="2.2" /><circle cx="252" cy="782" r="2.2" /><circle cx="271" cy="784" r="2.2" /><circle cx="290" cy="780" r="2.2" />
                   </g>
-                  <text x="278" y="414" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "13px", fontWeight: 700, textAnchor: "middle" }}>FIG. III-A</text>
+                  <text x="278" y="414" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "13px", fontWeight: 700, textAnchor: "middle" }}>{(C.figLabels && C.figLabels[2]) || ""}</text>
                 </g>
 
                 {/* PART 4: RIGHT ARM & ARTICULATED SKELETAL HAND — slides in from right */}
@@ -570,7 +772,7 @@ export default function Graphic({ time, fps, width, height, assets }) {
                   <g fill={C.ink}>
                     <circle cx="764" cy="774" r="2.2" /><circle cx="748" cy="782" r="2.2" /><circle cx="729" cy="784" r="2.2" /><circle cx="710" cy="780" r="2.2" />
                   </g>
-                  <text x="722" y="414" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "13px", fontWeight: 700, textAnchor: "middle" }}>FIG. III-B</text>
+                  <text x="722" y="414" fill={C.ink} style={{ fontFamily: `"${C.monoFont}", monospace`, fontSize: "13px", fontWeight: 700, textAnchor: "middle" }}>{(C.figLabels && C.figLabels[3]) || ""}</text>
                 </g>
 
                 {/* BLACK SURGICAL STITCHES SEWING THE JOINTS ON THE WORD! */}
