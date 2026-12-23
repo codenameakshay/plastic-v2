@@ -90,7 +90,7 @@
       "configKeys": ["grainAmount", "contrastVal"],
       "rules": [1, 4, 10, 11],
       "events": [
-        { "at": 0.0, "to": 5.2, "what": "12 daylight climbing/craft clips + 2 shaking textured B&W stills (every clip clear at thumbnail size) + VHF radio callout 2" }
+        { "at": 0.0, "to": 5.233, "what": "12 daylight climbing/craft clips + 2 shaking textured B&W stills (every clip clear at thumbnail size) + VHF radio callout 2" }
       ]
     },
     {

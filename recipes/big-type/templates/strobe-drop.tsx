@@ -46,6 +46,7 @@ export default function Graphic({ time, frame, fps, width, height, assets }) {
       else if (ch === "J" || ch === "L" || ch === "F" || ch === "T") total += 0.64;
       else if (ch === "M" || ch === "W") total += 1.01;
       else if (ch === "O" || ch === "Q" || ch === "G" || ch === "D" || ch === "C") total += 0.83;
+      else if (ch === "?") total += 0.67;
       else total += 0.76;
     }
     return Math.max(1.2, total - Math.max(0, upper.length - 1) * 0.035);

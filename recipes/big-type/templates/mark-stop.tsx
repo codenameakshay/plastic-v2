@@ -19,20 +19,37 @@ export default function Graphic({ width, height }) {
   const hasName = name.length > 0 && CONFIG.layout !== "mark-only";
   const stackVertical = isPortrait && name.length > 8;
 
-  // Auto-size lockup so 3-letter, 7-letter, or 14-letter brand names stay crisp inside safe margins
+  // Auto-size lockup so 3-letter, 7-letter, or 14-letter brand names (lower, mixed, or ALL CAPS) stay crisp inside safe margins
   const safeW = width * (isPortrait ? 0.86 : 0.78);
   const baseFontSize = Math.round(unit * (isPortrait ? 0.20 : 0.34));
   const charFactor = 0.50;
   const markRatio = 0.78;
   const gapRatio = 0.14;
 
+  const measureWordUnits = (str) => {
+    let total = 0;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === " ") total += 0.28;
+      else if ("iljtfr1|!.,;:'".includes(ch)) total += 0.34;
+      else if (ch === "m" || ch === "w") total += 0.88;
+      else if (ch >= "a" && ch <= "z") total += 0.56;
+      else if (ch === "I") total += 0.42;
+      else if ("MWQG".includes(ch)) total += 0.92;
+      else if (ch >= "A" && ch <= "Z") total += 0.76;
+      else total += 0.62;
+    }
+    return total;
+  };
+
+  const wordUnits = Math.max(name.length * charFactor, measureWordUnits(name));
   const estInlineUnits = hasName
-    ? Math.max(1.5, name.length * charFactor) + (CONFIG.markPath ? markRatio + gapRatio : 0)
+    ? Math.max(1.5, wordUnits) + (CONFIG.markPath ? markRatio + gapRatio : 0)
     : markRatio;
 
   const fontSize = hasName
     ? stackVertical
-      ? Math.min(baseFontSize, Math.round(safeW / Math.max(2, name.length * charFactor)))
+      ? Math.min(baseFontSize, Math.round(safeW / Math.max(2, wordUnits)))
       : Math.min(baseFontSize, Math.round(safeW / estInlineUnits))
     : baseFontSize;
 
