@@ -40,7 +40,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
   const inExit = C.mode === "chrome-finale" && t >= C.exitStart;
 
   const getCue = (st) => {
-    let cur = C.cues[0] || { word: "LOUD", at: 0 };
+    let cur = C.cues[0] || { word: "", at: 0 };
     for (let i = 0; i < C.cues.length; i++) {
       if (st >= C.cues[i].at) cur = C.cues[i];
     }
@@ -73,15 +73,15 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
 
   // Giant 3D beveled metallic chrome SVG word lit by car headlights
   const renderChromeWord = (word, st, cueAt, fastMode) => {
-    const clean = String(word || "LOUD").toUpperCase();
+    const clean = String(word || "").toUpperCase();
     const dt = Math.max(0, st - cueAt);
     const slamP = Math.min(1, dt / 0.14);
     const slamEase = 1 - Math.pow(1 - slamP, 3);
     const slamScale = 1.16 - 0.16 * slamEase;
 
-    const maxW = width * 0.92;
+    const maxW = width * 0.80;
     const baseFont = Math.round(unit * (isPortrait ? 0.30 : 0.33));
-    const charW = 0.72;
+    const charW = 0.94;
     const rawW = Math.max(1, clean.length) * baseFont * charW;
     const fontSize = rawW > maxW ? Math.max(42, Math.floor(baseFont * (maxW / rawW))) : baseFont;
     const svgW = width;

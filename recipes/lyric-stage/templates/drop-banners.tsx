@@ -11,6 +11,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
     bannerBg: "#F2EFE8",
     bannerInk: "#131416",
     font: "Anton",
+    slipFont: "Oswald",
     word: "GRAND", // stacked vertically down each banner (3..14 chars auto-fit)
     bannerCount: 3, // 1..3 banners
     dropTimes: [0.63, 1.13, 1.68], // beat seconds from clip start
@@ -40,7 +41,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
   const blurSamples = C.mode === "falling-slips" ? 10 : isBannerFalling ? 14 : 1;
 
   // Compute banner geometry so 3 banners frame the performer cleanly on both 16:9 and 9:16
-  const letters = (C.word || "GRAND").toUpperCase().replace(/\s+/g, "").split("");
+  const letters = (C.word || "").toUpperCase().replace(/\s+/g, "").split("");
   const bCount = Math.max(1, Math.min(3, C.bannerCount));
   const bannerW = Math.round(isPortrait ? width * 0.25 : width * 0.145);
   const bannerGap = Math.round(bannerW * 0.14);
@@ -129,7 +130,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
       >
         <span
           style={{
-            fontFamily: `"Oswald", Inter, sans-serif`,
+            fontFamily: `"${C.slipFont || "Oswald"}", Inter, sans-serif`,
             fontWeight: 700,
             fontSize: slipFont,
             letterSpacing: "0.08em",

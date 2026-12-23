@@ -74,7 +74,7 @@
       "from": 0.151848938,
       "to": 0.242328875,
       "template": ["ransom-title.tsx"],
-      "configKeys": ["bg", "accent", "lines", "startAt", "letterStep", "showCards", "cardsAt", "clickAt", "zoomStart", "zoomEnd", "pickIndex", "duration"],
+      "configKeys": ["bg", "accent", "lines", "startAt", "letterStep", "showCards", "cardsAt", "clickAt", "zoomStart", "zoomEnd", "pickIndex", "cardLabels", "duration"],
       "rules": [2, 3, 6],
       "events": [
         { "at": 0.07, "to": 1.15, "what": "Multi-font cut-out ransom letter blocks pop onto pure white on the beat" },
@@ -115,7 +115,7 @@
       "configKeys": ["mode", "accent", "slipWord", "slipCount", "edgeSafe", "duration"],
       "rules": [6, 10],
       "events": [
-        { "at": 0.0, "to": 1.167, "what": "Twenty-two crisp printed word slips tumble and flutter across spinning dancer with MotionBlur" }
+        { "at": 0.0, "to": 1.167, "what": "Twenty crisp printed word slips tumble and flutter across spinning dancer with MotionBlur" }
       ]
     },
     {

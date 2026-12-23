@@ -118,11 +118,11 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
   );
 
   // Auto-size serif-flash word to span frame width cleanly around performer head
-  const flashWord = (C.flashWord || "GLOW").toUpperCase();
+  const flashWord = (C.flashWord || "").toUpperCase();
   const flashBase = Math.round(unit * (isPortrait ? 0.28 : 0.30));
   const flashFont = Math.max(
-    42,
-    Math.min(flashBase, Math.floor((width * 0.90) / Math.max(2.5, flashWord.length * 0.68))),
+    32,
+    Math.min(flashBase, Math.floor((width * 0.84) / Math.max(2.5, flashWord.length * 0.96))),
   );
 
   // Auto-size moon-stack lines cleanly for 3..14 char words with generous vertical breathing room

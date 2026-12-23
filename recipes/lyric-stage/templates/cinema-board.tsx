@@ -106,7 +106,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
     ? boardW * 0.34
     : boardW - innerPadX * 2 - (useSplit ? boardW * 0.34 : 0);
   const maxFontH = (twoLines || useLeftStack) ? boardH * 0.31 : boardH * 0.44;
-  const estCharW = 0.62;
+  const estCharW = 0.78;
   const fitFont = Math.min(maxFontH, availW / Math.max(3, maxChars * estCharW));
   const fontSize = Math.max(18, Math.round(fitFont));
 
@@ -116,7 +116,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
     return items.map((ch, localIdx) => {
       const idx = startIdx + localIdx;
       if (ch === " ") {
-        return <span key={`sp-${lineIdx}-${idx}`} style={{ width: fontSize * 0.30, display: "inline-block" }} />;
+        return <span key={`sp-${lineIdx}-${idx}`} style={{ width: fontSize * 0.30, display: "inline-block", flexShrink: 0 }} />;
       }
       const isNew = idx >= linePrevLen[lineIdx];
       const isBadgeChar = appendBadge && localIdx === items.length - 1;

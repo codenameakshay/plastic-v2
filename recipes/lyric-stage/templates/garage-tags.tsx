@@ -88,7 +88,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
     for (let i = 0; i < cleanLines.length; i++) {
       longest = Math.max(longest, cleanLines[i].length);
     }
-    const rawW = longest * baseFont * 0.72;
+    const rawW = longest * baseFont * 0.88 + baseFont * 0.45;
     const fontSize = rawW > maxBoxW ? Math.max(24, Math.floor(baseFont * (maxBoxW / rawW))) : baseFont;
     const lineH = Math.round(fontSize * 1.04);
     const strokeW = Math.max(8, Math.round(fontSize * 0.20));
@@ -260,7 +260,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
               transform: `scale(${backOut(Math.min(1, (st - C.slamAt) / 0.20))})`,
             }}
           >
-            {renderOutlinedWord(C.slamLines, Math.round(unit * (isPortrait ? 0.165 : 0.185)), width * (offsetSlamLeft ? 0.56 : 0.88), "slam")}
+            {renderOutlinedWord(C.slamLines, Math.round(unit * (isPortrait ? 0.165 : 0.185)), width * (offsetSlamLeft ? 0.52 : 0.78), "slam")}
           </div>
         ) : null}
 
@@ -271,17 +271,27 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
               const tp = Math.min(1, (st - tag.at) / 0.22);
               const tsc = backOut(tp) * (tag.scale ?? 1);
               const tagFont = Math.round(unit * (isPortrait ? 0.095 : 0.088));
+              const tagMaxW = width * (isPortrait ? 0.72 : 0.36);
+              const tagLines = (Array.isArray(tag.lines) ? tag.lines : [String(tag.lines || "")]).map((s) => s.toUpperCase());
+              const tagLongest = Math.max(1, ...tagLines.map((s) => s.length));
+              const tagRawW = tagLongest * tagFont * 0.88 + tagFont * 0.45;
+              const tagFitFs = tagRawW > tagMaxW ? Math.max(24, Math.floor(tagFont * (tagMaxW / tagRawW))) : tagFont;
+              const tagEstHalfW = (tagLongest * tagFitFs * 0.88 + tagFitFs * 0.45) * (tag.scale ?? 1) * 0.52;
+              const tagEdgePad = width * 0.05;
+              const tagMinX = Math.min(0.45, (tagEstHalfW + tagEdgePad) / width);
+              const rawTagX = isPortrait ? (ti % 2 === 0 ? 0.44 : 0.56) : tag.x;
+              const safeTagX = Math.max(tagMinX, Math.min(1 - tagMinX, rawTagX));
               return (
                 <div
                   key={`tg-${ti}`}
                   style={{
                     ...A,
-                    left: `${(isPortrait ? (ti % 2 === 0 ? 0.44 : 0.56) : tag.x) * 100}%`,
+                    left: `${safeTagX * 100}%`,
                     top: `${tag.y * 100}%`,
                     transform: `translate(-50%, -50%) rotate(${tag.rot || 0}deg) scale(${tsc})`,
                   }}
                 >
-                  {renderOutlinedWord(tag.lines, tagFont, width * (isPortrait ? 0.72 : 0.36), `t${ti}`)}
+                  {renderOutlinedWord(tag.lines, tagFont, tagMaxW, `t${ti}`)}
                 </div>
               );
             })}
@@ -423,7 +433,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
               transform: `scale(${backOut(Math.min(1, (st - C.strutAt) / 0.22)) * (freezeActive ? 1.06 : 1.0)}) rotate(${freezeActive ? -3.5 : -2}deg)`,
             }}
           >
-            {renderOutlinedWord([C.strutWord], Math.round(unit * (isPortrait ? 0.175 : 0.185)), width * 0.86, "strut")}
+            {renderOutlinedWord([C.strutWord], Math.round(unit * (isPortrait ? 0.175 : 0.185)), width * 0.74, "strut")}
           </div>
         ) : null}
 

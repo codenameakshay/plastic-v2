@@ -40,7 +40,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
   ];
 
   // Auto-size letters to fit longest line cleanly at 16:9 and 9:16
-  const cleanLines = (C.lines || ["LYRIC", "STAGE"]).filter(Boolean);
+  const cleanLines = (C.lines || []).filter(Boolean);
   let longest = 1;
   for (let i = 0; i < cleanLines.length; i++) {
     longest = Math.max(longest, cleanLines[i].length);
@@ -251,25 +251,33 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
                         objectPosition: "50% 28%",
                       }}
                     />
-                  ) : (
-                    <div
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        display: "flex",
-                        alignItems: "flex-end",
-                        justifyContent: "center",
-                        paddingBottom: Math.round(h * 0.1),
-                        color: "#FFFFFF",
-                        fontFamily: `"Oswald", Inter, sans-serif`,
-                        fontWeight: 700,
-                        fontSize: Math.round(w * 0.2),
-                        letterSpacing: "0.06em",
-                      }}
-                    >
-                      {C.cardLabels[ci] || `0${ci + 1}`}
-                    </div>
-                  )}
+                  ) : (() => {
+                    const cardLabel = C.cardLabels[ci] || `0${ci + 1}`;
+                    const cardLabelFs = Math.max(
+                      10,
+                      Math.min(Math.round(w * 0.2), Math.floor((w * 0.86) / Math.max(2, cardLabel.length * 0.56))),
+                    );
+                    return (
+                      <div
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          display: "flex",
+                          alignItems: "flex-end",
+                          justifyContent: "center",
+                          paddingBottom: Math.round(h * 0.1),
+                          color: "#FFFFFF",
+                          fontFamily: `"Oswald", Inter, sans-serif`,
+                          fontWeight: 700,
+                          fontSize: cardLabelFs,
+                          letterSpacing: "0.06em",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {cardLabel}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

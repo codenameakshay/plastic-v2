@@ -2,7 +2,7 @@
 
 Read `plastic docs editing-principles` first and lock the five lines in `work/glue.md` before cutting.
 
-A 35–42 s high-energy performance lyric reel where every section of the song lives inside its own lit stage set, and the words behave like real physical objects in that room: a backlit cinema letter board that clacks word-by-word, cut-out ransom letters popping onto white, tall vertical ceiling banners dropping behind a performer, glossy puffy vinyl stickers bouncing around a neon dancer, expressive brush calligraphy behind a rooftop dancer, an ultra-condensed stacked title over a glowing full moon, bold street-tag callouts with a whip-pan and freeze-frame, and gigantic 3D beveled chrome letters lit by car headlights. Words land on exact sung or beaten syllables, sit BEHIND the performer at least half of the time, stay readable on every beat, and share the room's light, grain, and haze with the performer.
+A 35–42.4 s high-energy performance lyric reel where every section of the song lives inside its own lit stage set, and the words behave like real physical objects in that room: a backlit cinema letter board that clacks word-by-word, cut-out ransom letters popping onto white, tall vertical ceiling banners dropping behind a performer, glossy puffy vinyl stickers bouncing around a neon dancer, expressive brush calligraphy behind a rooftop dancer, an ultra-condensed stacked title over a glowing full moon, bold street-tag callouts with a whip-pan and freeze-frame, and gigantic 3D beveled chrome letters lit by car headlights. Words land on exact sung or beaten syllables, sit BEHIND the performer at least half of the time, stay readable on every beat, and share the room's light, grain, and haze with the performer.
 
 ## Format
 
@@ -41,11 +41,11 @@ Each set owns one palette and one lettering family. Every accent tint, glow, rim
 | Retro diner cinema board | `Oswald` 700 | 4.8–9.2% (auto-fit) | Charcoal tiles `#14161A` on cool backlit acrylic `#EEF4FC`; warm lit diner booths (`brightness 0.84`), amber key `CONFIG.accent` (`#E8A65D`) |
 | Ransom title on white | `Archivo Black`, `Playfair Display` 900, `Oswald` 700, `Fredoka` 700, `Rubik` 900 | 11–13.5% (auto-fit) | Crisp `#FFFFFF` studio canvas; cut-out paper blocks derived from `CONFIG.accent` (`#D92638`) + gold, navy, ink |
 | Grand hall drop banners & slips | `Anton` 400 / `Oswald` 700 | Stacked 13% per glyph; slips 3.4% | Matte black `#131416` on cream canvas `#F2EFE8`; warm champagne chandelier `CONFIG.accent` (`#E5C384`) |
-| Neon arcade puffy stickers | `Rubik` 900 / `Fredoka` 700 | Scatter 10–13%; hero-behind 16.5–20.5% | Glossy white fill, dark vinyl stroke `#18111E`, neon outer aura `CONFIG.accent` (`#FF5EB8`) + cyan rim `#38BDF8` |
+| Neon arcade puffy stickers | `Rubik` 900 / `Fredoka` 700 | Scatter 10.8–13.2%; hero-behind 16.5–17.2% | Glossy white fill, dark vinyl stroke `#18111E`, neon outer aura `CONFIG.accent` (`#FF5EB8`) + cyan rim `#38BDF8` |
 | Moonlit rooftop brush & serif | `Kaushan Script` 400, `Permanent Marker` 400, `Playfair Display` 900 | Wide 22–29%; block 24–30%; script 10–11.5%; flash 28–30% | Luminous white `#F8FAFC` over clearly lit blue-hour rooftop skyline (`brightness 0.88`), moonlight `CONFIG.accent` (`#7CB8FF`), warm bulbs `#FDE68A` |
-| Moon ultra-condensed stack | `Anton` 400 (`scaleX(0.78) scaleY(1.14)`) | 15–18% per line | Pure white `#FFFFFF` with deep shadow over procedural cratered moon & lit skyline (`CONFIG.accent` `#93C5FD`) |
+| Moon ultra-condensed stack | `Anton` 400 (`scaleX(0.78) scaleY(1.14)`) | 12–21% per line (auto-fit) | Pure white `#FFFFFF` with deep shadow over procedural cratered moon & lit skyline (`CONFIG.accent` `#93C5FD`) |
 | Garage street tags & whip | `Archivo Black` 400 | Tags 8.8–9.5%; slam/stomp 16.5–18.5%; whip 20–24% | Pure white `#FFFFFF` with thick `#111216` stroke over clearly lit concrete garage (`brightness 0.92`) + red lamps `CONFIG.accent` (`#E11D2E`) |
-| Chrome headlight finale | `Archivo Black` 400 | 34–42% (auto-fit) | 3D beveled metallic gradient from `CONFIG.accent` (`#E6202C`) + silver-gold specular rim + warm headlight flare `#FFD684` over visible garage pillars (`brightness 0.72`) |
+| Chrome headlight finale | `Archivo Black` 400 | 30–33% (auto-fit) | 3D beveled metallic gradient from `CONFIG.accent` (`#E6202C`) + silver-gold specular rim + warm headlight flare `#FFD684` over visible garage pillars (`brightness 0.72`) |
 
 Install all required Google Fonts before rendering:
 ```sh
@@ -86,7 +86,7 @@ Every cut lands on an exact 30 fps frame boundary (`frame / 30`). Behind-subject
 | S04 | 0.1519 | 0.2423 | 3.833 | Studio white: ransom letters pop in, 4 performer cards rise, cursor clicks card 4 & zooms full-frame | `ransom-title.tsx` (`showCards: true`) | 2 Beat sync, 3 Click->result, 6 Carry motion |
 | S05 | 0.2423 | 0.3163 | 3.133 | Grand marble hall: 3 tall vertical banners drop from ceiling on beats **(BEHIND)** performer | `drop-banners.tsx` (`banners`) | 2 Beat sync, 4 Camera push, 7 Motion design |
 | S06 | 0.3163 | 0.3753 | 2.500 | Golden chandelier corridor: natural-lit spinning dancer breather push-in | `drop-banners.tsx` (`hall-breather`) | 1 Pacing breather, 4 Camera push, 8 Colour, 14 J-cut vocal lead-in |
-| S07 | 0.3753 | 0.4028 | 1.167 | Golden corridor: 22 printed word slips tumble across spinning dancer | `drop-banners.tsx` (`falling-slips`) | 6 Speed/motion carry, 10 Rhythm, 14 J-cut |
+| S07 | 0.3753 | 0.4028 | 1.167 | Golden corridor: 20 printed word slips tumble across spinning dancer | `drop-banners.tsx` (`falling-slips`) | 6 Speed/motion carry, 10 Rhythm, 14 J-cut |
 | S08 | 0.4028 | 0.4445 | 1.767 | Neon arcade wide: 3 puffy sticker syllables bounce around full-figure dancer **(MIXED BEHIND)** | `puffy-stickers.tsx` (`scatter`, full-figure) | 2 Beat sync, 8 Colour, 10 Rhythm |
 | S09 | 0.4445 | 0.4980 | 2.267 | Neon dance pad: sneakers stepping on beat with pad pulse | `puffy-stickers.tsx` (`feet-beat`) | 1 Pacing, 2 Beat sync, 10 Rhythm |
 | S10 | 0.4980 | 0.5319 | 1.433 | Neon close-up: 5 tilted puffy stickers pop around expressive pointing singer **(MIXED BEHIND)** | `puffy-stickers.tsx` (`scatter`) | 2 Beat sync, 10 Rhythm |
@@ -108,15 +108,15 @@ Every cut lands on an exact 30 fps frame boundary (`frame / 30`). Behind-subject
 
 - **Beat-locked arrivals**: Every word reveal lands squarely on a beat (`0.40 s` grid at 150 BPM). Mechanical clacks snap in `0.11 s` (`3–4` frames); bouncy stickers and tags use `back-out` overshoot (`c1 = 2.0–2.2`) over `0.22–0.24 s`; tall banners drop with fast `expo-out` (`0.30 s`) plus damped `1.6°` pendulum cloth sway.
 - **No dead frames**: Every scene carries continuous subtle camera drift (`4–10%` push-in or gentle beat-synced pulse), except the intentional `0.50 s` (`15`-frame) freeze-frame pose in S21 (`strut-freeze`).
-- **Real `MotionBlur` only on fast moves**: Enable `MotionBlur` (`shutter={180}`) only during rapid motion — card zoom (`samples={22}`), falling banners (`samples={14}`), falling slips (`samples={10}`), horizontal whip-pan (`samples={14}`), and the closing zoom-streak exit (`samples={12}`, keeping `scale <= 1.5x` inside `<MotionBlur>` so SwiftShader rasterization stays fast). Set `shutter={0}`, `samples={1}` at rest and skip film-grain SVG filters while `MotionBlur` is active.
+- **Real `MotionBlur` only on fast moves**: Enable `MotionBlur` (`shutter={180}`) only during rapid motion — card zoom (`samples={22}`), falling banners (`samples={14}`), falling slips (`samples={10}`), horizontal whip-pan (`samples={14}`), and the closing zoom-streak exit (`samples={12}`, keeping `scale <= 1.5x` inside `<MotionBlur>` so software rasterization stays fast). Set `shutter={0}`, `samples={1}` at rest and skip film-grain SVG filters while `MotionBlur` is active.
 - **Hard cuts on the beat**: Zero slow crossfades; carry energy across cuts with whip-pans, card zooms, and matching performer centerlines.
 
 ## Sound map
 
 - **Original rhythmic vocals (exact screen-to-speech match)**: Write 30–45 original, clean, playful words (never borrow any lyric word from an existing song) and generate them with `plastic voice --engine elevenlabs` (speech only, `<= 500` characters total). Run `plastic audio compress <project> <voice-id> --replace` on each take, read exact word timings with `plastic audio transcribe <project> <media> --format words`, and chop phrases onto the exact beat so **every word shown on screen is spoken verbatim**.
-- **Layered music + drums**: Try `plastic stock "<mood> pop beat" --audio --category music` once; if Openverse returns 429, layer `plastic music` (`upbeat`, `calm`, `tense` matched to BPM across acts) with a punchy 150 BPM kick/snare/hat/sub-bass arrangement.
+- **Layered music + drums**: Start with `plastic music` (`upbeat`, `calm`, `tense` matched to BPM across acts) layered with a punchy 150 BPM kick/snare/hat/sub-bass arrangement; or try `plastic stock "<mood> pop beat" --audio --category music` as an alternative (often rate-limited with 429).
 - **Set-native SFX**: Mechanical tile clacks on diner letters, crisp mouse click + rising whoosh on the ransom card picker, heavy low thuds on banner drops, bubbly pops on puffy stickers, directional panned whoosh on the garage whip-pan, crisp camera shutter snap on the freeze-frame, and deep sub-drops on the chrome finale words.
-- **Silence drop before finale**: Cut music and drums cleanly for `0.45 s` (`40.08–40.58 s` in the 42.4 s cut) right before the chrome headlight drop.
+- **Silence drop before finale**: Cut music and drums cleanly for `0.45 s` (`40.15–40.60 s` in the 42.367 s cut) right before the chrome headlight drop.
 - **Master**: Export with `--target-lufs -14 --limiter-ceiling-dbtp -1`.
 
 ## Templates (8 standalone reusable lettering modules)
@@ -125,13 +125,13 @@ Copy any template from `<project>/recipe/templates/` into `work/`, edit only its
 
 | Template | Modes | Key `CONFIG` fields | Assets |
 |---|---|---|---|
-| `cinema-board.tsx` | `wide`, `closeup`, `medium` | `framing`, `accent`, `boardGlow`, `inkColor`, `cues`, `badge`, `badgeAt`, `splitAroundPerformer`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `performerAlignY`, `duration` | `set`, `performer` (`matte: true`) |
-| `ransom-title.tsx` | title-only (`showCards: false`) or 4-card zoom (`showCards: true`) | `bg`, `accent`, `lines`, `startAt`, `letterStep`, `showCards`, `cardsAt`, `clickAt`, `zoomStart`, `zoomEnd`, `pickIndex`, `duration` | `card1`..`card4` (optional) |
+| `cinema-board.tsx` | `wide`, `closeup`, `medium` | `framing`, `accent`, `boardGlow`, `inkColor`, `cues`, `badge`, `badgeAt`, `splitAroundPerformer`, `leftOfPerformer`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `performerAlignY`, `duration` | `set`, `performer` (`matte: true`) |
+| `ransom-title.tsx` | title-only (`showCards: false`) or 4-card zoom (`showCards: true`) | `bg`, `accent`, `lines`, `startAt`, `letterStep`, `showCards`, `cardsAt`, `clickAt`, `zoomStart`, `zoomEnd`, `pickIndex`, `cardLabels`, `duration` | `card1`..`card4` (optional) |
 | `drop-banners.tsx` | `banners`, `hall-breather`, `falling-slips` | `mode`, `accent`, `bannerBg`, `bannerInk`, `word`, `bannerCount`, `dropTimes`, `slipWord`, `slipCount`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `duration` | `set`, `performer` (`matte: true`) |
 | `puffy-stickers.tsx` | `scatter`, `feet-beat`, `hero-behind` | `mode`, `accent`, `secondaryAccent`, `stickers`, `heroLines`, `heroPopAt`, `beatInterval`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `duration` | `set`, `performer` (`matte: true`, unmatted in `feet-beat`) |
 | `brush-behind.tsx` | `wide-behind`, `bold-block`, `float-script` | `mode`, `accent`, `warmBulb`, `inkColor`, `cues`, `floatLines`, `showStringLights`, `showCornerMoon`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `duration` | `set`, `performer` (`matte: true`) |
 | `moon-condensed.tsx` | `moon-stack`, `serif-flash` | `mode`, `accent`, `warmBulb`, `inkColor`, `lines`, `flashWord`, `edgeSafe`, `performerScale`, `performerX`, `performerY`, `duration` | `set`, `performer` (`matte: true`) |
-| `garage-tags.tsx` | `center-slam`, `scatter-tags`, `whip-word`, `strut-freeze` | `mode`, `accent`, `headlightColor`, `inkColor`, `strokeColor`, `slamLines`, `tags`, `whipWord`, `strutWord`, `strutAt`, `freezeStart`, `freezeEnd`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `duration` | `set`, `performer` (`matte: true`), `performerFreeze` (optional still cutout) |
+| `garage-tags.tsx` | `center-slam`, `scatter-tags`, `whip-word`, `strut-freeze` | `mode`, `accent`, `headlightColor`, `inkColor`, `strokeColor`, `slamLines`, `slamAt`, `tags`, `whipWord`, `strutWord`, `strutAt`, `freezeStart`, `freezeEnd`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `duration` | `set`, `performer` (`matte: true`), `performerFreeze` (optional still cutout) |
 | `chrome-headlights.tsx` | `headlights-build`, `chrome-finale` | `mode`, `accent`, `headlightColor`, `cues`, `exitStart`, `edgeSafe`, `showFloorShadow`, `floorShadowY`, `performerScale`, `performerX`, `performerY`, `duration` | `set`, `performer` (`matte: true`) |
 
 ## Common failures checklist
@@ -145,4 +145,4 @@ Copy any template from `<project>/recipe/templates/` into `work/`, edit only its
 - **Static or posing performers**: Use clips where performers actively dance, turn, point, or sing to camera, with full-figure dancers in at least three sets.
 - **Visible logos, store signs, or car badges**: Open every stock photo and video at full resolution before placing; swap out any logo, sign, or car emblem.
 - **Clipped long words or tiny phone text at 9:16**: Always test every template alone with a 3-letter word, a 12-letter word, and in 9:16 (`1080x1920`).
-- **Frame rounding gaps or `MotionBlur` timeouts**: Write timeline `start`/`end` as 9-decimal `frame / 30`, pass mid-frame `(frame + 0.5) / 30` to `plastic look --at`, and keep `samples <= 14` with `scale <= 1.5x` inside `<MotionBlur>`.
+- **Frame rounding gaps or `MotionBlur` timeouts**: Write timeline `start`/`end` as 9-decimal `frame / 30`, pass mid-frame `(frame + 0.5) / 30` to `plastic look --at`, and keep `samples <= 14` on full-screen moves (up to `22` on card zoom) with `scale <= 1.5x` inside `<MotionBlur>`.

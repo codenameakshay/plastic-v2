@@ -78,7 +78,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
   // Reusable glossy puffy vinyl sticker SVG word renderer
   const renderPuffyWord = (word, fontSize, maxBoxW, keyId, extraStyle = {}) => {
     const clean = String(word || "").toUpperCase();
-    const estW = Math.max(1, clean.length) * fontSize * 0.66;
+    const estW = Math.max(1, clean.length) * fontSize * 0.80 + fontSize * 0.44;
     const fittedFont = estW > maxBoxW ? Math.max(22, Math.floor(fontSize * (maxBoxW / estW))) : fontSize;
     const svgW = Math.ceil(Math.max(clean.length * fittedFont * 0.78 + fittedFont * 0.9, fittedFont * 2.2));
     const svgH = Math.ceil(fittedFont * 1.55);
@@ -256,6 +256,13 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
     const bobY = Math.sin(dt * 6.5 + idx * 1.3) * unit * 0.008;
     const baseFont = Math.round(unit * (isPortrait ? 0.108 : 0.132));
     const maxW = width * (isPortrait ? 0.42 : 0.34);
+    const cleanLen = Math.max(1, String(s.word || "").length);
+    const estRawW = cleanLen * baseFont * 0.80 + baseFont * 0.44;
+    const fittedF = estRawW > maxW ? Math.max(22, Math.floor(baseFont * (maxW / estRawW))) : baseFont;
+    const estHalfW = (cleanLen * fittedF * 0.80 + fittedF * 0.44) * (s.scale ?? 1) * 0.56;
+    const edgePad = width * 0.055;
+    const minX = Math.min(0.45, (estHalfW + edgePad) / width);
+    const safeX = Math.max(minX, Math.min(1 - minX, s.x));
     const staggerY = isPortrait ? (((idx % 3) - 1) * 0.085) : 0;
 
     return (
@@ -263,7 +270,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
         key={`stk-${idx}`}
         style={{
           ...A,
-          left: `${s.x * 100}%`,
+          left: `${safeX * 100}%`,
           top: `${(s.y + staggerY) * 100}%`,
           transform: `translate(-50%, -50%) translateY(${bobY}px) rotate(${s.rot || 0}deg) scaleX(${sc * (1 + squash)}) scaleY(${sc * (1 - squash)})`,
           zIndex: s.behind ? 12 : 28,
@@ -278,8 +285,8 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
   const heroPopP = C.mode === "hero-behind" && t >= C.heroPopAt ? Math.min(1, (t - C.heroPopAt) / 0.26) : 0;
   const heroScale = heroPopP > 0 ? backOut(heroPopP) : 0;
   const heroBaseFont = Math.round(unit * (isPortrait ? 0.165 : 0.172));
-  const heroMaxFullW = width * 0.90;
-  const heroMaxSideW = width * (isPortrait ? 0.44 : 0.29);
+  const heroMaxFullW = width * (isPortrait ? 0.80 : 0.86);
+  const heroMaxSideW = width * (isPortrait ? 0.42 : 0.29);
 
   const renderHeroRow = (line, li) => {
     const words = String(line || "").trim().split(/\s+/).filter(Boolean);
@@ -389,7 +396,7 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
               zIndex: 12,
             }}
           >
-            {(C.heroLines || ["FEEL THE", "RUSH NOW"]).slice(0, 2).map((line, li) => renderHeroRow(line, li))}
+            {(C.heroLines || []).slice(0, 2).map((line, li) => renderHeroRow(line, li))}
           </div>
         ) : null}
 

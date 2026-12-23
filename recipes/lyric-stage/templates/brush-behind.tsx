@@ -91,9 +91,9 @@ export default function Graphic({ time, frame, fps = 30, width, height, assets =
   const splitTwoWords = Boolean(isBlock && assets.performer && !isPortrait && words.length >= 2);
   const shiftLeftForReadability = Boolean(!splitTwoWords && assets.performer && !isPortrait && (C.performerX || 0) > 0.06);
 
-  const targetMaxW = shiftLeftForReadability ? width * 0.68 : width * 0.90;
+  const targetMaxW = shiftLeftForReadability ? width * 0.68 : width * (isPortrait ? 0.84 : 0.90);
   const baseFont = Math.round(unit * (isBlock ? (isPortrait ? 0.24 : 0.30) : (isPortrait ? 0.22 : 0.29)));
-  const charRatio = isBlock ? 0.66 : 0.60;
+  const charRatio = 0.80;
   const rawW = Math.max(1, activeText.length) * baseFont * charRatio;
   const fontSize = rawW > targetMaxW ? Math.max(30, Math.floor(baseFont * (targetMaxW / rawW))) : baseFont;
 
