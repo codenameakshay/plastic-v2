@@ -23,19 +23,19 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { errors, prepareFrame, settle } from "./runtime/core.js";
 let frameKey = 0;
-const reduced = new Set();
 window.__render = async (props, widths) => {
   errors.length = 0;
   const tree = prepareFrame(Graphic(props), ++frameKey);
   flushSync(() => root.render(tree));
   // A reduced camera frame must keep the layout size of the full one in an <img> with no set size.
   // Setting srcset in the same task replaces the src load. Widths, not "0.5x": beside a density the
-  // browser also offers src at 1x and picks that.
-  // ponytail: an unsized CSS background still uses the reduced size; add image-set() if a graphic needs it.
+  // browser also offers src at 1x and picks that. prepareFrame makes new elements for every frame,
+  // so there is nothing to undo, and a srcset that is already here belongs to the graphic.
+  // ponytail: an unsized CSS background or SVG <image> still uses the reduced size, and so does an <img>
+  // with its own srcset; add image-set() if a graphic needs it.
   for (const img of document.images) {
     const url = img.getAttribute("src"), size = widths[url];
-    if (size) { img.sizes = size.full + "px"; img.srcset = url + " " + size.reduced + "w"; reduced.add(img); }
-    else if (reduced.delete(img)) { img.removeAttribute("srcset"); img.removeAttribute("sizes"); }
+    if (size && !img.srcset) { img.sizes = size.full + "px"; img.srcset = url + " " + size.reduced + "w"; }
   }
   await settle();
   if (errors.length) throw new Error(errors.join(" | "));
@@ -234,7 +234,8 @@ async function frame({ time, frame, fps, out, scale = 0.5, assets: videoFrames }
     const bytes = await readFile(file);
     // Bytes 16 to 19 of a PNG hold its width.
     const width = bytes.readUInt32BE(16), full = assets[name].width;
-    if (width < full) widths[name] = { reduced: width, full };
+    // Full quality never shrinks a frame: a narrower one is the file's own size, which exports use too.
+    if (scale < 0.5 && width < full) widths[name] = { reduced: width, full };
     assets[name] = { ...assets[name], url: `data:image/png;base64,${bytes.toString("base64")}` };
   }
   const props = { time, frame, fps, width: clip.width, height: clip.height, assets };

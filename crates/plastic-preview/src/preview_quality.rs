@@ -1,7 +1,7 @@
 //! Viewer quality for code graphics, the slow part of playback. Lower settings draw them smaller, and
 //! draw the video inside them smaller too. Video, titles and captions keep the normal viewer size, and
 //! exports never read this setting.
-use super::{Context, Preview, div};
+use super::{Context, Lookahead, Preview, Project, div};
 use crate::chrome::text_button;
 use crate::theme as t;
 use anyhow::Context as _;
@@ -51,6 +51,17 @@ pub(crate) fn load() {
     }
 }
 
+/// Drops the pictures made at the old quality; unchanged ones would survive a new revision. The version
+/// moves too, so the renderer cannot add one more old picture before that revision reaches it.
+fn forget_pictures(ahead: &mut Lookahead) {
+    ahead.invalidate();
+}
+
+/// The project in the viewer: an open crop or drag shows its draft.
+fn shown_project(draft: Option<&Arc<Project>>, project: &Project) -> Arc<Project> {
+    draft.cloned().unwrap_or_else(|| Arc::new(project.clone()))
+}
+
 impl Preview {
     pub(crate) fn set_preview_quality(&mut self, percent: u32) {
         self.quality_open = false;
@@ -60,12 +71,11 @@ impl Preview {
         if let Err(error) = saved {
             self.note = Some(format!("Could not save the preview quality: {error:#}"));
         }
-        // Unchanged frames survive a new revision, so drop the pictures made at the old quality.
         if let Ok(mut ahead) = self.ahead.lock() {
-            ahead.cache.clear();
+            forget_pictures(&mut ahead);
         }
         self.error = self.error.take().filter(|(frame, _)| frame.is_none());
-        self.send_project(Arc::new(self.project.clone()));
+        self.send_project(shown_project(self.draft.as_ref(), &self.project));
     }
 
     /// The quality button and its list, for the viewer's top bar.
@@ -114,5 +124,36 @@ mod tests {
         let base = Path::new("/cache/preview");
         assert_eq!(cache(base, FULL), base, "full quality keeps the frames made before this setting existed");
         assert_ne!(cache(base, 50), cache(base, 75));
+    }
+
+    fn project(name: &str) -> Project {
+        Project {
+            id: "p".into(), name: name.into(),
+            canvas: plastic_core::model::Canvas { width: 16, height: 16, fps: 30, sample_rate: 48_000 },
+            media: Default::default(), tracks: vec![], markers: vec![], provenance: None,
+        }
+    }
+
+    #[test]
+    fn a_picture_finished_during_the_switch_is_not_kept() {
+        let project = Arc::new(project("p"));
+        let request = crate::RenderRequest { frame: 0, generation: 0 };
+        let mut ahead = Lookahead { picture_project: Some(project.clone()), ..Default::default() };
+        let renderer_version = ahead.version;
+        ahead.cache.insert(0, vec![1]);
+        forget_pictures(&mut ahead);
+        // The renderer has not received the new revision yet and finishes an old picture.
+        if ahead.publish_exact(request, renderer_version, std::time::Instant::now()) {
+            ahead.cache.insert(0, vec![1]);
+        }
+        ahead.set_picture_project(project);
+        assert!(ahead.cache.is_empty(), "an old-quality picture survived the switch");
+    }
+
+    #[test]
+    fn a_quality_change_keeps_an_open_draft_on_screen() {
+        let (saved, draft) = (project("saved"), Arc::new(project("draft")));
+        assert_eq!(shown_project(Some(&draft), &saved).name, "draft");
+        assert_eq!(shown_project(None, &saved).name, "saved");
     }
 }
