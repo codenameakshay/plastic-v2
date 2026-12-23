@@ -86,7 +86,7 @@ export default function Graphic({ time, width, height, assets }) {
   const nameStr = String(C.brandName || '').trim();
   const nameLen = Math.max(1, nameStr.length);
   const baseWordSize = isTall ? width * 0.092 : height * 0.096;
-  const fitFactor = nameLen > 8 ? Math.max(0.50, 7.8 / nameLen) : 1.0;
+  const fitFactor = nameLen > 8 ? Math.max(0.28, 7.8 / nameLen) : 1.0;
   const wordSize = Math.round(baseWordSize * fitFactor);
   const markSize = Math.round(wordSize * 0.96);
 

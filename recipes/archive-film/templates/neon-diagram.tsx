@@ -23,6 +23,7 @@ export default function Graphic({ time, fps, width, height }) {
     track1Label: 'VIDEO',
     track2Label: 'CAPTIONS',
     track3Label: 'COLOR',
+    track2Badge: 'CC',
     // Timings (seconds from start of this 16s scene)
     tScanStart: 4.25,
     tCutStart: 8.40,
@@ -422,7 +423,9 @@ export default function Graphic({ time, fps, width, height }) {
             fill={wireCore}
             style={{
               fontFamily: `${C.font}, monospace`,
-              fontSize: 25,
+              fontSize: String(C.promptText || '').length > 35
+                ? Math.max(12, Math.floor(520 / (String(C.promptText).length * 0.62)))
+                : 25,
               fontWeight: 600,
               letterSpacing: '0.02em',
               textAnchor: 'middle',
@@ -644,10 +647,10 @@ export default function Graphic({ time, fps, width, height }) {
           <line x1={tlX} y1={614} x2={tlX + tlW} y2={614} stroke={gridColor} style={{ strokeWidth: 1.6, opacity: 0.6 }} />
           <line x1={tlX} y1={698} x2={tlX + tlW} y2={698} stroke={gridColor} style={{ strokeWidth: 1.6, opacity: 0.6 }} />
 
-          {/* Track Labels (>= 25px world-space = >2.3% of frame height!) */}
-          <text x={tlX + 20} y={568} fill={wireCore} style={{ fontFamily: `${C.font}, monospace`, fontSize: 25, fontWeight: 700, letterSpacing: '0.06em' }}>{C.track1Label}</text>
-          <text x={tlX + 20} y={666} fill={wireTint} style={{ fontFamily: `${C.font}, monospace`, fontSize: 25, fontWeight: 700, letterSpacing: '0.06em' }}>{C.track2Label}</text>
-          <text x={tlX + 20} y={750} fill={wireTint} style={{ fontFamily: `${C.font}, monospace`, fontSize: 25, fontWeight: 700, letterSpacing: '0.06em' }}>{C.track3Label}</text>
+          {/* Track Labels (auto-scales smoothly when label > 8 chars so text never crosses header divider!) */}
+          <text x={tlX + 20} y={568} fill={wireCore} style={{ fontFamily: `${C.font}, monospace`, fontSize: String(C.track1Label || '').length > 8 ? Math.max(12, Math.floor(128 / (String(C.track1Label).length * 0.66))) : 25, fontWeight: 700, letterSpacing: '0.06em' }}>{C.track1Label}</text>
+          <text x={tlX + 20} y={666} fill={wireTint} style={{ fontFamily: `${C.font}, monospace`, fontSize: String(C.track2Label || '').length > 8 ? Math.max(12, Math.floor(128 / (String(C.track2Label).length * 0.66))) : 25, fontWeight: 700, letterSpacing: '0.06em' }}>{C.track2Label}</text>
+          <text x={tlX + 20} y={750} fill={wireTint} style={{ fontFamily: `${C.font}, monospace`, fontSize: String(C.track3Label || '').length > 8 ? Math.max(12, Math.floor(128 / (String(C.track3Label).length * 0.66))) : 25, fontWeight: 700, letterSpacing: '0.06em' }}>{C.track3Label}</text>
 
           {/* Existing Left & Right Video Clips on Track 1 framing the empty drop slot */}
           <rect x={tlX + 174} y={516} width={174} height={86} rx={4} fill={rgba(C.accent, 0.08)} stroke={wireTint} style={{ strokeWidth: 2.4 }} />
@@ -691,7 +694,7 @@ export default function Graphic({ time, fps, width, height }) {
               <rect x={centerClipX} y={cy} width={clipW + 140} height={54} rx={5} fill={rgba(C.accent, 0.16)} stroke={wireCore} style={{ strokeWidth: 2.8 }} />
               {/* Stylized caption text bars + CC glyph inside strip */}
               <rect x={centerClipX + 16} y={cy + 14} width={44} height={26} rx={3} fill="none" stroke={wireCore} style={{ strokeWidth: 2.0 }} />
-              <text x={centerClipX + 38} y={cy + 34} fill={wireCore} style={{ fontFamily: `${C.font}, monospace`, fontSize: 18, fontWeight: 700, textAnchor: 'middle' }}>CC</text>
+              <text x={centerClipX + 38} y={cy + 34} fill={wireCore} style={{ fontFamily: `${C.font}, monospace`, fontSize: 18, fontWeight: 700, textAnchor: 'middle' }}>{C.track2Badge != null ? C.track2Badge : 'CC'}</text>
               <line x1={centerClipX + 78} y1={cy + 20} x2={centerClipX + clipW + 114} y2={cy + 20} stroke={wireCore} style={{ strokeWidth: 3.4, strokeLinecap: 'round' }} />
               <line x1={centerClipX + 78} y1={cy + 36} x2={centerClipX + clipW + 52} y2={cy + 36} stroke={wireTint} style={{ strokeWidth: 3.0, strokeLinecap: 'round' }} />
             </g>
@@ -898,7 +901,10 @@ export default function Graphic({ time, fps, width, height }) {
     time < t3 ? C.stage3Label :
     C.stage4Label;
 
-  const labelFontSize = Math.round(Math.max(height * 0.025, isTall ? width * 0.036 : 27));
+  const baseLabelFs = Math.round(Math.max(height * 0.025, isTall ? width * 0.036 : 27));
+  const labelFontSize = activeStageLabel
+    ? Math.max(16, Math.min(baseLabelFs, Math.floor((width * 0.90) / (Math.max(1, String(activeStageLabel).length) * 0.86))))
+    : baseLabelFs;
   const finalWhiteWash = easeInOut(clamp((time - (tEnd - 0.55)) / 0.55));
 
   return (

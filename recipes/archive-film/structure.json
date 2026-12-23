@@ -48,7 +48,7 @@
       "events": [
         { "at": 0.0, "to": 2.65, "what": "B&W 16mm hands inspecting & splicing celluloid film strip" },
         { "at": 2.65, "to": 4.75, "what": "B&W 16mm upright projector mechanism running film" },
-        { "at": 4.75, "to": 6.50, "what": "Warm sepia 16mm spinning reel machine (1924 Moviola milestone)" },
+        { "at": 4.75, "to": 6.50, "what": "Warm sepia 16mm spinning reel machine (1924 upright editing machine milestone)" },
         { "at": 6.50, "to": 8.05, "what": "1980s warm-magenta VHS reel-to-reel magnetic tape deck wide shot (1956 milestone)" },
         { "at": 8.05, "to": 9.45, "what": "1980s VHS macro tape transport head close-up" },
         { "at": 9.45, "to": 11.25, "what": "Deep cobalt #112EB8 phosphor CRT EDL directory table with scanlines (digital timelines)" },
@@ -106,13 +106,13 @@
       "from": 0.5410,
       "to": 0.7799,
       "template": ["neon-diagram.tsx"],
-      "configKeys": ["bg", "accent", "beamColor", "wireCore", "promptText", "stage1Label", "stage2Label", "stage3Label", "stage4Label", "track1Label", "track2Label", "track3Label", "tScanStart", "tCutStart", "tPullbackStart", "duration"],
+      "configKeys": ["bg", "accent", "beamColor", "wireCore", "promptText", "stage1Label", "stage2Label", "stage3Label", "stage4Label", "track1Label", "track2Label", "track3Label", "track2Badge", "tScanStart", "tCutStart", "tPullbackStart", "duration"],
       "rules": [3, 4, 7, 8, 11],
       "events": [
-        { "at": 0.0, "to": 4.35, "what": "Stage 1 (Voice Input): Studio condenser microphone on parallax perspective grid floor; spoken sentence becomes live oscilloscope wave and fires travelling dotted beam rightward" },
-        { "at": 4.35, "to": 8.40, "what": "Stage 2 (Footage Archive): Camera glides right following dotted beam across 3 long shelves of 35mm film strips; frames light up sequentially and one found moment stops, flares, and locks" },
-        { "at": 8.40, "to": 12.15, "what": "Stage 3 (Timeline Cut): Camera glides to multi-track timeline; vertical blade drops to slice found piece, clip lifts & drops into Track 1 with a click while neighbours close up, then Caption & Color strips land on Tracks 2 & 3" },
-        { "at": 12.15, "to": 16.00, "what": "Stage 4 (Projector Output): Camera pulls back showing the timeline becoming a continuous film strip feeding a dual-reel cinema projector whose bright light cone carries into Scene 7" }
+        { "at": 0.0, "to": 4.25, "what": "Stage 1 (Voice Input): Studio condenser microphone on parallax perspective grid floor; spoken sentence becomes live oscilloscope wave and fires travelling dotted beam rightward" },
+        { "at": 4.25, "to": 8.40, "what": "Stage 2 (Footage Archive): Camera glides right following dotted beam across 3 long shelves of 35mm film strips; frames light up sequentially and one found moment stops, flares, and locks" },
+        { "at": 8.40, "to": 12.20, "what": "Stage 3 (Timeline Cut): Camera glides to multi-track timeline; vertical blade drops to slice found piece, clip lifts & drops into Track 1 with a click while neighbours close up, then Caption & Color strips land on Tracks 2 & 3" },
+        { "at": 12.20, "to": 16.00, "what": "Stage 4 (Projector Output): Camera pulls back showing the timeline becoming a continuous film strip feeding a dual-reel cinema projector whose bright light cone carries into Scene 7" }
       ]
     },
     {
