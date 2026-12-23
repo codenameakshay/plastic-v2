@@ -1,0 +1,318 @@
+{
+  "name": "Lyric stage reel",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "portraitFrame": [1080, 1920],
+  "fps": 30,
+  "sourceDuration": 42.366666667,
+  "note": "High-energy multi-set performance lyric reel where every section of the song inhabits its own clearly lit stage set and physical lettering object (cinema letter board, ransom cut-outs, tall ceiling banners, puffy neon stickers, behind-head brush calligraphy, giant moon condensed stack, garage street tags with whip-pan and freeze-frame, and car-headlight chrome finale). Words match spoken vocals verbatim, land on exact beats, sit BEHIND the cut-out performer at least half the time with at most 2 letters / 25% covered, and integrate the performer into the room via eroded/softened mattes, inside-matte light wrap, matched black level and grain, foreground haze, contact shadows, natural skin color (zero hue-rotate), and edge-safe framing. Follow `plastic docs editing-principles`. from/to are fractions of total length D; event times are seconds from each scene start.",
+  "palette": {
+    "dinerAmber": "#E8A65D",
+    "boardGlow": "#EEF4FC",
+    "studioWhite": "#FFFFFF",
+    "ransomAccent": "#D92638",
+    "hallGold": "#E5C384",
+    "bannerCream": "#F2EFE8",
+    "arcadePink": "#FF5EB8",
+    "arcadeCyan": "#38BDF8",
+    "moonBlue": "#7CB8FF",
+    "stringWarm": "#FDE68A",
+    "garageRed": "#E11D2E",
+    "headlightGold": "#FFD684"
+  },
+  "fonts": [
+    "Oswald",
+    "Anton",
+    "Archivo Black",
+    "Rubik",
+    "Fredoka",
+    "Permanent Marker",
+    "Kaushan Script",
+    "Playfair Display",
+    "Inter"
+  ],
+  "scenes": [
+    {
+      "id": "diner-wide",
+      "act": 1,
+      "from": 0.0,
+      "to": 0.055074744,
+      "template": ["cinema-board.tsx"],
+      "configKeys": ["framing", "accent", "boardGlow", "cues", "edgeSafe", "showFloorShadow", "floorShadowY", "performerScale", "performerY", "duration"],
+      "rules": [2, 4, 8],
+      "events": [
+        { "at": 0.33, "to": 1.80, "what": "Backlit brushed-steel cinema letter board clacks opening line word-by-word BEHIND full-figure dancer standing on retro diner checkered floor with contact shadow" }
+      ]
+    },
+    {
+      "id": "diner-closeup",
+      "act": 1,
+      "from": 0.055074744,
+      "to": 0.110149489,
+      "template": ["cinema-board.tsx"],
+      "configKeys": ["framing", "accent", "boardGlow", "cues", "badge", "badgeAt", "splitAroundPerformer", "edgeSafe", "performerScale", "performerAlignY", "duration"],
+      "rules": [2, 4, 5],
+      "events": [
+        { "at": 0.10, "to": 1.60, "what": "Close-up punch-in; upper backlit board rail clacks split words + star badge cleanly left and right BEHIND singer's head with zero top-edge crop" }
+      ]
+    },
+    {
+      "id": "diner-medium",
+      "act": 1,
+      "from": 0.110149489,
+      "to": 0.151848938,
+      "template": ["cinema-board.tsx"],
+      "configKeys": ["framing", "accent", "boardGlow", "cues", "edgeSafe", "performerScale", "duration"],
+      "rules": [2, 10],
+      "events": [
+        { "at": 0.20, "to": 1.50, "what": "Medium diner shot; rapid left-to-right tile clack across high backlit board BEHIND dancing performer" }
+      ]
+    },
+    {
+      "id": "ransom-title",
+      "act": 2,
+      "from": 0.151848938,
+      "to": 0.242328875,
+      "template": ["ransom-title.tsx"],
+      "configKeys": ["bg", "accent", "lines", "startAt", "letterStep", "showCards", "cardsAt", "clickAt", "zoomStart", "zoomEnd", "pickIndex", "duration"],
+      "rules": [2, 3, 6],
+      "events": [
+        { "at": 0.07, "to": 1.15, "what": "Multi-font cut-out ransom letter blocks pop onto pure white on the beat" },
+        { "at": 1.40, "to": 3.12, "what": "Four vertical performer preview cards rise; pointer glides across and clicks card 4" },
+        { "at": 3.30, "to": 3.78, "what": "Picked card zooms full-frame with MotionBlur into the next stage" }
+      ]
+    },
+    {
+      "id": "hall-banners",
+      "act": 3,
+      "from": 0.242328875,
+      "to": 0.316286389,
+      "template": ["drop-banners.tsx"],
+      "configKeys": ["mode", "accent", "bannerBg", "bannerInk", "word", "bannerCount", "dropTimes", "edgeSafe", "showFloorShadow", "duration"],
+      "rules": [2, 4, 7],
+      "events": [
+        { "at": 0.45, "to": 2.10, "what": "Three tall vertical stacked-letter banners drop from ceiling on beats with MotionBlur and cloth sway BEHIND full-figure high-contrast performer on marble floor" }
+      ]
+    },
+    {
+      "id": "hall-breather",
+      "act": 3,
+      "from": 0.316286389,
+      "to": 0.375295043,
+      "template": ["drop-banners.tsx"],
+      "configKeys": ["mode", "accent", "edgeSafe", "performerScale", "duration"],
+      "rules": [1, 4, 8, 14],
+      "events": [
+        { "at": 0.0, "to": 2.50, "what": "Warm golden chandelier corridor visual breather with natural-lit spinning dancer and slow push-in" }
+      ]
+    },
+    {
+      "id": "hall-slips",
+      "act": 3,
+      "from": 0.375295043,
+      "to": 0.402832415,
+      "template": ["drop-banners.tsx"],
+      "configKeys": ["mode", "accent", "slipWord", "slipCount", "edgeSafe", "duration"],
+      "rules": [6, 10],
+      "events": [
+        { "at": 0.0, "to": 1.167, "what": "Twenty-two crisp printed word slips tumble and flutter across spinning dancer with MotionBlur" }
+      ]
+    },
+    {
+      "id": "arcade-wide-pop",
+      "act": 4,
+      "from": 0.402832415,
+      "to": 0.444531865,
+      "template": ["puffy-stickers.tsx"],
+      "configKeys": ["mode", "accent", "secondaryAccent", "stickers", "beatInterval", "edgeSafe", "showFloorShadow", "performerScale", "duration"],
+      "rules": [2, 8, 10],
+      "events": [
+        { "at": 0.23, "to": 1.40, "what": "Three glossy neon-pink outlined puffy sticker syllables bounce around full-figure neon dancer with floor contact shadow" }
+      ]
+    },
+    {
+      "id": "arcade-feet-beat",
+      "act": 4,
+      "from": 0.444531865,
+      "to": 0.498033045,
+      "template": ["puffy-stickers.tsx"],
+      "configKeys": ["mode", "accent", "secondaryAccent", "beatInterval", "duration"],
+      "rules": [1, 2, 10],
+      "events": [
+        { "at": 0.0, "to": 2.267, "what": "Rhythmic neon dance-floor feet beat cut pulsing with pad lights on every beat" }
+      ]
+    },
+    {
+      "id": "arcade-cu-scatter",
+      "act": 4,
+      "from": 0.498033045,
+      "to": 0.531864673,
+      "template": ["puffy-stickers.tsx"],
+      "configKeys": ["mode", "accent", "secondaryAccent", "stickers", "beatInterval", "edgeSafe", "performerScale", "duration"],
+      "rules": [2, 10],
+      "events": [
+        { "at": 0.05, "to": 1.25, "what": "Five tilted puffy vinyl stickers pop rapidly around well-lit singing and pointing performer" }
+      ]
+    },
+    {
+      "id": "arcade-wide-spin",
+      "act": 4,
+      "from": 0.531864673,
+      "to": 0.576711251,
+      "template": ["puffy-stickers.tsx"],
+      "configKeys": ["mode", "accent", "secondaryAccent", "stickers", "beatInterval", "edgeSafe", "showFloorShadow", "performerScale", "duration"],
+      "rules": [2, 4],
+      "events": [
+        { "at": 0.22, "to": 1.60, "what": "Four puffy stickers orbit in front and BEHIND full-figure neon dancer" }
+      ]
+    },
+    {
+      "id": "arcade-hero-behind",
+      "act": 4,
+      "from": 0.576711251,
+      "to": 0.610542880,
+      "template": ["puffy-stickers.tsx"],
+      "configKeys": ["mode", "accent", "secondaryAccent", "heroLines", "heroPopAt", "edgeSafe", "performerScale", "duration"],
+      "rules": [2, 13],
+      "events": [
+        { "at": 0.55, "to": 1.433, "what": "Gigantic 2-line glossy puffy sticker words split left and right BEHIND pointing singer with zero sleeve crop" }
+      ]
+    },
+    {
+      "id": "rooftop-serif-flash",
+      "act": 5,
+      "from": 0.610542880,
+      "to": 0.616837136,
+      "template": ["moon-condensed.tsx"],
+      "configKeys": ["mode", "accent", "flashWord", "edgeSafe", "performerScale", "duration"],
+      "rules": [2, 5],
+      "events": [
+        { "at": 0.0, "to": 0.267, "what": "8-frame high-contrast split giant white editorial serif flash BEHIND dancer over full moon matching spoken vocal" }
+      ]
+    },
+    {
+      "id": "rooftop-brush-wide",
+      "act": 5,
+      "from": 0.616837136,
+      "to": 0.675059009,
+      "template": ["brush-behind.tsx"],
+      "configKeys": ["mode", "accent", "warmBulb", "cues", "showStringLights", "edgeSafe", "performerScale", "performerX", "duration"],
+      "rules": [2, 8, 13],
+      "events": [
+        { "at": 0.22, "to": 2.467, "what": "Expressive white brush calligraphy glides cleanly left BEHIND right-offset rooftop dancer over clearly lit blue-hour skyline" }
+      ]
+    },
+    {
+      "id": "rooftop-brush-block",
+      "act": 5,
+      "from": 0.675059009,
+      "to": 0.730133753,
+      "template": ["brush-behind.tsx"],
+      "configKeys": ["mode", "accent", "warmBulb", "cues", "showStringLights", "showCornerMoon", "edgeSafe", "showFloorShadow", "performerScale", "duration"],
+      "rules": [2, 4, 8],
+      "events": [
+        { "at": 0.65, "to": 2.333, "what": "Towering chunky white brush-block words split cleanly BEHIND full-figure rooftop dancer standing on a solid concrete roof terrace ledge with contact shadow under string lights and corner moon" }
+      ]
+    },
+    {
+      "id": "rooftop-float-script",
+      "act": 5,
+      "from": 0.730133753,
+      "to": 0.782848151,
+      "template": ["brush-behind.tsx"],
+      "configKeys": ["mode", "accent", "warmBulb", "floatLines", "showStringLights", "edgeSafe", "performerScale", "performerX", "duration"],
+      "rules": [1, 8],
+      "events": [
+        { "at": 0.85, "to": 2.233, "what": "Delicate glowing hand-brushed calligraphy floats upper right beside spinning night rooftop performer" }
+      ]
+    },
+    {
+      "id": "rooftop-moon-stack",
+      "act": 5,
+      "from": 0.782848151,
+      "to": 0.797797010,
+      "template": ["moon-condensed.tsx"],
+      "configKeys": ["mode", "accent", "lines", "edgeSafe", "performerScale", "performerX", "duration"],
+      "rules": [2, 4, 11, 13],
+      "events": [
+        { "at": 0.04, "to": 0.633, "what": "Ultra-tall condensed stacked white words pop line-by-line on left across giant cratered full moon BEHIND right-offset dancer" }
+      ]
+    },
+    {
+      "id": "garage-center-slam",
+      "act": 6,
+      "from": 0.797797010,
+      "to": 0.816679780,
+      "template": ["garage-tags.tsx"],
+      "configKeys": ["mode", "accent", "headlightColor", "slamLines", "slamAt", "edgeSafe", "showFloorShadow", "performerScale", "performerX", "duration"],
+      "rules": [2, 8],
+      "events": [
+        { "at": 0.05, "to": 0.80, "what": "Bold 2-line charcoal-outlined white street-tag slams left-of-center BEHIND full-figure dancer in clearly lit concrete garage" }
+      ]
+    },
+    {
+      "id": "garage-scatter-tags",
+      "act": 6,
+      "from": 0.816679780,
+      "to": 0.875688434,
+      "template": ["garage-tags.tsx"],
+      "configKeys": ["mode", "accent", "tags", "edgeSafe", "performerScale", "duration"],
+      "rules": [2, 10],
+      "events": [
+        { "at": 0.88, "to": 2.50, "what": "Angled street-tag callouts flank garage dancer BEHIND raised arm and shoulders" }
+      ]
+    },
+    {
+      "id": "garage-whip-word",
+      "act": 6,
+      "from": 0.875688434,
+      "to": 0.887490165,
+      "template": ["garage-tags.tsx"],
+      "configKeys": ["mode", "accent", "whipWord", "edgeSafe", "showFloorShadow", "performerScale", "duration"],
+      "rules": [6, 11],
+      "events": [
+        { "at": 0.0, "to": 0.50, "what": "Fast horizontal whip-pan streaking giant outlined word right-to-left BEHIND full-figure dancer with MotionBlur" }
+      ]
+    },
+    {
+      "id": "garage-strut-freeze",
+      "act": 6,
+      "from": 0.887490165,
+      "to": 0.935483871,
+      "template": ["garage-tags.tsx"],
+      "configKeys": ["mode", "accent", "strutWord", "strutAt", "freezeStart", "freezeEnd", "edgeSafe", "performerScale", "duration"],
+      "rules": [2, 13],
+      "events": [
+        { "at": 0.72, "to": 1.32, "what": "Chunky outlined hero word slams across center" },
+        { "at": 1.32, "to": 1.82, "what": "Crisp 15-frame freeze-frame pose lock with micro-flash and punch zoom" }
+      ]
+    },
+    {
+      "id": "garage-headlights-build",
+      "act": 6,
+      "from": 0.935483871,
+      "to": 0.958300551,
+      "template": ["chrome-headlights.tsx"],
+      "configKeys": ["mode", "accent", "headlightColor", "edgeSafe", "showFloorShadow", "performerScale", "duration"],
+      "rules": [4, 9],
+      "events": [
+        { "at": 0.0, "to": 0.967, "what": "Concrete garage silhouette as twin car headlights flare bright behind full-figure dancer during 0.45 s audio silence drop" }
+      ]
+    },
+    {
+      "id": "garage-chrome-finale",
+      "act": 6,
+      "from": 0.958300551,
+      "to": 1.0,
+      "template": ["chrome-headlights.tsx"],
+      "configKeys": ["mode", "accent", "headlightColor", "cues", "exitStart", "edgeSafe", "showFloorShadow", "performerScale", "duration"],
+      "rules": [2, 7, 11, 12],
+      "events": [
+        { "at": 0.0, "to": 0.50, "what": "Gigantic 3D beveled metallic chrome word 1 slams across lower legs on drop lit by blazing car headlights while standing opaque dancer's face and arms stay free above" },
+        { "at": 0.50, "to": 1.12, "what": "Hard beat swap to final chrome word with sweeping headlight flare" },
+        { "at": 1.12, "to": 1.767, "what": "Kinetic zoom-streak exit with MotionBlur" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}
