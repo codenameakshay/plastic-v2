@@ -26,7 +26,7 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
     highlightWord: 'inside',
     highlightAt: 1.72,
     underlineAt: 1.94,
-    // 5 larger cut-out objects resting on the sunlit stone tabletop (25-30% larger than round 1)
+    // 5 cut-out objects resting on the sunlit stone tabletop
     objects: [
       { asset: 'obj1', xFrac: 0.13, hFrac: 0.34, z: 3 },
       { asset: 'obj2', xFrac: 0.30, hFrac: 0.65, z: 4 },
@@ -38,6 +38,7 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
     boxEnterAt: 4.46,
     packStart: 4.62,
     packEnd: 5.26,
+    closeStart: 5.06,
     leafSwipeStart: 5.12,
     leafSwipeEnd: 5.54,
     spinExitStart: 6.30,
@@ -87,8 +88,9 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
     const enterP = easeOutCubic(clamp(t / 0.42));
     const liftP = easeInOutCubic(clamp((t - C.liftStart) / 1.30));
     const boxInP = easeOutCubic(clamp((t - C.boxEnterAt) / 0.46));
-    const closeP = easeInOutCubic(clamp((t - 5.06) / 0.40));
-    const floatAfterClose = clamp((t - 5.46) / 0.85);
+    const closeAt = typeof C.closeStart === 'number' ? C.closeStart : 5.06;
+    const closeP = easeInOutCubic(clamp((t - closeAt) / 0.40));
+    const floatAfterClose = clamp((t - (closeAt + 0.40)) / 0.85);
     const exitSpinP = easeInCubic(clamp((t - C.spinExitStart) / Math.max(0.12, C.duration - C.spinExitStart)));
 
     const tableY = height * 0.84 + height * 0.24 * liftP + (1 - enterP) * height * 0.18;

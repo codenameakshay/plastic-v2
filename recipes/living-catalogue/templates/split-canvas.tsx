@@ -123,9 +123,9 @@ export default function Graphic({ time, width, height, fps = 24 }) {
         <div
           style={{
             position: 'absolute',
-            left: isTall ? width * 0.04 : width * 0.06,
-            width: Math.max(80, cardLeft - (isTall ? width * 0.08 : width * 0.10)),
-            top: isTall ? height * 0.24 : height * 0.50 - fontSize * 0.75,
+            left: isTall ? width * 0.035 : width * 0.06,
+            width: isTall ? width * 0.43 : Math.max(80, cardLeft - width * 0.10),
+            top: isTall ? height * 0.20 : height * 0.50 - fontSize * 0.75,
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',

@@ -43,7 +43,7 @@ Every template that shows the brand mark (`inline-sentence.tsx`, `mark-form.tsx`
 ## Pictures: real Pexels stock only
 
 Real Pexels photographs only via `plastic stock` — never AI-generated images or 3D renders, and zero third-party logos or watermarks. Verify each source page before use.
-- **Objects (at least 10 distinct cut-out items)**: lamps, pitchers, vases, chairs, bowls, tables on clean studio backgrounds. No writing on objects, unless you can read it and it fits. Cut each onto transparency with `plastic media cutout <project> <media> -o cut-<name>.png`, trim transparent padding tightly, inspect every cutout on a checkerboard sheet, and add as `cut-<name>`.
+- **Objects (at least 10 distinct cut-out items)**: lamps, pitchers, vases, chairs, bowls, tables on clean studio backgrounds. No writing on objects, unless you can read it and it fits. Cut each onto transparency with `plastic media cutout <project> <media> --subject object -o cut-<name>.png`, trim transparent padding tightly, inspect every cutout on a checkerboard sheet, and add as `cut-<name>`.
 - **Bright inline objects**: pick three bright, simple silhouettes for Scene 01 (`obj1`, `obj2`, `obj3`) sized to full text line height (`~1.15x` font size) so every item reads cleanly against the `primary` field.
 - **Oversized edge-breaking objects**: scale hero objects boldly (25–40% larger than conservative bounds) so at least four break past their panel, mark, or curved arc borders while turning, floating, and settling gently.
 - **Words fit the object in their panel**: every panel label in Scene 03 must match the actual object shown in that panel (e.g. a lamp under "rewiring", a brass piece under "old brass", a wooden table under "oiling walnut", a chair under "built to stay.").
@@ -68,7 +68,7 @@ Real Pexels photographs only via `plastic stock` — never AI-generated images o
 ## Motion rules
 
 - **Curves**: Never use linear easing. Use cubic ease-out (`1 - (1 - u)^3`) for entrances, `easeInOutCubic` for curved wipes and iris closes, subtle back-out overshoot (`c1 = 1.25–1.45`) on drops and inline pops, and cubic ease-in (`u^3`) on linear whips (Rule 6).
-- **Smooth curved wipes (zero stair-stepping)**: Fast circular wipes (`room-showcase.tsx`, `product-pages.tsx`) pair `easeInOutCubic` with a velocity-matched radial-gradient feather (`~18% H * sin(p * pi)`) and `MotionBlur` `samples={28}, shutter={120}` so curved transitions never show concentric stair-step rings.
+- **Smooth curved wipes (zero stair-stepping)**: Fast circular wipes (`room-showcase.tsx`, `product-pages.tsx`) pair `easeInOutCubic` with a velocity-matched radial-gradient feather (`~18% H * sin(p * pi)`) and `MotionBlur` `samples={28..32}, shutter={90..120}` so curved transitions never show concentric stair-step rings.
 - **MotionBlur**: Keep `samples={1}, shutter={0}` on calm holds so type stays razor-sharp and exports stay fast; enable `samples={14..28}` only during fast moves.
 - **No static half-seconds**: Every held shot stays alive — drifting sunlight shafts and slow push-ins (`1.00 -> 1.075`) on rooms, drifting leaf shadows on plaster, continuous subtle turn/float on panel and product objects, and slow 3D paperboard box rotation — reserving complete stillness for the closing wordmark hold (`S11`).
 - **Auto-fitting names**: Headlines, swatch words, box fronts, and the closing wordmark scale dynamically to character count so 3-letter names (`SOL`) and 14-letter names (`Quillhaven Co.`) never clip at 16:9 or 9:16.
@@ -76,7 +76,7 @@ Real Pexels photographs only via `plastic stock` — never AI-generated images o
 ## Sound map
 
 - **Narration**: Warm, unhurried ElevenLabs voice (`--speed 0.90–0.96 --stability 0.55 --style 0.15`), 70–85 original words (~480–650 chars, staying under 900 chars) across 10 natural takes synced to scene beats. Read exact word onsets from `transcript.json`.
-- **Music bed**: Warm acoustic/editorial marimba-Rhodes groove (`plastic stock --audio --category music`, or layered `plastic music calm` + harmonic groove), ducked `-10 to -12 dB` under speech, dropping cleanly to silence for `~0.55 s` (`35.02–35.58 s`) right before the closing mark reveal (Rule 9), resolving on a warm chord at `35.65 s` and fading gently over the last `1.5 s`.
+- **Music bed**: Warm acoustic/editorial marimba and electric-piano groove (start with `plastic music <project> calm` layered with a warm harmonic groove, or try `plastic stock "warm acoustic minimal instrumental" --audio --category music` as an alternative), ducked `-10 to -12 dB` under speech, dropping cleanly to silence for `~0.55 s` (`35.02–35.58 s`) right before the closing mark reveal (Rule 9), resolving on a warm chord at `35.65 s` and fading gently over the last `1.5 s`.
 - **Tactile SFX**: Soft paper sweeps (`sfx_paper`) on panel opens, swatch fan, and paperboard box close; soft air whooshes (`sfx_whoosh`) on wipes and whip-down; muted ceramic pops (`sfx_pop`) on drops and landings; crisp clicks (`sfx_click`) on light flips and swatch selection; warm chime (`sfx_chime`) on final mark lock.
 - **Master**: Export with `--target-lufs -14 --limiter-ceiling-dbtp -1`.
 
@@ -94,8 +94,8 @@ plastic code check work/<file>.tsx --width 1920 --height 1080 --fps 24 --duratio
 | `panel-reveal.tsx` | `palette`, `panels` (`bgKey`, `textKey`, `label`, `openAt`, `objAt`, `asset`, `objScale`, `xBreakFrac`, `baseTilt`, `spinRate`, `filter`), `exitStart`, `exitEnd` | `p1`, `p2`, `p3`, `p4` |
 | `swatch-fan.tsx` | `palette`, `leadText`, `heroWord`, `swatches`, `fanStart`, `fanDur`, `collapseStart`, `collapseEnd` | none |
 | `mark-form.tsx` | `palette`, `mark`, `leadText`, `heroWord`, `morphDur`, `swapAt`, `shrinkStart`, `shrinkEnd` | `form1`, `form2` |
-| `light-beam.tsx` | `palette`, `mark`, `leftBeforeBeam`, `lightWords`, `rightWord`, `rightWordAt`, `beamFlipAt`, `shadowFlipAt`, `wipeStart`, `wipeEnd` | none |
-| `daylight-box.tsx` | `palette`, `brandName`, `headlineLine1`, `highlightWord`, `highlightAt`, `underlineAt`, `objects`, `liftStart`, `boxEnterAt`, `packStart`, `packEnd`, `leafSwipeStart`, `leafSwipeEnd`, `spinExitStart` | `obj1`, `obj2`, `obj3`, `obj4`, `obj5` |
+| `light-beam.tsx` | `palette`, `mark`, `bridgeSymbol`, `leftBeforeBeam`, `lightWords`, `rightWord`, `rightWordAt`, `beamFlipAt`, `shadowFlipAt`, `wipeStart`, `wipeEnd` | none |
+| `daylight-box.tsx` | `palette`, `brandName`, `headlineLine1`, `highlightWord`, `highlightAt`, `underlineAt`, `objects`, `liftStart`, `boxEnterAt`, `packStart`, `packEnd`, `closeStart`, `leafSwipeStart`, `leafSwipeEnd`, `spinExitStart` | `obj1`, `obj2`, `obj3`, `obj4`, `obj5` |
 | `room-showcase.tsx` | `palette`, `roomGrade`, `room1Words`, `room2Words`, `swapAt`, `wipeStart`, `wipeEnd` | `room1`, `room2` |
 | `product-pages.tsx` | `palette`, `mark`, `page1`, `page2`, `clickSwatchAt`, `wipeStart`, `wipeEnd`, `whipOutStart`, `whipOutEnd` | `prod1`, `prod2` |
 | `vase-landing-endcard.tsx` | `palette`, `mark`, `brandName`, `tagline`, `roomGrade`, `tableXFrac`, `tableYFrac`, `heroFilter`, `landAt`, `markCloseStart`, `markCloseEnd`, `wordRevealStart`, `wordRevealDur`, `taglineAt` | `room`, `heroObj` |

@@ -87,7 +87,7 @@
       "from": 0.3449,
       "to": 0.4203,
       "template": ["light-beam.tsx"],
-      "configKeys": ["palette", "mark", "leftBeforeBeam", "lightWords", "rightWord", "rightWordAt", "beamFlipAt", "shadowFlipAt", "wipeStart", "wipeEnd"],
+      "configKeys": ["palette", "mark", "bridgeSymbol", "leftBeforeBeam", "lightWords", "rightWord", "rightWordAt", "beamFlipAt", "shadowFlipAt", "wipeStart", "wipeEnd"],
       "rules": [5, 7, 8, 9],
       "events": [
         { "at": 0.00, "to": 1.00, "what": "Tiny centered primary CONFIG.mark holds on paper while left words reveal" },
@@ -101,7 +101,7 @@
       "from": 0.4203,
       "to": 0.5891,
       "template": ["daylight-box.tsx"],
-      "configKeys": ["palette", "brandName", "headlineLine1", "highlightWord", "highlightAt", "underlineAt", "objects", "liftStart", "boxEnterAt", "packStart", "packEnd", "leafSwipeStart", "leafSwipeEnd", "spinExitStart"],
+      "configKeys": ["palette", "brandName", "headlineLine1", "highlightWord", "highlightAt", "underlineAt", "objects", "liftStart", "boxEnterAt", "packStart", "packEnd", "closeStart", "leafSwipeStart", "leafSwipeEnd", "spinExitStart"],
       "rules": [1, 4, 6, 7, 11],
       "events": [
         { "at": 0.00, "to": 3.10, "what": "Five oversized cut-out objects lined up on a sunlit stone shelf with drifting dappled leaf shadows under a brand headline with hand-drawn deep-accent underline" },

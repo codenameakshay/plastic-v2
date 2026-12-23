@@ -18,6 +18,7 @@ export default function Graphic({ time, width, height, fps = 24 }) {
       viewBox: '0 0 100 100',
       path: 'M 31.3 92.0 A 46 46 0 1 1 68.7 92.0 L 59.8 71.9 A 24 24 0 1 0 40.2 71.9 Z',
     },
+    bridgeSymbol: '&',
     leftBeforeBeam: [
       { text: 'Daylight', at: 0.14 },
       { text: 'wakes', at: 0.62 },
@@ -126,7 +127,7 @@ export default function Graphic({ time, width, height, fps = 24 }) {
                   lineHeight: 1,
                 }}
               >
-                &amp;
+                {C.bridgeSymbol != null ? C.bridgeSymbol : '&'}
               </span>
             ) : null}
           </div>

@@ -45,6 +45,11 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
 
   const isFast = time <= 0.75 || time >= C.exitStart - 0.04;
   const labelSize = isTall ? Math.round(width * 0.048) : Math.round(height * 0.032);
+  const fitPanelLabel = (lbl, panelW) => {
+    const len = String(lbl || '').length;
+    if (len <= 16) return labelSize;
+    return Math.max(18, Math.min(labelSize, Math.floor((panelW * 0.88) / (len * 0.54))));
+  };
 
   const renderFrame = (t) => {
     const exitP = easeInCubic(clamp((t - C.exitStart) / Math.max(0.08, C.exitEnd - C.exitStart)));
@@ -82,11 +87,13 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
                       top: ch * 0.12,
                       left: 0,
                       right: 0,
+                      padding: '0 16px',
+                      boxSizing: 'border-box',
                       textAlign: 'center',
                       color: P[pan.textKey],
                       fontFamily: `"${C.font}", Inter, sans-serif`,
                       fontWeight: 500,
-                      fontSize: labelSize,
+                      fontSize: fitPanelLabel(pan.label, cw),
                       opacity: easeOutCubic(clamp((t - pan.objAt + 0.12) / 0.25)),
                       transform: `translateY(${(1 - easeOutCubic(clamp((t - pan.objAt + 0.12) / 0.25))) * 16}px)`,
                     }}
@@ -189,11 +196,13 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
                     top: height * 0.22,
                     left: 0,
                     width: pw,
+                    padding: '0 12px',
+                    boxSizing: 'border-box',
                     textAlign: 'center',
                     color: P[pan.textKey],
                     fontFamily: `"${C.font}", Inter, sans-serif`,
                     fontWeight: 500,
-                    fontSize: labelSize,
+                    fontSize: fitPanelLabel(pan.label, width / 4),
                     letterSpacing: '-0.01em',
                     opacity: labelP,
                     transform: `translateY(${(1 - labelP) * 16}px)`,

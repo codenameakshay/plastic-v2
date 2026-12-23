@@ -40,7 +40,17 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   };
 
-  const fontSize = isTall ? Math.round(width * 0.082) : Math.round(height * 0.068);
+  const baseFontSize = isTall ? Math.round(width * 0.082) : Math.round(height * 0.068);
+  const fitWordsFontSize = (wordList) => {
+    const safeW = width * 0.84;
+    if (isTall) {
+      const longest = wordList.reduce((m, w) => Math.max(m, String(w.text || '').length), 1);
+      return Math.max(28, Math.min(baseFontSize, Math.floor(safeW / (longest * 0.86))));
+    }
+    const totalChars = wordList.reduce((s, w) => s + String(w.text || '').length, 0);
+    const totalUnits = totalChars * 0.86 + Math.max(0, wordList.length - 1) * 0.85;
+    return Math.max(28, Math.min(baseFontSize, Math.floor(safeW / Math.max(1, totalUnits))));
+  };
   const isWiping = time >= C.wipeStart - 0.04;
 
   const renderFrame = (t) => {
@@ -50,6 +60,7 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
     const localDur = isSecond ? C.duration - C.swapAt : C.swapAt;
     const pushScale = 1.00 + 0.075 * easeOutCubic(clamp(localT / Math.max(0.4, localDur)));
     const words = isSecond ? C.room2Words : C.room1Words;
+    const fontSize = fitWordsFontSize(words);
 
     // Animated warm sunlight shaft drifting slowly across the furniture!
     const sunShift = -width * 0.16 + (localT / Math.max(0.4, localDur)) * width * 0.34;

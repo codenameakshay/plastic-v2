@@ -79,7 +79,10 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
     const btnInk = inverted ? P.primary : '#FFFFFF';
     const dotInk = inverted ? '#FFFFFF' : P.primary;
 
-    const maxLineChars = pg.lines.reduce((m, s) => Math.max(m, s.length), 12);
+    const maxLineChars = pg.lines.reduce(
+      (m, s, idx) => Math.max(m, s.length + (idx === 0 ? 3 : 0) + (idx === pg.lines.length - 1 ? 2 : 0)),
+      12
+    );
     const baseHead = isTall ? Math.round(width * 0.092) : Math.round(height * 0.080);
     const fitHead = Math.round((width * (isTall ? 0.86 : 0.48)) / (maxLineChars * 0.62));
     const headSize = Math.min(baseHead, Math.max(34, fitHead));

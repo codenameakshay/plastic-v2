@@ -27,10 +27,10 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
     tagline: 'Furnish with history',
     // Identical daylight colour grade shared across all three interior rooms!
     roomGrade: 'contrast(1.03) saturate(1.04) brightness(1.02)',
-    // Free left half of the wooden coffee table on room-r2-alex-clean (exact top-plank contact point!)
+    // Open surface on the wooden coffee table in the landing room photo (exact top-plank contact point)
     tableXFrac: 0.445,
     tableYFrac: 0.824,
-    // Room-matched daylight grade so the landed clay vessel sits naturally in the Scandinavian room light
+    // Room-matched daylight grade so the landed clay vessel sits naturally in the daylight room light
     heroFilter: 'sepia(0.84) saturate(2.75) hue-rotate(-24deg) brightness(0.97) contrast(1.05)',
     landAt: 2.38,
     markCloseStart: 3.55,
@@ -300,6 +300,8 @@ export default function Graphic({ time, width, height, assets = {}, fps = 24 }) 
               position: 'absolute',
               left: 0,
               right: 0,
+              padding: '0 6%',
+              boxSizing: 'border-box',
               top: markTargetY + markSize + Math.round(wordSize * 0.34),
               textAlign: 'center',
               color: P.paper,
