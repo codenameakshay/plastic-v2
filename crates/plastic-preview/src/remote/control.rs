@@ -10,6 +10,13 @@ use tokio::sync::{Semaphore, mpsc};
 const MAX_REQUEST: usize = 4 * 1024 * 1024;
 /// A phone that lost its network says nothing. Two missed pings end the connection.
 const PING: Duration = Duration::from_secs(10);
+/// A longer change would block the channel for seconds on a slow network. The phone fetches the project instead,
+/// compressed and beside this channel.
+const MOST_CHANGE: usize = 128 * 1024;
+
+fn too_long(event: &Event) -> bool {
+    event.body.len() > MOST_CHANGE && event.body.contains(r#""event":"project.changed""#)
+}
 
 thread_local! {
     static CALLER_DEVICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -79,6 +86,9 @@ async fn serve(remote: Arc<Remote>, device: Device, mut socket: WebSocket) {
             // picture of the edit before it has the real one.
             biased;
             event = events.recv() => match event {
+                Ok(event) if event.project == *lock(&opened) && too_long(&event) => {
+                    send(&mut socket, Message::Text(r#"{"event":"resync"}"#.into())).await
+                }
                 Ok(event) if event.project.is_none() || event.project == *lock(&opened) => {
                     send(&mut socket, Message::Text((&*event.body).into())).await
                 }
@@ -159,8 +169,10 @@ fn call(remote: &Arc<Remote>, opened: &Mutex<Option<String>>, method: &str, para
             let session = remote.session(text(params, "project")?)?;
             *lock(opened) = Some(session.id.clone());
             session.poll(remote);
-            let (_, version) = session.project();
-            return Ok(json!({"id": session.id, "version": version}));
+            let mut body = session.summary();
+            body["id"] = json!(session.id);
+            body["version"] = json!(session.version());
+            return Ok(body);
         }
         "project.close" => { *lock(opened) = None; return Ok(json!({})); }
         _ => {}
@@ -179,8 +191,8 @@ fn call(remote: &Arc<Remote>, opened: &Mutex<Option<String>>, method: &str, para
             session()?.change(remote, text(params, "op")?, params["label"].as_str().unwrap_or("edit from iPhone"),
                 |project| prepare_project_edit(project, &op).map(|state| (state.project, state.selected)))
         }
-        "edit.undo" => session()?.step(remote, text(params, "op")?, true),
-        "edit.redo" => session()?.step(remote, text(params, "op")?, false),
+        "edit.undo" => session()?.step(remote, text(params, "op")?, true, params["seen"].as_str()),
+        "edit.redo" => session()?.step(remote, text(params, "op")?, false, params["seen"].as_str()),
         _ => anyhow::bail!("This Mac does not know \"{method}\". Update Plastic on your Mac."),
     }
 }

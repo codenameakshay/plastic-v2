@@ -136,7 +136,7 @@ async fn watch(remote: Arc<Remote>) {
         }
         let always = plastic_remote::settings::Settings::read(&remote.state).is_ok_and(|settings| settings.stay_awake);
         let connected = remote.phones.load(std::sync::atomic::Ordering::Relaxed) > 0;
-        awake.keep(connected || remote.jobs.busy(), always);
+        awake.keep(connected || remote.jobs.busy() || chat_service::any_busy(&remote) || upload::busy(), always);
         if connected {
             // A Plastic window can change it, and each process keeps its own copy.
             viewer::read_quality();

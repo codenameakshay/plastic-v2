@@ -9,7 +9,7 @@ pub(super) struct Awake {
 }
 
 impl Awake {
-    /// `busy`: a phone is connected or a job runs. `always`: the user asked for it, and only on mains power.
+    /// `busy`: a phone is connected, or something that it started still runs. `always`: the user asked for it, and only on mains power.
     pub fn keep(&mut self, busy: bool, always: bool) {
         let mode = match (busy, always) { (true, true) => "-is", (true, false) => "-i", (false, true) => "-s", _ => "" };
         if mode == self.mode && (mode.is_empty() || self.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))) { return; }

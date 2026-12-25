@@ -13,6 +13,26 @@ const KEPT_PICTURES: usize = 12;
 const WRITER: &str = "remote:";
 /// Marks a revision saved by a command that the phone started. It becomes an undo step like a direct edit.
 pub(super) const JOB_WRITER: &str = "remote-job:";
+/// The IDs of the last requests of phones, one in a line. The history also has them, but it forgets old revisions,
+/// and a phone can come back days after its edit was made and ask for it again.
+const RECEIPTS: &str = ".plastic/remote-receipts";
+
+pub(super) fn receipts(dir: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(dir.join(RECEIPTS)).unwrap_or_default();
+    text.lines().filter(|line| !line.is_empty()).map(str::to_owned).collect()
+}
+
+/// Losing one only matters after a restart, so a full disk must not fail the request that it is about.
+pub(super) fn keep_receipt(dir: &Path, op: &str) {
+    use std::io::Write;
+    let path = dir.join(RECEIPTS);
+    if path.metadata().is_ok_and(|meta| meta.len() > 128 * 1024) {
+        let all = receipts(dir);
+        let text: String = all[all.len().saturating_sub(1000)..].iter().map(|op| format!("{op}\n")).collect();
+        let _ = std::fs::write(&path, text);
+    }
+    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut file| writeln!(file, "{op}"));
+}
 
 pub(super) struct Session {
     pub id: String,
@@ -68,9 +88,11 @@ impl Session {
         let revision = files.revision.clone();
         let stamp = stamp(dir);
         // Edits that a phone sent before this service restarted.
+        let kept = receipts(dir);
         let done = plastic_core::history::list(dir).unwrap_or_default().into_iter()
-            .filter_map(|revision| Some((revision.writer?.strip_prefix(WRITER)?.to_owned(), json!({"repeated": true}))))
-            .collect();
+            .filter_map(|revision| Some(revision.writer?.strip_prefix(WRITER)?.to_owned()))
+            .chain(kept.into_iter().rev().take(REMEMBERED))
+            .map(|op| (op, json!({"repeated": true}))).collect();
         let last_window = mac_window_json(dir);
         Ok(Self {
             id: id.into(), dir: dir.into(),
@@ -103,8 +125,16 @@ impl Session {
 
     pub fn snapshot(&self) -> Value {
         let open = lock(&self.state);
-        let mut body = open.status();
+        let mut body = self.brief(&open);
         body["project"] = serde_json::to_value(&*open.project).unwrap_or_default();
+        body
+    }
+
+    /// The snapshot without the project, for a phone that may still have it.
+    pub fn summary(&self) -> Value { self.brief(&lock(&self.state)) }
+
+    fn brief(&self, open: &Open) -> Value {
+        let mut body = open.status();
         body["frames"] = json!(frame_count(&open.project));
         body["dirty_on_mac"] = json!(window_state(&self.dir).is_some_and(|state| state["dirty"] == true));
         body["mac_window"] = open.window_json(&self.dir);
@@ -189,9 +219,13 @@ impl Session {
         })
     }
 
-    pub fn step(&self, remote: &Remote, op: &str, back: bool) -> Result<Value> {
+    /// `seen` is the revision that the phone showed. Another one now means that someone else edited since, and the
+    /// newest step may be theirs.
+    pub fn step(&self, remote: &Remote, op: &str, back: bool, seen: Option<&str>) -> Result<Value> {
         let label = if back { "undo from iPhone" } else { "redo from iPhone" };
         self.commit(remote, op, label, |open| {
+            anyhow::ensure!(seen.is_none_or(|seen| seen == open.revision),
+                "The project changed in the meantime, so nothing was {}. Look at it, then try again.", if back { "undone" } else { "redone" });
             let state = if back { open.undo.last() } else { open.redo.last() }
                 .context(if back { "Nothing to undo." } else { "Nothing to redo." })?;
             anyhow::ensure!(locked_items_unchanged(&open.project, &state.project),
@@ -286,6 +320,7 @@ impl Session {
                 }
                 Err(error) => return Err(error),
             }
+            keep_receipt(&self.dir, op);
             let before = HistoryState { project: (*open.project).clone(), selected: None };
             record(&mut open, before);
             let file = plastic_core::model::ProjectFile::new(project.clone());
@@ -532,8 +567,36 @@ mod tests {
         let undone = session.undo_if_revision(&remote, "op-undo-valid-1", &rev2b).unwrap();
         assert_eq!(undone, session.undo_if_revision(&remote, "op-undo-valid-1", &rev2b).unwrap());
         assert_eq!(session.project().0.name, "Step 1");
-        session.step(&remote, "op-undo-valid-2", true).unwrap();
+        session.step(&remote, "op-undo-valid-2", true, None).unwrap();
         assert_eq!(session.project().0.name, initial_name);
-        assert!(session.step(&remote, "op-undo-valid-3", true).is_err());
+        assert!(session.step(&remote, "op-undo-valid-3", true, None).is_err());
+    }
+
+    fn rename(session: &Session, remote: &Remote, op: &str, name: &str) -> Value {
+        session.change(remote, op, "Rename", |project| Ok((Project { name: name.into(), ..project.clone() }, None))).unwrap()
+    }
+
+    #[test]
+    fn an_undo_that_waited_does_not_take_back_what_another_phone_did() {
+        let (remote, session, _scratch) = temp_session();
+        let seen = rename(&session, &remote, "op-phone-a-1", "A")["revision"].as_str().unwrap().to_owned();
+        rename(&session, &remote, "op-phone-b-1", "B");
+        assert!(session.step(&remote, "op-undo-a-01", true, Some(&seen)).is_err());
+        assert_eq!(session.project().0.name, "B");
+        let now = session.snapshot()["revision"].as_str().unwrap().to_owned();
+        session.step(&remote, "op-undo-b-01", true, Some(&now)).unwrap();
+        assert_eq!(session.project().0.name, "A");
+    }
+
+    #[test]
+    fn an_edit_that_is_asked_for_again_after_a_restart_and_a_long_history_is_not_made_twice() {
+        let (remote, session, _scratch) = temp_session();
+        rename(&session, &remote, "op-long-ago-1", "First");
+        for n in 0..40 { rename(&session, &remote, &format!("op-later-{n:04}"), &format!("Later {n}")); }
+        let ours = |list: Vec<plastic_core::history::Revision>| list.iter().any(|one| one.writer.as_deref() == Some("remote:op-long-ago-1"));
+        assert!(!ours(plastic_core::history::list(&session.dir).unwrap()), "the history still has it, so this proves nothing");
+        let again = Session::open("p", &session.dir).unwrap();
+        assert_eq!(rename(&again, &remote, "op-long-ago-1", "First")["repeated"], json!(true));
+        assert_eq!(again.project().0.name, "Later 39");
     }
 }

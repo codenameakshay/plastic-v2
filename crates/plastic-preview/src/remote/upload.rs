@@ -224,7 +224,8 @@ fn http_err(status: StatusCode, error: anyhow::Error) -> axum::response::Respons
 
 fn status_for_error(error: &anyhow::Error) -> StatusCode {
     let msg = format!("{error:#}").to_lowercase();
-    if msg.contains("not enough free disk space") { StatusCode::INSUFFICIENT_STORAGE }
+    let full = error.chain().any(|cause| cause.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::StorageFull));
+    if full || msg.contains("not enough free disk space") { StatusCode::INSUFFICIENT_STORAGE }
     else if msg.contains("not found") || msg.contains("no longer on this mac") { StatusCode::NOT_FOUND }
     else if msg.contains("locked") { StatusCode::CONFLICT }
     else { StatusCode::BAD_REQUEST }
@@ -352,10 +353,9 @@ fn store_part(state: &Path, id: &str, part: u32, data: &[u8], free_bytes: Option
             None => ensure_space(&dir, expected)?,
         }
         let tmp = parts_dir(&dir).join(format!("{part}.{}.part.tmp", u5_projects::unique_suffix()));
-        std::fs::write(&tmp, data).context("Save upload part")?;
-        if let Err(error) = std::fs::rename(&tmp, &dest) {
+        if let Err(error) = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, &dest)) {
             let _ = std::fs::remove_file(&tmp);
-            return Err(error).context("Finish saving upload part");
+            return Err(error).context("Save upload part");
         }
     }
     // Only finishing writes the meta file. A late part that wrote it could undo a finish. The folder's time is enough here.

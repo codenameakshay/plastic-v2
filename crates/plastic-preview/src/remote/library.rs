@@ -89,7 +89,8 @@ pub(super) fn create_project(name: &str, width: u32, height: u32, fps: u32) -> R
 }
 
 fn project_json(row: &u5_projects::ProjectRow, path: &Path) -> Value {
-    let open = plastic_core::external_writer::has_live_window_lease(&path.join(".plastic"));
+    // Not the lease alone: without a window, whoever saves the project holds it for a moment.
+    let open = session::window_state(path).is_some();
     let (p1, p2) = u5_dashboard::poster_palette(&row.name);
     let fps = std::fs::read(path.join("project.json")).ok()
         .and_then(|bytes| Project::from_bytes(&bytes).ok())

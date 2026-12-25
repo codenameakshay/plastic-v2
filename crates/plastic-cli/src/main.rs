@@ -1966,6 +1966,8 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     // The narration's words join the project transcript, anchored to this clip, so `search` and captions find them.
     let words = match aligned {
         Some(words) => words,
+        // Without captions the words only help search, so a Mac that has no speech model yet still gets its narration.
+        None if !captions && !plastic_media::whisper::model_path().is_file() => Vec::new(),
         None => plastic_media::whisper::transcribe(&generated, &plastic_media::whisper::model_path(), "en")?,
     };
     let mut heard = match transcript_snapshot.as_deref() {

@@ -2019,7 +2019,7 @@ mod tests {
         let named = json!({"revision": applied["revision"]});
         assert!(ask(&remote, "edit.captions.preset_undo", "op-undo-01", named).is_err());
         assert!(text("op-text-02", "Hello world today", "Lost").is_err(), "the caption changed since it was shown");
-        remote.session("p").unwrap().step(&remote, "op-undo-02", true).unwrap();
+        remote.session("p").unwrap().step(&remote, "op-undo-02", true, None).unwrap();
 
         // Sent again after a lost answer, it still undoes once.
         let applied = ask(&remote, "edit.captions.preset", "op-preset-2", json!({"item": "c1", "all": true, "preset": "classic-v2"})).unwrap();
@@ -2036,9 +2036,9 @@ mod tests {
         let only = json!({"item": "c2", "preset": "classic", "revision": applied["revision"]});
         for _ in 0..2 { ask(&remote, "edit.captions.preset_only", "op-only-01", only.clone()).unwrap(); }
         assert_eq!(presets(&remote), ["classic-v2", "classic"]);
-        remote.session("p").unwrap().step(&remote, "op-undo-01", true).unwrap();
+        remote.session("p").unwrap().step(&remote, "op-undo-01", true, None).unwrap();
         assert_eq!(presets(&remote), ["classic-v2"; 2]);
-        assert!(remote.session("p").unwrap().step(&remote, "op-undo-02", true).is_err(), "nothing else was done");
+        assert!(remote.session("p").unwrap().step(&remote, "op-undo-02", true, None).is_err(), "nothing else was done");
     }
 
     #[test]

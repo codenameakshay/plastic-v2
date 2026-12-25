@@ -53,7 +53,9 @@ pub fn run(cmd: RemoteCmd, as_json: bool) -> Result<()> {
             agent::turn_on(&editor()?)?;
             let started = (0..50).any(|_| { std::thread::sleep(Duration::from_millis(100)); server::running(&dir).is_some() });
             ensure!(started, "The service did not start. Run `plastic remote serve` to see why.");
-            say("The remote service is on. Run `plastic remote pair` to add an iPhone.", json!({"on": true}));
+            let blocked = server::running(&dir).is_some_and(|running| plastic_remote::address::blocked(running.port));
+            say("The remote service is on. Run `plastic remote pair` to add an iPhone.", json!({"on": true, "blocked": blocked}));
+            if blocked && !as_json { println!("\n{}", plastic_remote::address::BLOCKED); }
         }
         RemoteCmd::Off => {
             agent::turn_off()?;
@@ -64,13 +66,20 @@ pub fn run(cmd: RemoteCmd, as_json: bool) -> Result<()> {
             let before = Devices::new(&dir).list()?;
             let invitation = pairing::invite(&dir, running.port)?;
             if as_json {
-                println!("{}", json!({"link": invitation.link, "expires_at": invitation.expires_at}));
+                println!("{}", json!({"link": invitation.link, "expires_at": invitation.expires_at, "blocked": plastic_remote::address::blocked(running.port)}));
                 return Ok(());
             }
             print_qr(&invitation.qr()?);
-            if plastic_remote::address::blocked(running.port) { println!("{}\n", plastic_remote::address::BLOCKED); }
             println!("Scan this with Plastic Remote on your iPhone. The code works once and closes in 5 minutes.\nOr open this link on the phone:\n{}", invitation.link);
-            while pairing::is_open(&dir) { std::thread::sleep(Duration::from_millis(300)); }
+            let mut blocked = plastic_remote::address::blocked(running.port);
+            if blocked { println!("\n{}\nThe code works as soon as that is done.", plastic_remote::address::BLOCKED); }
+            while pairing::is_open(&dir) {
+                std::thread::sleep(Duration::from_millis(300));
+                if blocked && !plastic_remote::address::blocked(running.port) {
+                    blocked = false;
+                    println!("iPhones can reach this Mac now. Scan the code.");
+                }
+            }
             match Devices::new(&dir).list()?.into_iter().find(|device| !before.contains(device)) {
                 Some(device) => println!("Paired with {}. If that is not your phone, run: plastic remote revoke {}", device.name, device.id),
                 None => println!("No phone was paired. Run the command again for a new code."),

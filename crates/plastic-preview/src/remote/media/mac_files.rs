@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(added["media"], json!(["talk-2", "talk-3"]));
         let spans: Vec<_> = now.tracks[0].items.iter().map(|item| (item.start.secs(), item.end.secs())).collect();
         assert_eq!(spans, [(0.5, 3.5), (3.5, 6.5)], "one after another from the playhead");
-        session.step(&remote, "undo-import-1", true).unwrap();
+        session.step(&remote, "undo-import-1", true, None).unwrap();
         assert!(session.project().0.tracks.is_empty(), "one undo takes back every file");
     }
 

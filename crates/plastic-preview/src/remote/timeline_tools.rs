@@ -1514,12 +1514,12 @@ mod tests {
         let before = session.project().0.name.clone();
         rename("batch-one-file1", " 1");
         rename("batch-one-file2", " 2");
-        session.step(&remote, "undo-batch", true).unwrap();
+        session.step(&remote, "undo-batch", true, None).unwrap();
         assert_eq!(session.project().0.name, before, "one undo takes both files back");
         rename("batch-two-file1", " 1");
         rename("another-edit", " x");
         rename("batch-two-file2", " 2");
-        session.step(&remote, "undo-late-file", true).unwrap();
+        session.step(&remote, "undo-late-file", true, None).unwrap();
         assert_eq!(session.project().0.name, format!("{before} 1 x"), "a late file does not swallow the edit before it");
 
         std::fs::write(dir.join("project.json"), "{}").unwrap();

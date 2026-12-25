@@ -1173,6 +1173,10 @@ fn handle_project_call(remote: &Arc<Remote>, method: &str, params: &Value) -> Re
             if let Some((_, answer)) = chat.answered.iter().find(|(sent, _)| Some(sent.as_str()) == op) {
                 return Ok(answer.clone());
             }
+            // Sent before this service restarted. The conversation shows what became of it.
+            if op.is_some_and(|op| session::receipts(&dir).iter().any(|sent| sent == op)) {
+                return Ok(json!({"queued": false, "seq": chat.seq, "repeated": true}));
+            }
             anyhow::ensure!(!chat.has_background(), "Reopen or wait for the previous conversation before sending.");
             anyhow::ensure!(chat.conversation.repair.is_none(), "Resolve the agent setup issue first.");
             anyhow::ensure!(
@@ -1227,6 +1231,7 @@ fn handle_project_call(remote: &Arc<Remote>, method: &str, params: &Value) -> Re
             mark_dirty_and_try_emit(remote, &project_id, chat, &project, &dir, &revision, &mut files);
             let answer = json!({ "queued": queued, "seq": chat.seq });
             if let Some(op) = op {
+                session::keep_receipt(&dir, op);
                 chat.answered.push_back((op.to_owned(), answer.clone()));
                 if chat.answered.len() > REMEMBERED { chat.answered.pop_front(); }
             }
