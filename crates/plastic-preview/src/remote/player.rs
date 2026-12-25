@@ -200,6 +200,8 @@ struct Player<'a> {
     target: u64,
     quality: u8,
     waiting: bool,
+    /// When the current paused frame render began or last sent a progress heartbeat.
+    waiting_since: Option<Instant>,
     playing: Option<Playing>,
     /// Declared last so `playing` kills encoder processes before Drop joins the renderer thread.
     _renderer: RendererLifetime,
@@ -228,7 +230,7 @@ impl<'a> Player<'a> {
             session, outbox, project, draft: None, compare: None, version,
             redraws: REDRAWS.load(Ordering::Acquire),
             requests, projects, results, detection, ahead,
-            request: 0, generation: 0, target: 0, quality: still_quality(), waiting: false, playing: None,
+            request: 0, generation: 0, target: 0, quality: still_quality(), waiting: false, waiting_since: None, playing: None,
             _renderer: renderer,
         };
         loop {
@@ -381,6 +383,7 @@ impl<'a> Player<'a> {
         if self.total() == 0 { return; }
         let request = RenderRequest { frame, generation: self.request };
         self.waiting = request_seek(&self.ahead, &self.requests, request, true);
+        self.waiting_since = self.waiting.then(Instant::now);
         if still && !self.waiting && self.playing.is_none() {
             let cached = self.ahead.lock().ok().and_then(|mut ahead| ahead.hit(frame));
             if let Some(bgra) = cached { self.send_still(frame, &bgra); }
@@ -392,10 +395,12 @@ impl<'a> Player<'a> {
             match self.results.try_recv() {
                 Ok(Ok(rendered)) if rendered.generation == self.request => {
                     self.waiting = false;
+                    self.waiting_since = None;
                     if self.playing.is_none() { self.send_still(rendered.frame, &rendered.bgra); }
                 }
                 Ok(Err(failure)) if failure.generation.is_none_or(|generation| generation == self.request) => {
                     self.waiting = false;
+                    self.waiting_since = None;
                     self.playing = None;
                     self.outbox.say(self.generation, json!({"t": "error", "frame": failure.frame, "message": failure.message}));
                 }
@@ -447,10 +452,16 @@ impl<'a> Player<'a> {
         Ok(())
     }
 
-    /// Moves finished pictures into the encoder.
+    /// Moves finished pictures into the encoder, and reports long paused renders so the phone waits instead of reconnecting.
     fn pump(&mut self) -> Result<()> {
         let fps = u64::from(self.project.canvas.fps);
-        let Some(playing) = &mut self.playing else { return Ok(()) };
+        let Some(playing) = &mut self.playing else {
+            if should_report_render(self.waiting, self.waiting_since, Duration::from_millis(1000)) {
+                self.waiting_since = Some(Instant::now());
+                self.outbox.say(self.generation, json!({"t": "rendering", "frame": self.target}));
+            }
+            return Ok(());
+        };
         for _ in 0..8 {
             if playing.next >= playing.end { playing.video.finish(playing.end - 1); return Ok(()); }
             if playing.next > playing.heard.load(Ordering::Relaxed).saturating_add(LEAD_SECONDS * fps) { return Ok(()); }
@@ -715,6 +726,10 @@ fn adts_length(bytes: &[u8]) -> Option<usize> {
     Some((usize::from(header[3] & 3) << 11 | usize::from(header[4]) << 3 | usize::from(header[5]) >> 5).max(7))
 }
 
+fn should_report_render(waiting: bool, since: Option<Instant>, after: Duration) -> bool {
+    waiting && since.is_some_and(|at| at.elapsed() >= after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,5 +771,13 @@ mod tests {
         assert!(take_still(&outbox).is_none());
         *lock(&outbox.still) = Some((5, Bytes::from_static(b"fresh")));
         assert_eq!(take_still(&outbox), Some(Bytes::from_static(b"fresh")));
+    }
+
+    #[test]
+    fn slow_still_render_reports_heartbeat_only_while_waiting() {
+        let old = Instant::now() - Duration::from_secs(2);
+        assert!(should_report_render(true, Some(old), Duration::from_secs(1)));
+        assert!(!should_report_render(false, Some(old), Duration::from_secs(1)));
+        assert!(!should_report_render(true, Some(Instant::now()), Duration::from_secs(1)));
     }
 }

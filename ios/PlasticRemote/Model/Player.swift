@@ -110,6 +110,7 @@ final class Player {
     }
     @ObservationIgnored private var started = Date.distantPast
     @ObservationIgnored private var playAsked = ContinuousClock.now
+    @ObservationIgnored private var lastHeard = ContinuousClock.now
     @ObservationIgnored private var steadySince: Date?
 
     init(project: String, link: MacLink) {
@@ -125,18 +126,28 @@ final class Player {
 
     func open(frames: Int64, canvas: Canvas) {
         // The first use of sound takes iOS a while. Doing it here keeps it out of the first press of Play.
-        Task.detached { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
+        Task.detached {
+            let session = AVAudioSession.sharedInstance()
+            if ![.playback, .playAndRecord].contains(session.category) {
+                try? session.setCategory(.playback, mode: .moviePlayback)
+            }
+        }
         if watch == nil {
             watch = SoundWatch(sound, pause: { [weak self] in self?.pause() }, restart: { [weak self] in self?.restart() })
         }
-        // After a short drop of the other channel this one often still lives. Starting it again would stop the playing.
-        if socket != nil, runner != nil { return changed(frames: frames, canvas: canvas) }
+        // After a short drop on the same address this channel often still lives. Reopening only when the host changed keeps playback smooth.
+        if let socket, socket.host == link.currentHost, runner != nil { return changed(frames: frames, canvas: canvas) }
         adopt(frames, canvas)
         runner?.cancel()
+        socket?.close()
+        socket = nil
         runner = Task { [weak self] in
+            var misses = 0
             while !Task.isCancelled {
-                await self?.run()
-                try? await Task.sleep(for: .milliseconds(400))
+                let heard = await self?.run() ?? false
+                misses = heard ? 0 : misses + 1
+                let pause = [0.4, 1.0, 2.0, 4.0][min(misses, 3)]
+                try? await Task.sleep(for: .seconds(pause))
             }
         }
     }
@@ -149,6 +160,7 @@ final class Player {
         guard frames == 0 else {
             // The Mac goes on from the old frame number, which is another moment at another frame rate.
             if moved { jump(to: frame) }
+            else if !isPlaying, still == nil, asked == nil { show(frame) }
             return
         }
         halt()
@@ -175,14 +187,19 @@ final class Player {
         ticker = nil
     }
 
-    private func run() async {
-        guard let socket = try? await link.openPreview(project: project) else { return }
+    private func run() async -> Bool {
+        guard let socket = try? await link.openPreview(project: project) else { return false }
         self.socket = socket
         asked = nil
+        macIsBusy = false
+        lastHeard = .now
         if let comparing { send(comparing) }
         if isPlaying { start() } else { show(frame) }
+        var heardAny = false
         do {
             for try await message in socket.messages {
+                heardAny = true
+                lastHeard = .now
                 switch message {
                 case .binary(let data): take(data)
                 case .text(let data): if let body = try? JSON(data) { take(body) }
@@ -191,7 +208,9 @@ final class Player {
         } catch {}
         socket.close()
         if self.socket === socket { self.socket = nil }
+        macIsBusy = false
         if streaming { isWaiting = true }
+        return heardAny
     }
 
     private func send(_ body: JSON) { socket?.send(body.data) }
@@ -226,6 +245,16 @@ final class Player {
         askForStill()
     }
 
+    /// True only after prolonged silence with no "rendering" heartbeat from the Mac.
+    nonisolated static func stillTimedOut(sinceAsked: Duration, sinceHeard: Duration, macIsBusy: Bool) -> Bool {
+        !macIsBusy && sinceAsked > .seconds(12) && sinceHeard > .seconds(12)
+    }
+
+    /// True only when playback neither received frames nor heard that the Mac is still rendering.
+    nonisolated static func playStartTimedOut(sinceAsked: Duration, sinceHeard: Duration, macIsBusy: Bool) -> Bool {
+        !macIsBusy && sinceAsked > .seconds(6) && sinceHeard > .seconds(6)
+    }
+
     private func askForStill() {
         guard frames > 0, let target = wanted, asked == nil, socket != nil else { return }
         generation &+= 1
@@ -237,9 +266,16 @@ final class Player {
         slow = Task {
             try? await Task.sleep(for: .milliseconds(400))
             if !Task.isCancelled { isDrawing = true }
-            // A heavy frame can take this long. A connection that died would stay silent for ever.
-            try? await Task.sleep(for: .seconds(12))
-            if !Task.isCancelled { wanted = wanted ?? frame; socket?.close() }
+            // A heavy frame sends "rendering" updates while the Mac works. Only true silence closes the socket.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, let asked else { return }
+                if Self.stillTimedOut(sinceAsked: ContinuousClock.now - asked.at, sinceHeard: ContinuousClock.now - lastHeard, macIsBusy: macIsBusy) {
+                    wanted = wanted ?? frame
+                    socket?.close()
+                    return
+                }
+            }
         }
     }
 
@@ -247,6 +283,7 @@ final class Player {
         asked = nil
         slow?.cancel()
         isDrawing = false
+        macIsBusy = false
     }
 
     /// Shows an unfinished edit without saving it, at most 30 times a second.
@@ -413,6 +450,7 @@ final class Player {
         guard streaming else { return }
         streaming = false
         isWaiting = false
+        macIsBusy = false
         clock.setRate(0, time: clock.currentTime())
         ticker?.invalidate()
         ticker = nil
@@ -494,7 +532,7 @@ final class Player {
                 }
                 showsVideo = true
                 clock.setRate(rate, time: time(frame))
-            } else if !macIsBusy, socket != nil, ContinuousClock.now - playAsked > .seconds(6) {
+            } else if socket != nil, Self.playStartTimedOut(sinceAsked: ContinuousClock.now - playAsked, sinceHeard: ContinuousClock.now - lastHeard, macIsBusy: macIsBusy) {
                 // It never got going. A smaller stream on a new connection may.
                 bitrate = max(300, bitrate / 2)
                 playAsked = .now
@@ -530,6 +568,7 @@ final class Player {
             // Also sent after an edit: the Mac starts the stream again with the new picture.
             flush()
             isWaiting = true
+            playAsked = .now
             frame = body["from"].int ?? frame
             streamEnd = body["end"].int ?? streamEnd
             macIsBusy = false

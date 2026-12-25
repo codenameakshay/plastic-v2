@@ -105,4 +105,16 @@ struct DocTests {
         #expect(extremeCanvas.frameNumber(at: Int64.max) >= 0)
         #expect(Canvas(width: 1920, height: 1080, fps: 30).frameNumber(at: Int64.max) > 0)
     }
+
+    @Test func heavyProjectRenderingHeartbeatsPreventReconnectLoops() {
+        // Still waiting 20s while Mac reports rendering or sends updates must not time out.
+        #expect(!Player.stillTimedOut(sinceAsked: .seconds(20), sinceHeard: .seconds(1), macIsBusy: false))
+        #expect(!Player.stillTimedOut(sinceAsked: .seconds(20), sinceHeard: .seconds(20), macIsBusy: true))
+        #expect(Player.stillTimedOut(sinceAsked: .seconds(13), sinceHeard: .seconds(13), macIsBusy: false))
+
+        // Play start receiving frames slowly or rendering heartbeats must not time out at 6s.
+        #expect(!Player.playStartTimedOut(sinceAsked: .seconds(10), sinceHeard: .seconds(2), macIsBusy: false))
+        #expect(!Player.playStartTimedOut(sinceAsked: .seconds(10), sinceHeard: .seconds(10), macIsBusy: true))
+        #expect(Player.playStartTimedOut(sinceAsked: .seconds(7), sinceHeard: .seconds(7), macIsBusy: false))
+    }
 }
