@@ -6,6 +6,10 @@ You need a Mac with Apple silicon that is on and awake, and an iPhone with iOS 2
 
 ![Editing, colour with scopes, captions and chat on the iPhone](images/iphone.png)
 
+On its side, the iPhone keeps the picture on the left. The timeline or a panel is beside it.
+
+![Adjusting a clip beside the live picture, with the iPhone on its side](images/landscape.png)
+
 ## Set it up once
 
 1. On the Mac, open Plastic, then **Settings › iPhone**, and choose **Turn on**. Or run `plastic remote on`.
@@ -25,6 +29,12 @@ Tap the name of the Mac at the top of the project list. The iPhone checks what i
 3. On the Mac, look in System Settings › Network › Firewall › Options and allow Plastic.
 
 You can go on editing meanwhile. Edits wait on the iPhone, also when you close the app, and go to the Mac when it is back. Undo works on them too.
+
+## While you do something else
+
+- Leave the app or lock the iPhone after you start an export, a chat turn or other work on the Mac. iOS shows how far it is, and a notice tells you when it is done or when the chat has a question.
+- A finished video goes to Photos by itself. Switch that off in Export if you do not want it.
+- To start from a video in Photos or Files, share it and choose Plastic.
 
 ## Away from home
 
