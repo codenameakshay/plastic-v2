@@ -1,0 +1,116 @@
+{
+  "name": "Endless zoom",
+  "aspect": "9:16",
+  "frame": [
+    1080,
+    1920
+  ],
+  "fps": 30,
+  "durationRange": [
+    12,
+    40
+  ],
+  "worldCountRange": [
+    6,
+    14
+  ],
+  "note": "Reusable endless-zoom method for any N worlds (6 to 14; 3 to 5 for quick teasers), any length (12 to 40 s), and any aspect (9:16 or 16:9). Every host defines a real physical opening `hole` (ellipse, superellipse at 180 steps, or polygon). Move durations scale strictly with ln(handoverZoom) so log(scale) speed stays constant across the whole film. Supports `extRect` (real wide originals, zero mirroring, objectFit cover), per-world `inscribeMargin` up to 0.999, `screenHold` up to 2.5 s, delayed soft `revealAtWidth`/`revealDur` for readable app screens, depth-3 nested recursion, clipped inner rim shadow, and an optional <= 2.0 s `endMark` cleared before the loop seam. Follow `plastic docs editing-principles`.",
+  "palette": {
+    "background": "#07090F (evening/noir) or #1A2218 (daylight)",
+    "labelInk": "#F6F3EC",
+    "accent": "CONFIG.accent (single mood/brand accent hex)",
+    "mood": "evening | daylight | noir | vivid"
+  },
+  "fonts": [
+    "Plus Jakarta Sans",
+    "Inter"
+  ],
+  "timingFormula": {
+    "holdClampSeconds": [0, 2.5],
+    "moveBudget": "totalDuration - sum(screenHold_k)",
+    "perWorldMove": "(ln(handoverZoom_k) / sum(ln(handoverZoom_j))) * moveBudget",
+    "handoverZoom": "1 / (2 * r_inscribed)",
+    "inscribeMarginClamp": [0.8, 0.999],
+    "loopReturn": "last world's framed opening contains world 0; endMark fades out leadOut seconds before totalDuration"
+  },
+  "scenes": [
+    {
+      "id": "establishing-world",
+      "from": 0.0,
+      "to": "fraction(w0)",
+      "template": [
+        "endless-zoom.tsx"
+      ],
+      "configKeys": [
+        "worlds[0]",
+        "accent",
+        "mood",
+        "loop",
+        "bpm",
+        "beatPulse",
+        "inscribeMargin",
+        "rimShadow",
+        "grain",
+        "vignette",
+        "showLabels"
+      ],
+      "rules": [2, 4, 6, 8, 10, 12],
+      "events": [
+        {
+          "what": "Widest exterior or hero frame containing a real framed opening (rooftop, arch, doorway, screen) that opens into world 1"
+        }
+      ]
+    },
+    {
+      "id": "nested-worlds",
+      "from": "fraction(w1)",
+      "to": "fraction(w_{N-2})",
+      "template": [
+        "endless-zoom.tsx"
+      ],
+      "configKeys": [
+        "worlds[1..N-2].hole",
+        "worlds[1..N-2].extRect",
+        "worlds[1..N-2].inscribeMargin",
+        "worlds[1..N-2].screenSharp",
+        "worlds[1..N-2].screenHold",
+        "worlds[1..N-2].revealAtWidth",
+        "worlds[1..N-2].revealDur",
+        "worlds[1..N-2].reflectMode",
+        "worlds[1..N-2].life"
+      ],
+      "rules": [1, 3, 4, 5, 6, 7, 9, 11, 13],
+      "events": [
+        {
+          "what": "Repeat for each physical scale step: wide/landscape originals cover oval/wide holes with zero mirroring; optional app screen holds up to 2.5 s and reveals its next hole only after revealAtWidth over revealDur; depth-3 recursion keeps nested screens populated"
+        }
+      ]
+    },
+    {
+      "id": "closing-loop-world",
+      "from": "fraction(w_{N-1})",
+      "to": 1.0,
+      "template": [
+        "endless-zoom.tsx"
+      ],
+      "configKeys": [
+        "worlds[N-1]",
+        "endMark",
+        "loop"
+      ],
+      "rules": [2, 4, 5, 11, 12, 13],
+      "events": [
+        {
+          "what": "Framed opening (window, porthole, archway, lens) returns pixel-cleanly into world 0; optional endMark (any viewBox, name, one short line, <= 2.0 s) fades out leadOut seconds before totalDuration when loop is true"
+        }
+      ]
+    }
+  ],
+  "export": {
+    "size": "1080x1920 (or 1920x1080)",
+    "fps": 30,
+    "bitrate": 16,
+    "lufs": -14,
+    "truePeakMax": -1.0
+  }
+}

@@ -97,7 +97,7 @@ test("an SVG keeps what it draws outside its box and fills a percent size", { ti
   assert.ok(Math.abs(fillW - 160) < 14 && Math.abs(fillH - 150) < 14, `fills its parent, got ${fillW}x${fillH}`);
 });
 
-test("SVG overflow handles attribute form, clipping ancestors, scaled/flipped strokes and asymmetric clamping", { timeout: 180_000 }, async (t) => {
+test("SVG overflow handles attribute form, clipping ancestors, scaled/flipped strokes and overflow wider than the canvas", { timeout: 180_000 }, async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "plastic-svg-overflow-edge-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const page = (svg) => `export default ({ width, height }) => <div style={{ position: "relative", width, height, background: "#000", overflow: "hidden" }}>${svg}</div>;`;
@@ -133,9 +133,13 @@ test("SVG overflow handles attribute form, clipping ancestors, scaled/flipped st
     <svg width={80} height={60} style={{ display: "block", overflow: "visible", transform: "scaleX(-1)" }}><line x1={-30} y1={30} x2={-30} y2={50} stroke="#0f0" strokeWidth={20} /></svg></div>`)));
   assert.ok(flipped.src_rect[2] >= 80 + 40, `flipped CTM stroke width ${flipped.src_rect[2]} clipped`);
 
-  // Asymmetric overflow wider than the canvas keeps the visible right side instead of centering empty padding on the left.
-  const [asym] = layers(fastExport(dir, "asym", page(`<div style={{ position: "absolute", left: 20, top: 40, width: 40, height: 60 }}>
-    <svg width={40} height={60} style={{ display: "block", overflow: "visible" }}><rect width={40} height={60} fill="#fff" /><rect x={200} y={10} width={60} height={40} fill="#0f0" /><rect x={400} y={10} width={100} height={40} fill="#f00" /></svg></div>`)));
-  assert.equal(asym.src_rect[2], 320);
-  assert.ok(asym.dst_rect[0] >= 10 && asym.dst_rect[0] + asym.dst_rect[2] >= 280, `asymmetric dst_rect ${JSON.stringify(asym.dst_rect)} cut off visible right overflow`);
+  // Overflow wider than the canvas is kept whole: a transform may bring any part of it into view.
+  const asymOut = fastExport(dir, "asym", page(`<div style={{ position: "absolute", left: 20, top: 40, width: 40, height: 60 }}>
+    <svg width={40} height={60} style={{ display: "block", overflow: "visible" }}><rect width={40} height={60} fill="#fff" /><rect x={200} y={10} width={60} height={40} fill="#0f0" /><rect x={400} y={10} width={100} height={40} fill="#f00" /></svg></div>`));
+  const [asym] = layers(asymOut);
+  assert.ok(asym.dst_rect[0] >= 10 && asym.dst_rect[0] <= 20, `dst_rect left ${JSON.stringify(asym.dst_rect)} bloated or cut`);
+  assert.ok(asym.dst_rect[0] + asym.dst_rect[2] >= 520 && asym.dst_rect[0] + asym.dst_rect[2] <= 540, `dst_rect right ${JSON.stringify(asym.dst_rect)} bloated or cut`);
+  assert.equal(asym.src_rect[2], asym.dst_rect[2]);
+  const atlasW = asymOut.atlases[asym.atlas_id].readUInt32BE(16);
+  assert.ok(atlasW >= asym.src_rect[0] + asym.src_rect[2], `atlas width ${atlasW} cuts src_rect ${JSON.stringify(asym.src_rect)}`);
 });

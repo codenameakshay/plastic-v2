@@ -1,0 +1,125 @@
+{
+  "name": "Nature documentary",
+  "aspect": "16:9 or 9:16",
+  "frame": ["<W>", "<H>"],
+  "fps": 24,
+  "sourceDuration": 45.0,
+  "note": "A dead-serious wildlife documentary of any length D (18–60 s; 38–45 s classic, 20–34 s mobile) filmed around ordinary people in an everyday habitat. Uses a warm, older, calm narrator (plus an optional casual second voice for dialogue pivots), cool teal-green colour grade with deep green-tinted blacks and soft rolled-off highlights, blurred foreground doorway/foliage parallax, at most two movement-matched real animal cutaways, one extreme close-up, slow motion at the wrong ordinary moment, rising strings into a hard silence drop, optional silent ungraded product screen (<= 2.0 s), and a dry ending (<= 2.0 s closing card hold) returning to the opening habitat. All from/to values are fractions of total length D. Follow `plastic docs editing-principles`.",
+  "trackOrderTopToBottom": ["captions", "ui-card", "titles", "foreground", "grade", "picture", "narration", "score", "score-tension", "ambience", "birds", "foley"],
+  "palette": {
+    "accent": "#8EBAB2",
+    "foliageTint": "#1A3230",
+    "foliageHighlight": "#4E786E",
+    "titleInk": "#F2F5F4",
+    "specimenScrim": "#0B1718",
+    "earthBlack": "#040709"
+  },
+  "fonts": ["Cinzel", "Cormorant Garamond", "IBM Plex Mono"],
+  "grade": {
+    "wheels": {
+      "lift": { "r": -0.042, "g": 0.024, "b": 0.028, "y": -0.028 },
+      "gamma": { "r": -0.034, "g": 0.022, "b": 0.026, "y": -0.030 },
+      "gain": { "r": -0.012, "g": 0.008, "b": 0.018, "y": -0.015 }
+    },
+    "curves": {
+      "master": [[0.0, 0.008], [0.18, 0.145], [0.55, 0.500], [0.85, 0.800], [1.0, 0.920]]
+    },
+    "saturation": 1.06
+  },
+  "overlay": {
+    "template": "captions-overlay.tsx",
+    "track": "captions",
+    "from": 0.0,
+    "to": 1.0,
+    "configKeys": ["fontFamily", "fontWeight", "fontStyle", "ink", "scrimBg", "gradientOpacity", "fadeIn", "fadeOut", "fontWidthPct", "bottomPct", "leftPct", "rightPct", "textAlign", "duration", "lines"],
+    "note": "Optional 9:16 documentary captions (5.2% width, max two lines, soft bottom gradient, fixed phone safe band). When active, set specimen-label.tsx position to 'top-left'."
+  },
+  "scenes": [
+    {
+      "id": "hook-title-open",
+      "from": 0.0,
+      "to": 0.0778,
+      "template": ["title-card.tsx"],
+      "configKeys": ["title", "subtitle", "eyebrow", "accent", "ink", "titleFont", "subFont", "eyebrowFont", "mode", "duration", "fadeIn", "fadeOut", "scrimOpacity", "showRule", "verticalOffset"],
+      "rules": ["Slow push (Camera)", "J-cut voice"],
+      "events": [
+        { "at": 0.0, "to": 0.0778, "what": "Hook: slow push into opening habitat/planet with serif title card; narrator J-cuts in near 0.02 D" }
+      ]
+    },
+    {
+      "id": "habitat-and-prize",
+      "from": 0.0778,
+      "to": 0.3111,
+      "template": ["foreground-overlay.tsx"],
+      "configKeys": ["mode", "tint", "accent", "duration", "parallaxShift", "direction", "side", "edgeWidth", "opacity", "vignetteStrength", "blurPx", "useAsset"],
+      "rules": ["Camera scale", "Lead with one colour", "Callback anchor", "Hold a shot"],
+      "events": [
+        { "at": 0.0778, "to": 0.1778, "what": "Wide establishing habitat shot past blurred doorway frame with slow parallax drift" },
+        { "at": 0.1778, "to": 0.3111, "what": "Long-lens shot of the contested object under blurred foliage parallax, held to establish stakes" }
+      ]
+    },
+    {
+      "id": "specimen-intro",
+      "from": 0.3111,
+      "to": 0.4444,
+      "template": ["specimen-label.tsx", "foreground-overlay.tsx"],
+      "configKeys": ["latinName", "commonName", "habitat", "plateCode", "accent", "ink", "latinFont", "monoFont", "scrimBg", "scrimOpacity", "position", "duration", "enterDuration", "exitDuration"],
+      "rules": ["Slow push (Camera)", "Lead with one colour", "Rhythm across uneven cuts"],
+      "events": [
+        { "at": 0.3111, "to": 0.4444, "what": "Solitary subject enters (one person alone if narrated as solitary); field-guide label slides calmly into safe margin" }
+      ]
+    },
+    {
+      "id": "rival-and-animal-match",
+      "from": 0.4444,
+      "to": 0.6111,
+      "template": ["foreground-overlay.tsx"],
+      "configKeys": ["mode", "tint", "accent", "side", "edgeWidth", "opacity", "vignetteStrength", "parallaxShift", "direction"],
+      "rules": ["Slow push (Camera)", "Position match cut", "Rhythm across uneven cuts", "J-cut voice"],
+      "events": [
+        { "at": 0.4444, "to": 0.5056, "what": "Second subject peeks cautiously over cover" },
+        { "at": 0.5056, "to": 0.5518, "what": "Animal cutaway #1: alert real animal matched in posture and eyeline to the preceding human shot" },
+        { "at": 0.5518, "to": 0.6111, "what": "Closer companion shot inside the same habitat" }
+      ]
+    },
+    {
+      "id": "standoff-and-ecu",
+      "from": 0.6111,
+      "to": 0.7574,
+      "template": [],
+      "configKeys": [],
+      "rules": ["Pacing (tight cuts)", "Beat tension", "Match eyes", "Carry motion", "Rhythm across uneven cuts", "Sound bridges"],
+      "events": [
+        { "at": 0.6111, "to": 0.6629, "what": "Tighter peering close-up as tension strings begin to swell" },
+        { "at": 0.6629, "to": 0.6963, "what": "Extreme close-up of eyes in a tight cut" },
+        { "at": 0.6963, "to": 0.7315, "what": "Animal cutaway #2: crouching real animal staring intently, matched to the eye close-up" },
+        { "at": 0.7315, "to": 0.7574, "what": "Blurred foreground foliage breath wipe with subtle leaf-rustle Foley" }
+      ]
+    },
+    {
+      "id": "slowmo-climax-and-silence",
+      "from": 0.7574,
+      "to": 0.8333,
+      "template": [],
+      "configKeys": [],
+      "rules": ["Speed ramp / slow motion", "Silence before reveal"],
+      "events": [
+        { "at": 0.7574, "to": 0.8278, "what": "Decisive ordinary gesture in 0.55x optical-flow slow motion while rising strings peak (optional silent ungraded product screen <= 2.0 s above grade track)" },
+        { "at": 0.8278, "to": 0.8333, "what": "Hard stop on strings; tiny close Foley click inside 0.9–1.2 s pure room air" }
+      ]
+    },
+    {
+      "id": "dry-ending-and-callback",
+      "from": 0.8333,
+      "to": 1.0,
+      "template": ["title-card.tsx"],
+      "configKeys": ["title", "subtitle", "accent", "ink", "titleFont", "subFont", "markPath", "markViewBox", "markColor", "markSizePct", "mode", "duration", "fadeIn", "scrimOpacity", "showRule", "verticalOffset"],
+      "rules": ["Silence before reveal", "Callback to opening habitat", "Hold a shot"],
+      "events": [
+        { "at": 0.8333, "to": 0.9185, "what": "Pure silence hold into dry final line over calm aftermath close-up (0.78x slow-mo)" },
+        { "at": 0.9185, "to": 1.0, "what": "Wide calm habitat callback with closing title/logo card (<= 2.0 s hold) and one warm resolving string chord" }
+      ]
+    }
+  ],
+  "export": { "size": "<W>x<H>", "fps": 24, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

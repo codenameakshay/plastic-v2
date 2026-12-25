@@ -1,0 +1,129 @@
+{
+  "name": "Paper hands stop-motion journey",
+  "aspect": "<16:9 or 9:16>",
+  "frame": ["<W>", "<H>"],
+  "fps": "<FPS>",
+  "sourceDuration": 36.0,
+  "durationRange": [15.0, 45.0],
+  "placeCountRange": [4, 8],
+  "note": "A 15 to 45 s (36.0 s default) overhead stop-motion paper journey stepping on twos (12 positions/s) with gentle integer camera drift on ones. Choose 4 to 8 places for any object — either vector paths in CONFIG.hero or a cut-out photo/scan via assets.hero (natural aspect ratio preserved). Hands from real photos (same light, scale, and grade; opaque; arms always leave the frame) unfold, press, square, and align real paper sheets while folds become terrain, torn edges open new ground, and a rolled cylinder bridges two worlds. One secondary paper event keeps each scene alive. Keep only one opening title and one held closing title (<= 2 s) with any markViewBox or markImageKey; the final place answers the opening and stops the hero inside the last tile. On 9:16, sheets and the rolled tunnel move vertically inside 8%-86% width and 12%-78% height. Follow `plastic docs editing-principles`. from/to are fractions of total length D.",
+  "palette": {
+    "tableTint": "#9E8464",
+    "paperCream": "#EDE6D6",
+    "paperAged": "#CBB692",
+    "paperKraft": "#B69168",
+    "blueprintColor": "#2F568D",
+    "seaColor": "#3B6B82",
+    "washColor": "#4E8EA4",
+    "ink": "#231F1C",
+    "accent": "hero accent hex (default #C84336; accent fills, secondary paper event details, and title underlines derive from CONFIG.accent)"
+  },
+  "fonts": ["Fraunces", "IBM Plex Mono", "Inter"],
+  "scenes": [
+    {
+      "id": "hook-unfold",
+      "job": "hook",
+      "from": 0.0,
+      "to": 0.1333,
+      "template": ["opening-fold.tsx"],
+      "configKeys": ["openingTitle", "accent", "ink", "paperCream", "paperAged", "paperKraft", "tableTint", "fonts", "markPath", "markViewBox", "markImageKey", "event", "showHands", "duration", "hero", "deskScraps"],
+      "rules": ["Beat sync", "Camera", "Motion design", "Callbacks"],
+      "events": [
+        { "at": 0.0, "to": 0.48, "what": "Hands unfold 3-panel gatefold on twos (left/right on 16:9, top/bottom on 9:16) with wrists leaving the frame edge, revealing vector draw-on (pathLength=1) or photo hero" },
+        { "at": 0.46, "to": 1.0, "what": "Subtle paper event crosses upper desk while one opening title strip settles inside the safe zone" }
+      ]
+    },
+    {
+      "id": "turn-layers",
+      "job": "turn",
+      "from": 0.1333,
+      "to": 0.2667,
+      "template": ["fold-and-tear.tsx"],
+      "configKeys": ["mechanic", "event", "accent", "seaColor", "washColor", "ink", "paperCream", "paperKraft", "tableTint", "showHands", "duration", "hero"],
+      "rules": ["Match cuts", "Speed ramps", "Colour", "Rhythm"],
+      "events": [
+        { "at": 0.0, "to": 0.20, "what": "Cream spiral sketchbook slides onto the table (upward on 9:16, sideways on 16:9)" },
+        { "at": 0.18, "to": 1.0, "what": "Three torn tracing-paper wave layers glide against each other as hero shifts style beneath a paper cloud on cotton thread" }
+      ]
+    },
+    {
+      "id": "touch-fold",
+      "job": "touch",
+      "from": 0.2667,
+      "to": 0.4000,
+      "template": ["fold-and-tear.tsx"],
+      "configKeys": ["mechanic", "event", "accent", "seaColor", "washColor", "ink", "paperCream", "paperKraft", "tableTint", "showHands", "duration", "hero"],
+      "rules": ["Beat sync", "Motion design", "Sound bridges"],
+      "events": [
+        { "at": 0.03, "to": 0.54, "what": "Two hands push crumpled kraft sheet up from the lower edge into a folded ridge, then exit cleanly below the frame" },
+        { "at": 0.08, "to": 0.90, "what": "Hero crests the ridge while punched paper dots drift downward" }
+      ]
+    },
+    {
+      "id": "reveal-tear",
+      "job": "reveal",
+      "from": 0.4000,
+      "to": 0.5333,
+      "template": ["fold-and-tear.tsx"],
+      "configKeys": ["mechanic", "event", "accent", "seaColor", "washColor", "ink", "paperCream", "paperKraft", "tableTint", "showHands", "duration", "hero"],
+      "rules": ["Pacing", "Speed ramps", "Colour", "Sound bridges"],
+      "events": [
+        { "at": 0.02, "to": 0.54, "what": "Torn upper sheet pulls back by itself with a small stop-motion shake, exposing jagged white core and textured lower ground (no hand)" },
+        { "at": 0.36, "to": 0.80, "what": "Cut-out paper event moves in an arc behind the foreground textured strip" }
+      ]
+    },
+    {
+      "id": "turn-blueprint",
+      "job": "turn",
+      "from": 0.5333,
+      "to": 0.6667,
+      "template": ["blueprint-tunnel.tsx"],
+      "configKeys": ["mechanic", "event", "accent", "blueprintColor", "seaColor", "ink", "paperCream", "tableTint", "showHands", "duration", "hero"],
+      "rules": ["Match cuts", "Colour", "Pacing"],
+      "events": [
+        { "at": 0.0, "to": 0.36, "what": "Cyanotype sheet slides flat (upward on 9:16, sideways on 16:9) squared by one top-right hand whose wrist leaves the frame" },
+        { "at": 0.10, "to": 0.90, "what": "Hero shifts to white blueprint lines or dashed cyanotype frame while route dots pop along the plotted path" }
+      ]
+    },
+    {
+      "id": "payoff-tunnel",
+      "job": "payoff",
+      "from": 0.6667,
+      "to": 0.8000,
+      "template": ["blueprint-tunnel.tsx"],
+      "configKeys": ["mechanic", "event", "accent", "blueprintColor", "seaColor", "ink", "paperCream", "tableTint", "showHands", "duration", "hero"],
+      "rules": ["Speed ramps", "Motion design", "Silence"],
+      "events": [
+        { "at": 0.03, "to": 0.25, "what": "Self-rolling curved paper cylinder crosses center (vertical on 16:9, horizontal on 9:16) with recessed arch cavity on both shapes" },
+        { "at": 0.08, "to": 0.90, "what": "Hero enters in blueprint mode and emerges in full colour with paper event bursts across the quiet breath" }
+      ]
+    },
+    {
+      "id": "bridge-arrival",
+      "job": "bridge",
+      "from": 0.8000,
+      "to": 0.9000,
+      "template": ["blueprint-tunnel.tsx"],
+      "configKeys": ["mechanic", "event", "accent", "blueprintColor", "seaColor", "ink", "paperCream", "tableTint", "showHands", "duration", "hero", "landmark"],
+      "rules": ["Beat sync", "Rhythm", "Sound bridges"],
+      "events": [
+        { "at": 0.04, "to": 0.92, "what": "Full-colour hero crosses pale sage graph sheet toward optional CONFIG.landmark card (vector elements or imageKey)" }
+      ]
+    },
+    {
+      "id": "ending-align",
+      "job": "ending",
+      "from": 0.9000,
+      "to": 1.0,
+      "template": ["align-close.tsx"],
+      "configKeys": ["closingTitle", "accent", "ink", "paperCream", "paperAged", "tableTint", "fonts", "markPath", "markViewBox", "markImageKey", "showHands", "duration", "tiles", "hero"],
+      "rules": ["Match cuts", "Motion design", "Silence", "Callbacks", "Hold a shot"],
+      "events": [
+        { "at": 0.0, "to": 0.34, "what": "Top-edge hand nudges 4 to 6 unlabeled journey tiles into alignment (vertical emphasis on 9:16, inside phone safe zone) and retracts off-frame" },
+        { "at": 0.24, "to": 0.58, "what": "Hero travels across the locked tiles and stops cleanly inside the final tile that answers the opening" },
+        { "at": 0.46, "to": 1.0, "what": "One held closing title strip stamps below and settles calmly (<= 2 s hold)" }
+      ]
+    }
+  ],
+  "export": { "size": "<W>x<H>", "fps": "<FPS>", "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

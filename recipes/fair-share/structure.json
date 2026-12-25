@@ -1,0 +1,156 @@
+{
+  "name": "Fair share physics film",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 30,
+  "sourceDuration": 24.0,
+  "note": "A tactile 3D physics product film showing how one whole is divided across 2 to 5 clear borosilicate glass vessels (mix jar, tumbler, wine, or bowl per share with optional r, rimY, floorY). Works at any frame size (<W>x<H>), frame rate (<FPS>), and duration (12–28 s wide, 10–28 s tall; shorter with tuned release timing). Wide 16:9 opens on a tight rack-focus macro of Ball #1 (no title until the end); tall 9:16 uses layout='tall', sharp opening (openHook='flood'|'macro', openBlur=0), fast-flood cuts keeping pre-flood wide shots <= 1.6 s at 20 s, vessels at 62–80% height and 8–90% width, ramp filling the upper 55%, numbers on the dark slate plinth fascia (>= 7% W num, >= 3.6% W name), and raised ceiling (y=13.0) for unobstructed overhead shots. Supports equalSeedCount, lastBall hesitation ({ target, hesitateOver, stall }), mixed vessels, aoFloor, markPath + any markViewBox (or assets.logo), and endings of at most 2 s. Follow `plastic docs editing-principles`. from/to are fractions of total length D.",
+  "palette": {
+    "roomDarkBg": "#110F0E",
+    "roomDarkWall": "#36302B",
+    "roomDarkFloorA": "#2B2622",
+    "roomDarkFloorB": "#100E0C",
+    "tableDark": "#1A1816",
+    "roomLightBg": "#DCD6CC",
+    "roomLightWall": "#D6CFC3",
+    "wood": "#5C402E",
+    "brass": "#C89B4F",
+    "steel": "#1E1D1C",
+    "skylight": "#FFF5E4",
+    "glassBaseGreen": "#6E9E8D",
+    "shareDefaults": ["#3D5BC2", "#CA832F", "#C24937", "#328A62", "#7F52B3"]
+  },
+  "fonts": ["Plus Jakarta Sans", "Inter"],
+  "tallCuts": [0.0, 0.08, 0.155, 0.225, 0.40, 0.50, 0.61, 0.73, 0.86, 1.0],
+  "bakeKeys": [
+    "seed",
+    "fps",
+    "duration",
+    "layout",
+    "vessel",
+    "wholeLabel",
+    "unitLabel",
+    "valuePrefix",
+    "valueSuffix",
+    "valuePerBall",
+    "ballRadius",
+    "jarRadius",
+    "jarHeight",
+    "jarFloorY",
+    "jarSpacing",
+    "shares",
+    "slowMo",
+    "firstBallJar",
+    "lastBallJar",
+    "firstBallTime",
+    "tenStartTime",
+    "tenGap",
+    "equalSeedCount",
+    "floodStartTime",
+    "floodDuration",
+    "lastBallGapAfterFlood",
+    "lastBall"
+  ],
+  "scenes": [
+    {
+      "id": "opening-hook",
+      "from": 0.0,
+      "to": 0.100,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["room", "openHook", "openBlur", "dofStrength", "grainOpacity", "exposure", "aoFloor"],
+      "rules": ["Beat sync", "Camera", "Silence", "Hold a shot"],
+      "events": [
+        { "at": 0.0, "to": 0.100, "what": "Macro rack focus on Ball #1 (wide default) or sharp packed flood hook (openHook='flood' for 9:16); no title" }
+      ]
+    },
+    {
+      "id": "first-ball-lands",
+      "from": 0.100,
+      "to": 0.185,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["vessel", "labelOverrides", "colorOverrides"],
+      "rules": ["Beat sync", "Product demos", "Camera"],
+      "events": [
+        { "at": 0.100, "to": 0.185, "what": "Tracks Ball #1 through the pivoting brass gate on top of twin brass rails into its vessel as the count ticks up" }
+      ]
+    },
+    {
+      "id": "seed-vessels",
+      "from": 0.185,
+      "to": 0.285,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["valuePrefix", "valueSuffix", "valuePerBall", "countStep", "displayFont", "bodyFont"],
+      "rules": ["Pacing", "Beat sync", "Match cuts"],
+      "events": [
+        { "at": 0.185, "to": 0.285, "what": "Front wide seeding every vessel early (supports optional equalSeedCount beat)" }
+      ]
+    },
+    {
+      "id": "packed-flood",
+      "from": 0.285,
+      "to": 0.405,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["motionBlurSteps", "dofStrength"],
+      "rules": ["Pacing", "Camera", "Speed ramps", "Rhythm"],
+      "events": [
+        { "at": 0.285, "to": 0.405, "what": "Low ramp-side macro as 3-4 glossy ceramic balls abreast pack the wide satin walnut ramp" }
+      ]
+    },
+    {
+      "id": "top-down-fan",
+      "from": 0.405,
+      "to": 0.492,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["accent"],
+      "rules": ["Camera", "Match cuts", "Motion design", "Rhythm"],
+      "events": [
+        { "at": 0.405, "to": 0.492, "what": "Overhead view straight through the brass twin-rail fan into all filling vessels (ceiling raised to y=13.0)" }
+      ]
+    },
+    {
+      "id": "slow-motion-drop",
+      "from": 0.492,
+      "to": 0.618,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["motionBlurSteps", "dofStrength"],
+      "rules": ["Beat sync", "Speed ramps", "Silence", "Sound bridges"],
+      "events": [
+        { "at": 0.492, "to": 0.618, "what": "Tight macro at the twin-rail exit lips & Fresnel glass rims with smooth slow-motion and subtle velocity ghosts" }
+      ]
+    },
+    {
+      "id": "rising-levels",
+      "from": 0.618,
+      "to": 0.740,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["valuePrefix", "valueSuffix", "valuePerBall", "labelOverrides", "aoFloor"],
+      "rules": ["Camera", "Colour", "Rhythm"],
+      "events": [
+        { "at": 0.618, "to": 0.740, "what": "Low front glide across all vessels showing bold numbers (glass above pile on 16:9, plinth fascia on 9:16) and fill contrast" }
+      ]
+    },
+    {
+      "id": "last-ball",
+      "from": 0.740,
+      "to": 0.875,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["accent"],
+      "rules": ["Beat sync", "Silence", "Sound bridges", "Hold a shot"],
+      "events": [
+        { "at": 0.740, "to": 0.875, "what": "Music drops silent; lone final ball rolls down, optionally hesitates over lastBall.hesitateOver, and lands in lastBall.target" }
+      ]
+    },
+    {
+      "id": "calm-callback",
+      "from": 0.875,
+      "to": 1.0,
+      "template": ["fair-share.tsx"],
+      "configKeys": ["title", "subtitle", "markPath", "markViewBox", "markColor", "endTitleStart", "dustMotes", "cuts"],
+      "rules": ["Callbacks", "Hold a shot"],
+      "events": [
+        { "at": 0.875, "to": 1.0, "what": "Serene wide callback pullback with settled vessels and ending title + optional mark for at most 2 s" }
+      ]
+    }
+  ],
+  "export": { "size": "1920x1080", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

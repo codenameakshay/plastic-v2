@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v14";
+const RENDERER_SALT = "plastic-fast-atlas-v17";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -229,7 +229,46 @@ function getFrameLayers(chainIdx, time) {
   return entry;
 }
 
-function applyStyle(el, style) {
+// Pictures travel as placeholders. Styles can hold them too: backgroundImage, maskImage, borderImage.
+function resolveImages(value, imageUrls) {
+  if (!value.includes(IMAGE_PREFIX)) return value;
+  const names = Object.keys(imageUrls).sort((a, b) => b.length - a.length);
+  let out = "", pos = 0;
+  while (pos < value.length) {
+    const idx = value.indexOf(IMAGE_PREFIX, pos);
+    if (idx === -1) { out += value.slice(pos); break; }
+    out += value.slice(pos, idx);
+    const start = idx + IMAGE_PREFIX.length;
+    const prev = idx > 0 ? value[idx - 1] : "";
+    const quote = prev === '"' || prev === "'" ? prev : null;
+    let matched = null;
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
+      if (!value.startsWith(name, start)) continue;
+      const after = value[start + name.length];
+      const ok = quote
+        ? after === quote
+        : (after === undefined || after === ")" || after === "," || /\\s/.test(after));
+      if (ok) { matched = name; break; }
+    }
+    if (matched !== null) {
+      out += imageUrls[matched];
+      pos = start + matched.length;
+    } else {
+      let end = start;
+      if (quote) {
+        const q = value.indexOf(quote, start);
+        end = q === -1 ? value.length : q;
+      } else {
+        while (end < value.length && !/[)'"\\s,]/.test(value[end])) end++;
+      }
+      pos = end;
+    }
+  }
+  return out;
+}
+
+function applyStyle(el, style, imageUrls) {
   if (!style) return;
   const s = el.style;
   for (const k in style) {
@@ -238,7 +277,7 @@ function applyStyle(el, style) {
     if (typeof v === "number" && v !== 0 && !UNITLESS.has(k)) {
       s[k] = v + "px";
     } else {
-      s[k] = String(v);
+      s[k] = resolveImages(String(v), imageUrls);
     }
   }
 }
@@ -271,13 +310,13 @@ function buildDom(node, imageUrls, isSvg = false) {
       if (k === "children" || k === "key") continue;
       const v = p[k];
       if (v == null) continue;
-      if (k === "style") applyStyle(el, v);
+      if (k === "style") applyStyle(el, v, imageUrls);
       else if (k === "className") el.setAttribute("class", String(v));
       else {
         const val = (k === "src" || (svgNow && (k === "href" || k === "xlinkHref")))
           && typeof v === "string" && v.startsWith(IMAGE_PREFIX)
           ? (imageUrls[v.slice(IMAGE_PREFIX.length)] ?? "")
-          : String(v);
+          : typeof v === "string" ? resolveImages(v, imageUrls) : String(v);
         if (svgNow && k === "xlinkHref") el.setAttributeNS(XLINK_NS, "xlink:href", val);
         else el.setAttribute(svgNow ? svgAttribute(k, el) : k, val);
       }
@@ -291,9 +330,80 @@ function buildDom(node, imageUrls, isSvg = false) {
   return el;
 }
 
+// Many frames share one page, and url(#id) or href="#id" takes the first match on it. Give each layer names of
+// its own (first in tree order wins, matching the DOM), and keep #id and url(#id) in <style> tags in sync.
+let layerCount = 0;
+function ownIds(root) {
+  if (!root || !root.querySelectorAll) return;
+  const all = [...(root.nodeType === 1 ? [root] : []), ...root.querySelectorAll("*")];
+  const ids = new Map();
+  const dupes = [];
+  for (const el of all) {
+    if (!el.id) continue;
+    if (!ids.has(el.id)) ids.set(el.id, el);
+    else dupes.push(el);
+  }
+  if (ids.size === 0) return;
+  const suffix = "--p" + ++layerCount;
+  const own = (id) => (ids.has(id) ? id + suffix : id);
+  const rewriteUrls = (str) => str.includes("url(") && str.includes("#")
+    ? str.replace(/url\\(\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"')]+))\\s*\\)/g, (m, dq, sq, bare) => {
+        const raw = dq ?? sq ?? bare;
+        if (!raw.startsWith("#")) return m;
+        const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : "";
+        return "url(" + quote + "#" + own(raw.slice(1)) + quote + ")";
+      })
+    : str;
+  const styles = [];
+  for (const el of all) {
+    if (el.localName === "style") styles.push(el);
+    for (const { name, value } of [...el.attributes]) {
+      const next = /^(xlink:)?href$/.test(name) && value.startsWith("#") ? "#" + own(value.slice(1))
+        : rewriteUrls(value);
+      if (next === value) continue;
+      if (name === "xlink:href") el.setAttributeNS(XLINK_NS, name, next);
+      else el.setAttribute(name, next);
+    }
+  }
+  for (const el of styles) {
+    const next = rewriteUrls(el.textContent);
+    if (next !== el.textContent) el.textContent = next;
+  }
+  // Rename every id in the layer so unused defs cannot leak to other frames on the same atlas page,
+  // and update #id selectors in this layer's <style> blocks to match.
+  for (const [id, el] of ids) el.id = id + suffix;
+  for (let i = 0; i < dupes.length; i++) dupes[i].id = dupes[i].id + suffix + "-d" + i;
+  if (styles.length > 0) {
+    const esc = (s) => s.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&");
+    const sorted = [...ids.keys()].sort((a, b) => b.length - a.length);
+    for (const el of styles) {
+      const css = el.textContent;
+      if (!css.includes("#")) continue;
+      const next = css.replace(/([^{}]*)\\{/g, (m, sel) => {
+        if (!sel.includes("#")) return m;
+        let out = sel;
+        for (const id of sorted) {
+          const cssId = CSS.escape(id);
+          const nextId = "#" + CSS.escape(id + suffix);
+          out = out.replace(new RegExp("#" + esc(cssId) + "(?![A-Za-z0-9_-])", "g"), () => nextId);
+        }
+        return out + "{";
+      });
+      if (next !== css) el.textContent = next;
+    }
+  }
+}
+
 const atlasEl = document.getElementById("atlas");
 const measureEl = document.getElementById("measure");
 const GAP = 4;
+// ponytail: longer layers are cut here (8192 is the usual texture limit); split them into tiles if it matters.
+const MAX_SIDE = 8192;
+
+async function imagesReady(root) {
+  const pending = [...root.querySelectorAll("img")].filter((img) => !img.complete || img.naturalWidth === 0);
+  await Promise.all(pending.map((img) => img.decode().catch(() => {})));
+}
 
 const SVG_LEAF_SELECTOR = "path,rect,circle,ellipse,line,polyline,polygon,text,image,use";
 
@@ -309,10 +419,12 @@ function transformRect(x, y, w, h, m) {
 }
 
 function svgClipBounds(dom, anc, clipVal) {
-  const m = /^url\\(\\s*['"]?#([^)'"]+)['"]?\\s*\\)$/.exec(clipVal);
+  const m = /^url\\(\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"')]+))\\s*\\)$/.exec(clipVal);
   if (m) {
-    const id = m[1];
-    const cp = dom.querySelector?.("#" + CSS.escape(id)) ?? document.getElementById(id);
+    const raw = m[1] ?? m[2] ?? m[3];
+    if (!raw.startsWith("#")) return null;
+    const id = raw.slice(1);
+    const cp = dom.querySelector?.("#" + CSS.escape(id));
     if (!cp || cp.localName !== "clipPath") return null;
     const ctm = anc.getScreenCTM?.();
     if (!ctm) return null;
@@ -445,9 +557,22 @@ function svgOverflow(dom, box) {
 // 3. Partition into packed atlas pages in memory; each __mountBatchPage(k) just appends pre-built DOM nodes!
 let PACKED_PAGES = [];
 
-window.__prepareBatch = (tuples) => {
+function setAtlasSize(w, h) {
+  for (const el of [atlasEl, document.body, document.documentElement]) {
+    el.style.width = w + "px";
+    el.style.height = h + "px";
+  }
+}
+
+window.__clearAtlasPage = () => {
+  atlasEl.textContent = "";
+  setAtlasSize(ATLAS_W, ATLAS_H);
+};
+
+window.__prepareBatch = async (tuples) => {
   atlasEl.textContent = "";
   measureEl.textContent = "";
+  setAtlasSize(ATLAS_W, ATLAS_H);
   PACKED_PAGES = [];
   if (tuples.length === 0) return 0;
 
@@ -459,6 +584,7 @@ window.__prepareBatch = (tuples) => {
     const dom = buildDom(layer.vdom, imageUrls);
     let node = null;
     if (dom) {
+      ownIds(dom);
       const box = document.createElement("div");
       box.style.position = "absolute";
       box.style.left = "0px";
@@ -495,6 +621,7 @@ window.__prepareBatch = (tuples) => {
     if (!layer) continue;
     const dom = buildDom(layer.vdom, imageUrls);
     if (!dom) continue;
+    ownIds(dom);
     const st = layer.vdom?.p?.style;
     const wrap = document.createElement("div");
     wrap.style.position = "absolute";
@@ -525,6 +652,8 @@ window.__prepareBatch = (tuples) => {
     built.push({ tuple: t, wrap, dom });
   }
   measureEl.appendChild(frag);
+  // An image without a fixed height measures as zero until it is loaded
+  await imagesReady(measureEl);
 
   const rects = built.map((b) => (b.dom.getBoundingClientRect ? b.dom.getBoundingClientRect() : b.wrap.getBoundingClientRect()));
 
@@ -538,8 +667,8 @@ window.__prepareBatch = (tuples) => {
     const off = (Math.abs(r.left) > 0.01 || Math.abs(r.top) > 0.01) ? [r.left, r.top] : null;
     const hash = b.tuple[3];
     const [padL, padT, padR, padB] = overflows[i].map((side, k) => Math.max(side, b.tuple[4 + k]));
-    const slotW = Math.min(CANVAS_W, ew + padL + padR);
-    const slotH = Math.min(CANVAS_H, eh + padT + padB);
+    const slotW = Math.min(MAX_SIDE, ew + padL + padR);
+    const slotH = Math.min(MAX_SIDE, eh + padT + padB);
     const [pL, pR] = clampPads(padL, padR, Math.max(0, slotW - ew));
     const [pT, pB] = clampPads(padT, padB, Math.max(0, slotH - eh));
     const slot = document.createElement("div");
@@ -567,9 +696,11 @@ window.__prepareBatch = (tuples) => {
       if (it.off) pl.off = it.off;
       return pl;
     };
-    // Try fitting onto an existing shelf of any open page (packing onto ATLAS_W x ATLAS_H!)
-    for (let pi = 0; pi < openPages.length && !placed; pi++) {
+    const oversized = it.slotW > ATLAS_W || it.slotH > ATLAS_H;
+    // Try fitting onto an existing shelf of any non-oversized open page (packing onto ATLAS_W x ATLAS_H!)
+    for (let pi = 0; pi < openPages.length && !placed && !oversized; pi++) {
       const pg = openPages[pi];
+      if (pg.oversized) continue;
       for (let si = 0; si < pg.shelves.length; si++) {
         const sh = pg.shelves[si];
         if (it.slotH <= sh.h && sh.x + it.slotW + GAP <= ATLAS_W) {
@@ -600,7 +731,7 @@ window.__prepareBatch = (tuples) => {
       }
     }
     if (!placed) {
-      const pg = { shelves: [], usedY: GAP, usedW: 0, usedH: 0, nodes: [], placements: [] };
+      const pg = { shelves: [], usedY: GAP, usedW: 0, usedH: 0, nodes: [], placements: [], oversized };
       const cx = GAP + it.slotW <= ATLAS_W ? GAP : 0;
       const cy = GAP + it.slotH <= ATLAS_H ? GAP : 0;
       it.slot.style.left = cx + "px";
@@ -616,8 +747,8 @@ window.__prepareBatch = (tuples) => {
   }
   for (let pi = 0; pi < openPages.length; pi++) {
     const pg = openPages[pi];
-    pg.clipW = Math.min(ATLAS_W, Math.max(2, (Math.ceil(pg.usedW) + 1) & ~1));
-    pg.clipH = Math.min(ATLAS_H, Math.max(2, (Math.ceil(pg.usedH) + 1) & ~1));
+    pg.clipW = Math.max(2, (Math.ceil(pg.usedW) + 1) & ~1);
+    pg.clipH = Math.max(2, (Math.ceil(pg.usedH) + 1) & ~1);
   }
   PACKED_PAGES = openPages;
   return PACKED_PAGES.length;
@@ -630,19 +761,48 @@ window.__mountBatchPage = async (pageIdx) => {
   const frag = document.createDocumentFragment();
   for (let i = 0; i < pg.nodes.length; i++) frag.appendChild(pg.nodes[i]);
   atlasEl.appendChild(frag);
-  if (document.images.length > 0) {
-    const pending = [];
-    for (let i = 0; i < document.images.length; i++) {
-      const img = document.images[i];
-      if (!img.complete || img.naturalWidth === 0) pending.push(img.decode().catch(() => {}));
-    }
-    if (pending.length > 0) await Promise.all(pending);
-  }
+  setAtlasSize(Math.max(ATLAS_W, pg.clipW), Math.max(ATLAS_H, pg.clipH));
+  await imagesReady(atlasEl);
   const res = { placements: pg.placements, clipW: pg.clipW, clipH: pg.clipH };
   PACKED_PAGES[pageIdx] = null; // release DOM nodes immediately after screenshot
   return res;
 };
 </script></body></html>`;
+}
+
+// Pages are canvas sized. A layer larger than the canvas gets a larger page for its one screenshot.
+// Oversized screenshots are serialized so multiple pages do not hold giant framebuffers at once.
+let oversizedShotTail = Promise.resolve();
+export async function captureAtlasPage(cdp, clipW, clipH, width, height, onReset = null) {
+  const grow = clipW > width || clipH > height;
+  const runCapture = async () => {
+    const metrics = (w, h) => cdp.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    if (grow) await metrics(Math.max(width, clipW), Math.max(height, clipH));
+    let ok = false;
+    try {
+      const { data } = await cdp.send("Page.captureScreenshot", {
+        format: "png",
+        optimizeForSpeed: true,
+        captureBeyondViewport: false,
+        clip: { x: 0, y: 0, width: clipW, height: clipH, scale: 1 },
+      });
+      ok = true;
+      return data;
+    } finally {
+      if (grow) {
+        const reset = async () => {
+          await metrics(width, height);
+          if (onReset) await onReset();
+        };
+        if (ok) await reset();
+        else await reset().catch(() => {});
+      }
+    }
+  };
+  if (!grow) return runCapture();
+  const next = oversizedShotTail.then(runCapture, runCapture);
+  oversizedShotTail = next.catch(() => {});
+  return next;
 }
 
 // Full-canvas frames are about 1 MB each, so a minute of video leaves gigabytes behind. Keeps the
@@ -1908,12 +2068,7 @@ async function run(manifest) {
                 chromeMountMs += performance.now() - tMnt0;
                 if (!placements || placements.length === 0) continue;
                 const tSh0 = performance.now();
-                const { data } = await cdp.send("Page.captureScreenshot", {
-                  format: "png",
-                  optimizeForSpeed: true,
-                  captureBeyondViewport: false,
-                  clip: { x: 0, y: 0, width: clipW, height: clipH, scale: 1 },
-                });
+                const data = await captureAtlasPage(cdp, clipW, clipH, width, height, () => p.evaluate(() => window.__clearAtlasPage()));
                 chromeShotMs += performance.now() - tSh0;
                 const tWr0 = performance.now();
                 const pngBuf = Buffer.from(data, "base64");
@@ -2131,18 +2286,17 @@ async function run(manifest) {
             for (let pi = 0; pi < pageCount; pi++) {
               const { placements, clipW, clipH } = await p.evaluate((idx) => window.__mountBatchPage(idx), pi);
               if (!placements || placements.length === 0) continue;
-              const { data } = await cdp.send("Page.captureScreenshot", {
-                format: "png",
-                optimizeForSpeed: true,
-                captureBeyondViewport: false,
-                clip: { x: 0, y: 0, width: clipW, height: clipH, scale: 1 },
-              });
+              const data = await captureAtlasPage(cdp, clipW, clipH, width, height, () => p.evaluate(() => window.__clearAtlasPage()));
               const pngBuf = Buffer.from(data, "base64");
               const atlasHash = sha256Hex(pngBuf).slice(0, 32);
               const fileName = `${atlasHash}.png`;
               const atlasPath = path.join(atlasesDir, fileName);
               if (!hasValidPngSignature(atlasPath)) {
                 pngWrites.push(atomicWriteFile(atlasPath, pngBuf));
+                if (pngWrites.length >= 16) {
+                  await Promise.all(pngWrites);
+                  pngWrites.length = 0;
+                }
               }
               renderedAtlasPages++;
               batchPages.push({ file: fileName, placements });

@@ -289,6 +289,18 @@ export function analyze(source, { proveDrawInputs = false } = {}) {
     return node?.type === "Identifier" && threeLocals.has(node.name);
   };
   const scopes = new WeakMap();
+  const arrayGlobals = new Set([...ALLOWED_GLOBALS].filter((g) => /^([A-Z][A-Za-z0-9]*)?Array$/.test(g)));
+  const isBuiltinArray = (node) => node?.type === "Identifier" && arrayGlobals.has(node.name) && !declared.has(node.name);
+  const buildsArray = (node) => {
+    if (node?.type === "ArrayExpression") return true;
+    if (node?.type === "NewExpression") return isBuiltinArray(node.callee);
+    const callee = node?.type === "CallExpression" && node.callee.type === "MemberExpression" && !node.callee.computed ? node.callee : null;
+    if (callee?.property.name === "fill") return buildsArray(callee.object);
+    return callee?.property.name === "from" && isBuiltinArray(callee.object);
+  };
+  // A literal, `new X()`, `new Array(n).fill(v)` and `Array.from(...)` each give a new value.
+  const buildsValue = (node) =>
+    ["ObjectExpression", "ArrayExpression", "NewExpression"].includes(node?.type) || buildsArray(node);
   const bindScopes = (node, scope = null) => {
     if (isFn(node) || node.type === "BlockStatement" || node.type === "CatchClause") {
       scope = { parent: scope, fresh: new Set(), bound: new Set() };
@@ -299,7 +311,7 @@ export function analyze(source, { proveDrawInputs = false } = {}) {
     if (node.type === "VariableDeclaration" && scope) {
       for (const {id, init} of node.declarations) {
         patternNames(id, scope.bound);
-        if (node.kind === "const" && id.type === "Identifier" && ["ObjectExpression", "ArrayExpression", "NewExpression"].includes(init?.type)) scope.fresh.add(id.name);
+        if (node.kind === "const" && id.type === "Identifier" && buildsValue(init)) scope.fresh.add(id.name);
       }
     }
     for (const [, child] of kids(node)) bindScopes(child, scope);
@@ -308,7 +320,7 @@ export function analyze(source, { proveDrawInputs = false } = {}) {
   // Only mutate values constructed in this invocation, not input properties or aliases.
   const freshObject = (node) => {
     if (!node) return false;
-    if (["ObjectExpression", "ArrayExpression", "NewExpression"].includes(node.type)) return true;
+    if (buildsValue(node)) return true;
     if (node.type !== "Identifier") return false;
     for (let scope = scopes.get(node); scope; scope = scope.parent) {
       if (scope.bound.has(node.name)) return scope.fresh.has(node.name);
