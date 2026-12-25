@@ -32,6 +32,7 @@ final class VoiceRecorderModel {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var meterTask: Task<Void, Never>?
     @ObservationIgnored private var previewTask: Task<Void, Never>?
+    @ObservationIgnored private var interruptionToken: (any NSObjectProtocol)?
     private var startTask: Task<Void, Never>?
     var isStarting: Bool { startTask != nil }
 
@@ -53,8 +54,12 @@ final class VoiceRecorderModel {
     func leave() {
         if state == .recording { stopRecording() }
         startTask?.cancel()
+        startTask = nil
+        stopWatchingInterruption()
         stopPicture()
+        restoreAudioSession()
         previewTask?.cancel()
+        previewTask = nil
         player?.stop()
         isPlayingPreview = false
     }
@@ -65,28 +70,30 @@ final class VoiceRecorderModel {
         guard state == .idle, startTask == nil else { return }
         error = nil
         startsAt = time
+        watchInterruption()
         startTask = Task {
             defer { startTask = nil }
             let granted = await AVAudioApplication.requestRecordPermission()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { stopWatchingInterruption(); return }
             guard granted else {
+                stopWatchingInterruption()
                 error = "Allow microphone access in Settings to record voice-overs."
                 return
             }
             do {
                 let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
                 try session.setActive(true)
                 var time = time
                 // At the end there is nothing left to play.
                 if editor.player.frame < editor.doc.frames - 2 {
-                    editor.player.isSilent = true
-                    editor.player.play()
+                    startFollowing(editor.player)
                     for _ in 0..<60 where editor.player.isWaiting { try await Task.sleep(for: .milliseconds(100)) }
+                    try Task.checkCancellation()
                     time = editor.playhead
                     startsAt = time
-                    follows = editor.player
                 }
+                try Task.checkCancellation()
                 let url = try Self.folder(project).appending(path: "voiceover-\(Int(Date().timeIntervalSince1970))@\(time).m4a")
                 let settings: [String: Any] = [
                     AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
@@ -98,6 +105,8 @@ final class VoiceRecorderModel {
                 rec.isMeteringEnabled = true
                 guard rec.record() else {
                     stopPicture()
+                    restoreAudioSession()
+                    stopWatchingInterruption()
                     try? FileManager.default.removeItem(at: url)
                     error = "The microphone is in use, for example by a call. Try again after it."
                     return
@@ -108,6 +117,8 @@ final class VoiceRecorderModel {
                 startMetering()
             } catch {
                 stopPicture()
+                restoreAudioSession()
+                stopWatchingInterruption()
                 if !(error is CancellationError) { self.error = "Couldn't start recording: \(error.localizedDescription)" }
             }
         }
@@ -116,19 +127,82 @@ final class VoiceRecorderModel {
     func stopRecording() {
         meterTask?.cancel()
         meterTask = nil
-        guard let rec = recorder else { return }
+        stopWatchingInterruption()
+        guard let rec = recorder else {
+            stopPicture()
+            restoreAudioSession()
+            return
+        }
         let url = rec.url
         rec.stop()
         recorder = nil
         level = 0
-        state = .recorded(url)
         stopPicture()
+        restoreAudioSession()
+        if let sound = try? AVAudioPlayer(contentsOf: url), sound.duration > 0 {
+            elapsed = sound.duration
+            state = .recorded(url)
+        } else {
+            try? FileManager.default.removeItem(at: url)
+            elapsed = 0
+            state = .idle
+        }
+    }
+
+    /// Tracks the player before muting and playing so cancelling during startup always restores sound.
+    func startFollowing(_ player: Player) {
+        follows = player
+        player.isSilent = true
+        player.play()
     }
 
     private func stopPicture() {
         follows?.pause()
         follows?.isSilent = false
         follows = nil
+    }
+
+    /// Returns the audio session to playback so timeline audio is not left in voice-recording mode.
+    private func restoreAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        if session.category == .playAndRecord {
+            try? session.setCategory(.playback, mode: .moviePlayback)
+        }
+    }
+
+    private func watchInterruption() {
+        stopWatchingInterruption()
+        interruptionToken = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
+            MainActor.assumeIsolated { self?.handleInterruption() }
+        }
+    }
+
+    private func stopWatchingInterruption() {
+        if let token = interruptionToken {
+            NotificationCenter.default.removeObserver(token)
+            interruptionToken = nil
+        }
+    }
+
+    func handleInterruption() {
+        if startTask != nil {
+            startTask?.cancel()
+            startTask = nil
+            stopPicture()
+            restoreAudioSession()
+            stopWatchingInterruption()
+            error = "The recording was interrupted. Try again after it."
+        } else if state == .recording {
+            stopRecording()
+            error = state == .idle
+                ? "The recording was interrupted before anything was captured."
+                : "The recording was interrupted. What you said until then is here."
+        }
     }
 
     func togglePreview() {
@@ -164,6 +238,9 @@ final class VoiceRecorderModel {
         meterTask = nil
         previewTask?.cancel()
         previewTask = nil
+        stopWatchingInterruption()
+        stopPicture()
+        restoreAudioSession()
         if let rec = recorder {
             let url = rec.url
             rec.stop()

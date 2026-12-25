@@ -73,4 +73,18 @@ struct JobSummaryTests {
         #expect(AudioModel.describe(sync: ["offset_seconds": -2, "confidence": 0.5]) == "The microphone started 2.00 s after the camera. Match: 50%.")
         #expect(AudioModel.describe(sync: ["offset_seconds": 0, "confidence": 1]) == "Both started together. Match: 100%.")
     }
+
+    @MainActor @Test func leavingOrDiscardingVoiceRecorderUnmutesPlayer() {
+        let player = Player(project: "p", link: MacLink(mac: nil))
+        let model = VoiceRecorderModel()
+        model.startFollowing(player)
+        #expect(player.isSilent)
+        model.leave()
+        #expect(!player.isSilent)
+
+        model.startFollowing(player)
+        #expect(player.isSilent)
+        model.discard()
+        #expect(!player.isSilent)
+    }
 }
