@@ -41,6 +41,9 @@ final class MacLink {
     @ObservationIgnored private var heard = ContinuousClock.now
     @ObservationIgnored private var waiting: [Int64: Waiting] = [:]
     @ObservationIgnored private var nudge: AsyncStream<Void>.Continuation?
+    @ObservationIgnored private var examNudge: AsyncStream<Void>.Continuation?
+    @ObservationIgnored private var pathSatisfied = true
+    @ObservationIgnored private var resetBackoff = false
 
     private struct Waiting {
         var body: Data
@@ -87,7 +90,10 @@ final class MacLink {
         guard PhoneKey.identity(for: mac.publicID) != nil else {
             throw PhoneKey.Failure(what: "This iPhone could not save the pairing.")
         }
+        let previousMac = self.mac?.publicID ?? UserDefaults.standard.string(forKey: "last-paired-mac")
         if let old = self.mac, old.publicID != mac.publicID { PhoneKey.forget(old.publicID) }
+        if let previousMac, previousMac != mac.publicID { Editor.discardAll() }
+        UserDefaults.standard.set(mac.publicID, forKey: "last-paired-mac")
         var paired = mac
         paired.lastHost = host
         paired.save()
@@ -97,8 +103,12 @@ final class MacLink {
 
     /// One more place to look for the Mac, for example its Tailscale name. The pin still decides whether it is the Mac.
     func add(address: String) {
-        let host = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !host.isEmpty, var mac else { return }
+        var host = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["https://", "http://"] where host.lowercased().hasPrefix(prefix) {
+            host = String(host.dropFirst(prefix.count))
+        }
+        while host.hasSuffix("/") { host.removeLast() }
+        guard !host.isEmpty, var mac, Dialer.url(mac.route(host), "/v1/control", scheme: "wss") != nil else { return }
         // Tried first until something else works.
         mac.lastHost = host
         mac.added = Array(([host] + (mac.added ?? []).filter { $0 != host }).prefix(4))
@@ -129,43 +139,69 @@ final class MacLink {
 
     private func start() {
         runner?.cancel()
+        phase = .connecting(since: .now)
         runner = Task { [weak self] in await self?.run() }
     }
 
-    /// Something changed that makes a new attempt worthwhile now: the app opened, the network came back.
+    /// Something changed that makes a new attempt worthwhile now: the app opened or the network came back.
     private func wake() {
+        resetBackoff = true
         nudge?.yield()
+        examNudge?.yield()
         // The connection may have died while the phone slept. A question finds out quickly.
         if phase == .online { Task { await checkPulse(patience: 4) } }
+    }
+
+    /// Backoff seconds before the next dial attempt, longer when mismatched or in the background to save battery.
+    nonisolated static func retryPause(attempt: Int, mismatch: Bool, background: Bool) -> Double {
+        if mismatch { return 60 }
+        // Someone is looking at the screen, and a Mac that wakes up should not leave them waiting.
+        let steps: [Double] = [0.2, 0.5, 1, 2, 3, 5, 8]
+        let base = steps[min(max(0, attempt), steps.count - 1)]
+        return background ? max(base, 30) : base
     }
 
     private func run() async {
         let (nudges, nudge) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         self.nudge = nudge
+        let (examNudges, examNudge) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        self.examNudge = examNudge
         let monitor = NWPathMonitor()
         // A connection over the old network can look alive for a long time, so a change also checks it.
         monitor.pathUpdateHandler = { path in
-            guard path.status == .satisfied else { return }
+            let satisfied = path.status == .satisfied
             let costly = path.isExpensive || path.isConstrained
             Task { @MainActor [weak self] in
-                self?.isCostly = costly
-                self?.wake()
+                guard let self else { return }
+                let wasSatisfied = self.pathSatisfied
+                self.pathSatisfied = satisfied
+                self.isCostly = costly
+                if satisfied { self.wake() }
+                else if wasSatisfied { self.examNudge?.yield() }
             }
         }
         monitor.start(queue: .main)
         defer { monitor.cancel() }
-        let doctor = Task { await examine() }
+        let doctor = Task { await examine(nudges: examNudges) }
         defer { doctor.cancel() }
         var nudged = nudges.makeAsyncIterator()
         var attempt = 0
         phase = .connecting(since: .now)
         var lost = ContinuousClock.now
         while !Task.isCancelled, let mac {
+            if resetBackoff { attempt = 0; resetBackoff = false }
+            if !pathSatisfied {
+                // No network at all: wait for NWPathMonitor or a manual wake instead of burning radio power.
+                _ = await nudged.next()
+                continue
+            }
+            var mismatched = false
             do {
                 let dialer = Dialer(pin: mac.pin, identityName: mac.publicID)
                 let socket = try await Socket.open(mac.routes("/v1/control"), dialer: dialer)
                 self.socket = socket
                 let listener = Task { try await self.listen(to: socket) }
+                defer { listener.cancel() }
                 let limit = Task { try await Task.sleep(for: .seconds(8)); socket.close() }
                 defer { limit.cancel() }
                 try await greet(socket)
@@ -177,6 +213,7 @@ final class MacLink {
                 try await listener.value
             } catch let other as Mismatch {
                 trouble = other.trouble
+                mismatched = true
             } catch is Socket.Refused {
                 phase = .removed
                 fail(Socket.Refused())
@@ -193,7 +230,7 @@ final class MacLink {
                 lost = .now
             }
             // Short waits first: most drops are a network change that is over in a second.
-            let pause = [0.2, 0.5, 1, 2, 3, 5][min(attempt, 5)]
+            let pause = Self.retryPause(attempt: attempt, mismatch: mismatched, background: UIApplication.shared.applicationState == .background)
             attempt += 1
             let timer = Task { try? await Task.sleep(for: .seconds(pause)); nudge.yield() }
             _ = await nudged.next()
@@ -202,16 +239,38 @@ final class MacLink {
     }
 
     /// Finds out what is wrong when a connection takes longer than a network change does.
-    private func examine() async {
+    private func examine(nudges: AsyncStream<Void>) async {
+        var woken = nudges.makeAsyncIterator()
+        var checks = 0
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(1))
-            guard let mac, case .connecting(let since) = phase else { trouble = nil; continue }
-            guard Date.now.timeIntervalSince(since) > 4, UIApplication.shared.applicationState == .active else { continue }
+            guard let mac, case .connecting(let since) = phase else {
+                trouble = nil
+                checks = 0
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
+            if UIApplication.shared.applicationState != .active {
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
             // Already known from the Mac itself.
-            if trouble == .oldMac || trouble == .oldPhone { continue }
+            if trouble == .oldMac || trouble == .oldPhone {
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
+            let elapsed = Date.now.timeIntervalSince(since)
+            if elapsed <= 4 {
+                try? await Task.sleep(for: .seconds(min(1, 4.1 - elapsed)))
+                continue
+            }
             let found = await Trouble.find(mac)
-            if case .connecting = phase { trouble = found }
-            try? await Task.sleep(for: .seconds(4))
+            if case .connecting = phase, trouble != .oldMac, trouble != .oldPhone { trouble = found }
+            let wait = [5.0, 15.0, 30.0, 60.0][min(checks, 3)]
+            checks += 1
+            let timer = Task { [examNudge] in try? await Task.sleep(for: .seconds(wait)); examNudge?.yield() }
+            _ = await woken.next()
+            timer.cancel()
+            if trouble == nil { checks = 0 }
         }
     }
 
@@ -249,9 +308,11 @@ final class MacLink {
     private func listen(to socket: Socket) async throws {
         // Nobody will answer these now. Leaving them open would also block the next attempt to connect.
         defer {
-            for (id, request) in waiting where !request.repeats {
-                waiting[id] = nil
-                request.done.resume(throwing: Offline())
+            if self.socket === socket {
+                for (id, request) in waiting where !request.repeats {
+                    waiting[id] = nil
+                    request.done.resume(throwing: Offline())
+                }
             }
         }
         for try await message in socket.messages {

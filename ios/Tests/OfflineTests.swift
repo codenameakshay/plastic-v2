@@ -23,6 +23,19 @@ struct TroubleTests {
         more.added = ["c"]
         #expect(more.routes("/v1/control").map(\.host) == ["b", "a", "c"])
     }
+
+    @Test func dialerRejectsMalformedHostAndRetryPauseBacksOff() {
+        #expect(Dialer.url(("good.local", 47625), "/v1/control", scheme: "wss") != nil)
+        #expect(Dialer.url(("fd7a:115c::1", 47625), "/v1/control", scheme: "wss") != nil)
+        #expect(Dialer.url(("evil.com/path", 47625), "/v1/control", scheme: "wss") == nil)
+        #expect(Dialer.url(("evil.com#frag", 47625), "/v1/control", scheme: "wss") == nil)
+        #expect(Dialer.url(("user@evil.com", 47625), "/v1/control", scheme: "wss") == nil)
+
+        #expect(MacLink.retryPause(attempt: 0, mismatch: false, background: false) < 1)
+        #expect(MacLink.retryPause(attempt: 10, mismatch: false, background: false) == 8)
+        #expect(MacLink.retryPause(attempt: 0, mismatch: true, background: false) == 60)
+        #expect(MacLink.retryPause(attempt: 0, mismatch: false, background: true) >= 30)
+    }
 }
 
 /// Edits made while the Mac is away.
@@ -68,6 +81,35 @@ struct TroubleTests {
         doc.guess(["op": "split", "item": "one", "at": 3_528_000_000])
         doc.guess(["op": "split", "item": "one", "at": 1_764_000_000])
         #expect(doc.tracks[0].items.map(\.id) == ["one", "one~3", "one~2"])
+    }
+
+    @Test func waitingUndoClearsCanUndoAndDiscardAllClearsDisk() async {
+        defer { try? FileManager.default.removeItem(at: file()) }
+        let editor = Editor(id: id, link: MacLink(mac: nil))
+        await edit(editor, "One")
+        #expect(editor.canUndo)
+        // Undo of the single pending edit queues edit.undo; net pending edits drop to zero.
+        editor.undo()
+        while editor.waitingEdits == 1 { await Task.yield() }
+        #expect(!editor.canUndo)
+
+        Editor.discardAll()
+        #expect(!FileManager.default.fileExists(atPath: file().path(percentEncoded: false)))
+    }
+
+    @Test func chatSendFingerprintDistinguishesAttachmentsAndClearDraftForgetsOp() {
+        let a = ChatStore.sendFingerprint(text: "", attachments: ["upload:1"])
+        let b = ChatStore.sendFingerprint(text: "", attachments: ["upload:2"])
+        #expect(a != b)
+
+        let editor = Editor(id: id, link: MacLink(mac: nil))
+        let store = ChatStore.of(editor)
+        let key = "chat-op-\(id)"
+        defer { UserDefaults.standard.removeObject(forKey: key); UserDefaults.standard.removeObject(forKey: "chat-draft-\(id)") }
+        UserDefaults.standard.set(["op-1", ChatStore.sendFingerprint(text: "Hi", attachments: [])], forKey: key)
+        store.draft = "Hi"
+        store.clearDraft()
+        #expect(UserDefaults.standard.stringArray(forKey: key) == nil)
     }
 }
 

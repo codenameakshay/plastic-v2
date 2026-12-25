@@ -71,24 +71,27 @@ nonisolated enum Trouble: Equatable, Sendable {
         guard let port = NWEndpoint.Port(rawValue: route.port) else { return .nothing }
         let connection = NWConnection(host: NWEndpoint.Host(route.host), port: port, using: .tcp)
         defer { connection.cancel() }
-        return await withCheckedContinuation { done in
-            let once = Mutex<CheckedContinuation<Answer, Never>?>(done)
-            @Sendable func finish(_ answer: Answer) {
-                once.withLock { waiting in defer { waiting = nil }; return waiting }?.resume(returning: answer)
-            }
-            let queue = DispatchQueue(label: "plastic.knock")
-            connection.stateUpdateHandler = { [weak connection] state in
-                switch state {
-                case .ready: finish(.open)
-                case .waiting(let error), .failed(let error):
-                    if connection?.currentPath?.unsatisfiedReason == .localNetworkDenied { finish(.denied) }
-                    else if case .posix(.ECONNREFUSED) = error { finish(.refused) }
-                    else { finish(.noRoute) }
-                default: break
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                let once = Mutex<CheckedContinuation<Answer, Never>?>(done)
+                @Sendable func finish(_ answer: Answer) {
+                    once.withLock { waiting in defer { waiting = nil }; return waiting }?.resume(returning: answer)
                 }
+                let queue = DispatchQueue(label: "plastic.knock")
+                connection.stateUpdateHandler = { [weak connection] state in
+                    switch state {
+                    case .ready: finish(.open)
+                    case .waiting(let error), .failed(let error):
+                        if connection?.currentPath?.unsatisfiedReason == .localNetworkDenied { finish(.denied) }
+                        else if case .posix(.ECONNREFUSED) = error { finish(.refused) }
+                        else { finish(.noRoute) }
+                    case .cancelled: finish(.nothing)
+                    default: break
+                    }
+                }
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + 3) { finish(.nothing) }
             }
-            connection.start(queue: queue)
-            queue.asyncAfter(deadline: .now() + 3) { finish(.nothing) }
-        }
+        } onCancel: { connection.cancel() }
     }
 }

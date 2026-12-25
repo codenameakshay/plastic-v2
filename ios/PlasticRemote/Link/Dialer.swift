@@ -45,8 +45,11 @@ nonisolated struct Dialer: Sendable {
     }
 
     static func url(_ route: (host: String, port: UInt16), _ path: String, scheme: String) -> URL? {
+        let forbidden = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "/?#@"))
+        guard !route.host.isEmpty, route.host.rangeOfCharacter(from: forbidden) == nil else { return nil }
         let host = route.host.contains(":") ? "[\(route.host)]" : route.host
-        return URL(string: "\(scheme)://\(host):\(route.port)\(path)")
+        guard let url = URL(string: "\(scheme)://\(host):\(route.port)\(path)"), url.port == Int(route.port) else { return nil }
+        return url
     }
 }
 
@@ -108,15 +111,17 @@ nonisolated final class Socket: Sendable {
             for (index, route) in routes.enumerated() {
                 group.addTask {
                     try await Task.sleep(for: .milliseconds(120 * index))
-                    // Each address tries again by itself, for at most 14 seconds. Otherwise one that hangs would hold back one that is about to work.
+                    // Each address tries again with backoff, for at most 8 seconds, without hammering a dead route.
                     let end = ContinuousClock.now + .seconds(8)
+                    var pauseMs = 300
                     while !Task.isCancelled, .now < end {
                         let proof = Dialer.Proof()
                         do { return try await connect(.url(route.url), host: route.host, dialer: dialer, proof: proof) } catch {
                             // Only the Mac itself can say that this phone was removed. Another computer at that address cannot.
                             if case .tls(let status) = error as? NWError, Refused.codes.contains(status), proof.given.withLock({ $0 }) { throw Refused() }
                         }
-                        try? await Task.sleep(for: .milliseconds(300))
+                        try? await Task.sleep(for: .milliseconds(pauseMs))
+                        pauseMs = min(pauseMs * 2, 2400)
                     }
                     return nil
                 }

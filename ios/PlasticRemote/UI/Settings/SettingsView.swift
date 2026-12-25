@@ -329,7 +329,7 @@ struct SettingsView: View {
             .overlay {
                 if settings == nil && error == nil, link.phase == .online {
                     ProgressView("Loading settings…")
-                } else if let error, settings == nil {
+                } else if let error, settings == nil, link.phase == .online {
                     ContentUnavailableView("Couldn't load settings", systemImage: "gear", description: Text(error))
                 }
             }
