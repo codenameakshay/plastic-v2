@@ -110,8 +110,6 @@ final class TimelineStore {
     var adjustTab: String?
     /// Where the open panel is, by the name of the choice. Turning the iPhone builds the panel again, and it goes on here.
     var panelPlace: [String: String] = [:]
-    /// The caption word whose sheet is open.
-    var editingWord: WordEditor?
 
     // Active sheets
     var activeSheet: Sheet?

@@ -66,7 +66,9 @@ struct ProminentButtonStyle: PrimitiveButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        Button(configuration).buttonStyle(.borderedProminent).foregroundStyle(enabled ? Theme.ink : Theme.tertiary)
+        // iOS fills a prominent button that is off with black, which looks like a hole on our dark cards.
+        if enabled { Button(configuration).buttonStyle(.borderedProminent).foregroundStyle(Theme.ink) }
+        else { Button(configuration).buttonStyle(.bordered).foregroundStyle(Theme.tertiary) }
     }
 }
 

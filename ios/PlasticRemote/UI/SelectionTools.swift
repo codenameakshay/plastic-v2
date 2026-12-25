@@ -26,6 +26,12 @@ struct SelectionTools: View {
         ToolButton("Split", "square.split.2x1") { store.split(editor) }
             .disabled(readOnly || editor.primary.map(isOutside) ?? false)
         if !editor.selection.isEmpty { ToolButton("Delete", "trash") { store.delete(editor) }.disabled(readOnly) }
+        if editor.primary?.kind == .caption {
+            ToolButton("Text", "character.cursor.ibeam") {
+                store.adjustTab = "captions"
+                panel = .captions
+            }
+        }
         // With nothing selected it shows the whole project.
         ToolButton(Panel.inspector.title, Panel.inspector.symbol) { panel = .inspector }
         if let item = editor.primary, item.kind == .video || item.kind == .audio {

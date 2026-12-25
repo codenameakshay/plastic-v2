@@ -7,6 +7,7 @@ struct CaptionWordsView: View {
     @Binding var page: CaptionsPage?
 
     @Environment(ViewerModel.self) private var viewer: ViewerModel?
+    @State private var editingWord: WordEditor?
     @State private var showFindReplace = false
     @State private var matte: JSON = .null
 
@@ -24,6 +25,50 @@ struct CaptionWordsView: View {
 
     var body: some View {
         VStack(spacing: 14) {
+            // Text editor
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Text")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(timecode(caption.startFrame, fps: model.fps))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.tertiary)
+                }
+
+                CaptionTextField(editor: editor, model: model, caption: caption)
+
+                if caption.words.count >= 2 {
+                    CaptionSplitAtPlayheadButton(editor: editor, model: model, caption: caption)
+                }
+
+                HStack(spacing: 10) {
+                    if let next = adjacentCaption {
+                        Button {
+                            model.mergeCaptions(editor, ids: [caption.id, next.id])
+                        } label: {
+                            Label("Merge with next", systemImage: "arrow.triangle.merge")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(caption.locked || next.locked)
+                        .accessibilityIdentifier("captions.merge_next")
+                    }
+
+                    Button(role: .destructive) {
+                        model.deleteCaption(editor, itemID: caption.id)
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(caption.locked)
+                    .accessibilityIdentifier("captions.delete")
+                }
+            }
+            .padding(14)
+            .background(Theme.surface, in: .rect(cornerRadius: 12))
+
             PresetStrip(editor: editor, model: model, caption: caption)
 
             // Layout & depth controls
@@ -152,50 +197,6 @@ struct CaptionWordsView: View {
                 findReplaceCard
             }
 
-            // Text editor
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Text")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(timecode(caption.startFrame, fps: model.fps))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Theme.tertiary)
-                }
-
-                CaptionTextField(editor: editor, model: model, caption: caption)
-
-                if caption.words.count >= 2 {
-                    CaptionSplitAtPlayheadButton(editor: editor, model: model, caption: caption)
-                }
-
-                HStack(spacing: 10) {
-                    if let next = adjacentCaption {
-                        Button {
-                            model.mergeCaptions(editor, ids: [caption.id, next.id])
-                        } label: {
-                            Label("Merge with next", systemImage: "arrow.triangle.merge")
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(caption.locked || next.locked)
-                        .accessibilityIdentifier("captions.merge_next")
-                    }
-
-                    Button(role: .destructive) {
-                        model.deleteCaption(editor, itemID: caption.id)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(caption.locked)
-                    .accessibilityIdentifier("captions.delete")
-                }
-            }
-            .padding(14)
-            .background(Theme.surface, in: .rect(cornerRadius: 12))
-
             // Word list with text + timing nudges + split-at-word
             if !caption.words.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -214,7 +215,7 @@ struct CaptionWordsView: View {
         // Text that was typed for the last caption belongs to that one.
         .onChange(of: caption.id) { _, _ in model.saveText(editor) }
         .task(id: matteKey) { await watchMatte() }
-        .sheet(item: Bindable(editor.timeline).editingWord) { WordSheet(editor: editor, model: $0) }
+        .sheet(item: $editingWord) { WordSheet(editor: editor, model: $0) }
     }
 
     private func wordRow(_ word: CaptionWordInfo, _ index: Int) -> some View {
@@ -241,7 +242,7 @@ struct CaptionWordsView: View {
                 model.saveText(editor)
                 let edit = WordEditor(caption: caption, index: index)
                 edit.seek(editor)
-                editor.timeline.editingWord = edit
+                editingWord = edit
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
