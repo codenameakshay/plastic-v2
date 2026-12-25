@@ -68,6 +68,9 @@ final class ExportStore {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var estimateTask: Task<Void, Never>?
     @ObservationIgnored private var notifiedJobs: Set<String> = []
+    @ObservationIgnored private var delivering: String?
+    /// Permanent failure reason from the last `saveToPhotos`, so `deliver` knows whether to retry later.
+    @ObservationIgnored private var lastSavePermanentFailure = false
 
     init(editor: Editor) {
         self.editor = editor
@@ -75,7 +78,16 @@ final class ExportStore {
         if let job = UserDefaults.standard.string(forKey: "export-job-\(editor.id)") {
             phase = .job(job)
             Task { await sync() }
+        } else if forPhotos != nil {
+            Task { await sync() }
         }
+    }
+
+    /// True while a finished export or saved job still needs to sync once the Mac is online.
+    var needsSync: Bool {
+        if forPhotos != nil { return true }
+        if case .job = phase { return true }
+        return false
     }
 
     private func remember() {
@@ -148,14 +160,64 @@ final class ExportStore {
         deliver()
     }
 
+    nonisolated enum DeliveryAction: Equatable {
+        case wait
+        case clear
+        case save(String, ExportFileRecord)
+    }
+
+    nonisolated static func deliveryAction(
+        forPhotos: String?,
+        goesToPhotos: Bool,
+        delivering: String?,
+        outcome: ExportOutcome?,
+        savedToPhotos: Set<String>,
+        savingToPhotos: Set<String>
+    ) -> DeliveryAction {
+        guard let job = forPhotos else { return .wait }
+        guard goesToPhotos else { return .clear }
+        guard delivering != job else { return .wait }
+        guard let outcome else { return .wait }
+        guard outcome.error == nil, !outcome.cancelled, let file = outcome.files.first(where: { $0.kind == "video" }) else {
+            return .clear
+        }
+        if savedToPhotos.contains(file.id) { return .clear }
+        if savingToPhotos.contains(file.id) { return .wait }
+        return .save(job, file)
+    }
+
     /// Saves the finished video that waits for it.
     private func deliver() {
-        guard let job = forPhotos, let outcome = outcome(of: job) else { return }
-        forPhotos = nil
-        guard outcome.error == nil, !outcome.cancelled, let file = outcome.files.first, file.kind == "video" else { return }
-        Task {
-            if await saveToPhotos(file) { Away.shared.say("export-\(job)", "Saved to Photos", file.name) }
-            else { Away.shared.say("export-\(job)", "Not saved to Photos", error ?? "Open Plastic to try again.") }
+        let action = Self.deliveryAction(
+            forPhotos: forPhotos,
+            goesToPhotos: goesToPhotos,
+            delivering: delivering,
+            outcome: forPhotos.flatMap { outcome(of: $0) },
+            savedToPhotos: savedToPhotos,
+            savingToPhotos: savingToPhotos
+        )
+        switch action {
+        case .wait: return
+        case .clear:
+            forPhotos = nil
+            return
+        case .save(let job, let file):
+            delivering = job
+            let workID = "save-\(job)"
+            Away.shared.going(workID, Away.Work(title: "Saving to Photos", detail: file.name))
+            Task {
+                defer {
+                    if delivering == job { delivering = nil }
+                    Away.shared.over(workID)
+                }
+                if await saveToPhotos(file) {
+                    if forPhotos == job { forPhotos = nil }
+                    Away.shared.say("export-\(job)", "Saved to Photos", file.name)
+                } else if lastSavePermanentFailure {
+                    if forPhotos == job { forPhotos = nil }
+                    Away.shared.say("export-\(job)", "Not saved to Photos", error ?? "Open Plastic to try again.")
+                }
+            }
         }
     }
 
@@ -211,7 +273,7 @@ final class ExportStore {
     private func notifyIfBackground(_ job: Job) {
         if job.isDone {
             let name = job.result["files"][0]["name"].string ?? "Your file"
-            Away.shared.say("export-\(job.id)", "Export complete", forPhotos == job.id ? "\(name) is on its way to Photos." : "\(name) is ready to download.")
+            Away.shared.say("export-\(job.id)", "Export complete", goesToPhotos && forPhotos == job.id ? "\(name) is on its way to Photos." : "\(name) is ready to download.")
         } else if job.isFailed {
             Away.shared.say("export-\(job.id)", "Export failed", job.detail.isEmpty ? "Open Plastic to see what happened." : job.detail)
         }
@@ -390,7 +452,7 @@ final class ExportStore {
         if editor.jobs.job(job.id) == nil { editor.jobs.take(["event": "job.changed", "job": answer["job"]]) }
         if Task.isCancelled { stop(job.id); return }
         phase = .job(job.id)
-        if goesToPhotos, draft.destination == "video" { forPhotos = job.id }
+        forPhotos = goesToPhotos && draft.destination == "video" ? job.id : nil
         await refreshExports()
         // A short one can be over already.
         deliver()
@@ -479,14 +541,19 @@ final class ExportStore {
     func saveToPhotos(_ file: ExportFileRecord) async -> Bool {
         guard savingToPhotos.insert(file.id).inserted else { return false }
         defer { savingToPhotos.remove(file.id) }
+        lastSavePermanentFailure = false
         statusMessage = nil
         error = nil
         let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard access == .authorized || access == .limited else {
+            lastSavePermanentFailure = true
             error = "Allow Photos access in Settings to save exports."
             return false
         }
-        guard let url = await local(file) else { return false }
+        guard let url = await local(file) else {
+            lastSavePermanentFailure = error != nil && editor.link.phase == .online
+            return false
+        }
         let isVideo = file.kind == "video"
         do {
             try await PHPhotoLibrary.shared().performChanges { @Sendable in
@@ -497,9 +564,11 @@ final class ExportStore {
                 }
             }
             savedToPhotos.insert(file.id)
+            if let job = file.job, forPhotos == job { forPhotos = nil }
             statusMessage = "Saved to Photos."
             return true
         } catch {
+            lastSavePermanentFailure = true
             self.error = error.localizedDescription
             return false
         }

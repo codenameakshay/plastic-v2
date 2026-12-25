@@ -84,6 +84,28 @@ struct ExportOutcomeTests {
         #expect(ExportOutcome.of("9", job: nil, records: records, upToDate: false) == nil)
         #expect(ExportOutcome.of("9", job: nil, records: records, upToDate: true)?.error != nil)
     }
+
+    @Test func photoDeliverySkipsWhenOffOrAlreadySavedAndNeverDoubles() {
+        let video = ExportFileRecord(["id": "v1", "name": "cut.mp4", "kind": "video", "job": "7"])
+        let srt = ExportFileRecord(["id": "s1", "name": "cut.srt", "kind": "subtitles", "job": "7"])
+        let ready = ExportOutcome(files: [srt, video], record: video)
+        let failed = ExportOutcome(error: "No space")
+        let cancelled = ExportOutcome(cancelled: true)
+
+        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: false, delivering: nil, outcome: ready, savedToPhotos: [], savingToPhotos: []) == .clear)
+        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: "7", outcome: ready, savedToPhotos: [], savingToPhotos: []) == .wait)
+        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: ready, savedToPhotos: ["v1"], savingToPhotos: []) == .clear)
+        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: ready, savedToPhotos: [], savingToPhotos: ["v1"]) == .wait)
+        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: failed, savedToPhotos: [], savingToPhotos: []) == .clear)
+        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: cancelled, savedToPhotos: [], savingToPhotos: []) == .clear)
+        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: ready, savedToPhotos: [], savingToPhotos: []) == .save("7", video))
+    }
+
+    @Test func awayProgressClampsAndIgnoresNonFiniteValues() {
+        #expect(Away.nextProgress(current: 100, work: [Away.Work(title: "Export", progress: .nan)]) > 100)
+        #expect(Away.nextProgress(current: 100, work: [Away.Work(title: "Export", progress: 2.5)]) == 980)
+        #expect(Away.nextProgress(current: 500, work: [Away.Work(title: "Export", progress: 0.1)]) == 500)
+    }
 }
 
 struct ExportDraftTests {
