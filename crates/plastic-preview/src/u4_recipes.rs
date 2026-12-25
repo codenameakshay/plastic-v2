@@ -144,6 +144,16 @@ fn recipe_thumbnail(id: &str) -> gpui::Div {
         "launch.name-parade" => [0x000000, 0xf81420, 0xf8e800, 0xf5f5f5],
         "launch.chat-story" => [0xffffff, 0x0f52c7, 0xf1f2f6, 0x14161b],
         "launch.living-catalogue" => [0xe9e4d8, 0xee310a, 0xe3c3cc, 0x073f2a],
+        "launch.status-morph" => [0x000000, 0xff4b6e, 0x3f7bff, 0xf5f7fa],
+        "reel.typed-story" => [0xe4e9f0, 0x2b5b84, 0xf3dfb8, 0x14161b],
+        "launch.lock-screen" => [0x1c0f3f, 0x6d4aff, 0xff69a8, 0xf5f3ff],
+        "launch.floating-screens" => [0x2f4a2c, 0xf1e3c0, 0x4a90e2, 0x101214],
+        "reel.nature-documentary" => [0x14302c, 0x5f8a7c, 0xc9d8c8, 0xf3f0e6],
+        "reel.fair-share" => [0x14110e, 0xc9963f, 0x3b57c4, 0xf4efe6],
+        "reel.two-lives" => [0xd98a3a, 0x3f6d8c, 0x0e0f12, 0xf4ede2],
+        "reel.endless-zoom" => [0x141d2e, 0xf5b971, 0x4f7f6b, 0xf6f3ec],
+        "launch.noise-to-calm" => [0x151515, 0xb3003c, 0xf3c08a, 0xfaf0dc],
+        "reel.paper-hands" => [0xb08a5a, 0x3f93b5, 0x2a5fa0, 0xf4f1ea],
         "scene.interior" => [0x322324, 0x62504b, 0xbd8656, 0xeac896],
         "scene.night-city" => [0x151737, 0x343557, 0x56648e, 0xd19976],
         "scene.outdoor-golden-hour" => [0x1d342b, 0x5d6840, 0xc5904e, 0xf9cb83],
@@ -314,6 +324,44 @@ fn details(recipe: &Value) -> Details<'_> {
             "templates/light-beam.tsx", "templates/mark-form.tsx", "templates/panel-reveal.tsx",
             "templates/product-pages.tsx", "templates/room-showcase.tsx", "templates/split-canvas.tsx",
             "templates/swatch-fan.tsx", "templates/vase-landing-endcard.tsx",
+        ],
+        "launch.status-morph" => &[
+            "STYLE.md", "structure.json", "templates/status-morph.tsx",
+        ],
+        "reel.typed-story" => &[
+            "STYLE.md", "structure.json", "build_audio.py", "templates/end-card.tsx",
+            "templates/typed-story.tsx",
+        ],
+        "launch.lock-screen" => &[
+            "STYLE.md", "structure.json", "templates/end-card.tsx", "templates/lens-fx.glsl",
+            "templates/lock-screen.tsx", "templates/timeline.example.tsx",
+        ],
+        "launch.floating-screens" => &[
+            "STYLE.md", "structure.json", "templates/air-screens.tsx",
+        ],
+        "reel.nature-documentary" => &[
+            "STYLE.md", "structure.json", "templates/captions-overlay.tsx", "templates/foreground-overlay.tsx",
+            "templates/specimen-label.tsx", "templates/title-card.tsx",
+        ],
+        "reel.fair-share" => &[
+            "STYLE.md", "structure.json", "bake.mjs", "build-scene.mjs", "synth-audio.mjs",
+            "templates/fair-share.tsx",
+        ],
+        "reel.two-lives" => &[
+            "STYLE.md", "structure.json", "templates/closing-merge.tsx", "templates/opening-names.tsx",
+            "templates/seam-effect.tsx", "templates/unsaid-text.tsx",
+        ],
+        "reel.endless-zoom" => &[
+            "STYLE.md", "structure.json", "build_audio.py", "check_joins.py", "corner-grid.py",
+            "templates/endless-zoom.tsx",
+        ],
+        "launch.noise-to-calm" => &[
+            "STYLE.md", "structure.json", "templates/card-counter.tsx", "templates/end-card.tsx",
+            "templates/glitch-headline.tsx", "templates/reel-column.tsx",
+        ],
+        "reel.paper-hands" => &[
+            "STYLE.md", "structure.json", "templates/align-close.tsx", "templates/blueprint-tunnel.tsx",
+            "templates/fold-and-tear.tsx", "templates/opening-fold.tsx",
         ],
         id if id.starts_with("scene.") => &["scene.tsx"],
         _ => &[],
@@ -961,10 +1009,14 @@ fn u4_recipe_browser_filters_the_bundled_catalog() {
         "reel.founder-story", "reel.retro-explainer", "reel.recreate-reference", "reel.app-journey",
         "reel.motion-design", "launch.story-film", "launch.centered-mark", "launch.dark-orbit", "reel.visual-essay",
         "launch.shape-cuts", "reel.story-trailer", "reel.field-notes", "launch.product-orbit", "launch.archive-film",
-        "reel.big-type", "reel.lyric-stage", "launch.name-parade", "launch.chat-story", "launch.living-catalogue"]);
+        "reel.big-type", "reel.lyric-stage", "launch.name-parade", "launch.chat-story", "launch.living-catalogue",
+        "launch.status-morph", "reel.typed-story", "launch.lock-screen", "launch.floating-screens",
+        "reel.nature-documentary", "reel.fair-share", "reel.two-lives", "reel.endless-zoom", "launch.noise-to-calm",
+        "reel.paper-hands"]);
     assert_eq!(ids("launch", Kind::All), ["launch.story-film", "launch.centered-mark", "launch.dark-orbit",
         "launch.shape-cuts", "launch.product-orbit", "launch.archive-film", "launch.name-parade",
-        "launch.chat-story", "launch.living-catalogue"]);
+        "launch.chat-story", "launch.living-catalogue", "launch.status-morph", "launch.lock-screen",
+        "launch.floating-screens", "launch.noise-to-calm"]);
     assert_eq!(ids("founder", Kind::Scene), Vec::<&str>::new());
     assert!(ids("unavailable recipe", Kind::All).is_empty());
 }
@@ -1011,7 +1063,9 @@ fn u4_reel_recipes_list_their_kit_and_inputs() {
     for id in ["reel.app-journey", "reel.motion-design", "reel.visual-essay", "launch.story-film",
         "launch.centered-mark", "launch.dark-orbit", "launch.shape-cuts", "reel.story-trailer", "reel.field-notes",
         "launch.product-orbit", "launch.archive-film", "reel.big-type", "reel.lyric-stage", "launch.name-parade",
-        "launch.chat-story", "launch.living-catalogue"] {
+        "launch.chat-story", "launch.living-catalogue", "launch.status-morph", "reel.typed-story",
+        "launch.lock-screen", "launch.floating-screens", "reel.nature-documentary", "reel.fair-share",
+        "reel.two-lives", "reel.endless-zoom", "launch.noise-to-calm", "reel.paper-hands"] {
         let entry = matching(id, Kind::Edit).next().unwrap();
         let folder = recipes.join(id.split_once('.').unwrap().1);
         let mut on_disk: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap())

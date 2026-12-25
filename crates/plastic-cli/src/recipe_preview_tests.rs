@@ -125,7 +125,8 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
             );
         }
         let own_look = ["reel.app-journey", "reel.motion-design", "reel.visual-essay", "reel.story-trailer",
-            "reel.field-notes", "reel.big-type", "reel.lyric-stage"];
+            "reel.field-notes", "reel.big-type", "reel.lyric-stage", "reel.typed-story", "reel.nature-documentary",
+            "reel.fair-share", "reel.two-lives", "reel.endless-zoom", "reel.paper-hands"];
         if recipe.id.starts_with("launch.") || own_look.contains(&recipe.id.as_str()) {
             let (at, limit) = ("1.0", 18.);
             let difference = mean_difference(&frame(&sample, at)?, &frame(&rendered.path, at)?);
@@ -154,7 +155,9 @@ fn all_non_scene_starters_export_h264_with_distinct_recipe_frames() -> Result<()
             "reel.motion-design", "reel.visual-essay", "launch.story-film", "launch.centered-mark",
             "launch.dark-orbit", "launch.shape-cuts", "reel.story-trailer", "reel.field-notes",
             "launch.product-orbit", "launch.archive-film", "reel.big-type", "reel.lyric-stage", "launch.name-parade",
-            "launch.chat-story", "launch.living-catalogue"] {
+            "launch.chat-story", "launch.living-catalogue", "launch.status-morph", "reel.typed-story",
+            "launch.lock-screen", "launch.floating-screens", "reel.nature-documentary", "reel.fair-share",
+            "reel.two-lives", "reel.endless-zoom", "launch.noise-to-calm", "reel.paper-hands"] {
             let (lo, hi) = (frames[id].iter().min().unwrap(), frames[id].iter().max().unwrap());
             assert!(hi - lo > 30, "{id} preview is blank");
         }

@@ -248,6 +248,43 @@ fn kit(id: &str) -> &'static [(&'static str, &'static str)] {
             "templates/product-pages.tsx", "templates/room-showcase.tsx", "templates/split-canvas.tsx",
             "templates/swatch-fan.tsx", "templates/vase-landing-endcard.tsx",
         ),
+        "launch.status-morph" => files!("status-morph":
+            "STYLE.md", "structure.json", "templates/status-morph.tsx",
+        ),
+        "reel.typed-story" => files!("typed-story":
+            "STYLE.md", "structure.json", "build_audio.py", "templates/end-card.tsx", "templates/typed-story.tsx",
+        ),
+        "launch.lock-screen" => files!("lock-screen":
+            "STYLE.md", "structure.json", "templates/end-card.tsx", "templates/lens-fx.glsl",
+            "templates/lock-screen.tsx", "templates/timeline.example.tsx",
+        ),
+        "launch.floating-screens" => files!("floating-screens":
+            "STYLE.md", "structure.json", "templates/air-screens.tsx",
+        ),
+        "reel.nature-documentary" => files!("nature-documentary":
+            "STYLE.md", "structure.json", "templates/captions-overlay.tsx", "templates/foreground-overlay.tsx",
+            "templates/specimen-label.tsx", "templates/title-card.tsx",
+        ),
+        "reel.fair-share" => files!("fair-share":
+            "STYLE.md", "structure.json", "bake.mjs", "build-scene.mjs", "synth-audio.mjs",
+            "templates/fair-share.tsx",
+        ),
+        "reel.two-lives" => files!("two-lives":
+            "STYLE.md", "structure.json", "templates/closing-merge.tsx", "templates/opening-names.tsx",
+            "templates/seam-effect.tsx", "templates/unsaid-text.tsx",
+        ),
+        "reel.endless-zoom" => files!("endless-zoom":
+            "STYLE.md", "structure.json", "build_audio.py", "check_joins.py", "corner-grid.py",
+            "templates/endless-zoom.tsx",
+        ),
+        "launch.noise-to-calm" => files!("noise-to-calm":
+            "STYLE.md", "structure.json", "templates/card-counter.tsx", "templates/end-card.tsx",
+            "templates/glitch-headline.tsx", "templates/reel-column.tsx",
+        ),
+        "reel.paper-hands" => files!("paper-hands":
+            "STYLE.md", "structure.json", "templates/align-close.tsx", "templates/blueprint-tunnel.tsx",
+            "templates/fold-and-tear.tsx", "templates/opening-fold.tsx",
+        ),
         _ => &[],
     }
 }
@@ -621,14 +658,14 @@ mod tests {
 
     #[test]
     fn every_local_recipe_composes_a_prompt_and_installs_its_kit() {
-        assert_eq!(catalog().len(), 40);
+        assert_eq!(catalog().len(), 50);
         let listing = run(RecipesCmd::List).unwrap();
-        assert_eq!(listing["recipes"].as_array().unwrap().len(), 40);
+        assert_eq!(listing["recipes"].as_array().unwrap().len(), 50);
         let ids = catalog()
             .iter()
             .map(|r| &r.id)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(ids.len(), 40);
+        assert_eq!(ids.len(), 50);
         for recipe in catalog() {
             let root = crate::TempDir::new().unwrap();
             let path = project(&root.0);
@@ -730,6 +767,16 @@ mod tests {
             ("launch.story-film", "story-film"),
             ("launch.centered-mark", "centered-mark"),
             ("launch.dark-orbit", "dark-orbit"),
+            ("reel.paper-hands", "paper-hands"),
+            ("launch.noise-to-calm", "noise-to-calm"),
+            ("reel.endless-zoom", "endless-zoom"),
+            ("reel.two-lives", "two-lives"),
+            ("reel.fair-share", "fair-share"),
+            ("reel.nature-documentary", "nature-documentary"),
+            ("launch.floating-screens", "floating-screens"),
+            ("launch.lock-screen", "lock-screen"),
+            ("reel.typed-story", "typed-story"),
+            ("launch.status-morph", "status-morph"),
             ("launch.living-catalogue", "living-catalogue"),
             ("launch.chat-story", "chat-story"),
             ("launch.name-parade", "name-parade"),

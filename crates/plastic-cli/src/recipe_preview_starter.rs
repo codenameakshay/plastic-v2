@@ -126,6 +126,16 @@ fn reel_preview(id: &str) -> Option<&'static [&'static str]> {
         "launch.name-parade" => Some(&["templates/mark-parade.tsx"]),
         "launch.chat-story" => Some(&["templates/chat-thread.tsx"]),
         "launch.living-catalogue" => Some(&["templates/swatch-fan.tsx"]),
+        "launch.status-morph" => Some(&["templates/status-morph.tsx"]),
+        "reel.typed-story" => Some(&["templates/typed-story.tsx"]),
+        "launch.lock-screen" => Some(&["templates/lock-screen.tsx"]),
+        "launch.floating-screens" => Some(&["templates/air-screens.tsx"]),
+        "reel.nature-documentary" => Some(&["templates/title-card.tsx"]),
+        "reel.fair-share" => Some(&["templates/fair-share.tsx"]),
+        "reel.two-lives" => Some(&["templates/opening-names.tsx"]),
+        "reel.endless-zoom" => Some(&["templates/endless-zoom.tsx"]),
+        "launch.noise-to-calm" => Some(&["templates/reel-column.tsx"]),
+        "reel.paper-hands" => Some(&["templates/opening-fold.tsx"]),
         _ => None,
     }
 }

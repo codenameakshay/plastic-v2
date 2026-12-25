@@ -1,0 +1,59 @@
+{
+  "name": "Status morph",
+  "aspect": "1:1",
+  "frame": [1080, 1080],
+  "fps": 30,
+  "sourceDuration": 25.4,
+  "note": "An assistant at work of any length, size, and frame rate, told through one ray-marched, glossy, wet, pillowed 3D signed-distance-field object that never leaves pure black. Multi-part built-in icons (28 total) union solids before subtracting holes; custom markPath accepts any markViewBox, markScale, markDilate, and evenodd holes. Fields are rasterised at 512x512 using the real distance to the outline into a 32-bit FloatType RGBA DataTexture with manual 4-tap bilinear sampling in GLSL (normal step 2 texels, smooth dome curve). One shader draws both holds and changes — zero jump at w=0/w=1, zero inner ball, zero bow-tie or petal artifacts. Supports 9:16 safe-zone sizing (icon 52% W at 0.365 H, pill top 0.512 H, text 7.8% W, 1-line 16% W / 2-line 24% W tall, max width 72% centered = 14%-86%, group centered around 43% H), '\n' two-line pills with spring height and 5% width min font size, hasIntro: false to show beat 0 label on frame 0, optional loopWipeAt/loopWipeDur to wipe back into beat 0 for an exact frame-0 loop, and optional per-beat morphDuration and gentle: true (no half turn). Follow `plastic docs editing-principles`. from/to are fractions of total length D (25.4 s default).",
+  "palette": {
+    "background": "#000000",
+    "pillBase": "#14161B",
+    "text": "#F5F8FC",
+    "accent": "brand accent hex (default #2563EB; set CONFIG.singleAccentMode = true to derive every icon gradient, glow, and pill rim from CONFIG.accent)",
+    "markColors": ["#FF5470", "#4DA3FF", "#FFD452", "#14E6A2"]
+  },
+  "fonts": ["Outfit", "Plus Jakarta Sans"],
+  "scenes": [
+    {
+      "id": "status-morph",
+      "from": 0.0,
+      "to": 1.0,
+      "template": ["status-morph.tsx"],
+      "configKeys": [
+        "duration",
+        "background",
+        "accent",
+        "singleAccentMode",
+        "markColors",
+        "markPath",
+        "markViewBox",
+        "markScale",
+        "markDilate",
+        "fontFamily",
+        "fontWeight",
+        "textColor",
+        "pillBaseColor",
+        "hasIntro",
+        "introPillAt",
+        "hasOutro",
+        "outroPillFadeAt",
+        "outroShrinkAt",
+        "loopWipeAt",
+        "loopWipeDur",
+        "morphDuration",
+        "iconScale",
+        "sdfSize",
+        "beats"
+      ],
+      "rules": [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+      "events": [
+        { "at": 0.0, "to": 0.102, "what": "Hook: with hasIntro true, opens on the warm glow and mark, glides through a tilted slice (0.25-0.88 s, rotY peak 0.94 rad, scalePop floor 0.86, halo capped at 1.18) into the full icon as the pill opens. With hasIntro false, beat 0's label stands on frame 0." },
+        { "at": 0.102, "to": 0.417, "what": "First batch of task beats: each SDF blend (0.64 s default or per-beat morphDuration) mixes two exact 512x512 FloatType distance fields with slow noise limb lag, smooth-union with a lopsided moving drop, tilted 180 deg turn (or gentle: true without half turn), kinetic stretch, and spring pill width/height (supports '\\n' two-line text)." },
+        { "at": 0.417, "to": 0.457, "what": "Optional mid-reel rest ('Done!'): brief hush before reveal, warm resolving chord, opening mark returns over compact capsule" },
+        { "at": 0.457, "to": 0.929, "what": "Second batch of task beats completing the workflow with lifted glossy palettes lighting the pill top rim and continuous white sheen sweep" },
+        { "at": 0.929, "to": 1.0, "what": "Closing rest (<= 2 s): with hasOutro true, text fades first (outroPillFadeAt .. +0.13 s), then pill shrinks/fades (outroShrinkAt .. +0.28 s). Or set loopWipeAt (with hasIntro/hasOutro false) to wipe the last label back into beat 0 over loopWipeDur (0.42 s default) and match frame 0 size, bob, and glow." }
+      ]
+    }
+  ],
+  "export": { "size": "1080x1080", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}
