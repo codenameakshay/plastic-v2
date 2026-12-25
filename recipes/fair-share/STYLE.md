@@ -10,7 +10,7 @@ A tactile 3D physics product film that shows how one whole is divided across 2 t
 |---|---|
 | Frame | `<W>x<H>` — `1920x1080` (16:9 wide default) or `1080x1920` (9:16 tall portrait, using `"layout": "tall"` in `bake.mjs`). |
 | Safe area (9:16) | Keep key subjects inside `8%–86%` of the width and `12%–78%` of the height. In wide shots vessels sit at `62%–80%` height and span `8%–90%` width with no empty floor below; the ramp fills the upper `55%`. |
-| Frame rate & length | `<FPS>` (`30` default), any length `D` from `10 to 28 s` (`24.0 s` wide default, `18–20 s` tall reels; `6–9 s` works when tightening `floodStartTime`, `floodDuration`, and `lastBall.stall`). Physics baked at `240 Hz` fixed substeps via `bake.mjs`. |
+| Frame rate & length | `<FPS>` (`30` default), `D` from `12 to 28 s` wide (`24.0 s` default) or `10 to 28 s` tall (`18–20 s` for reels). Shorter films work when tightening `floodStartTime`, `floodDuration`, and `lastBall.stall`. Physics baked at `240 Hz` fixed substeps via `bake.mjs`. |
 | Export | H.264, `--size <W>x<H> --fps <FPS> --bitrate 12 --target-lufs -14 --limiter-ceiling-dbtp -1` (add `--code-workers 1` on a low-memory machine). |
 
 ## Vessels, type and colour
