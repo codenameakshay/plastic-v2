@@ -18,10 +18,12 @@ An open Plastic window is a second editor of the same project. Each side saves t
 Request `{"id":1,"method":"edit.apply","params":{…}}`. Answer `{"id":1,"result":…}` or `{"id":1,"error":"text for the user"}`. Events have an `event` field and no `id`.
 
 - `edit.*` requests run in order, one at a time. Everything else runs side by side.
-- Every edit carries `op`, an ID the phone makes up. Sending the same `op` again returns the first answer and changes nothing, so the phone resends after a lost connection.
+- Every edit carries `op`, an ID the phone makes up. Sending the same `op` again returns the first answer and changes nothing, so the phone resends after a lost connection. The project keeps the last ones on disk (`.plastic/remote-receipts`), so this also holds after a restart of the service and after its history has let go of the edit.
 - `edit.apply {project, op, label, ops}`: `ops` is a list of `plastic_core::ops::Op` (`{"op":"patch","item":"…","set":{…}}`). The list is one undo step.
-- `edit.undo`, `edit.redo {project, op}`. A feature adds its own `edit.<name>` with the same rules; the phone sends every one of them through `Editor.perform`, which keeps the edit on disk until the Mac answers.
-- `project.changed` carries `base` and `revision`, then only what changed: `items` (`track`, `item`), `removed`, `tracks`, `media`, `media_removed`, `markers`, `canvas`, `name`, and `op` when the change is this phone's edit. If `base` is not the phone's revision, it loads `GET /v1/projects/{id}` again.
+- `edit.undo`, `edit.redo {project, op, seen}`. `seen` is the revision that the phone showed; the Mac refuses the step when another writer has saved since, because the newest step may be theirs. A feature adds its own `edit.<name>` with the same rules; the phone sends every one of them through `Editor.perform`, which keeps the edit on disk until the Mac answers.
+- `project.changed` carries `base` and `revision`, then only what changed: `items` (`track`, `item`), `removed`, `tracks`, `media`, `media_removed`, `markers`, `canvas`, `name`, and `op` when the change is this phone's edit. If `base` is not the phone's revision, it loads `GET /v1/projects/{id}` again. A change of more than 128 KB goes out as `resync` instead: the phone then fetches the project compressed and beside this channel, which stays free for answers.
+- `project.open` answers with the revision. A phone that already has it does not load the project again after a short drop.
+- `hello` carries a protocol number. With another one the phone does not go online and keeps its edits.
 - `job.changed {job}` reports long work: `state` is `running`, `done`, `failed` or `cancelled`.
 
 Times are flicks (705,600,000 per second). Playback positions are frame numbers, never seconds: a seek in seconds can land one frame early.

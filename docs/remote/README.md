@@ -14,7 +14,17 @@ You need a Mac with Apple silicon that is on and awake, and an iPhone with iOS 2
 
 The phone stays paired. It connects again by itself after either side restarts, sleeps or changes network. The service starts when you log in, and the Plastic window does not have to be open.
 
-If macOS asks whether Plastic may accept incoming connections, choose **Allow**. If the phone keeps saying "Connecting…", look in System Settings › Network › Firewall › Options and allow Plastic there.
+If macOS asks whether Plastic may accept incoming connections, choose **Allow**. Until then no iPhone gets through. Settings › iPhone and `plastic remote pair` say so when that is the reason.
+
+## When it does not connect
+
+Tap the name of the Mac at the top of the project list. The iPhone checks what is wrong and says what to do: it is offline, iOS keeps Plastic off the local network, the service on the Mac is off, the two versions do not fit, or nothing answers. In the last case:
+
+1. Wake the Mac. A sleeping Mac cannot answer.
+2. Use the same Wi-Fi, or turn on Tailscale on both.
+3. On the Mac, look in System Settings › Network › Firewall › Options and allow Plastic.
+
+You can go on editing meanwhile. Edits wait on the iPhone, also when you close the app, and go to the Mac when it is back. Undo works on them too.
 
 ## Away from home
 
@@ -23,7 +33,7 @@ On the same Wi-Fi there is nothing to set up. For anywhere else, the phone needs
 - **Tailscale** (or another VPN) on both devices. Plastic finds the Mac's Tailscale address by itself.
 - **Your own address**, such as a port forward on your router: `plastic remote address my-mac.example.com`. Port 47625 must lead to the Mac.
 
-A sleeping Mac cannot answer. `plastic remote stay-awake on` keeps it awake while it has power.
+The Mac stays awake by itself while an iPhone is connected and while something that it started still runs. A Mac that already sleeps cannot answer: `plastic remote stay-awake on` keeps it awake whenever it has power.
 
 ## Lost phone
 
@@ -46,6 +56,7 @@ How it works inside is in [protocol.md](protocol.md). Speeds are in [measurement
 
 ```sh
 packaging/macos/release.sh ~/Applications/PlasticTest   # a separate Plastic.app; an installed one is not touched
+# With PLASTIC_CODESIGN="<your certificate>" in front, macOS remembers the firewall permission for your next builds.
 ~/Applications/PlasticTest/Plastic.app/Contents/MacOS/plastic remote on
 
 cd ios && xcodegen generate && open PlasticRemote.xcodeproj
