@@ -345,27 +345,38 @@ function parseTableValues(str) {
 }
 
 function collectFilterLuts(node, luts) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) {
-    for (let i = 0; i < node.length; i++) collectFilterLuts(node[i], luts);
-    return;
-  }
-  if (node.t === "filter" && node.p?.id) {
-    const kids = flattenKids(node.p.children);
-    for (const c of kids) {
-      if (c?.t === "feComponentTransfer") {
-        const funcs = flattenKids(c.p?.children);
-        let r = null, g = null, b = null;
-        for (const f of funcs) {
-          if (f?.t === "feFuncR" && f.p?.type === "table") r = parseTableValues(f.p.tableValues);
-          if (f?.t === "feFuncG" && f.p?.type === "table") g = parseTableValues(f.p.tableValues);
-          if (f?.t === "feFuncB" && f.p?.type === "table") b = parseTableValues(f.p.tableValues);
-        }
-        if (r && g && b) luts.set(String(node.p.id), [r, g, b]);
-      }
+  let hasIds = false;
+  const scan = (n) => {
+    if (!n || typeof n !== "object") return;
+    if (Array.isArray(n)) {
+      for (let i = 0; i < n.length; i++) scan(n[i]);
+      return;
     }
-  }
-  if (node.p?.children) collectFilterLuts(node.p.children, luts);
+    const p = n.p;
+    if (p) {
+      if (p.id != null && p.id !== "") {
+        hasIds = true;
+        if (n.t === "filter") {
+          const kids = flattenKids(p.children);
+          for (const c of kids) {
+            if (c?.t === "feComponentTransfer") {
+              const funcs = flattenKids(c.p?.children);
+              let r = null, g = null, b = null;
+              for (const f of funcs) {
+                if (f?.t === "feFuncR" && f.p?.type === "table") r = parseTableValues(f.p.tableValues);
+                if (f?.t === "feFuncG" && f.p?.type === "table") g = parseTableValues(f.p.tableValues);
+                if (f?.t === "feFuncB" && f.p?.type === "table") b = parseTableValues(f.p.tableValues);
+              }
+              if (r && g && b && !luts.has(String(p.id))) luts.set(String(p.id), [r, g, b]);
+            }
+          }
+        }
+      }
+      if (p.children) scan(p.children);
+    }
+  };
+  scan(node);
+  return hasIds;
 }
 
 function flattenKids(ch, out = []) {
@@ -406,9 +417,15 @@ export function detectHazards(node) {
 function containsVideo(node) {
   if (!node || typeof node !== "object") return false;
   if (Array.isArray(node)) return node.some(containsVideo);
-  if (node.t === "img" && typeof node.p?.src === "string" && node.p.src.startsWith(VIDEO_PREFIX)) return true;
-  if (Object.values(node.p?.style ?? {}).some((v) => typeof v === "string" && v.includes(VIDEO_PREFIX))) return true;
-  return containsVideo(node.p?.children);
+  const p = node.p;
+  if (p) {
+    if (typeof p.src === "string" && p.src.includes(VIDEO_PREFIX)) return true;
+    if (typeof p.srcSet === "string" && p.srcSet.includes(VIDEO_PREFIX)) return true;
+    if (typeof p.href === "string" && p.href.includes(VIDEO_PREFIX)) return true;
+    if (typeof p.xlinkHref === "string" && p.xlinkHref.includes(VIDEO_PREFIX)) return true;
+    if (p.style && Object.values(p.style).some((v) => typeof v === "string" && v.includes(VIDEO_PREFIX))) return true;
+  }
+  return containsVideo(p?.children);
 }
 
 // Extract a general video clipping container (overflow:hidden or full-screen) holding a video <img>,
@@ -665,6 +682,9 @@ const WRAPPER_ALLOWED_STYLES = new Set([
   "transform", "transformOrigin", "opacity", "filter", "clipPath", "pointerEvents",
 ]);
 
+const isClipOverflow = (ov) => ov === "hidden" || ov === "clip";
+const isSafeOverflow = (ov) => ov == null || ov === "visible" || isClipOverflow(ov);
+
 function isPureWrapper(node, canvasW, canvasH) {
   if (!node || typeof node !== "object") return false;
   if (node.t === FRAG) return true;
@@ -676,7 +696,9 @@ function isPureWrapper(node, canvasW, canvasH) {
     if (v === undefined) continue;
     if (!WRAPPER_ALLOWED_STYLES.has(k)) return false;
   }
-  if (st.overflow === "hidden" && !(st.inset === 0 && st.width == null && st.height == null) && !(st.width === canvasW && st.height === canvasH)) return false;
+  if (!isSafeOverflow(st.overflow)) return false;
+  const absInset = st.inset === 0 && (st.position === "absolute" || st.position === "fixed") && st.width == null && st.height == null;
+  if (isClipOverflow(st.overflow) && !absInset && !(st.width === canvasW && st.height === canvasH)) return false;
   const ch = node.p?.children;
   if (typeof ch === "string" || typeof ch === "number") return false;
   if (Array.isArray(ch) && ch.some((c) => typeof c === "string" || typeof c === "number")) return false;
@@ -684,6 +706,7 @@ function isPureWrapper(node, canvasW, canvasH) {
 }
 
 function canSplitContainerStyles(st) {
+  if (!isSafeOverflow(st.overflow)) return false;
   // Cannot strip inherited text/color/mask/flex styles from a container when splitting its children!
   for (const k of Object.keys(st)) {
     const v = st[k];
@@ -1012,6 +1035,7 @@ export function resolveLayerMatrix(parentMat, localGpu, posX, posY, elemW, elemH
 
 // True when the transformed box hides nothing a viewer could see: all four canvas corners lie inside it.
 function boxCoversCanvas(M, x, y, w, h, canvasW, canvasH) {
+  if (w <= 0 || h <= 0) return false;
   const det = M[0] * M[3] - M[1] * M[2];
   if (Math.abs(det) < 1e-9) return false;
   const eps = 0.01;
@@ -1020,6 +1044,25 @@ function boxCoversCanvas(M, x, y, w, h, canvasW, canvasH) {
     const bx = (M[3] * dx - M[2] * dy) / det - x, by = (-M[1] * dx + M[0] * dy) / det - y;
     return bx >= -eps && by >= -eps && bx <= w + eps && by <= h + eps;
   });
+}
+
+// Parse a single uniform border-radius into px, or null when elliptical/per-corner/non-px.
+function parseUniformRadius(v, w, h) {
+  if (v == null || v === "" || v === 0 || v === "0") return 0;
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+  if (typeof v === "string") {
+    const s = v.trim();
+    if (s === "0") return 0;
+    let m = /^(\d+(?:\.\d+)?)px$/.exec(s);
+    if (m) return parseFloat(m[1]);
+    m = /^(\d+(?:\.\d+)?)%$/.exec(s);
+    if (m) {
+      const p = parseFloat(m[1]);
+      if (p === 0) return 0;
+      if (Math.abs(w - h) < 1e-4) return (p / 100) * w;
+    }
+  }
+  return null;
 }
 
 // Resolve clip-path: inset(...) spec into [top, right, bottom, left] pixels relative to padded dst_rect
@@ -1041,27 +1084,58 @@ const INHERITED_ROOT_STYLES = [
 ];
 
 // A layer is drawn and cached by itself. One that uses a clip path, gradient or symbol of another layer
-// needs the whole frame.
+// needs the whole frame. First owner in tree order wins, matching browser getElementById / url(#id).
 function refersAcrossLayers(layers) {
   const owners = new Map();
-  const uses = [];
-  const visit = (node, layer) => {
-    if (Array.isArray(node)) { for (const child of node) visit(child, layer); return; }
-    if (!node || typeof node !== "object" || !node.p) return;
-    for (const [name, value] of Object.entries(node.p)) {
-      if (name === "children") visit(value, layer);
-      else if (name === "id") owners.set(String(value), (owners.get(String(value)) ?? new Set()).add(layer));
-      else if (name === "style") { for (const v of Object.values(value ?? {})) note(v, layer); }
-      else if ((name === "href" || name === "xlinkHref") && typeof value === "string" && value.startsWith("#")) uses.push([value.slice(1), layer]);
-      else note(value, layer);
+  let uses = null;
+  const note = (value, layer) => {
+    if (typeof value !== "string" || !value.includes("url(") || !value.includes("#")) return;
+    const re = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]+))\s*\)/g;
+    let m;
+    while ((m = re.exec(value)) !== null) {
+      const raw = m[1] ?? m[2] ?? m[3];
+      if (raw.startsWith("#")) (uses ??= []).push(raw.slice(1), layer);
     }
   };
-  const note = (value, layer) => {
-    if (typeof value !== "string" || !value.includes("url(")) return;
-    for (const [, id] of value.matchAll(/url\(\s*["']?#([^"')]+)["']?\s*\)/g)) uses.push([id, layer]);
+  const visit = (node, layer) => {
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) visit(node[i], layer);
+      return;
+    }
+    if (!node || typeof node !== "object") return;
+    const p = node.p;
+    if (!p) return;
+    if (node.t === "style") {
+      const ch = p.children;
+      if (typeof ch === "string") note(ch, layer);
+      else if (Array.isArray(ch)) for (let i = 0; i < ch.length; i++) note(ch[i], layer);
+      return;
+    }
+    for (const name in p) {
+      const value = p[name];
+      if (value == null) continue;
+      if (name === "children") visit(value, layer);
+      else if (name === "id") {
+        const id = String(value);
+        if (id && !owners.has(id)) owners.set(id, layer);
+      } else if (name === "style") {
+        if (typeof value === "object") {
+          for (const sk in value) note(value[sk], layer);
+        }
+      } else if ((name === "href" || name === "xlinkHref") && typeof value === "string" && value.startsWith("#")) {
+        (uses ??= []).push(value.slice(1), layer);
+      } else if (typeof value === "string") {
+        note(value, layer);
+      }
+    }
   };
-  layers.forEach((layer, i) => visit(layer.vdom, i));
-  return uses.some(([id, layer]) => owners.has(id) && !owners.get(id).has(layer));
+  for (let i = 0; i < layers.length; i++) visit(layers[i].vdom, i);
+  if (!uses || owners.size === 0) return false;
+  for (let i = 0; i < uses.length; i += 2) {
+    const owner = owners.get(uses[i]);
+    if (owner !== undefined && owner !== uses[i + 1]) return true;
+  }
+  return false;
 }
 
 // Main general-purpose frame extractor:
@@ -1073,7 +1147,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
   if (hazard) return { ok: false, reason: hazard };
 
   const luts = new Map();
-  collectFilterLuts(tree, luts);
+  const hasIds = collectFilterLuts(tree, luts);
 
   let opaqueBg = null;
   let rootInherited = null;
@@ -1119,25 +1193,39 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     return Math.abs(M[1]) < 1e-6 && Math.abs(M[2]) < 1e-6 && M[0] > 0 && M[3] > 0;
   }
 
+  const EMPTY_CLIP = Symbol("empty-clip");
+
   function intersectClipRects(a, b) {
+    if (a === EMPTY_CLIP || b === EMPTY_CLIP) return EMPTY_CLIP;
     if (!a) return b;
     if (!b) return a;
-    if (a[4] > 0 || b[4] > 0) return null; // avoid nested rounded clip mismatch
     const x0 = Math.max(a[0], b[0]);
     const y0 = Math.max(a[1], b[1]);
     const x1 = Math.min(a[0] + a[2], b[0] + b[2]);
     const y1 = Math.min(a[1] + a[3], b[1] + b[3]);
-    return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0), 0];
+    if (x1 <= x0 || y1 <= y0) return EMPTY_CLIP;
+    if (a[4] > 0 || b[4] > 0) return null; // avoid nested rounded clip mismatch
+    return [x0, y0, x1 - x0, y1 - y0, 0];
   }
 
-  // Clip that an overflow:hidden box puts on its children. undefined: it cannot be passed on, so the box
-  // has to stay one layer.
+  // Clip that an overflow:hidden/clip box puts on its children. undefined: it cannot be passed on, so
+  // the box has to stay one layer. EMPTY_CLIP: nothing inside can show (shader disables clip_rect at w<=0).
   function hiddenClip(M, x, y, w, h, radius, outer) {
+    if (outer === EMPTY_CLIP) return EMPTY_CLIP;
+    if (radius === null) return undefined;
+    if (w <= 0 || h <= 0) return EMPTY_CLIP;
     if (!(radius > 0) && boxCoversCanvas(M, x, y, w, h, canvasW, canvasH)) return outer;
-    if (!isAxisAligned(M)) return undefined;
-    const cw = M[0] * w, ch = M[3] * h;
-    const cr = Math.min(radius * Math.min(M[0], M[3]), cw * 0.5, ch * 0.5);
-    return intersectClipRects(outer, [M[0] * x + M[4], M[3] * y + M[5], cw, ch, cr]) ?? undefined;
+    if (Math.abs(M[1]) >= 1e-6 || Math.abs(M[2]) >= 1e-6 || Math.abs(M[0]) <= 1e-6 || Math.abs(M[3]) <= 1e-6) {
+      return undefined;
+    }
+    const sx = Math.abs(M[0]), sy = Math.abs(M[3]);
+    if (radius > 0 && Math.abs(sx - sy) > 1e-4) return undefined;
+    const x0 = Math.min(M[0] * x + M[4], M[0] * (x + w) + M[4]);
+    const y0 = Math.min(M[3] * y + M[5], M[3] * (y + h) + M[5]);
+    const cw = sx * w, ch = sy * h;
+    if (cw <= 0 || ch <= 0) return EMPTY_CLIP;
+    const cr = Math.min(radius * sx, cw * 0.5, ch * 0.5);
+    return intersectClipRects(outer, [x0, y0, cw, ch, cr]) ?? undefined;
   }
 
   function tryParseRadialMaskWrapper(node) {
@@ -1344,9 +1432,12 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
         }
         if (canUnwrap) {
           const nextMat = resolveLayerMatrix(parentMat, gpu, originX, originY, w, h);
-          const childClip = st?.overflow === "hidden" ? hiddenClip(nextMat, originX, originY, w, h, 0, parentClip) : parentClip;
+          const clipsChildren = isClipOverflow(st?.overflow) && establishesCb;
+          const childClip = clipsChildren ? hiddenClip(nextMat, originX, originY, w, h, 0, parentClip) : parentClip;
           if (childClip !== undefined) {
-            walk(node.p?.children, nextMat, effOp, effBlur, originX, originY, w, h, false, childClip, parentMask);
+            if (childClip !== EMPTY_CLIP) {
+              walk(node.p?.children, nextMat, effOp, effBlur, originX, originY, w, h, false, childClip, parentMask);
+            }
             return;
           }
         }
@@ -1356,7 +1447,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     // 3. Absolute container with numeric (left, top, width, height) whose children are ALL position:absolute
     //    and whose own styles have NO inherited typography/mask/flex!
     //    Supports `overflow: hidden` + `borderRadius` by propagating exact canvas-space rounded-rect clip!
-    const isOvHiddenBox = st?.overflow === "hidden";
+    const isOvHiddenBox = isClipOverflow(st?.overflow);
     const canSplitAbs =
       node.t === "div" &&
       st &&
@@ -1380,8 +1471,10 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
       const cx = originX + lx;
       const cy = originY + ly;
       const nextMat = resolveLayerMatrix(parentMat, gpu, cx, cy, st.width, st.height);
-      const childClip = isOvHiddenBox
-        ? hiddenClip(nextMat, cx, cy, st.width, st.height, numVal(st.borderRadius, 0), parentClip) : parentClip;
+      const establishesCb = !!((st.position && st.position !== "static") || (st.transform && st.transform !== "none") || (st.filter && st.filter !== "none"));
+      const childClip = isOvHiddenBox && establishesCb
+        ? hiddenClip(nextMat, cx, cy, st.width, st.height, parseUniformRadius(st.borderRadius, st.width, st.height), parentClip)
+        : parentClip;
       if (childClip !== undefined) {
         const hasPaint = !!(baseStyle?.background || baseStyle?.backgroundColor || baseStyle?.backgroundImage || baseStyle?.border || baseStyle?.boxShadow);
         if (hasPaint) {
@@ -1389,7 +1482,9 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
           const full = st.width === canvasW && st.height === canvasH;
           pushLayer(shellVdom, cx, cy, nextMat, null, effOp, effBlur, null, parentClip, parentMask, full, st.width, st.height);
         }
-        walk(node.p?.children, nextMat, effOp, effBlur, cx, cy, st.width, st.height, false, childClip, parentMask);
+        if (childClip !== EMPTY_CLIP) {
+          walk(node.p?.children, nextMat, effOp, effBlur, cx, cy, st.width, st.height, false, childClip, parentMask);
+        }
         return;
       }
     }
@@ -1410,14 +1505,17 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     const rawEstH = numVal(baseStyle?.height, 0);
     const isFullInset = baseStyle?.inset === 0 && (baseStyle.position === "absolute" || baseStyle.position === "fixed") &&
       baseStyle.width == null && baseStyle.height == null;
-    const isOversizedOrRootInset =
-      (isFullInset && originX === 0 && originY === 0 && parentW === canvasW && parentH === canvasH) ||
-      (rawEstW >= canvasW && rawEstH >= canvasH);
+    const atRootCanvas = originX === 0 && originY === 0 && parentW === canvasW && parentH === canvasH;
+    const isOversizedOrRootInset = atRootCanvas && (isFullInset || (rawEstW >= canvasW && rawEstH >= canvasH));
     // This path draws the canvas area only. A larger or shifted element that moves, scales or blurs
     // afterwards would show the cut edge, so it keeps its own size below.
+    const noOtherOffset = baseStyle &&
+      baseStyle.right == null && baseStyle.bottom == null &&
+      baseStyle.insetInline == null && baseStyle.insetInlineStart == null && baseStyle.insetInlineEnd == null &&
+      baseStyle.insetBlock == null && baseStyle.insetBlockStart == null && baseStyle.insetBlockEnd == null;
     const exactCanvas = isFullInset ||
-      (rawEstW === canvasW && rawEstH === canvasH && !baseStyle.left && !baseStyle.top && !baseStyle.inset);
-    const placedAsIs = !gpu?.mat && effBlur === 0 && parentMat.every((v, i) => Math.abs(v - IDENTITY_MAT[i]) < 1e-6);
+      (rawEstW === canvasW && rawEstH === canvasH && !baseStyle?.left && !baseStyle?.top && !baseStyle?.inset && noOtherOffset);
+    const placedAsIs = !gpu?.mat && !gpu?.clipInset && effBlur === 0 && parentMat.every((v, i) => Math.abs(v - IDENTITY_MAT[i]) < 1e-6);
 
     if (isOversizedOrRootInset && (exactCanvas || placedAsIs)) {
       posX = 0;
@@ -1580,6 +1678,6 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
 
   walk(tree, IDENTITY_MAT, 1, 0, 0, 0, canvasW, canvasH, true, null, null, true);
   if (unhoistedVideo) return { ok: false, reason: "unhoistable-video" };
-  if (layers.length > 1 && refersAcrossLayers(layers)) return { ok: false, reason: "shared-svg-id" };
+  if (hasIds && layers.length > 1 && refersAcrossLayers(layers)) return { ok: false, reason: "shared-svg-id" };
   return { ok: true, opaqueBg, videoHoles, layers };
 }

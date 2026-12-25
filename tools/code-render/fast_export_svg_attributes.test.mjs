@@ -134,7 +134,12 @@ test("SVG overflow handles attribute form, clipping ancestors, scaled/flipped st
   assert.ok(flipped.src_rect[2] >= 80 + 40, `flipped CTM stroke width ${flipped.src_rect[2]} clipped`);
 
   // Overflow wider than the canvas is kept whole: a transform may bring any part of it into view.
-  const [asym] = layers(fastExport(dir, "asym", page(`<div style={{ position: "absolute", left: 20, top: 40, width: 40, height: 60 }}>
-    <svg width={40} height={60} style={{ display: "block", overflow: "visible" }}><rect width={40} height={60} fill="#fff" /><rect x={200} y={10} width={60} height={40} fill="#0f0" /><rect x={400} y={10} width={100} height={40} fill="#f00" /></svg></div>`)));
-  assert.ok(asym.dst_rect[0] <= 20 && asym.dst_rect[0] + asym.dst_rect[2] >= 520, `dst_rect ${JSON.stringify(asym.dst_rect)} cuts the overflow`);
+  const asymOut = fastExport(dir, "asym", page(`<div style={{ position: "absolute", left: 20, top: 40, width: 40, height: 60 }}>
+    <svg width={40} height={60} style={{ display: "block", overflow: "visible" }}><rect width={40} height={60} fill="#fff" /><rect x={200} y={10} width={60} height={40} fill="#0f0" /><rect x={400} y={10} width={100} height={40} fill="#f00" /></svg></div>`));
+  const [asym] = layers(asymOut);
+  assert.ok(asym.dst_rect[0] >= 10 && asym.dst_rect[0] <= 20, `dst_rect left ${JSON.stringify(asym.dst_rect)} bloated or cut`);
+  assert.ok(asym.dst_rect[0] + asym.dst_rect[2] >= 520 && asym.dst_rect[0] + asym.dst_rect[2] <= 540, `dst_rect right ${JSON.stringify(asym.dst_rect)} bloated or cut`);
+  assert.equal(asym.src_rect[2], asym.dst_rect[2]);
+  const atlasW = asymOut.atlases[asym.atlas_id].readUInt32BE(16);
+  assert.ok(atlasW >= asym.src_rect[0] + asym.src_rect[2], `atlas width ${atlasW} cuts src_rect ${JSON.stringify(asym.src_rect)}`);
 });

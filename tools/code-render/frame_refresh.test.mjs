@@ -15,7 +15,7 @@ test("elements around a canvas that go away together leave nothing behind", { ti
     stdin: { contents: `
       import { createRoot } from "react-dom/client";
       import { flushSync } from "react-dom";
-      import { createElement as h } from "react";
+      import { createElement as h, Fragment } from "react";
       import { allowed, prepareFrame, warmComponents } from "./runtime/core.js";
       const Canvas = () => h("canvas");
       allowed.add(Canvas);
@@ -27,6 +27,26 @@ test("elements around a canvas that go away together leave nothing behind", { ti
         return [...document.getElementById("root").children].map((el) => el.localName).join(" ");
       });
       window.canvases = document.querySelectorAll("canvas").length;
+
+      // Elements inside an array sibling of Canvas must also remount each frame so DOM state (e.g. img.srcset) resets.
+      const arrScene = (i) => h("div", { id: "arr" },
+        h(Canvas, { key: "c1" }),
+        h(Canvas, { key: "c2" }),
+        [h("img", { key: "pic", alt: String(i) }), h("span", null, "t" + i)],
+        h(Fragment, null, "text-" + i),
+      );
+      flushSync(() => root.render(prepareFrame(arrScene(1), 10)));
+      const firstImg = document.querySelector("#arr img");
+      const firstCanvases = [...document.querySelectorAll("#arr canvas")];
+      firstImg.srcset = "stale.png 100w";
+      flushSync(() => root.render(prepareFrame(arrScene(2), 11)));
+      const secondImg = document.querySelector("#arr img");
+      const secondCanvases = [...document.querySelectorAll("#arr canvas")];
+      window.arrCheck = {
+        remounted: firstImg !== secondImg && secondImg.srcset === "",
+        sameCanvases: firstCanvases.length === 2 && firstCanvases.every((c, i) => c === secondCanvases[i]),
+        text: document.getElementById("arr").textContent,
+      };
     `, resolveDir: here, loader: "js" },
     bundle: true, write: false, format: "iife", platform: "browser", logLevel: "silent",
     nodePaths: [path.join(here, "node_modules")], define: { "process.env.NODE_ENV": '"production"' },
@@ -39,4 +59,5 @@ test("elements around a canvas that go away together leave nothing behind", { ti
   const on = "u div i b", off = "u div";
   assert.deepEqual(await page.evaluate(() => window.frames), [on, on, on, off, on, off]);
   assert.equal(await page.evaluate(() => window.canvases), 1);
+  assert.deepEqual(await page.evaluate(() => window.arrCheck), { remounted: true, sameCanvases: true, text: "t2text-2" });
 });

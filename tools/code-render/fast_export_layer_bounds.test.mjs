@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { randomFillSync } from "node:crypto";
 import { resolveBrowser } from "./capture.mjs";
+import { captureAtlasPage } from "./fast-export.mjs";
 import { extractFrame, jsx } from "./vdom-decompose.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -99,4 +100,121 @@ test("overflow hidden on a canvas that is scaled down cuts at its new edge", () 
   assert.deepEqual(frame("scale(0.5)").layers[0].clipRect, [80, 45, 160, 90, 0]);
   assert.equal(frame("scale(1.2)").layers[0].clipRect, null);
   assert.equal(frame("none").layers[0].clipRect, null);
+});
+
+test("overflow clip edge cases: zero-size, disjoint, borderRadius, negative scale, static/relative wrappers", () => {
+  // Zero-size and disjoint clips hide all children instead of emitting w=0 (which disables clipping in WGSL).
+  assert.deepEqual(extractFrame(stage(abs({ left: 40, top: 30, width: 0, height: 100, overflow: "hidden" },
+    abs({ left: 0, top: 0, width: 100, height: 100, background: "#f00" }))), W, H, {}).layers, []);
+  assert.deepEqual(extractFrame(stage(abs({ left: 0, top: 0, width: 50, height: 50, overflow: "hidden" },
+    abs({ left: 60, top: 0, width: 40, height: 50, overflow: "hidden" },
+      abs({ left: 0, top: 0, width: 40, height: 50, background: "#f00" })))), W, H, {}).layers, []);
+
+  // borderRadius: uniform % on square resolves; non-square %, per-corner, or non-uniform scale stays atomic.
+  assert.deepEqual(extractFrame(stage(abs({ left: 40, top: 30, width: 100, height: 100, overflow: "hidden", borderRadius: "50%" },
+    abs({ left: 0, top: 0, width: 100, height: 100, background: "#f00" }))), W, H, {}).layers.map((l) => l.clipRect), [[40, 30, 100, 100, 50]]);
+  for (const style of [
+    { left: 0, top: 0, width: W, height: H, overflow: "hidden", borderRadius: "50%" },
+    { left: 40, top: 30, width: 100, height: 100, overflow: "hidden", borderRadius: "20px 0 0 0" },
+    { left: 40, top: 30, width: 100, height: 100, overflow: "hidden", borderRadius: 20, transform: "scale(2, 1)" },
+  ]) {
+    const out = extractFrame(stage(abs(style, abs({ left: 0, top: 0, width: 100, height: 100, background: "#f00" }))), W, H, {});
+    assert.equal(out.layers[0].vdom.p.style.overflow, "hidden", JSON.stringify(style));
+  }
+
+  // Negative scale (mirrored) and overflow:clip keep axis-aligned clip rects.
+  assert.deepEqual(extractFrame(stage(abs({ left: 40, top: 30, width: 100, height: 40, overflow: "hidden", transform: "scaleX(-1)" },
+    abs({ left: -20, top: 0, width: 140, height: 40, background: "#f00" }))), W, H, {}).layers.map((l) => l.clipRect), [[40, 30, 100, 40, 0]]);
+  assert.deepEqual(extractFrame(stage(abs({ left: 40, top: 30, width: 100, height: 40, overflow: "clip" },
+    abs({ left: 0, top: -40, width: 100, height: 120, background: "#f00" }))), W, H, {}).layers.map((l) => l.clipRect), [[40, 30, 100, 40, 0]]);
+
+  // Static/relative wrappers with inset:0 or no containing block do not get bogus clips.
+  const staticInset = extractFrame(stage(abs({ width: 100, height: 40 },
+    jsx("div", { style: { inset: 0, overflow: "hidden" }, children: abs({ left: 0, top: -40, width: 200, height: 120, background: "#f00" }) }))), W, H, {});
+  assert.equal(staticInset.layers[0].clipRect, null);
+  const relInset = extractFrame(stage(
+    jsx("div", { style: { position: "relative", inset: 0, overflow: "hidden" }, children: abs({ left: 0, top: 0, width: 100, height: 40, background: "#f00" }) })), W, H, {});
+  assert.equal(relInset.layers[0].vdom.p.style.overflow, "hidden");
+  const staticRoot = extractFrame(
+    jsx("div", { style: { width: W, height: H, overflow: "hidden", borderRadius: 40 }, children: abs({ left: 0, top: 0, width: 100, height: 100, background: "#f00" }) }), W, H, {});
+  assert.deepEqual(staticRoot.layers.map((l) => l.clipRect), [null]);
+});
+
+test("exactCanvas and placedAsIs preserve parent offset, right/bottom offset, and clipPath inset", () => {
+  const offsetFull = extractFrame(stage(abs({ left: 40, top: 30, width: 100, height: 100 },
+    abs({ width: W, height: H, background: "#f00" }))), W, H, {});
+  assert.equal(offsetFull.layers[0].posX, 40);
+  assert.equal(offsetFull.layers[0].posY, 30);
+  assert.equal(offsetFull.layers[0].fullScreen, false);
+
+  const rightShift = extractFrame(stage(abs({ right: 50, width: W, height: H, background: "#f00", transform: "translate(50px, 0px)" })), W, H, {});
+  assert.equal(rightShift.layers[0].fullScreen, false);
+
+  const clipOversized = extractFrame(stage(abs({ left: -40, top: 0, width: 400, height: H, background: "#f00", clipPath: "inset(0 10%)" })), W, H, {});
+  assert.equal(clipOversized.layers[0].fullScreen, false);
+});
+
+test("captureAtlasPage resets metrics on throw and serializes oversized screenshots", async () => {
+  const calls = [];
+  const throwingCdp = {
+    async send(method, params) {
+      calls.push([method, params.width ?? params.clip?.width, params.height ?? params.clip?.height]);
+      if (method === "Page.captureScreenshot") throw new Error("shot failed");
+      return {};
+    },
+  };
+  let resets = 0;
+  await assert.rejects(() => captureAtlasPage(throwingCdp, 500, 300, W, H, () => { resets++; }), /shot failed/);
+  assert.deepEqual(calls, [
+    ["Emulation.setDeviceMetricsOverride", 500, 300],
+    ["Page.captureScreenshot", 500, 300],
+    ["Emulation.setDeviceMetricsOverride", W, H],
+  ]);
+  assert.equal(resets, 1);
+
+  let active = 0, peak = 0;
+  const slowCdp = {
+    async send(method) {
+      if (method === "Page.captureScreenshot") {
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 15));
+        active--;
+        return { data: "" };
+      }
+      return {};
+    },
+  };
+  await Promise.all([
+    captureAtlasPage(slowCdp, 500, 300, W, H),
+    captureAtlasPage(slowCdp, 600, 400, W, H),
+  ]);
+  assert.equal(peak, 1);
+});
+
+test("an oversized layer gets its own atlas instead of bloating with small siblings", { timeout: 180_000 }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "plastic-oversized-pack-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const manifest = path.join(dir, "m.json"), outPlan = path.join(dir, "plan.json");
+  writeFileSync(manifest, JSON.stringify({
+    width: W, height: H, fps: 30, cacheDir: path.join(dir, "cache"), workers: 1, outPlan, segments: [],
+    clips: [{
+      id: "c0",
+      source: `export default (_i) => <div style={{ position: "absolute", inset: 0 }}>
+        <div style={{ position: "absolute", left: 0, top: 0, width: 100, height: 600, background: "#f00", transform: "translateY(-100px)" }} />
+        <div style={{ position: "absolute", left: 10, top: 10, width: 200, height: 40, background: "#0f0" }} />
+      </div>;`,
+      assets: {},
+    }],
+    jobs: [{ timeline_frame: 0, clip_idx: 0, time_secs: 0 }],
+  }));
+  const res = spawnSync(process.execPath, [path.join(here, "fast-export.mjs"), "--manifest", manifest], {
+    env: { ...process.env, PLASTIC_CHROME: resolveBrowser({ discover: true }).path }, encoding: "utf8", timeout: 150_000,
+  });
+  const last = JSON.parse(res.stdout.trim().split("\n").at(-1));
+  assert.equal(last.ok, true, last.error ?? res.stderr);
+  const plan = JSON.parse(readFileSync(outPlan, "utf8"));
+  assert.equal(plan.atlases.length, 2);
+  const sizes = plan.atlases.map((p) => { const b = readFileSync(p); return [b.readUInt32BE(16), b.readUInt32BE(20)]; });
+  assert.ok(sizes.some(([w, h]) => w <= 120 && h >= 600), `oversized atlas bloated: ${JSON.stringify(sizes)}`);
 });

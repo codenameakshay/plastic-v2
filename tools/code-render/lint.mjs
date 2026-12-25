@@ -289,13 +289,18 @@ export function analyze(source, { proveDrawInputs = false } = {}) {
     return node?.type === "Identifier" && threeLocals.has(node.name);
   };
   const scopes = new WeakMap();
-  // A literal, `new X()`, `new Array(n).fill(v)` and `Array.from(...)` each give a new value.
-  const buildsValue = (node) => {
-    if (["ObjectExpression", "ArrayExpression", "NewExpression"].includes(node?.type)) return true;
+  const arrayGlobals = new Set([...ALLOWED_GLOBALS].filter((g) => /^([A-Z][A-Za-z0-9]*)?Array$/.test(g)));
+  const isBuiltinArray = (node) => node?.type === "Identifier" && arrayGlobals.has(node.name) && !declared.has(node.name);
+  const buildsArray = (node) => {
+    if (node?.type === "ArrayExpression") return true;
+    if (node?.type === "NewExpression") return isBuiltinArray(node.callee);
     const callee = node?.type === "CallExpression" && node.callee.type === "MemberExpression" && !node.callee.computed ? node.callee : null;
-    if (callee?.property.name === "fill") return buildsValue(callee.object);
-    return callee?.property.name === "from" && /^([A-Z][A-Za-z0-9]*)?Array$/.test(callee.object.name ?? "");
+    if (callee?.property.name === "fill") return buildsArray(callee.object);
+    return callee?.property.name === "from" && isBuiltinArray(callee.object);
   };
+  // A literal, `new X()`, `new Array(n).fill(v)` and `Array.from(...)` each give a new value.
+  const buildsValue = (node) =>
+    ["ObjectExpression", "ArrayExpression", "NewExpression"].includes(node?.type) || buildsArray(node);
   const bindScopes = (node, scope = null) => {
     if (isFn(node) || node.type === "BlockStatement" || node.type === "CatchClause") {
       scope = { parent: scope, fresh: new Set(), bound: new Set() };

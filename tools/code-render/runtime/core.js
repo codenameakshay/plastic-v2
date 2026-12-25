@@ -118,12 +118,12 @@ export function prepareFrame(tree, frameKey) {
   // its WebGL context. Only Canvas and its ancestors need to stay mounted.
   if (!validate(tree)) return createElement(Fragment, { key: frameKey }, tree);
   function refresh(node) {
+    if (Array.isArray(node)) return node.map(refresh);
     if (!warm.has(node)) {
       if (!isValidElement(node)) return node;
       // Passing a null key makes the key "null". Siblings then share it, and React leaves some on the page.
-      return createElement(Fragment, node.key === null ? null : { key: node.key }, cloneElement(node, { key: frameKey }));
+      return createElement(Fragment, node.key == null ? null : { key: node.key }, cloneElement(node, { key: frameKey }));
     }
-    if (Array.isArray(node)) return node.map(refresh);
     if (warmComponents.has(node.type)) return node;
     return cloneElement(node, undefined, refresh(node.props.children));
   }
