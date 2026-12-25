@@ -126,11 +126,18 @@ fn render_group(root: &Path, group: fn(&str) -> bool) -> Result<std::collections
         }
         let own_look = ["reel.app-journey", "reel.motion-design", "reel.visual-essay", "reel.story-trailer",
             "reel.field-notes", "reel.big-type", "reel.lyric-stage", "reel.typed-story", "reel.nature-documentary",
-            "reel.fair-share", "reel.two-lives", "reel.endless-zoom", "reel.paper-hands"];
+            "reel.fair-share", "reel.endless-zoom", "reel.paper-hands"];
         if recipe.id.starts_with("launch.") || own_look.contains(&recipe.id.as_str()) {
             let (at, limit) = ("1.0", 18.);
             let difference = mean_difference(&frame(&sample, at)?, &frame(&rendered.path, at)?);
             assert!(difference > limit, "{} must cover the sample, differs by {difference}", recipe.id);
+        }
+        if recipe.id == "reel.two-lives" {
+            let typed = frame(&rendered.path, "1.0")?;
+            assert!(
+                mean_difference(&frame(&sample, "1.0")?, &typed) > 1.5,
+                "reel.two-lives must type its messages over the sample by 1.0 s"
+            );
         }
         if recipe.id == "reel.recreate-reference" {
             assert!(

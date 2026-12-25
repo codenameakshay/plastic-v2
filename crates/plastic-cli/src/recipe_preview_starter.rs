@@ -132,7 +132,7 @@ fn reel_preview(id: &str) -> Option<&'static [&'static str]> {
         "launch.floating-screens" => Some(&["templates/air-screens.tsx"]),
         "reel.nature-documentary" => Some(&["templates/title-card.tsx"]),
         "reel.fair-share" => Some(&["templates/fair-share.tsx"]),
-        "reel.two-lives" => Some(&["templates/opening-names.tsx"]),
+        "reel.two-lives" => Some(&["templates/unsaid-text.tsx"]),
         "reel.endless-zoom" => Some(&["templates/endless-zoom.tsx"]),
         "launch.noise-to-calm" => Some(&["templates/reel-column.tsx"]),
         "reel.paper-hands" => Some(&["templates/opening-fold.tsx"]),

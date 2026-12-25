@@ -801,7 +801,8 @@ mod tests {
             serde_json::from_str::<Value>(kit_file(id, "structure.json")).unwrap();
             assert!(kit_file(id, "STYLE.md").contains("plastic docs editing-principles"), "{id}");
             for (name, content) in kit(id) {
-                assert!(!name.ends_with(".tsx") || content.contains("export default function"), "{id} {name}");
+                let entry = if name.ends_with(".example.tsx") { "<timeline" } else { "export default function" };
+                assert!(!name.ends_with(".tsx") || content.contains(entry), "{id} {name}");
             }
             let mentioned = recipe.prompt.split_whitespace()
                 .filter_map(|word| word.split_once("templates/")?.1.split_once(".tsx"))
