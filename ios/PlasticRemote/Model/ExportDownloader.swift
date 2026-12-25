@@ -18,7 +18,9 @@ final class ExportDownloader {
 
     private(set) var states: [String: State] = [:]
 
-    @ObservationIgnored private var moving: Set<String> = []
+    /// Task identifiers cancelled and replaced by `move(to:)`, so their late callbacks never affect the replacement task.
+    @ObservationIgnored private var replacedTasks: Set<Int> = []
+    @ObservationIgnored private var lastMoveTarget: URL?
     @ObservationIgnored private var backgroundCompletion: (() -> Void)?
     @ObservationIgnored private var session: URLSession!
     /// Taken away by the user. Anything else that arrives is welcome, also when iOS finished it while the app was closed.
@@ -55,7 +57,8 @@ final class ExportDownloader {
         switch states[id] {
         case .completed(let url): return url
         case .failed(let message): throw MacLink.MacError(errorDescription: message)
-        default: return try await withCheckedThrowingContinuation { waiting[id, default: []].append($0) }
+        case .downloading: return try await withCheckedThrowingContinuation { waiting[id, default: []].append($0) }
+        case .paused, nil: throw CancellationError()
         }
     }
 
@@ -67,6 +70,8 @@ final class ExportDownloader {
         guard let url = web.url(path) else { throw MacLink.Offline() }
         states[id] = .downloading(progress: 0, received: 0, total: 0)
         if await session.allTasks.contains(where: { $0.state == .running && Self.parse($0.taskDescription)?.id == id }) { return }
+        // The download may have been removed or paused while awaiting the session's task list.
+        guard !removed.contains(id), case .downloading = states[id] else { return }
         let saved = resumeFile(id)
         let task: URLSessionDownloadTask
         if let data = try? Data(contentsOf: saved) {
@@ -80,25 +85,34 @@ final class ExportDownloader {
         task.resume()
     }
 
+    nonisolated static func needsMove(taskURL: URL?, targetURL: URL?) -> Bool {
+        guard let taskURL, let targetURL else { return false }
+        return taskURL.host()?.lowercased() != targetURL.host()?.lowercased() || taskURL.port != targetURL.port
+    }
+
     /// iOS keeps asking the address that a download began with. After a network change the Mac is at another one,
     /// so what still runs begins again there.
-    // ponytail: from the start, because resume data is tied to the old address. Range requests if big files on the move matter.
     func move(to web: Web) {
+        guard let target = web.url("/") else { return }
+        if Self.needsMove(taskURL: lastMoveTarget, targetURL: target) {
+            // Saved resume data is bound to the old address and would hang if resumed after a network change.
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder(), includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.pathExtension == "resume" { try? FileManager.default.removeItem(at: file) }
+        }
+        lastMoveTarget = target
         Task {
             for task in await session.allTasks where task.state == .running {
-                guard let (id, name) = Self.parse(task.taskDescription), let old = task.originalRequest?.url,
+                guard let (id, name) = Self.parse(task.taskDescription),
+                      let old = task.originalRequest?.url ?? task.currentRequest?.url,
+                      Self.needsMove(taskURL: old, targetURL: target),
                       let query = URLComponents(url: old, resolvingAgainstBaseURL: false),
-                      let url = web.url(query.percentEncodedPath + (query.percentEncodedQuery.map { "?" + $0 } ?? "")),
-                      url.host() != old.host() || url.port != old.port else { continue }
-                moving.insert(id)
+                      let url = web.url(query.percentEncodedPath + (query.percentEncodedQuery.map { "?" + $0 } ?? "")) else { continue }
+                replacedTasks.insert(task.taskIdentifier)
                 task.cancel()
                 let fresh = session.downloadTask(with: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
                 fresh.taskDescription = "\(id)|\(name)"
                 fresh.resume()
                 states[id] = .downloading(progress: 0, received: 0, total: 0)
-                // The end of the old one is reported within moments, and is not the end of the download.
-                try? await Task.sleep(for: .seconds(1))
-                moving.remove(id)
             }
         }
     }
@@ -149,13 +163,13 @@ final class ExportDownloader {
         finish(id, .failure(CancellationError()))
     }
 
-    fileprivate func recordProgress(id: String, received: Int64, total: Int64) {
-        guard case .downloading = states[id] else { return }
+    fileprivate func recordProgress(id: String, taskID: Int, received: Int64, total: Int64) {
+        guard !replacedTasks.contains(taskID), case .downloading = states[id] else { return }
         states[id] = .downloading(progress: total > 0 ? min(1, Double(received) / Double(total)) : 0, received: received, total: total)
     }
 
-    fileprivate func recordFinished(id: String, name: String, staged: URL) {
-        guard !removed.contains(id) else {
+    fileprivate func recordFinished(id: String, name: String, taskID: Int, staged: URL) {
+        if replacedTasks.remove(taskID) != nil || removed.contains(id) {
             try? FileManager.default.removeItem(at: staged)
             return
         }
@@ -168,12 +182,12 @@ final class ExportDownloader {
             finish(id, .success(target))
         } catch {
             try? FileManager.default.removeItem(at: staged)
-            recordFailure(id: id, message: "Could not save the downloaded file.", resumeData: nil, cancelled: false)
+            recordFailure(id: id, taskID: taskID, message: "Could not save the downloaded file.", resumeData: nil, cancelled: false)
         }
     }
 
-    fileprivate func recordFailure(id: String, message: String, resumeData: Data?, cancelled: Bool) {
-        guard !removed.contains(id), !moving.contains(id) else { return }
+    fileprivate func recordFailure(id: String, taskID: Int, message: String, resumeData: Data?, cancelled: Bool) {
+        if replacedTasks.remove(taskID) != nil || removed.contains(id) { return }
         if cancelled { keep(resumeData, of: id); return }
         if let resumeData { try? resumeData.write(to: resumeFile(id), options: .atomic) }
         states[id] = .failed(message)
@@ -254,13 +268,15 @@ final class ExportDownloader {
             totalBytesExpectedToWrite: Int64
         ) {
             guard let info = ExportDownloader.parse(downloadTask.taskDescription) else { return }
+            let taskID = downloadTask.taskIdentifier
             Task { @MainActor [weak owner] in
-                owner?.recordProgress(id: info.id, received: totalBytesWritten, total: totalBytesExpectedToWrite)
+                owner?.recordProgress(id: info.id, taskID: taskID, received: totalBytesWritten, total: totalBytesExpectedToWrite)
             }
         }
 
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
             guard let info = ExportDownloader.parse(downloadTask.taskDescription) else { return }
+            let taskID = downloadTask.taskIdentifier
             var problem: String?
             // Move out of URLSession's temp path synchronously before returning.
             let staging = FileManager.default.temporaryDirectory.appending(path: "plastic-dl-\(UUID().uuidString)")
@@ -270,17 +286,18 @@ final class ExportDownloader {
                 do { try FileManager.default.moveItem(at: location, to: staging) } catch { problem = error.localizedDescription }
             }
             Task { @MainActor [weak owner, problem] in
-                if let problem { owner?.recordFailure(id: info.id, message: problem, resumeData: nil, cancelled: false) }
-                else { owner?.recordFinished(id: info.id, name: info.name, staged: staging) }
+                if let problem { owner?.recordFailure(id: info.id, taskID: taskID, message: problem, resumeData: nil, cancelled: false) }
+                else { owner?.recordFinished(id: info.id, name: info.name, taskID: taskID, staged: staging) }
             }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
             guard let error, let info = ExportDownloader.parse(task.taskDescription) else { return }
+            let taskID = task.taskIdentifier
             let resumeData = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data
             let message = error.localizedDescription, cancelled = (error as? URLError)?.code == .cancelled
             Task { @MainActor [weak owner] in
-                owner?.recordFailure(id: info.id, message: message, resumeData: resumeData, cancelled: cancelled)
+                owner?.recordFailure(id: info.id, taskID: taskID, message: message, resumeData: resumeData, cancelled: cancelled)
             }
         }
 

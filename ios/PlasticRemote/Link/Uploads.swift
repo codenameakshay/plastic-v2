@@ -105,8 +105,12 @@ final class Uploads: NSObject {
 
     @ObservationIgnored private var bgSession: URLSession!
     @ObservationIgnored private var readyTask: Task<Void, Never>?
-    /// Parts iOS is sending now, also ones it kept sending while the app was not running.
-    @ObservationIgnored private var inFlight: [String: Set<Int>] = [:]
+    /// Parts iOS is sending now, keyed by task identifier so an old cancelled task never removes a newer one's slot or file.
+    @ObservationIgnored private var inFlightTasks: [Int: (id: String, part: Int, file: URL?)] = [:]
+    /// Parts currently being sliced to disk before their upload task exists.
+    @ObservationIgnored private var preparingParts: [String: Set<Int>] = [:]
+    /// Active `/finish` HTTP sessions so a host change can cancel one stuck on a dead address.
+    @ObservationIgnored private var finishSessions: [String: (url: URL, session: URLSession)] = [:]
     @ObservationIgnored private var driving: Set<String> = []
     @ObservationIgnored private var retries: [String: Int] = [:]
     @ObservationIgnored private let queueFile: URL
@@ -132,11 +136,24 @@ final class Uploads: NSObject {
         config.httpMaximumConnectionsPerHost = 4
         bgSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         readyTask = Task {
-            for task in await bgSession.allTasks {
-                if let (id, part) = Self.name(task.taskDescription) { inFlight[id, default: []].insert(part) }
+            for task in await bgSession.allTasks where task.state == .running || task.state == .suspended {
+                if let (id, part) = Self.name(task.taskDescription) {
+                    inFlightTasks[task.taskIdentifier] = (id, part, nil)
+                }
             }
             resumeAll()
         }
+    }
+
+    private func flyingParts(for id: String) -> Set<Int> {
+        var parts = preparingParts[id, default: []]
+        for entry in inFlightTasks.values where entry.id == id { parts.insert(entry.part) }
+        return parts
+    }
+
+    nonisolated static func needsMove(taskURL: URL?, targetURL: URL?) -> Bool {
+        guard let taskURL, let targetURL else { return false }
+        return taskURL.host()?.lowercased() != targetURL.host()?.lowercased() || taskURL.port != targetURL.port
     }
 
     private nonisolated static func name(_ description: String?) -> (id: String, part: Int)? {
@@ -149,17 +166,25 @@ final class Uploads: NSObject {
         if let mac = link.mac {
             macPin = mac.pin
             macPublicID = mac.publicID
+        } else {
+            macPin = nil
+            macPublicID = nil
         }
-        if link.phase == .online, let host = link.currentHost { move(to: host) }
+        guard link.phase != .removed, link.phase != .unpaired else { return }
+        if link.phase == .online, let target = link.web?.url("/") { move(to: target) }
         resumeAll()
     }
 
     /// iOS sends a part to the address it began with, for hours if it has to. After a network change the Mac is at
     /// another one, so those parts start again there.
-    private func move(to host: String) {
-        guard let route = link?.mac?.route(host) else { return }
+    private func move(to target: URL) {
+        for (id, entry) in finishSessions where Self.needsMove(taskURL: entry.url, targetURL: target) {
+            entry.session.invalidateAndCancel()
+            finishSessions[id] = nil
+        }
         Task {
-            for task in await bgSession.allTasks where task.originalRequest?.url.map({ $0.host() != route.host || $0.port != Int(route.port) }) == true {
+            for task in await bgSession.allTasks
+            where (task.state == .running || task.state == .suspended) && Self.needsMove(taskURL: task.originalRequest?.url, targetURL: target) {
                 task.cancel()
             }
         }
@@ -308,6 +333,8 @@ final class Uploads: NSObject {
 
     func resume(_ id: String) {
         guard let idx = index(id) else { return }
+        // A retry after failure re-registers idempotently via client_id so a cleaned-up Mac folder still recovers.
+        if items[idx].state == .failed { items[idx].serverID = nil }
         items[idx].error = nil
         retries[id] = nil
         items[idx].state = items[idx].serverID == nil ? .preparing : .uploading
@@ -354,6 +381,7 @@ final class Uploads: NSObject {
     /// Moves one upload forward from whatever state it is in. Safe to call at any time.
     private func drive(_ id: String) async {
         await readyTask?.value
+        if let link, link.phase == .removed || link.phase == .unpaired { return }
         // iOS can wake the app only for uploads, before anything has connected. The saved address is enough then.
         guard let web = link?.web ?? PairedMac.saved().map({ Web(mac: $0, host: $0.lastHost) }), driving.insert(id).inserted else { return }
         defer { driving.remove(id) }
@@ -379,7 +407,7 @@ final class Uploads: NSObject {
             }
             guard let item = active(id) else { return }
             // The Mac knows best which parts it has, also after it restarted or this app was killed.
-            if inFlight[id, default: []].isEmpty {
+            if flyingParts(for: id).isEmpty {
                 let status = if let server = item.serverID { try await fetchStatus(web: web, serverID: server) } else { try await createOnMac(web: web, item: item) }
                 if status["state"] == "finished", !status["result"].isNull { complete(id, result: status["result"]); return }
                 update(id) {
@@ -394,7 +422,7 @@ final class Uploads: NSObject {
                 if !waitsForEarlier(id) { try await finishOnMac(web: web, id: id) }
                 return
             }
-            let flying = inFlight[id, default: []]
+            let flying = flyingParts(for: id)
             for part in missing.filter({ !flying.contains($0) }).prefix(max(0, window - flying.count)) {
                 try await startPart(web: web, item: item, part: part)
             }
@@ -474,20 +502,20 @@ final class Uploads: NSObject {
         guard let serverID = item.serverID, let url = web.url("/v1/uploads/\(serverID)/\(part)") else {
             throw MacLink.Offline()
         }
-        let chunkURL = itemDir(item.id).appending(path: "part-\(part).bin")
+        // Each attempt uses its own file so a late cancel of an earlier attempt never deletes this one.
+        let chunkURL = itemDir(item.id).appending(path: "part-\(part)-\(UUID().uuidString.prefix(8)).bin")
         let offset = Int64(part) * Self.partSize
         let length = min(Self.partSize, item.size - offset)
         let source = sourceURL(item)
-        inFlight[item.id, default: []].insert(part)
+        preparingParts[item.id, default: []].insert(part)
+        defer { preparingParts[item.id]?.remove(part) }
         do {
             try await Self.writePart(source: source, to: chunkURL, offset: offset, length: length)
         } catch {
-            inFlight[item.id]?.remove(part)
             try? FileManager.default.removeItem(at: chunkURL)
             throw error
         }
         guard active(item.id) != nil else {
-            inFlight[item.id]?.remove(part)
             try? FileManager.default.removeItem(at: chunkURL)
             return
         }
@@ -497,6 +525,7 @@ final class Uploads: NSObject {
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let task = bgSession.uploadTask(with: req, fromFile: chunkURL)
         task.taskDescription = "\(item.id):\(part)"
+        inFlightTasks[task.taskIdentifier] = (item.id, part, chunkURL)
         task.resume()
         Self.log.info("sending \(item.id, privacy: .public) part \(part)")
     }
@@ -525,7 +554,11 @@ final class Uploads: NSObject {
         }
         defer { watch.cancel() }
         let session = web.session()
-        defer { session.finishTasksAndInvalidate() }
+        finishSessions[id] = (url, session)
+        defer {
+            if finishSessions[id]?.session === session { finishSessions[id] = nil }
+            session.finishTasksAndInvalidate()
+        }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -606,10 +639,15 @@ extension Uploads: URLSessionTaskDelegate, URLSessionDelegate {
         guard let (id, part) = Self.name(task.taskDescription) else { return }
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
         let cancelled = (error as? URLError)?.code == .cancelled
+        let taskID = task.taskIdentifier
         Self.log.info("sent \(id, privacy: .public) part \(part) status \(status)")
         Task { @MainActor in
-            self.inFlight[id]?.remove(part)
-            try? FileManager.default.removeItem(at: self.itemDir(id).appending(path: "part-\(part).bin"))
+            let entry = self.inFlightTasks.removeValue(forKey: taskID)
+            if let file = entry?.file {
+                try? FileManager.default.removeItem(at: file)
+            } else if !self.flyingParts(for: id).contains(part) {
+                try? FileManager.default.removeItem(at: self.itemDir(id).appending(path: "part-\(part).bin"))
+            }
             if cancelled {
                 // If the user resumed immediately after pausing, kick the engine now that this slot freed up.
                 if self.active(id) != nil { await self.drive(id) }

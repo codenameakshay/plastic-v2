@@ -16,4 +16,19 @@ struct UploadTests {
         let old = #"{"id":"up-1","name":"a.mov","localFile":"source.mov","size":9,"place":true,"partsTotal":1,"receivedParts":[],"state":"paused"}"#
         #expect(try JSONDecoder().decode(Uploads.Item.self, from: Data(old.utf8)).archive == nil)
     }
+
+    @Test func addressChangeCheckHandlesCaseAndIPv6ZoneIDs() {
+        let linkLocal = Dialer.url(("fe80::1%en0", 47625), "/v1/uploads/1/0", scheme: "https")
+        let linkLocalTarget = Dialer.url(("fe80::1%en0", 47625), "/", scheme: "https")
+        #expect(!Uploads.needsMove(taskURL: linkLocal, targetURL: linkLocalTarget))
+
+        let upper = Dialer.url(("My-Mac.local", 47625), "/v1/uploads/1/0", scheme: "https")
+        let lower = Dialer.url(("my-mac.local", 47625), "/", scheme: "https")
+        #expect(!Uploads.needsMove(taskURL: upper, targetURL: lower))
+
+        let other = Dialer.url(("100.64.0.2", 47625), "/", scheme: "https")
+        #expect(Uploads.needsMove(taskURL: upper, targetURL: other))
+        #expect(ExportDownloader.needsMove(taskURL: upper, targetURL: other))
+        #expect(!ExportDownloader.needsMove(taskURL: linkLocal, targetURL: linkLocalTarget))
+    }
 }
