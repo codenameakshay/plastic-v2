@@ -729,7 +729,11 @@ struct Viewer: View {
     @ViewBuilder private var viewerChips: some View {
         if viewer.selectedBox(editor)?.movable == true {
             Button { viewer.beginCrop(editor: editor) } label: {
-                chip { Label("Crop", systemImage: "crop").font(.caption2.weight(.semibold)) }
+                chip {
+                    if wide { Image(systemName: "crop").font(.caption.weight(.semibold)) }
+                    else { Label("Crop", systemImage: "crop").font(.caption2.weight(.semibold)) }
+                }
+                .accessibilityLabel("Crop")
             }
             .disabled(editor.macWindow.readOnly)
             .accessibilityIdentifier("viewer.crop")

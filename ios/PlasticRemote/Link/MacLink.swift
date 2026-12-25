@@ -104,8 +104,14 @@ final class MacLink {
         mac.added = Array(([host] + (mac.added ?? []).filter { $0 != host }).prefix(4))
         mac.save()
         self.mac = mac
+        retry()
+    }
+
+    /// The user asks for a new attempt. One that is under way can hang on a dead address for some seconds, so it ends.
+    func retry() {
+        guard mac != nil, phase != .online else { return wake() }
         trouble = nil
-        wake()
+        start()
     }
 
     func unpair() {
@@ -126,8 +132,8 @@ final class MacLink {
         runner = Task { [weak self] in await self?.run() }
     }
 
-    /// Something changed that makes a new attempt worthwhile now: the app opened, the network came back, or the user asks.
-    func wake() {
+    /// Something changed that makes a new attempt worthwhile now: the app opened, the network came back.
+    private func wake() {
         nudge?.yield()
         // The connection may have died while the phone slept. A question finds out quickly.
         if phase == .online { Task { await checkPulse(patience: 4) } }

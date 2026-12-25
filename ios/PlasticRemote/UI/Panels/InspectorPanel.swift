@@ -266,6 +266,8 @@ struct InspectorPanel: View {
             Text(label).font(.caption2).foregroundStyle(Theme.tertiary)
             Text(value).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 
     private var tabBar: some View {

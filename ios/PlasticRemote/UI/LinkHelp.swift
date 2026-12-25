@@ -90,7 +90,7 @@ struct LinkSections: View {
                 HStack(spacing: 10) { ProgressView(); Text("Looking for your Mac…") }
             }
             if link.phase != .online {
-                Button("Try now", systemImage: "arrow.clockwise") { link.wake() }.accessibilityIdentifier("link.retry")
+                Button("Try now", systemImage: "arrow.clockwise") { link.retry() }.accessibilityIdentifier("link.retry")
             }
         } footer: {
             if link.phase != .online { Text("Plastic keeps trying by itself. Edits you made wait on this iPhone until your Mac is back.") }

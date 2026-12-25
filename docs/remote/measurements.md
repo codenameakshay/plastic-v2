@@ -64,7 +64,7 @@ Written by the app itself (`log show --predicate 'category == "timing"'`), in th
 
 ## Both sides open, and a network change
 
-On 2026-12-26, simulator app, the service, and a Plastic window in the background with the same project:
+On 2026-12-26, simulator app, the service, and a Plastic window in the background with the same project. The app and the service were on one Mac, so a "network change" here is a change of address or port on that Mac, not real Wi-Fi and mobile data:
 
 | What | Result |
 |---|---|
@@ -73,6 +73,22 @@ On 2026-12-26, simulator app, the service, and a Plastic window in the backgroun
 | An edit made while there was no connection | saved 0.1 s after the other address came up |
 | 1080p export of 12.2 s, with the check before it | under 6 s after "Export anyway" |
 | That export saved to Photos | 17.3 MB, same SHA-256 as on the Mac |
+
+## Bad days, tried in the app
+
+On 2026-12-26, simulator app, over loopback and `badnet.py`:
+
+| What | Result |
+|---|---|
+| Service off: until the phone says so and what to do | about 5 s |
+| Split and delete without a connection, app closed, service back, app opened, project not opened | both edits saved within 2 s of opening the app |
+| 44 MB upload, service killed during the first part and back on another port and address | finished 4 s later, same SHA-256 |
+| Play at 1 Mbit/s with a 300 ms round trip | picture after 0.6 s, one pause, then steady at a lower rate |
+| Four videos from Photos into a new project | one vertical project, clips in the order they were tapped |
+| Export, app left at once | "Saved to Photos" notice, same SHA-256 as on the Mac |
+| Voice-over of 7.8 s while the picture plays, app closed before it was used | still there, placed at the frame where recording began |
+
+Not measured: a real iPhone on Wi-Fi or mobile data. On this Mac the firewall still kept phones out, and only its owner can allow Plastic there.
 
 ## Pairing, tried in the app
 
@@ -89,3 +105,7 @@ On 2026-12-26, simulator app against the service on this Mac:
 ## Every control, through the real service
 
 `sweep.py` asks the service for the same descriptions as the app does, sends a new value for every control of Adjust, every title, look, effect with its own controls, transition, layout and caption preset, and the timeline and canvas edits, in the form that the app sends. It checks each answer and undoes it. On 2026-12-26: 1116 of 1123 changed the project. The rest changed nothing because they already had that value, or asked for something first (Face blur needs the faces found).
+
+## Every method, through the real service
+
+`methods.py` calls all 275 methods that the app uses (it reads their names from the Swift code), checks what each one did, and undoes it. On 2026-12-26: 218 worked. 4 had nothing to work on in the test footage: no face, no second shot, no detail to follow, no matching sound. 53 were skipped, each with its reason in the report: 9 are in `sweep.py`, and the rest need a Mac window, a chat turn, an outside service, a large download or a permission that is off by default.

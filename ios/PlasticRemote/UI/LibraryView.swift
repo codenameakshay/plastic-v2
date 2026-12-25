@@ -166,7 +166,7 @@ struct LibraryView: View {
                 if let trouble = link.trouble, projects.isEmpty {
                     VStack(spacing: 18) {
                         TroubleSteps(trouble: trouble)
-                        Button("Try now", systemImage: "arrow.clockwise") { link.wake() }.buttonStyle(.glass).controlSize(.large)
+                        Button("Try now", systemImage: "arrow.clockwise") { link.retry() }.buttonStyle(.glass).controlSize(.large)
                     }
                     .padding(24)
                 } else if let problem, projects.isEmpty {
