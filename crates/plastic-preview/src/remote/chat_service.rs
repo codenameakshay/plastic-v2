@@ -1135,7 +1135,19 @@ fn handle_project_call(remote: &Arc<Remote>, method: &str, params: &Value) -> Re
             Ok(full_state(chat, &remote.state, &project_id, &project, &dir, &revision, &mut files))
         }
         "chat.send" => {
-            let op = params["op"].as_str().filter(|op| (8..=64).contains(&op.len()));
+            let op = params["op"].as_str().filter(|op| session::valid_op_id(op));
+            {
+                let mut projects = lock(&remote.chat.projects);
+                let chat = projects.entry(project_id.clone()).or_default();
+                chat.ensure_init(&dir);
+                if let Some((_, answer)) = chat.answered.iter().find(|(sent, _)| Some(sent.as_str()) == op) {
+                    return Ok(answer.clone());
+                }
+                // Sent before this service restarted. The conversation shows what became of it.
+                if op.is_some_and(|op| session::receipts(&dir).iter().any(|sent| sent == op)) {
+                    return Ok(json!({"queued": false, "seq": chat.seq, "repeated": true}));
+                }
+            }
             ensure_window_idle(&dir)?;
             let text = params["text"].as_str().unwrap_or("").trim().to_owned();
             let attachment_paths = resolve_attachments(&remote.state, &project_id, &project, &dir, &params["attachments"])?;
@@ -1173,7 +1185,6 @@ fn handle_project_call(remote: &Arc<Remote>, method: &str, params: &Value) -> Re
             if let Some((_, answer)) = chat.answered.iter().find(|(sent, _)| Some(sent.as_str()) == op) {
                 return Ok(answer.clone());
             }
-            // Sent before this service restarted. The conversation shows what became of it.
             if op.is_some_and(|op| session::receipts(&dir).iter().any(|sent| sent == op)) {
                 return Ok(json!({"queued": false, "seq": chat.seq, "repeated": true}));
             }
@@ -1994,5 +2005,31 @@ mod tests {
             tokens.issue(&format!("p-{i}"), &sample);
         }
         assert!(tokens.by_token.len() <= MAX_FILE_TOKENS);
+    }
+
+    #[test]
+    fn chat_send_receipt_returns_even_if_window_busy_and_rejects_bad_op() {
+        let scratch = crate::PreviewCache::new(true).unwrap();
+        let dir = scratch.path.join("demo.plastic");
+        let project = empty_project();
+        project.save_new(&dir).unwrap();
+        let remote = Arc::new(Remote {
+            state: scratch.path.clone(), port: 0, sessions: Default::default(), events: broadcast::channel(8).0,
+            jobs: Default::default(), phones: Default::default(), chat: Default::default(),
+        });
+        let session = Arc::new(session::Session::open("p", &dir).unwrap());
+        lock(&remote.sessions).insert("p".into(), session);
+        session::keep_receipt(&dir, "chat-op-0001");
+        crate::app::atomic_json(&dir.join(".plastic/app.json"), &json!({
+            "chat_status": { "status": "running", "agent": "claude" }
+        })).unwrap();
+        let _lease = plastic_core::external_writer::register_window(&dir).unwrap();
+        // A retried send that already succeeded before restart must return repeated instead of window-busy error.
+        let reply = handle_project_call(&remote, "chat.send", &json!({
+            "project": "p", "op": "chat-op-0001", "text": "Hello"
+        })).unwrap();
+        assert_eq!(reply["repeated"], json!(true));
+        // An op containing a newline must not be treated as a valid receipt ID.
+        assert!(!session::valid_op_id("chat-op-0001\nfake-op"));
     }
 }

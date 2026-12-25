@@ -403,6 +403,9 @@ struct MediaPanel: View {
     /// One after another from the playhead, in the order of the list.
     private func insertTicked() {
         let chosen = entries.filter { ticked.contains($0.id) && $0.exists }
+        multiSelect = false
+        ticked.removeAll()
+        guard !chosen.isEmpty else { return }
         let batch = Uploads.newBatch(), start = editor.playhead
         Task {
             var at = start
@@ -413,8 +416,6 @@ struct MediaPanel: View {
             }
             editor.notice = Editor.Notice(text: chosen.count == 1 ? "Added \(chosen[0].name)." : "Added \(chosen.count) files.")
         }
-        multiSelect = false
-        ticked.removeAll()
     }
 
     private var optionsMenu: some View {

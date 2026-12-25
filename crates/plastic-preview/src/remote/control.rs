@@ -15,7 +15,14 @@ const PING: Duration = Duration::from_secs(10);
 const MOST_CHANGE: usize = 128 * 1024;
 
 fn too_long(event: &Event) -> bool {
-    event.body.len() > MOST_CHANGE && event.body.contains(r#""event":"project.changed""#)
+    event.name == "project.changed" && event.body.len() > MOST_CHANGE
+}
+
+fn resync_body(op: Option<&str>) -> String {
+    match op {
+        Some(op) => json!({"event": "resync", "op": op}).to_string(),
+        None => r#"{"event":"resync"}"#.to_owned(),
+    }
 }
 
 thread_local! {
@@ -87,7 +94,7 @@ async fn serve(remote: Arc<Remote>, device: Device, mut socket: WebSocket) {
             biased;
             event = events.recv() => match event {
                 Ok(event) if event.project == *lock(&opened) && too_long(&event) => {
-                    send(&mut socket, Message::Text(r#"{"event":"resync"}"#.into())).await
+                    send(&mut socket, Message::Text(resync_body(event.op.as_deref()).into())).await
                 }
                 Ok(event) if event.project.is_none() || event.project == *lock(&opened) => {
                     send(&mut socket, Message::Text((&*event.body).into())).await
@@ -174,7 +181,14 @@ fn call(remote: &Arc<Remote>, opened: &Mutex<Option<String>>, method: &str, para
             body["version"] = json!(session.version());
             return Ok(body);
         }
-        "project.close" => { *lock(opened) = None; return Ok(json!({})); }
+        "project.close" => {
+            let mut current = lock(opened);
+            // A late close from an earlier project must not clear the one opened after it.
+            if params["project"].as_str().is_none_or(|id| current.as_deref() == Some(id)) {
+                *current = None;
+            }
+            return Ok(json!({}));
+        }
         _ => {}
     }
     let modules = [
@@ -208,5 +222,48 @@ pub(super) async fn snapshot(State(remote): State<Arc<Remote>>, Path(id): Path<S
         Ok(Ok(body)) => ([(header::CONTENT_TYPE, "application/json"), (header::CONTENT_ENCODING, "gzip")], body).into_response(),
         Ok(Err(error)) => (StatusCode::NOT_FOUND, Json(json!({"error": format!("{error:#}")}))).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn too_long_only_matches_project_changed_and_resync_keeps_op() {
+        let big = "x".repeat(MOST_CHANGE + 64);
+        let chat = Event {
+            project: Some("p".into()),
+            name: "chat.changed",
+            op: None,
+            body: json!({"event": "chat.changed", "text": format!(r#"{{"event":"project.changed"}} {big}"#)}).to_string().into(),
+        };
+        assert!(!too_long(&chat));
+
+        let change = Event {
+            project: Some("p".into()),
+            name: "project.changed",
+            op: Some("op-big-0001".into()),
+            body: json!({"event": "project.changed", "op": "op-big-0001", "pad": big}).to_string().into(),
+        };
+        assert!(too_long(&change));
+        let resync: Value = serde_json::from_str(&resync_body(change.op.as_deref())).unwrap();
+        assert_eq!(resync, json!({"event": "resync", "op": "op-big-0001"}));
+        let plain: Value = serde_json::from_str(&resync_body(None)).unwrap();
+        assert_eq!(plain, json!({"event": "resync"}));
+    }
+
+    #[test]
+    fn project_close_ignores_stale_project_id() {
+        let scratch = crate::PreviewCache::new(true).unwrap();
+        let remote = Arc::new(Remote {
+            state: scratch.path.clone(), port: 0, sessions: Default::default(), events: broadcast::channel(8).0,
+            jobs: Default::default(), phones: Default::default(), chat: Default::default(),
+        });
+        let opened = Mutex::new(Some("proj-b".to_owned()));
+        call(&remote, &opened, "project.close", &json!({"project": "proj-a"})).unwrap();
+        assert_eq!(*lock(&opened), Some("proj-b".to_owned()));
+        call(&remote, &opened, "project.close", &json!({"project": "proj-b"})).unwrap();
+        assert_eq!(*lock(&opened), None);
     }
 }

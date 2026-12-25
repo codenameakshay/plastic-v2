@@ -36,7 +36,10 @@ struct PlasticRemoteApp: App {
             .preferredColorScheme(.dark)
             .onChange(of: link.phase, initial: true) {
                 Uploads.shared.attach(link: link)
-                if link.phase == .online, let web = link.web { ExportDownloader.shared.move(to: web) }
+                if link.phase == .online {
+                    Editor.resumeDelivering(link: link)
+                    if let web = link.web { ExportDownloader.shared.move(to: web) }
+                }
             }
             .task {
                 Editor.deliver(link: link)

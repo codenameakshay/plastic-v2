@@ -25,13 +25,23 @@ pub(super) fn receipts(dir: &Path) -> Vec<String> {
 /// Losing one only matters after a restart, so a full disk must not fail the request that it is about.
 pub(super) fn keep_receipt(dir: &Path, op: &str) {
     use std::io::Write;
+    static RECEIPT_IO: Mutex<()> = Mutex::new(());
+    let _guard = lock(&RECEIPT_IO);
     let path = dir.join(RECEIPTS);
     if path.metadata().is_ok_and(|meta| meta.len() > 128 * 1024) {
         let all = receipts(dir);
         let text: String = all[all.len().saturating_sub(1000)..].iter().map(|op| format!("{op}\n")).collect();
-        let _ = std::fs::write(&path, text);
+        let tmp = dir.join(format!("{RECEIPTS}.{}.tmp", u5_projects::unique_suffix()));
+        if std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
     let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut file| writeln!(file, "{op}"));
+}
+
+/// Validates a phone-generated request ID before it is stored in history or receipts.
+pub(super) fn valid_op_id(op: &str) -> bool {
+    (8..=64).contains(&op.len()) && op.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 pub(super) struct Session {
@@ -87,12 +97,18 @@ impl Session {
         let (files, project) = app::AppFiles::open(dir)?;
         let revision = files.revision.clone();
         let stamp = stamp(dir);
-        // Edits that a phone sent before this service restarted.
+        // Edits that a phone sent before this service restarted, oldest first so new edits evict the oldest ones.
+        let mut remembered = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let kept = receipts(dir);
-        let done = plastic_core::history::list(dir).unwrap_or_default().into_iter()
+        for op in plastic_core::history::list(dir).unwrap_or_default().into_iter().rev()
             .filter_map(|revision| Some(revision.writer?.strip_prefix(WRITER)?.to_owned()))
-            .chain(kept.into_iter().rev().take(REMEMBERED))
-            .map(|op| (op, json!({"repeated": true}))).collect();
+            .chain(kept)
+        {
+            if seen.insert(op.clone()) { remembered.push(op); }
+        }
+        let start = remembered.len().saturating_sub(REMEMBERED);
+        let done = remembered.into_iter().skip(start).map(|op| (op, json!({"repeated": true}))).collect();
         let last_window = mac_window_json(dir);
         Ok(Self {
             id: id.into(), dir: dir.into(),
@@ -145,12 +161,12 @@ impl Session {
     pub fn poll(&self, remote: &Remote) {
         if !self.dir.is_dir() {
             lock(&remote.sessions).remove(&self.id);
-            remote.emit(Some(&self.id), "problem", json!({"message": "This project was moved or deleted on your Mac."}));
+            remote.emit(Some(&self.id), "problem", json!({"project": self.id, "message": "This project was moved or deleted on your Mac."}));
             return;
         }
         let mut open = lock(&self.state);
         if stamp(&self.dir) != open.stamp && let Err(error) = self.refresh(&mut open, remote) {
-            remote.emit(Some(&self.id), "problem", json!({"message": format!("{error:#}")}));
+            remote.emit(Some(&self.id), "problem", json!({"project": self.id, "message": format!("{error:#}")}));
         }
         let now_window = open.window_json(&self.dir);
         if now_window != open.last_window {
@@ -281,12 +297,14 @@ impl Session {
         next: impl Fn(&Open) -> Result<(Project, Option<String>, Value)>,
         record: impl FnOnce(&mut Open, HistoryState),
     ) -> Result<Value> {
-        anyhow::ensure!((8..=64).contains(&op.len()) && op.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
-            "The edit needs an ID.");
+        anyhow::ensure!(valid_op_id(op), "The edit needs an ID.");
         for attempt in 0.. {
             let mut open = lock(&self.state);
             if let Some((_, answer)) = open.done.iter().find(|(done, _)| done == op) {
                 return Ok(answer.clone());
+            }
+            if receipts(&self.dir).iter().any(|done| done == op) {
+                return Ok(json!({"repeated": true}));
             }
             self.refresh(&mut open, remote)?;
             let (project, selected, extra) = next(&open)?;
@@ -598,5 +616,33 @@ mod tests {
         let again = Session::open("p", &session.dir).unwrap();
         assert_eq!(rename(&again, &remote, "op-long-ago-1", "First")["repeated"], json!(true));
         assert_eq!(again.project().0.name, "Later 39");
+    }
+
+    #[test]
+    fn restart_keeps_newest_receipts_and_evicts_oldest_first() {
+        let (remote, session, _scratch) = temp_session();
+        for n in 0..300 {
+            keep_receipt(&session.dir, &format!("op-old-{n:04}"));
+        }
+        let again = Session::open("p", &session.dir).unwrap();
+        // A new edit evicts the oldest in-memory receipt, never the newest pre-restart one.
+        rename(&again, &remote, "op-after-0001", "After");
+        let newest_before_restart = "op-old-0299";
+        assert_eq!(rename(&again, &remote, newest_before_restart, "Dup")["repeated"], json!(true));
+        // Even an older receipt beyond REMEMBERED is still recognised from disk.
+        assert_eq!(rename(&again, &remote, "op-old-0000", "VeryOld")["repeated"], json!(true));
+        assert_eq!(again.project().0.name, "After");
+    }
+
+    #[test]
+    fn poll_problem_event_includes_project_id() {
+        let (remote, session, _scratch) = temp_session();
+        let mut events = remote.events.subscribe();
+        std::fs::remove_dir_all(&session.dir).unwrap();
+        session.poll(&remote);
+        let event = events.try_recv().expect("problem event");
+        let body: Value = serde_json::from_str(&event.body).unwrap();
+        assert_eq!(body["event"], json!("problem"));
+        assert_eq!(body["project"], json!("p"));
     }
 }

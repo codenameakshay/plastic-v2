@@ -47,14 +47,18 @@ pub(crate) struct Remote {
 #[derive(Clone)]
 pub(crate) struct Event {
     project: Option<String>,
+    name: &'static str,
+    /// For `project.changed`, the phone edit that caused it. Kept here so a `resync` still names it.
+    op: Option<String>,
     body: Arc<str>,
 }
 
 impl Remote {
-    fn emit(&self, project: Option<&str>, name: &str, mut body: Value) {
+    fn emit(&self, project: Option<&str>, name: &'static str, mut body: Value) {
+        let op = body["op"].as_str().map(str::to_owned);
         body["event"] = json!(name);
         // Nobody listening is not an error.
-        let _ = self.events.send(Event { project: project.map(Into::into), body: body.to_string().into() });
+        let _ = self.events.send(Event { project: project.map(Into::into), name, op, body: body.to_string().into() });
     }
 
     /// The open session for a project ID, loading the project on first use.

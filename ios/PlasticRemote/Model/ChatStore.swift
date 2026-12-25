@@ -61,7 +61,12 @@ final class ChatStore {
     private(set) var checkingAgents = false
 
     /// Kept on disk, so closing the app does not lose what was typed.
-    var draft = "" { didSet { UserDefaults.standard.set(draft.isEmpty ? nil : draft, forKey: "chat-draft-\(editor.id)") } }
+    var draft = "" {
+        didSet {
+            UserDefaults.standard.set(draft.isEmpty ? nil : draft, forKey: "chat-draft-\(editor.id)")
+            if !sending { forgetPendingOpIfChanged() }
+        }
+    }
     private(set) var attachments: [ChatDraftAttachment] = []
     private(set) var uploads: [ChatUpload] = []
     /// Pictures of the attachments that this phone sent, by attachment ID.
@@ -214,7 +219,7 @@ final class ChatStore {
 
     /// Tells the lock screen how the turn goes. Reading a chat for the first time is no news.
     private func follow() {
-        let id = "chat-\(editor.id)", name = editor.doc.name
+        let id = "chat-\(editor.id)", name = editor.doc.name.isEmpty ? "Plastic" : editor.doc.name
         if let question = (status ?? backgroundStatus)?.pendingQuestion {
             if asked != question.id { Away.shared.over(id, notice: ("\(name): a question for you", question.prompts.first?.question ?? "Open Plastic to answer.")) }
             asked = question.id
@@ -274,9 +279,10 @@ final class ChatStore {
         sending = true
         Away.shared.mayNotify()
         // The same message after a restart of the app has the same name, so the Mac never runs it twice.
+        let fingerprint = Self.sendFingerprint(text: text, attachments: sentAttachments.map(\.id))
         let key = "chat-op-\(editor.id)", names = UserDefaults.standard.stringArray(forKey: key) ?? []
-        let op = names.count == 2 && names[1] == text ? names[0] : UUID().uuidString
-        UserDefaults.standard.set([op, text], forKey: key)
+        let op = names.count == 2 && names[1] == fingerprint ? names[0] : UUID().uuidString
+        UserDefaults.standard.set([op, fingerprint], forKey: key)
         followLatest = true
         error = nil
         Task {
@@ -297,12 +303,24 @@ final class ChatStore {
                 for sent in sentAttachments { thumbnails[sent.id] = nil }
                 await loadState()
             } catch {
-                UserDefaults.standard.removeObject(forKey: key)
+                // Keep the op when disconnected or removed so a retry after reconnecting still deduplicates.
+                if error is MacLink.MacError { UserDefaults.standard.removeObject(forKey: key) }
                 // The Mac writes the reason why an agent did not start into the conversation.
                 await loadState()
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    nonisolated static func sendFingerprint(text: String, attachments: [String]) -> String {
+        "\(text)\0\(attachments.joined(separator: "\u{1f}"))"
+    }
+
+    private func forgetPendingOpIfChanged() {
+        let key = "chat-op-\(editor.id)"
+        guard let names = UserDefaults.standard.stringArray(forKey: key), names.count == 2 else { return }
+        let current = Self.sendFingerprint(text: draft.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attachments.map(\.id))
+        if names[1] != current { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     func stop() {
@@ -451,6 +469,7 @@ final class ChatStore {
         thumbnails = [:]
         for upload in uploads { removeUpload(upload.id) }
         macJob = nil
+        UserDefaults.standard.removeObject(forKey: "chat-op-\(editor.id)")
     }
 
     // MARK: Configuration
