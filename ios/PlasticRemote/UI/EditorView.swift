@@ -31,11 +31,16 @@ private struct EditorScreen: View {
     @State private var pendingToolSheet: EditorToolSheet?
     /// How the last export ended, until the export panel opens.
     @State private var exportEnded: Job?
+    /// Freezes whether a panel sits beside the picture while a modal or full screen is open above it.
+    @State private var modalWide: Bool?
     @Environment(\.verticalSizeClass) private var height
 
     /// An iPhone on its side: the picture is on the left, and the timeline or a panel is beside it.
     private var wide: Bool { height == .compact }
-    private var beside: Panel? { wide ? panel.flatMap { $0.fitsBeside ? $0 : nil } : nil }
+    private var modalOpen: Bool {
+        viewer.fullscreen || viewer.sourceSheet != nil || viewer.showSnapshotShare || editor.timeline.activeSheet != nil || toolSheet != nil
+    }
+    private var beside: Panel? { (modalWide ?? wide) ? panel.flatMap { $0.fitsBeside ? $0 : nil } : nil }
 
     fileprivate enum EditorToolSheet: String, Identifiable {
         case history, verify, macWindow, proxies, package, motion, jobs, settings
@@ -43,7 +48,11 @@ private struct EditorScreen: View {
     }
 
     var body: some View {
-        Group { if wide { wideLayout } else { tallLayout } }
+        VStack(spacing: 0) {
+            EditorStatusBanner(editor: editor) { open(.macWindow) }
+            uploadLine
+            if wide { wideLayout } else { tallLayout }
+        }
         // Photos and files from another app. A drop on the picture or the timeline also places them, as on the Mac.
         .dropDestination(for: PickedMediaFile.self) { files, _ in return take(files) }
         .background(Theme.page)
@@ -111,7 +120,7 @@ private struct EditorScreen: View {
                 .accessibilityIdentifier("toolbar.projectTools")
             } }
         }
-        .sheet(item: $toolSheet) { sheet in
+        .sheet(item: $toolSheet, onDismiss: releaseModalWide) { sheet in
             switch sheet {
             case .history: HistorySheet(editor: editor)
             case .verify: VerifySheet(editor: editor)
@@ -130,16 +139,20 @@ private struct EditorScreen: View {
             }
         }) { panel in
             page(panel)
-                .modifier(EditorSheets(editor: editor, viewer: viewer, active: !viewer.fullscreen))
-                .modifier(FullscreenCover(editor: editor, viewer: viewer, active: true))
+                .modifier(EditorSheets(editor: editor, viewer: viewer, active: !viewer.fullscreen, onDismiss: releaseModalWide))
+                .modifier(FullscreenCover(editor: editor, viewer: viewer, active: true, onDismiss: releaseModalWide))
                 .modifier(PanelHeight(panel: panel, viewer: viewer))
                 // The picture above stays live while its controls are open.
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 .presentationContentInteraction(.scrolls)
         }
-        .modifier(EditorSheets(editor: editor, viewer: viewer, active: (panel == nil || beside != nil) && !viewer.fullscreen))
-        .modifier(FullscreenCover(editor: editor, viewer: viewer, active: panel == nil || beside != nil))
+        .modifier(EditorSheets(editor: editor, viewer: viewer, active: (panel == nil || beside != nil) && !viewer.fullscreen, onDismiss: releaseModalWide))
+        .modifier(FullscreenCover(editor: editor, viewer: viewer, active: panel == nil || beside != nil, onDismiss: releaseModalWide))
+        .onChange(of: modalOpen) { _, open in
+            if open, modalWide == nil { modalWide = wide }
+        }
         .onAppear {
+            Away.shared.registerExportEditor(editor.id)
             editor.player.onError = { [weak viewer] frame, msg in
                 viewer?.handlePlayerError(frame: frame, message: msg, editor: editor)
             }
@@ -152,9 +165,12 @@ private struct EditorScreen: View {
                 panel = .chat
             }
         }
-        // The button shows what the agent does before the chat was opened.
+        // The button shows what the agent does before the chat was opened, and pending photo exports finish on reconnect.
         .task(id: editor.loaded && link.phase == .online) {
-            if editor.loaded, link.phase == .online { await chat.loadState() }
+            if editor.loaded, link.phase == .online {
+                await chat.loadState()
+                if exportStore.needsSync { await exportStore.sync() }
+            }
         }
         .modifier(ViewerReactions(editor: editor, viewer: viewer))
         .onChange(of: editor.timeline.wantsProjects) { _, wants in if wants { dismiss() } }
@@ -171,6 +187,7 @@ private struct EditorScreen: View {
             if panel != .media, let job = editor.jobs.job(id) { editor.notice = Editor.Notice(text: "Done: \(job.title)") }
         }
         .onDisappear {
+            Away.shared.unregisterExportEditor(editor.id)
             viewer.endReverse()
             viewer.commitInlineText(editor: editor)
             editor.close()
@@ -234,8 +251,6 @@ private struct ViewerReactions: ViewModifier {
 private extension EditorScreen {
     var tallLayout: some View {
         VStack(spacing: 0) {
-            EditorStatusBanner(editor: editor) { open(.macWindow) }
-            uploadLine
             Viewer(editor: editor, viewer: viewer)
             pictureTools
             VStack(spacing: 0) {
@@ -248,14 +263,15 @@ private extension EditorScreen {
     }
 
     var wideLayout: some View {
-        VStack(spacing: 0) {
-            EditorStatusBanner(editor: editor) { open(.macWindow) }
-            uploadLine
+        let editingPicture = viewer.isCropping || viewer.inlineItemID != nil
+        return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     Viewer(editor: editor, viewer: viewer, wide: true)
                     pictureTools
-                    Transport(editor: editor, viewer: viewer).disabled(!editor.loaded)
+                    if !editingPicture {
+                        Transport(editor: editor, viewer: viewer).disabled(!editor.loaded)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 if let beside {
@@ -264,8 +280,8 @@ private extension EditorScreen {
                     TimelineView(editor: editor, wide: true).disabled(!editor.loaded).frame(maxWidth: .infinity)
                 }
             }
-            // A panel needs the whole height, and typing even more.
-            if beside == nil { ToolStrip(editor: editor, panel: $panel, wide: true).disabled(!editor.loaded) }
+            // A panel, crop or inline text needs the whole height in landscape.
+            if beside == nil, !editingPicture { ToolStrip(editor: editor, panel: $panel, wide: true).disabled(!editor.loaded) }
         }
     }
 
@@ -302,14 +318,19 @@ private extension EditorScreen {
         return exportEnded.map { $0.isDone ? "Export, finished" : "Export, failed" } ?? "Export"
     }
 
-    /// iOS shows one of the two sheets at a time.
+    /// iOS shows one of the two sheets at a time. A panel beside the picture is not a sheet, so open directly.
     func open(_ sheet: EditorToolSheet) {
-        if panel != nil {
+        if panel != nil, beside == nil {
             pendingToolSheet = sheet
             panel = nil
         } else {
+            panel = nil
             toolSheet = sheet
         }
+    }
+
+    func releaseModalWide() {
+        if !modalOpen { modalWide = nil }
     }
 
     func take(_ files: [PickedMediaFile]) -> Bool {
@@ -421,26 +442,27 @@ private struct EditorSheets: ViewModifier {
     let editor: Editor
     @Bindable var viewer: ViewerModel
     let active: Bool
+    var onDismiss: () -> Void = {}
 
     private func only(_ flag: Binding<Bool>) -> Binding<Bool> {
-        Binding(get: { active && flag.wrappedValue }, set: { flag.wrappedValue = $0 })
+        Binding(get: { active && flag.wrappedValue }, set: { if active { flag.wrappedValue = $0 } })
     }
 
     private func only<Item>(_ item: Binding<Item?>) -> Binding<Item?> {
-        Binding(get: { active ? item.wrappedValue : nil }, set: { item.wrappedValue = $0 })
+        Binding(get: { active ? item.wrappedValue : nil }, set: { if active { item.wrappedValue = $0 } })
     }
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: only($viewer.sourceSheet)) { item in
+            .sheet(item: only($viewer.sourceSheet), onDismiss: onDismiss) { item in
                 SourcePlayerSheet(editor: editor, mediaID: item.id, jumpSeconds: item.jumpSeconds)
                     .environment(viewer)
                     .presentationDetents([.large, .medium])
             }
-            .sheet(isPresented: only($viewer.showSnapshotShare)) {
+            .sheet(isPresented: only($viewer.showSnapshotShare), onDismiss: onDismiss) {
                 if let file = viewer.snapshotFile { SnapshotShareSheet(file: file) }
             }
-            .sheet(item: only(Bindable(editor.timeline).activeSheet)) { sheet in
+            .sheet(item: only(Bindable(editor.timeline).activeSheet), onDismiss: onDismiss) { sheet in
                 TimelineSheetHost(sheet: sheet, editor: editor, store: editor.timeline)
                     .presentationDetents([.medium, .large])
             }
@@ -452,11 +474,15 @@ private struct FullscreenCover: ViewModifier {
     let editor: Editor
     let viewer: ViewerModel
     let active: Bool
+    var onDismiss: () -> Void = {}
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: Binding(get: { active && viewer.fullscreen }, set: { viewer.fullscreen = $0 })) {
+        content.fullScreenCover(
+            isPresented: Binding(get: { active && viewer.fullscreen }, set: { if active { viewer.fullscreen = $0 } }),
+            onDismiss: onDismiss
+        ) {
             FullscreenViewer(editor: editor, viewer: viewer)
-                .modifier(EditorSheets(editor: editor, viewer: viewer, active: true))
+                .modifier(EditorSheets(editor: editor, viewer: viewer, active: true, onDismiss: onDismiss))
         }
     }
 }
