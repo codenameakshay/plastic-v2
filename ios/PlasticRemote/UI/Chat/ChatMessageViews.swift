@@ -170,7 +170,7 @@ struct ChatMessageRowView: View {
             }
             Spacer(minLength: 0)
             if row.undoState == "available" && store.isIdle && store.background == nil && !store.windowBusy {
-                Button("Undo") { store.undo(row: row.index) }
+                Button(row.editCount > 1 ? "Undo all" : "Undo") { store.undo(row: row.index) }
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.bordered)
                     .frame(minHeight: 44)

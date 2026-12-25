@@ -140,6 +140,13 @@ struct ClipActionsSheet: View {
                             store.trimToPlayhead(editor, item: itemId, start: false)
                             dismiss()
                         }
+                        if TimelineStore.cutToMove(itemId, in: editor.doc, playhead: editor.playhead) != nil {
+                            Button("Move cut to playhead", systemImage: "arrow.left.arrow.right") {
+                                store.moveCutToPlayhead(editor, item: itemId)
+                                dismiss()
+                            }
+                            .accessibilityIdentifier("clip.move_cut")
+                        }
                         Button("\(named("Nudge")) left 1 frame", systemImage: "chevron.left") { store.nudge(editor, items: targets, by: -1) }
                             .accessibilityIdentifier("clip.nudge_left")
                         Button("\(named("Nudge")) right 1 frame", systemImage: "chevron.right") { store.nudge(editor, items: targets, by: 1) }

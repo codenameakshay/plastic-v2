@@ -198,10 +198,23 @@ private struct WordTimeRow: View {
 
     private var text: String { String(format: "%.3f", seconds) }
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        HStack(spacing: 8) {
+        // Very large text needs the whole width for the number.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
             Text(label)
-            Spacer()
+            if !textSize.isAccessibilitySize { Spacer() }
+            HStack(spacing: 8) { controls }
+        }
+        .buttonStyle(.borderless)
+        .onChange(of: seconds, initial: true) { _, _ in if !focused { typed = text } }
+        .onChange(of: focused) { _, now in if !now { commit() } }
+        .onDisappear { commit() }
+    }
+
+    @ViewBuilder private var controls: some View {
             Button("\(label) one frame earlier", systemImage: "chevron.left") { nudge(-1) }
                 .labelStyle(.iconOnly)
                 .frame(width: 44, height: 44)
@@ -211,7 +224,7 @@ private struct WordTimeRow: View {
                 .submitLabel(.done)
                 .multilineTextAlignment(.center)
                 .font(.body.monospacedDigit())
-                .frame(width: 96, height: 44)
+                .frame(minWidth: 96, maxWidth: textSize.isAccessibilitySize ? .infinity : 96, minHeight: 44)
                 .background(Theme.raised, in: .rect(cornerRadius: 8))
                 .focused($focused)
                 .accessibilityLabel("\(label) in seconds")
@@ -220,11 +233,6 @@ private struct WordTimeRow: View {
                 .labelStyle(.iconOnly)
                 .frame(width: 44, height: 44)
                 .accessibilityIdentifier("word.\(label.lowercased()).later")
-        }
-        .buttonStyle(.borderless)
-        .onChange(of: seconds, initial: true) { _, _ in if !focused { typed = text } }
-        .onChange(of: focused) { _, now in if !now { commit() } }
-        .onDisappear { commit() }
     }
 
     private func commit() {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Screens that open on top of the Audio panel. They stay inside it, so the picture above can be touched.
-enum AudioPage: Hashable, Identifiable {
+enum AudioPage: String, Hashable, Identifiable {
     case adjust, automation
     var id: Self { self }
 }
@@ -9,8 +9,17 @@ enum AudioPage: Hashable, Identifiable {
 struct AudioPanel: View {
     let editor: Editor
     @State private var model = AudioModel()
-    @State private var tab = Tab.tools
-    @State private var page: AudioPage?
+
+    /// Kept beside the editor, so they survive turning the iPhone.
+    private var tab: Tab {
+        get { editor.timeline.panelPlace["audio.tab"].flatMap(Tab.init) ?? .tools }
+        nonmutating set { editor.timeline.panelPlace["audio.tab"] = newValue.rawValue }
+    }
+    private var page: AudioPage? {
+        get { editor.timeline.panelPlace["audio.page"].flatMap(AudioPage.init) }
+        nonmutating set { editor.timeline.panelPlace["audio.page"] = newValue?.rawValue }
+    }
+    private var pageBinding: Binding<AudioPage?> { Binding(get: { page }, set: { page = $0 }) }
 
     private enum Tab: String, CaseIterable, Identifiable {
         case tools, generate
@@ -44,7 +53,7 @@ struct AudioPanel: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    Picker("Section", selection: $tab) {
+                    Picker("Section", selection: Binding(get: { tab }, set: { tab = $0 })) {
                         ForEach(Tab.allCases) { item in
                             Text(item.title).tag(item)
                         }
@@ -66,7 +75,7 @@ struct AudioPanel: View {
                         VStack(spacing: 14) {
                             switch tab {
                             case .tools:
-                                AudioToolsView(editor: editor, model: model, page: $page)
+                                AudioToolsView(editor: editor, model: model, page: pageBinding)
                             case .generate:
                                 AudioGenerateView(editor: editor, model: model)
                             }
@@ -86,7 +95,7 @@ struct AudioPanel: View {
         .onChange(of: model.activeJob(editor)) { _, job in
             if let job { model.handleJobUpdate(editor, job: job) }
         }
-        .pages($page) { page in
+        .pages(pageBinding) { page in
             switch page {
             case .adjust: InspectorPanel(editor: editor).navigationTitle("Adjust")
             case .automation: AutomationView(editor: editor)

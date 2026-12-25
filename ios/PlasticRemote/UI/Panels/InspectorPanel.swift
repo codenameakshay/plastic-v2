@@ -48,11 +48,12 @@ struct InspectorPanel: View {
             if let viewer {
                 model.onRequestEyedropper = { [weak viewer] cb in viewer?.requestEyedropper(editor: editor, cb) }
             }
-            if let tab = editor.timeline.adjustTab { model.selectedTab = tab }
+            if let tab = editor.timeline.adjustTab ?? editor.timeline.panelPlace["adjust.tab"] { model.selectedTab = tab }
             editor.timeline.adjustTab = nil
             model.reload(editor, force: true)
         }
         .onDisappear { model.cancel() }
+        .onChange(of: model.selectedTab) { _, tab in editor.timeline.panelPlace["adjust.tab"] = tab }
         .onChange(of: editor.selection) { _, _ in model.scheduleReload(editor) }
         .onChange(of: editor.lead) { _, _ in model.scheduleReload(editor) }
         .onChange(of: model.jobs(editor)) { old, now in

@@ -147,6 +147,7 @@ struct CommandPanel: View {
         add(timeline, "Split at playhead", "square.split.2x1", words: "cut blade", enabled: editable) { store.split(editor) }
         add(timeline, "Trim start to playhead", "arrow.right.to.line", enabled: chosen && editable) { store.trimToPlayhead(editor, start: true) }
         add(timeline, "Trim end to playhead", "arrow.left.to.line", enabled: chosen && editable) { store.trimToPlayhead(editor, start: false) }
+        add(timeline, "Move cut to playhead", "arrow.left.arrow.right", words: "roll edit frame", enabled: chosen && editable) { store.moveCutToPlayhead(editor) }
         add(timeline, "Delete selection or gap", "trash", words: "remove clip", enabled: (chosen || store.gap(in: editor.doc) != nil) && editable) { store.delete(editor) }
         add(timeline, "Ripple delete selection", "trash.slash", words: "remove close", enabled: chosen && editable) { store.rippleDelete(editor) }
         add(timeline, "Nudge selection left", "chevron.left", words: "move frame", enabled: chosen && editable) { store.nudge(editor, by: -1) }

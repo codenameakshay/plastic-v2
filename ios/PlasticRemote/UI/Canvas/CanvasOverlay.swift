@@ -17,7 +17,12 @@ struct CanvasOverlay: View {
             CanvasTouches(editor: editor, viewer: viewer)
                 .accessibilityElement()
                 .accessibilityLabel("Picture")
-                .accessibilityHint("Tap a clip to select it. Double-tap a title to edit its text.")
+                .accessibilityHint("Choose clips on the timeline.")
+                .accessibilityActions {
+                    if let box = viewer.selectedBox(editor), box.isText, !box.locked, !editor.macWindow.readOnly {
+                        Button("Edit the text of the chosen title") { viewer.beginInlineEdit(box: box, editor: editor) }
+                    }
+                }
                 .accessibilityIdentifier("canvas.touches")
 
             Group {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Screens that open on top of the Captions panel. They stay inside it, so the picture above can be touched.
-enum CaptionsPage: Hashable, Identifiable {
+enum CaptionsPage: String, Hashable, Identifiable {
     case adjust, media, speech
     var id: Self { self }
 }
@@ -9,8 +9,17 @@ enum CaptionsPage: Hashable, Identifiable {
 struct CaptionsPanel: View {
     let editor: Editor
     @State private var model = CaptionsModel()
-    @State private var tab = Tab.transcript
-    @State private var page: CaptionsPage?
+
+    /// Kept beside the editor, so they survive turning the iPhone.
+    private var tab: Tab {
+        get { editor.timeline.panelPlace["captions.tab"].flatMap(Tab.init) ?? .transcript }
+        nonmutating set { editor.timeline.panelPlace["captions.tab"] = newValue.rawValue }
+    }
+    private var page: CaptionsPage? {
+        get { editor.timeline.panelPlace["captions.page"].flatMap(CaptionsPage.init) }
+        nonmutating set { editor.timeline.panelPlace["captions.page"] = newValue?.rawValue }
+    }
+    private var pageBinding: Binding<CaptionsPage?> { Binding(get: { page }, set: { page = $0 }) }
 
     private enum Tab: String, CaseIterable, Identifiable {
         case transcript, captions, cleanup
@@ -45,7 +54,7 @@ struct CaptionsPanel: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    Picker("Section", selection: $tab) {
+                    Picker("Section", selection: Binding(get: { tab }, set: { tab = $0 })) {
                         ForEach(Tab.allCases) { item in
                             Text(item.title).tag(item)
                         }
@@ -67,10 +76,10 @@ struct CaptionsPanel: View {
                         VStack(spacing: 14) {
                             switch tab {
                             case .transcript:
-                                TranscriptView(editor: editor, model: model, page: $page)
+                                TranscriptView(editor: editor, model: model, page: pageBinding)
                             case .captions:
                                 if let caption = model.selectedCaption(editor) {
-                                    CaptionWordsView(editor: editor, model: model, caption: caption, page: $page)
+                                    CaptionWordsView(editor: editor, model: model, caption: caption, page: pageBinding)
                                 } else {
                                     ContentUnavailableView(
                                         "No caption selected",
@@ -106,7 +115,7 @@ struct CaptionsPanel: View {
         .onChange(of: model.activeJob(editor)) { _, job in
             if let job { model.handleJobUpdate(editor, job: job) }
         }
-        .pages($page) { page in
+        .pages(pageBinding) { page in
             switch page {
             case .adjust: InspectorPanel(editor: editor, insideCaptions: true).navigationTitle("Adjust")
             case .media: MediaPanel(editor: editor).navigationTitle("Media")

@@ -70,3 +70,19 @@ struct TroubleTests {
         #expect(doc.tracks[0].items.map(\.id) == ["one", "one~3", "one~2"])
     }
 }
+
+struct MoveCutTests {
+    private let doc = Doc(snapshot: ["revision": "a", "frames": 300, "project": ["name": "P", "canvas": ["width": 1920, "height": 1080, "fps": 30], "tracks": [
+        ["id": "v", "kind": "video", "items": [
+            ["id": "a", "type": "video", "start": 0, "end": 100], ["id": "b", "type": "video", "start": 100, "end": 200],
+            ["id": "c", "type": "video", "start": 250, "end": 300],
+        ]],
+    ]]])
+
+    @MainActor @Test func theCutNextToThePlayheadMovesAndAGapIsNoCut() {
+        func cut(_ item: String, _ at: Int64) -> [String]? { TimelineStore.cutToMove(item, in: doc, playhead: at).map { [$0.left.id, $0.right.id] } }
+        #expect(cut("a", 96) == ["a", "b"] && cut("b", 96) == ["a", "b"] && cut("b", 104) == ["a", "b"])
+        #expect(cut("a", 100) == nil, "it is there already")
+        #expect(cut("c", 240) == nil && cut("a", 230) == nil)
+    }
+}

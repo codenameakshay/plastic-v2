@@ -162,7 +162,14 @@ private struct EditorScreen: View {
             let last = editor.jobs.jobs.last { $0.kind == "export" && $0.project == editor.id }
             exportEnded = idle && panel != .export ? last.flatMap { $0.isDone || $0.isFailed ? $0 : nil } : nil
         }
-        .onChange(of: panel) { _, panel in if panel == .export { exportEnded = nil } }
+        .onChange(of: panel) { _, panel in
+            if panel == .export { exportEnded = nil }
+            // The next one opens at its beginning.
+            if panel == nil {
+                editor.timeline.panelPlace = [:]
+                editor.timeline.editingWord = nil
+            }
+        }
         .onChange(of: editor.jobs.jobs.last { $0.project == editor.id && $0.isDone && MediaWork.shared.requests[$0.id] != nil }?.id) { _, id in
             if panel != .media, let job = editor.jobs.job(id) { editor.notice = Editor.Notice(text: "Done: \(job.title)") }
         }

@@ -108,6 +108,10 @@ final class TimelineStore {
     var wantsProjects = false
     /// The tab that Adjust opens with, by the Mac's name.
     var adjustTab: String?
+    /// Where the open panel is, by the name of the choice. Turning the iPhone builds the panel again, and it goes on here.
+    var panelPlace: [String: String] = [:]
+    /// The caption word whose sheet is open.
+    var editingWord: WordEditor?
 
     // Active sheets
     var activeSheet: Sheet?
@@ -275,6 +279,25 @@ final class TimelineStore {
         let ids = items ?? targets(editor)
         run(editor, "edit.timeline.split", ["items": Self.list(ids), "at": .int(editor.playhead)], label: "Split",
             guess: ids.map { ["op": "split", "item": .string($0), "at": .int(editor.playhead)] })
+    }
+
+    /// The cut at one end of a clip that moves to the playhead: the nearer one, if another clip touches there.
+    static func cutToMove(_ item: String, in doc: Doc, playhead: Int64) -> (left: Item, right: Item)? {
+        guard let place = doc.place(of: item) else { return nil }
+        let items = doc.tracks[place.track].items.sorted { $0.start < $1.start }
+        return zip(items, items.dropFirst())
+            .filter { ($0.id == item || $1.id == item) && $0.end == $1.start && playhead > $0.start && playhead < $1.end && playhead != $0.end }
+            .min { abs($0.0.end - playhead) < abs($1.0.end - playhead) }
+    }
+
+    /// One clip gets longer by what the other loses, so nothing after them moves.
+    func moveCutToPlayhead(_ editor: Editor, item: String? = nil) {
+        guard let item = item ?? editor.lead else { return need(editor) }
+        guard let (left, right) = Self.cutToMove(item, in: editor.doc, playhead: editor.playhead) else {
+            editor.notice = Editor.Notice(text: "Put the playhead where the cut should be, inside this clip or the one that touches it.", isError: true)
+            return
+        }
+        run(editor, "edit.timeline.roll", ["left": .string(left.id), "right": .string(right.id), "to": .int(editor.playhead)], label: "Move cut")
     }
 
     func trimToPlayhead(_ editor: Editor, item: String? = nil, start: Bool) {

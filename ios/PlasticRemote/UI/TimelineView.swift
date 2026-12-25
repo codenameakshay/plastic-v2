@@ -165,6 +165,7 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     private let click = UISelectionFeedbackGenerator()
     private let impact = UIImpactFeedbackGenerator(style: .medium)
     private var cachedElements: [UIAccessibilityElement]?
+    private var spokenPlaces: [SIMD4<Double>] = []
 
     static let ruler: CGFloat = 26
     static let collapsedHeader: CGFloat = 46
@@ -403,6 +404,12 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
             handlePadding: Double(Self.handle),
             into: &visibleBuffer
         )
+        // Other clips, or the same at another place: what VoiceOver knows is out of date.
+        let places = visibleBuffer.map { SIMD4(Double($0.trackIndex), Double($0.itemIndex), Double($0.x), Double($0.y)) }
+        if places != spokenPlaces {
+            spokenPlaces = places
+            cachedElements = nil
+        }
         art.doc = doc
         art.pictures = editor.art
         art.visibleClips = visibleBuffer

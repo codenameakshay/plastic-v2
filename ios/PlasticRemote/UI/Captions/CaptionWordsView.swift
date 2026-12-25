@@ -7,7 +7,6 @@ struct CaptionWordsView: View {
     @Binding var page: CaptionsPage?
 
     @Environment(ViewerModel.self) private var viewer: ViewerModel?
-    @State private var editingWord: WordEditor?
     @State private var showFindReplace = false
     @State private var matte: JSON = .null
 
@@ -215,7 +214,7 @@ struct CaptionWordsView: View {
         // Text that was typed for the last caption belongs to that one.
         .onChange(of: caption.id) { _, _ in model.saveText(editor) }
         .task(id: matteKey) { await watchMatte() }
-        .sheet(item: $editingWord) { WordSheet(editor: editor, model: $0) }
+        .sheet(item: Bindable(editor.timeline).editingWord) { WordSheet(editor: editor, model: $0) }
     }
 
     private func wordRow(_ word: CaptionWordInfo, _ index: Int) -> some View {
@@ -242,7 +241,7 @@ struct CaptionWordsView: View {
                 model.saveText(editor)
                 let edit = WordEditor(caption: caption, index: index)
                 edit.seek(editor)
-                editingWord = edit
+                editor.timeline.editingWord = edit
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
