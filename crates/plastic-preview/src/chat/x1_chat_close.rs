@@ -146,3 +146,48 @@ fn x1_detached_chat_retries_a_failed_history_checkpoint_when_idle() -> Result<()
     assert_eq!(conversation.model.rows.iter().filter(|row| matches!(row, Row::Error(_))).count(), 1);
     Ok(())
 }
+
+#[test]
+fn a_queued_message_waits_for_the_other_editors_turn_and_a_running_turn_can_be_read() -> Result<()> {
+    let scratch = tests::Scratch::new();
+    let dir = &scratch.0;
+    let state = dir.join(".plastic");
+    fs::create_dir(&state)?;
+    let agent = dir.join("fake-claude");
+    let end = "if [ -f .plastic/chat-proof-args-only ]; then";
+    let fake = include_str!("../../tests/chat/fake-agent.sh")
+        .replace(end, &format!("while [ -f .plastic/hold ]; do /bin/sleep 0.05; done\n{end}"));
+    assert!(fake.contains(".plastic/hold"));
+    fs::write(&agent, fake)?;
+    fs::set_permissions(&agent, fs::Permissions::from_mode(0o700))?;
+    for name in ["chat-proof-preset", "chat-proof-args-only", "hold"] { fs::write(state.join(name), "")?; }
+    let mut phone = Conversation::new(Some(Provider::Claude));
+    assert!(phone.queued.add(Request {
+        provider: Provider::Claude, agent, dir: dir.clone(), playhead: 0., selection: vec![], session: None,
+        choice: Default::default(), skills: vec![], user: "Queued".into(), attachments: vec![],
+    }));
+    let store = history::History::new(dir);
+    let window = store.claim_turn()?;
+    assert!(!phone.launch_next(process::x1_fake_turn));
+    assert!(!phone.queued.is_empty() && phone.model.rows.is_empty(), "the message must wait, not fail");
+    drop(window);
+    assert!(phone.launch_next(process::x1_fake_turn));
+    assert!(store.turn_elsewhere());
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while store.list()?.is_empty() {
+        assert!(Instant::now() < deadline, "a running turn was not saved");
+        phone.drain(dir);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(phone.active.is_some());
+    assert!(matches!(store.open(store.list()?[0].id)?.rows.as_slice(), [Row::User(_), Row::Assistant { .. }]));
+    fs::remove_file(state.join("hold"))?;
+    while phone.active.is_some() {
+        assert!(Instant::now() < deadline, "the turn did not end");
+        phone.drain(dir);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!store.turn_elsewhere(), "the end of a turn frees the project");
+    Ok(())
+}

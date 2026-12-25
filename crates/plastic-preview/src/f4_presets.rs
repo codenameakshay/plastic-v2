@@ -1,7 +1,7 @@
 use super::*;
 use crate::{chrome::flex_row, theme as t};
 use plastic_core::color::{Lut, LutSource, LutStage};
-use plastic_core::model::Content;
+use plastic_core::model::{Canvas, Content};
 use plastic_core::time::Time;
 use std::path::Path;
 
@@ -55,6 +55,12 @@ pub(crate) fn look_edits(project: &Project, ids: &[String], preset: ColorLook, a
     Some((Op::Batch { ops: edits.into_iter().map(|(op, _)| op).collect() }, time, clips))
 }
 
+/// A small picture with the shape of the canvas.
+pub(crate) fn sample_size(canvas: &Canvas) -> (u32, u32) {
+    let fit = (384. / f64::from(canvas.width)).min(216. / f64::from(canvas.height));
+    ((f64::from(canvas.width) * fit).round().max(1.) as u32, (f64::from(canvas.height) * fit).round().max(1.) as u32)
+}
+
 pub(crate) struct Sample {
     project: Project,
     at: Time,
@@ -77,11 +83,11 @@ impl Sample {
         Ok(renderer.render(frame)?.to_vec())
     }
 
+    /// The size of a preview card's picture, in the shape of the canvas.
+    pub(crate) fn size(&self) -> (u32, u32) { sample_size(&self.project.canvas) }
+
     fn image(self, dir: &Path) -> Result<Arc<RenderImage>> {
-        let canvas = &self.project.canvas;
-        let fit = (384. / f64::from(canvas.width)).min(216. / f64::from(canvas.height));
-        let (w, h) = ((f64::from(canvas.width) * fit).round().max(1.) as u32,
-            (f64::from(canvas.height) * fit).round().max(1.) as u32);
+        let (w, h) = sample_size(&self.project.canvas);
         let image = image::RgbaImage::from_raw(w, h, to_bgra(&self.rgba(dir, w, h)?))
             .context("Invalid preset preview pixels")?;
         Ok(Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(image)])))

@@ -9,13 +9,13 @@ use crate::chrome::text_button;
 use crate::editing::{FieldKey, TextField};
 use crate::theme as t;
 
-struct Preset {
-    id: &'static str,
-    label: &'static str,
-    prompt: &'static str,
+pub(crate) struct Preset {
+    pub(crate) id: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) prompt: &'static str,
 }
 
-const PRESETS: [Preset; 7] = [
+pub(crate) const PRESETS: [Preset; 7] = [
     Preset { id: "montage", label: "Montage", prompt: "Make a cinematic montage from my clips and pictures, cut to the beat with the best moments up front and a big finish. It's about " },
     Preset { id: "vlog", label: "Vlog", prompt: "Turn my clips into an engaging vlog with a great opening, add captions and some background music. The day was about " },
     Preset { id: "talking-head", label: "Talking-head", prompt: "Make my talking-head video engaging. Cut the pauses, filler words and repetitions, lead with my strongest point as the hook, and add clean captions. I'm talking about " },

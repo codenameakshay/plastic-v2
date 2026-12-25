@@ -355,7 +355,7 @@ const FIXED_SHORTCUTS: &[(&str, &str, &str, PaletteAction)] = &[
     ("Project and panels", "Settings", "⌘,", PaletteAction::Project(ProjectMenu::Settings)),
 ];
 
-fn palette_rows(bindings: &Bindings) -> impl Iterator<Item = PaletteRow> + '_ {
+pub(crate) fn palette_rows(bindings: &Bindings) -> impl Iterator<Item = PaletteRow> + '_ {
     SHORTCUTS.iter().map(|spec| PaletteRow {
         group: spec.command.group(),
         label: spec.name,

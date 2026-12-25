@@ -47,6 +47,7 @@ mod color_cmd;
 mod delivery_cmd;
 mod freeze_cmd;
 mod fx_cmd;
+mod remote_cmd;
 mod retime_cmd;
 mod scopes_cmd;
 mod track_cmd;
@@ -442,6 +443,8 @@ enum Cmd {
         #[command(flatten)]
         options: timeline_scope::VerifyOptions,
     },
+    /// Let an iPhone control Plastic on this Mac: pair, list or remove phones.
+    Remote { #[command(subcommand)] cmd: remote_cmd::RemoteCmd },
     /// Serve MCP over stdio, or register the server with local agents.
     Mcp { #[command(subcommand)] cmd: Option<agent_install::InstallCmd> },
     /// Open the project in the editor window and wait until it closes.
@@ -500,6 +503,9 @@ enum Cmd {
         project: Option<PathBuf>,
         #[arg(long)]
         full_page: bool,
+        /// Load the page and everything in it only from public internet addresses.
+        #[arg(long)]
+        public_only: bool,
         /// Retain the page's normal motion preference.
         #[arg(long)]
         full_motion: bool,
@@ -2736,6 +2742,10 @@ fn main() -> Result<()> {
         }
     };
     let out = match cli.cmd {
+        Cmd::Remote { cmd } => {
+            remote_cmd::run(cmd, cli.json)?;
+            serde_json::Value::Null
+        }
         cmd @ Cmd::Media { cmd: MediaCmd::Ls { .. } } if !cli.json => {
             print!("{}", media_inspect::format_list(&run(cmd)?));
             return Ok(());
@@ -2997,7 +3007,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             if let Some(dir) = scratch { dir.keep(); }
             Ok(result)
         }
-        Cmd::Capture { urls, out, project, full_page, full_motion, selector, width, height, scale, theme, wait } => {
+        Cmd::Capture { urls, out, project, full_page, public_only, full_motion, selector, width, height, scale, theme, wait } => {
             let theme = agent_cli::capture_theme(&theme);
             ensure!(urls.iter().all(|url| url.starts_with("http://") || url.starts_with("https://")),
                 "capture takes http(s) links");
@@ -3039,6 +3049,9 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 cmd.args(["--width", &width.to_string(), "--height", &height.to_string(), "--scale", &scale.to_string(), "--theme", theme, "--wait", &wait.to_string()]);
                 if full_page {
                     cmd.arg("--full-page");
+                }
+                if public_only {
+                    cmd.arg("--public-only");
                 }
                 if full_motion {
                     cmd.arg("--full-motion");
@@ -3886,6 +3899,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 Ok(json!({ "revision": revision, "project": p }))
             }
         },
+        Cmd::Remote { cmd } => remote_cmd::run(cmd, false).map(|()| serde_json::Value::Null),
         Cmd::Mcp { cmd: Some(cmd) } => agent_install::run(cmd, true),
         Cmd::Mcp { cmd: None } => mcp::serve().map(|()| serde_json::Value::Null),
         Cmd::Verify { project, fix_joins, allow_heal, options } => {

@@ -6,7 +6,7 @@ use gpui::{Entity, FocusHandle, RenderOnce, WeakEntity};
 use plastic_core::model::{Content, Item};
 use serde_json::json;
 
-fn shader_source_edit(item: &Item, base: &str, source: &str) -> Result<Op> {
+pub(crate) fn shader_source_edit(item: &Item, base: &str, source: &str) -> Result<Op> {
     let Content::Shader(current) = &item.content else { anyhow::bail!("Select a shader clip.") };
     anyhow::ensure!(current.source == base, "The shader changed. Cancel and reopen the code editor.");
     anyhow::ensure!(source.len() <= 128 * 1024, "The shader source exceeds 128 KiB.");

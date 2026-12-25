@@ -11,7 +11,7 @@ use plastic_render::gpu::{Compositor, DrawLayer, Pixels};
 use std::path::Path;
 
 const SIZE: (u32, u32) = (320, 180);
-const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
+pub(crate) const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 const DISPLAY_FPS: f64 = 24.;
 
 pub struct SourcePreview {

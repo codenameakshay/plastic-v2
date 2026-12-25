@@ -62,6 +62,8 @@ pub enum ProjectCmd {
         #[arg(long)]
         focus: bool,
     },
+    /// Copy a .plasticproj package or a project from outside into the library, without opening it.
+    Import { project: PathBuf },
     /// Show the project folder in Finder.
     Reveal {
         #[arg(value_parser = library::resolve_project)]
@@ -181,6 +183,10 @@ pub fn project(cmd: ProjectCmd) -> Result<Value> {
         ProjectCmd::Open { project, at, focus } => run(Cmd::App {
             cmd: AppCmd::Open { project, at, focus },
         }),
+        ProjectCmd::Import { project } => {
+            let made = library::prepare_open(&project)?;
+            Ok(json!({ "project": made.path, "missing_media": made.missing_media }))
+        }
         ProjectCmd::Reveal { project } => {
             Project::load(&project)?;
             ensure!(

@@ -11,10 +11,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub(crate) const FULL: u32 = 100;
-const ALL: [(u32, &str); 3] = [(FULL, "Full"), (75, "75%"), (50, "50%")];
+pub(crate) const ALL: [(u32, &str); 3] = [(FULL, "Full"), (75, "75%"), (50, "50%")];
 
 /// One editor window per process, and its renderer thread reads this for each revision it receives.
 static PERCENT: AtomicU32 = AtomicU32::new(FULL);
+/// Serializes disk reads and writes so `load()` and `set()` cannot interleave stale values.
+static IO: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(gpui::Action, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[action(namespace = playback, no_json)]
@@ -46,9 +48,24 @@ fn read(path: &Path) -> Option<u32> {
 }
 
 pub(crate) fn load() {
+    let _guard = IO.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(percent) = settings_path().ok().and_then(|path| read(&path)) {
         PERCENT.store(percent, Ordering::Relaxed);
     }
+}
+
+fn set_at(path: &Path, percent: u32) -> anyhow::Result<bool> {
+    anyhow::ensure!(ALL.iter().any(|(p, _)| *p == percent), "Choose Full, 75% or 50% preview quality.");
+    let _guard = IO.lock().unwrap_or_else(|e| e.into_inner());
+    if percent == self::percent() { return Ok(false); }
+    crate::app::atomic_json(path, &serde_json::json!({ "percent": percent }))?;
+    PERCENT.store(percent, Ordering::Relaxed);
+    Ok(true)
+}
+
+pub(crate) fn set(percent: u32) -> anyhow::Result<bool> {
+    let path = settings_path()?;
+    set_at(&path, percent)
 }
 
 /// Drops the pictures made at the old quality; unchanged ones would survive a new revision. The version
@@ -66,9 +83,7 @@ impl Preview {
     pub(crate) fn set_preview_quality(&mut self, percent: u32) {
         self.quality_open = false;
         if percent == self::percent() { return; }
-        PERCENT.store(percent, Ordering::Relaxed);
-        let saved = settings_path().and_then(|path| crate::app::atomic_json(&path, &serde_json::json!({ "percent": percent })));
-        if let Err(error) = saved {
+        if let Err(error) = set(percent) {
             self.note = Some(format!("Could not save the preview quality: {error:#}"));
         }
         if let Ok(mut ahead) = self.ahead.lock() {
@@ -155,5 +170,22 @@ mod tests {
         let (saved, draft) = (project("saved"), Arc::new(project("draft")));
         assert_eq!(shown_project(Some(&draft), &saved).name, "draft");
         assert_eq!(shown_project(None, &saved).name, "saved");
+    }
+
+    #[test]
+    fn failed_save_does_not_mutate_in_memory_quality() {
+        let scratch = crate::PreviewCache::new(true).unwrap();
+        let before = percent();
+        // Writing through a file-as-directory path must fail and leave PERCENT unchanged.
+        let blocker = scratch.path.join("not-a-dir");
+        std::fs::write(&blocker, b"x").unwrap();
+        let target = if before == 50 { 75 } else { 50 };
+        assert!(set_at(&blocker.join("preview-quality.json"), target).is_err());
+        assert_eq!(percent(), before);
+        // Valid write updates PERCENT cleanly; restore afterward.
+        let good = scratch.path.join("preview-quality.json");
+        assert_eq!(set_at(&good, target).unwrap(), true);
+        assert_eq!(percent(), target);
+        let _ = set_at(&good, before);
     }
 }

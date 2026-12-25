@@ -18,7 +18,7 @@ pub(crate) const BUILT_INS: [(&str, &str); 5] = [
 ];
 type EffectFieldSpec = (&'static str, &'static str, &'static [&'static str], f64, f64, f64);
 
-const PAPER_FIELDS: &[EffectFieldSpec] = &[
+pub(crate) const PAPER_FIELDS: &[EffectFieldSpec] = &[
     ("paper_roughness", "Edge Roughness", &["effects", "paper-cutout", "roughness"], 0., 1., 0.01),
     ("paper_shift", "Tile Shift", &["effects", "paper-cutout", "shift"], 0., 0.1, 0.005),
     ("paper_tiles", "Tiles per side", &["effects", "paper-cutout", "tiles"], 3., 7., 1.),
@@ -97,7 +97,7 @@ fn library_shaders_go_above_the_clip_and_backgrounds_below() {
     for preset in catalog() { assert!(shader_layer(&base, half, None, preset).is_some(), "{}", preset.id); }
 }
 
-fn insert_effect(project: &Project, source: &Item, kind: &str, name: &str) -> Option<Op> {
+pub(crate) fn insert_effect(project: &Project, source: &Item, kind: &str, name: &str) -> Option<Op> {
     let (index, _) = ops::find(project, &source.id)?;
     let track = (1..).map(|n| format!("{kind}-fx-{n}"))
         .find(|id| !project.tracks.iter().any(|track| &track.id == id))?;
@@ -154,30 +154,30 @@ fn u6d_paper_cutout_controls_save_separate_settings() {
 }
 
 #[derive(Clone, PartialEq)]
-enum Key {
+pub(crate) enum Key {
     Setting(&'static str),
     Param(String, usize),
 }
 
 #[derive(Clone)]
 pub(crate) struct ShaderField {
-    key: Key,
-    label: String,
-    value: f64,
-    min: f64,
-    max: f64,
-    step: f64,
-    format: ShaderFormat,
-    toggle: bool,
+    pub(crate) key: Key,
+    pub(crate) label: String,
+    pub(crate) value: f64,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+    pub(crate) step: f64,
+    pub(crate) format: ShaderFormat,
+    pub(crate) toggle: bool,
 }
 
 impl ShaderField {
-    fn fade(key: &'static str, label: &str, value: f32, item: &Item) -> Self {
+    pub(crate) fn fade(key: &'static str, label: &str, value: f32, item: &Item) -> Self {
         let duration = (item.end.secs() - item.start.secs()).clamp(0.1, 5.);
         Self::setting(key, label, value, duration, 0.1, ShaderFormat::Seconds)
     }
 
-    fn setting(
+    pub(crate) fn setting(
         key: &'static str,
         label: &str,
         value: f32,
@@ -197,7 +197,7 @@ impl ShaderField {
         }
     }
 
-    fn param(
+    pub(crate) fn param(
         shader: &ShaderItem,
         name: &str,
         n: usize,
@@ -239,7 +239,7 @@ impl ShaderField {
         }
     }
 
-    fn quantize(&self, value: f64) -> f64 {
+    pub(crate) fn quantize(&self, value: f64) -> f64 {
         let value = value.clamp(self.min, self.max);
         if value == self.min || value == self.max {
             return value;
@@ -260,7 +260,7 @@ impl ShaderField {
         self.quantize(self.min + f64::from(value.clamp(0., 1.)) * (self.max - self.min))
     }
 
-    fn display(&self, value: f64) -> (String, &'static str) {
+    pub(crate) fn display(&self, value: f64) -> (String, &'static str) {
         if self.toggle {
             return (if value >= 0.5 { "On" } else { "Off" }.into(), "");
         }
@@ -288,7 +288,7 @@ impl ShaderField {
         value.is_finite().then(|| self.quantize(value / scale))
     }
 
-    fn set(&self, shader: &ShaderItem, value: f64) -> Option<Value> {
+    pub(crate) fn set(&self, shader: &ShaderItem, value: f64) -> Option<Value> {
         match &self.key {
             Key::Setting(key) => Some(json!({*key:value})),
             Key::Param(name, n) => {
@@ -363,7 +363,7 @@ fn docs(topic: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-fn preset_edit(item: &Item, track: &str, preset: ShaderItem) -> Op {
+pub(crate) fn preset_edit(item: &Item, track: &str, preset: ShaderItem) -> Op {
     let mut replacement = item.clone();
     replacement.content = Content::Shader(Box::new(preset));
     replacement.unsupported.remove("shaderComposition");
@@ -380,7 +380,7 @@ fn preset_edit(item: &Item, track: &str, preset: ShaderItem) -> Op {
     }
 }
 
-fn bundled_preset_edit(item: &Item, track: &str, preset: &plastic_core::shader_presets::Preset) -> Op {
+pub(crate) fn bundled_preset_edit(item: &Item, track: &str, preset: &plastic_core::shader_presets::Preset) -> Op {
     let mut replacement = item.clone();
     preset.replace_on(&mut replacement);
     Op::Batch {
@@ -407,7 +407,7 @@ fn parameter_defaults(item: &Item) -> Option<&serde_json::Map<String, Value>> {
         .as_object()
 }
 
-fn changed_defaults(item: &Item, shader: &ShaderItem) -> serde_json::Map<String, Value> {
+pub(crate) fn changed_defaults(item: &Item, shader: &ShaderItem) -> serde_json::Map<String, Value> {
     parameter_defaults(item)
         .into_iter()
         .flatten()
@@ -420,6 +420,29 @@ fn changed_defaults(item: &Item, shader: &ShaderItem) -> serde_json::Map<String,
                 .then(|| (name.clone(), json!(reset)))
         })
         .collect()
+}
+
+/// The first change of a shader's parameters also saves the old values, so Reset can bring them back.
+pub(crate) fn keeping_defaults(original: &Item, mut set: Value) -> Value {
+    if let Content::Shader(shader) = &original.content
+        && let Some(params) = set.get("params").and_then(Value::as_object)
+        && parameter_defaults(original).is_none()
+        && params.iter().any(|(name, value)| json!(shader.params.get(name)) != *value)
+    {
+        set["unsupported"]["shaderComposition"]["defaults"] = json!(shader.params);
+    }
+    set
+}
+
+/// The other editor's presets as (group, ID, name), when its program is installed.
+pub(crate) fn reference_presets() -> Result<Vec<(String, String, String)>> {
+    let list = preset_catalog(&docs("shader-presets")?);
+    anyhow::ensure!(!list.is_empty(), "No shader presets found");
+    Ok(list.into_iter().map(|preset| (preset.group, preset.id, preset.name)).collect())
+}
+
+pub(crate) fn reference_preset(id: &str) -> Result<ShaderItem> {
+    plastic_core::tsx::shader_from_preset_doc(&docs(&format!("shader-presets/{id}"))?)
 }
 
 impl Preview {
@@ -532,9 +555,8 @@ impl Preview {
             let result = cx
                 .background_executor()
                 .spawn(async {
-                    let list = preset_catalog(&docs("shader-presets")?);
-                    anyhow::ensure!(!list.is_empty(), "No shader presets found");
-                    Ok::<_, anyhow::Error>(list)
+                    reference_presets().map(|list| list.into_iter()
+                        .map(|(group, id, name)| Preset { group, id, name, bundled: false }).collect())
                 })
                 .await;
             let _ = this.update_in(cx, |this, _, cx| {
@@ -573,12 +595,7 @@ impl Preview {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move {
-                    plastic_core::tsx::shader_from_preset_doc(&docs(&format!(
-                        "shader-presets/{}",
-                        preset.id
-                    ))?)
-                })
+                .spawn(async move { reference_preset(&preset.id) })
                 .await;
             let _ = this.update_in(cx, move |this, _, cx| {
                 if this.selected.as_ref() != Some(&item_id) {
@@ -611,16 +628,9 @@ impl Preview {
         }
     }
 
-    fn apply_shader_patch(&mut self, item: String, mut set: Value) {
+    fn apply_shader_patch(&mut self, item: String, set: Value) {
         if let Some((t, i)) = ops::find(&self.project, &item) {
-            let original = &self.project.tracks[t].items[i];
-            if let Content::Shader(shader) = &original.content
-                && let Some(params) = set.get("params").and_then(Value::as_object)
-                && parameter_defaults(original).is_none()
-                && params.iter().any(|(name, value)| json!(shader.params.get(name)) != *value)
-            {
-                set["unsupported"]["shaderComposition"]["defaults"] = json!(shader.params);
-            }
+            let set = keeping_defaults(&self.project.tracks[t].items[i], set);
             self.edit(Op::Patch { item, set });
         }
     }

@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Skill {
+pub(crate) enum Skill {
     Accessibility,
     BrandSafe,
     Compliance,

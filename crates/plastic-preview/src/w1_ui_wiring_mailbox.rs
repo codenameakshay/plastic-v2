@@ -31,3 +31,19 @@ fn multi_selection_keeps_primary_first_and_rejects_bad_payloads() {
     request["items"] = json!(["first", ""]);
     assert!(parse_command(&request, true).is_err());
 }
+
+#[test]
+fn save_mailbox_command_is_allowed_in_normal_builds() {
+    let request = json!({"cmd":"save"});
+    assert_eq!(parse_command(&request, false).unwrap(), Command::Save);
+    assert_eq!(parse_command(&request, true).unwrap(), Command::Save);
+}
+
+#[test]
+fn a_conflict_can_be_settled_and_a_window_closed_in_normal_builds() {
+    for (name, command) in [("keep_yours", Command::KeepYours), ("take_theirs", Command::TakeTheirs),
+        ("discard_close", Command::DiscardClose)]
+    {
+        assert_eq!(parse_command(&json!({"cmd": name}), false).unwrap(), command);
+    }
+}

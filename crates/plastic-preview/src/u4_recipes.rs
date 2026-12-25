@@ -32,17 +32,17 @@ fn recipes_scroll_cue_counts_cards_not_bottom_padding() {
     assert!(!recipes_below_fold(px(220.), px(-220.)));
 }
 
-fn catalog() -> &'static [Value] {
+pub(crate) fn catalog() -> &'static [Value] {
     static CATALOG_ROWS: OnceLock<Vec<Value>> = OnceLock::new();
     CATALOG_ROWS.get_or_init(|| serde_json::from_str(CATALOG).expect("bundled recipe catalog"))
 }
 
-fn field<'a>(recipe: &'a Value, key: &str) -> &'a str {
+pub(crate) fn field<'a>(recipe: &'a Value, key: &str) -> &'a str {
     recipe[key].as_str().expect("bundled recipe string")
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     #[default]
     All,
     Edit,
@@ -55,7 +55,7 @@ impl Kind {
         (Self::All, "All"), (Self::Edit, "Edits"), (Self::Grade, "Grades"), (Self::Scene, "Scenes"),
     ];
 
-    fn of(id: &str) -> Self {
+    pub(crate) fn of(id: &str) -> Self {
         match id.split_once('.').map(|(kind, _)| kind) {
             Some("grade") => Self::Grade,
             Some("scene") => Self::Scene,
@@ -63,17 +63,17 @@ impl Kind {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self { Self::Grade => "Color grade", Self::Scene => "Scene", _ => "Edit template" }
     }
 
-    fn group(self) -> &'static str {
+    pub(crate) fn group(self) -> &'static str {
         match self { Self::Grade => "Color grades", Self::Scene => "Scenes", _ => "Edit templates" }
     }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum FormatFilter {
+pub(crate) enum FormatFilter {
     #[default]
     Any,
     Fixed,
@@ -83,7 +83,7 @@ enum FormatFilter {
 impl FormatFilter {
     const OPTIONS: [Self; 3] = [Self::Any, Self::Fixed, Self::Flexible];
 
-    fn accepts(self, recipe: &Value) -> bool {
+    pub(crate) fn accepts(self, recipe: &Value) -> bool {
         let fixed = field(recipe, "id") == "match-cut-sfx-edit";
         match self { Self::Any => true, Self::Fixed => fixed, Self::Flexible => !fixed }
     }
@@ -108,8 +108,8 @@ impl FormatAxis {
     }
 }
 
-fn recipe_thumbnail(id: &str) -> gpui::Div {
-    let colors = match id {
+pub(crate) fn palette(id: &str) -> [u32; 4] {
+    match id {
         "grade.black-and-white" => [0x141619, 0x5d6063, 0xbfc1bf, 0xe9e8df],
         "grade.bleach-bypass" => [0x252429, 0x615e59, 0xaaa58c, 0xe5dbbc],
         "grade.brighter-darker" => [0x242d37, 0x405468, 0x83b6cb, 0xf2dcab],
@@ -150,7 +150,11 @@ fn recipe_thumbnail(id: &str) -> gpui::Div {
         "scene.space" => [0x14142c, 0x43294b, 0x83608c, 0xcbbbdc],
         "scene.studio-product" => [0x22342e, 0x45675a, 0x8fb5a5, 0xd5e0bb],
         _ => [0x222530, 0x3c5468, 0x53958a, 0xc3ab79],
-    };
+    }
+}
+
+fn recipe_thumbnail(id: &str) -> gpui::Div {
+    let colors = palette(id);
     let kind = Kind::of(id);
     let strip = match kind {
         Kind::Scene => scene_thumbnail(id, colors),
@@ -206,13 +210,13 @@ fn matching(query: &str, kind: Kind) -> impl Iterator<Item = &'static Value> {
     })
 }
 
-struct Details<'a> {
-    instructions: &'a str,
-    inputs: Vec<&'a str>,
-    files: &'static [&'static str],
+pub(crate) struct Details<'a> {
+    pub(crate) instructions: &'a str,
+    pub(crate) inputs: Vec<&'a str>,
+    pub(crate) files: &'static [&'static str],
 }
 
-fn details(recipe: &Value) -> Details<'_> {
+pub(crate) fn details(recipe: &Value) -> Details<'_> {
     let files: &[_] = match field(recipe, "id") {
         "match-cut-sfx-edit" => &[
             "MATCH-CUT.md", "structure.json", "templates/caption.jsx",
@@ -326,7 +330,7 @@ fn details(recipe: &Value) -> Details<'_> {
     }
 }
 
-fn recipe_install(cli: &Path, project: &Path, recipe: &Value, inputs: &[String]) -> Result<Command> {
+pub(crate) fn recipe_install(cli: &Path, project: &Path, recipe: &Value, inputs: &[String]) -> Result<Command> {
     let required = details(recipe).inputs;
     ensure!(required.len() == inputs.len(), "Recipe input form is incomplete.");
     let mut command = Command::new(cli);
@@ -339,7 +343,7 @@ fn recipe_install(cli: &Path, project: &Path, recipe: &Value, inputs: &[String])
     Ok(command)
 }
 
-fn run_cli(mut command: Command) -> Result<Value> {
+pub(crate) fn run_cli(mut command: Command) -> Result<Value> {
     let output = command.stdin(Stdio::null()).output().context("Run the Plastic CLI")?;
     ensure!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr).trim());
     serde_json::from_slice(&output.stdout).context("Read the Plastic CLI result")

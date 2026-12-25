@@ -8,17 +8,18 @@ use serde_json::json;
 use std::cell::Cell;
 use std::rc::Rc;
 
-const GAP: f32 = 0.005;
+/// The closest two points may be.
+pub(crate) const GAP: f32 = 0.005;
 const HANDLE_SIZE: f32 = 14.;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Channel { #[default] Master, Red, Green, Blue, HueSat, HueHue, HueLum, LumSat }
 
 impl Channel {
-    const TONE: [Self; 4] = [Self::Master, Self::Red, Self::Green, Self::Blue];
-    const KEYED: [Self; 4] = [Self::HueSat, Self::HueHue, Self::HueLum, Self::LumSat];
+    pub(crate) const TONE: [Self; 4] = [Self::Master, Self::Red, Self::Green, Self::Blue];
+    pub(crate) const KEYED: [Self; 4] = [Self::HueSat, Self::HueHue, Self::HueLum, Self::LumSat];
 
-    fn field(self) -> (&'static str, &'static str, u32) {
+    pub(crate) fn field(self) -> (&'static str, &'static str, u32) {
         match self {
             Self::Master => ("master", "Master", 0xeeeeee),
             Self::Red => ("red", "Red", 0xf87171),
@@ -40,22 +41,22 @@ impl Channel {
         }
     }
 
-    fn is_tone(self) -> bool { Self::TONE.contains(&self) }
+    pub(crate) fn is_tone(self) -> bool { Self::TONE.contains(&self) }
 
-    fn sample(self, points: &[[f32; 2]], x: f32) -> f32 {
+    pub(crate) fn sample(self, points: &[[f32; 2]], x: f32) -> f32 {
         if self.is_tone() { color::tone_curve(points, x) }
         else { color::keyed_curve(points, x, self != Self::LumSat) }
     }
 
-    fn to_graph(self, value: f32) -> f32 {
+    pub(crate) fn to_graph(self, value: f32) -> f32 {
         if self.is_tone() { value } else { (value + 1.) / 2. }
     }
 
-    fn to_value(self, y: f32) -> f32 {
+    pub(crate) fn to_value(self, y: f32) -> f32 {
         if self.is_tone() { y } else { y * 2. - 1. }
     }
 
-    fn edit(self, item: &Item, points: &[[f32; 2]]) -> Op {
+    pub(crate) fn edit(self, item: &Item, points: &[[f32; 2]]) -> Op {
         let key = self.field().0;
         let set = if matches!(item.content, plastic_core::model::Content::Adjustment { .. }) {
             json!({"grade":{"curves":{key:points}}})
@@ -64,14 +65,14 @@ impl Channel {
     }
 }
 
-fn curve_points(look: &Look, channel: Channel) -> Vec<[f32; 2]> {
+pub(crate) fn curve_points(look: &Look, channel: Channel) -> Vec<[f32; 2]> {
     let mut points = look.color.curves.as_ref().map_or_else(Vec::new, |curves| channel.points(curves).to_vec());
     points.retain(|[x, y]| (0. ..=1.).contains(x) && y.is_finite());
     points.sort_by(|a, b| a[0].total_cmp(&b[0]));
     points
 }
 
-fn point_edit(points: &[[f32; 2]], existing: Option<usize>, at: [f32; 2]) -> Vec<[f32; 2]> {
+pub(crate) fn point_edit(points: &[[f32; 2]], existing: Option<usize>, at: [f32; 2]) -> Vec<[f32; 2]> {
     let mut result = points.to_vec();
     if let Some(index) = existing {
         let mut min = index.checked_sub(1).map_or(0., |i| points[i][0] + GAP);
@@ -87,13 +88,13 @@ fn point_edit(points: &[[f32; 2]], existing: Option<usize>, at: [f32; 2]) -> Vec
     result
 }
 
-fn without_point(points: &[[f32; 2]], index: usize) -> Vec<[f32; 2]> {
+pub(crate) fn without_point(points: &[[f32; 2]], index: usize) -> Vec<[f32; 2]> {
     let mut remaining = points.to_vec();
     remaining.remove(index);
     remaining
 }
 
-fn add_point(points: &[[f32; 2]], channel: Channel) -> Vec<[f32; 2]> {
+pub(crate) fn add_point(points: &[[f32; 2]], channel: Channel) -> Vec<[f32; 2]> {
     let mut edges = Vec::with_capacity(points.len() + 1);
     edges.push((0., 0.));
     edges.extend(points.iter().map(|[x, _]| (*x, *x)));

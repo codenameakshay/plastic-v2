@@ -2,7 +2,7 @@ use super::Request;
 use std::collections::VecDeque;
 
 #[derive(Default)]
-pub(super) struct Queue {
+pub(crate) struct Queue {
     next_id: u64,
     entries: VecDeque<(u64, Request)>,
 }

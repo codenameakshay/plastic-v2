@@ -205,8 +205,11 @@ pub enum Status {
 }
 
 /// Reads only the small cache locator and file metadata, so it is cheap enough for the UI.
-pub fn status(project: &Path, source: &Path) -> Status {
-    if cache_file(project, source).is_ok() {
+pub fn status(project: &Path, source: &Path) -> Status { status_for(project, source, StabilizeModel::Similarity) }
+
+/// As `status`, for one motion model. Each has its own analysis.
+pub fn status_for(project: &Path, source: &Path, model: StabilizeModel) -> Status {
+    if cache_file_for(project, source, model).is_ok() {
         Status::Current
     } else if Cache::new(project, source).is_ok_and(|cache| cache.locator.symlink_metadata().is_ok()) {
         Status::Stale

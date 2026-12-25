@@ -4,10 +4,10 @@ use plastic_core::model::Content;
 use plastic_core::time::{FLICKS_PER_SEC, Time};
 use plastic_render::export::{ExportOptions, GIF_PALETTES, GIF_RATES, GifDither, GifOptions};
 
-const MAX_SPAN: Time = Time(30 * FLICKS_PER_SEC);
+pub(crate) const MAX_SPAN: Time = Time(30 * FLICKS_PER_SEC);
 const PREVIEWS: usize = 8;
-const SIZES: [u32; 2] = [480, 720];
-const DITHERS: [(&str, GifDither); 3] = [
+pub(crate) const SIZES: [u32; 2] = [480, 720];
+pub(crate) const DITHERS: [(&str, GifDither); 3] = [
     ("None", GifDither::None),
     ("Floyd-Steinberg", GifDither::FloydSteinberg),
     ("Atkinson", GifDither::Atkinson),
@@ -72,7 +72,11 @@ impl GifSettings {
         format!("GIF · {w} × {h} · {fps} fps · {}–{}", timecode(from.secs()), timecode(to.secs()))
     }
 
-    fn range(&self, duration: Time) -> (Time, Time) {
+    pub(crate) fn with_choices(range: Option<(Time, Time)>, size: usize, rate: usize, palette: usize, dither: usize) -> Self {
+        Self { range, size, rate, palette, dither, drag: None }
+    }
+
+    pub(crate) fn range(&self, duration: Time) -> (Time, Time) {
         self.range
             .map_or((Time::ZERO, duration.min(MAX_SPAN)), |(from, to)| {
                 if from < duration { (from, to.min(duration)) }
@@ -122,7 +126,7 @@ impl GifSettings {
         self.dither = (self.dither + 1) % DITHERS.len();
     }
 
-    fn size(&self, width: u32, height: u32) -> (u32, u32) {
+    pub(crate) fn size(&self, width: u32, height: u32) -> (u32, u32) {
         let short = SIZES[self.size];
         let other = |long: u32, old_short: u32| {
             ((f64::from(long) * f64::from(short) / f64::from(old_short) / 2.).round() as u32)
@@ -156,6 +160,18 @@ impl GifSettings {
     }
 }
 
+/// The media that a range strip shows at one moment, with the time in its source.
+pub(crate) fn strip_sample(project: &Project, at: Time) -> Option<(&str, Option<Time>)> {
+    project.tracks.iter().filter(|track| track.visible)
+        .flat_map(|track| &track.items).filter(|item| !item.hidden && item.start <= at && at < item.end)
+        .find_map(|item| match &item.content {
+            Content::Video { media, src_in, speed, .. } => Some((media.as_str(),
+                Some(plastic_core::motion::source_time(*speed, *src_in, item.start, item.end, at)))),
+            Content::Image { media, .. } => Some((media.as_str(), None)),
+            _ => None,
+        })
+}
+
 impl Preview {
     fn gif_sample(&self, index: usize) -> Option<(&str, Option<Time>)> {
         let duration = self.project.duration();
@@ -164,14 +180,7 @@ impl Preview {
     }
 
     pub(super) fn export_strip_sample(&self, at: Time) -> Option<(&str, Option<Time>)> {
-        self.project.tracks.iter().filter(|track| track.visible)
-            .flat_map(|track| &track.items).filter(|item| !item.hidden && item.start <= at && at < item.end)
-            .find_map(|item| match &item.content {
-                Content::Video { media, src_in, speed, .. } => Some((media.as_str(),
-                    Some(plastic_core::motion::source_time(*speed, *src_in, item.start, item.end, at)))),
-                Content::Image { media, .. } => Some((media.as_str(), None)),
-                _ => None,
-            })
+        strip_sample(&self.project, at)
     }
 
     pub(super) fn gif_thumbnail_keys(&self) -> impl Iterator<Item = crate::browser::CutThumbKey> + '_ {

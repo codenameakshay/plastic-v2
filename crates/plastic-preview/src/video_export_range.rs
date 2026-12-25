@@ -7,7 +7,7 @@ use std::ops::Range;
 const THUMBNAILS: usize = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Mode {
+pub(crate) enum Mode {
     #[default]
     Entire,
     Selection,
@@ -15,29 +15,29 @@ pub(super) enum Mode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Span {
-    pub(super) start: Time,
-    pub(super) end: Time,
+pub(crate) struct Span {
+    pub(crate) start: Time,
+    pub(crate) end: Time,
 }
 
 impl Span {
-    fn from_frames(frames: Range<u64>, fps: u32) -> Self {
+    pub(crate) fn from_frames(frames: Range<u64>, fps: u32) -> Self {
         Self { start: Time::of_frame(frames.start, fps), end: Time::of_frame(frames.end, fps) }
     }
 
-    pub(super) fn frames(self, duration: Time, fps: u32) -> Range<u64> {
+    pub(crate) fn frames(self, duration: Time, fps: u32) -> Range<u64> {
         plastic_render::delivery::video_frames(duration, Some(self.start), Some(self.end), fps)
     }
 
-    pub(super) fn label(self) -> String {
+    pub(crate) fn label(self) -> String {
         format!("{} – {}", time_label(self.start), time_label(self.end))
     }
 }
 
 #[derive(Default)]
-pub(super) struct SavedRange {
-    pub(super) mode: Mode,
-    custom: Option<Span>,
+pub(crate) struct SavedRange {
+    pub(crate) mode: Mode,
+    pub(crate) custom: Option<Span>,
 }
 
 impl SavedRange {
@@ -116,17 +116,17 @@ impl Drag {
     }
 }
 
-fn time_label(time: Time) -> String {
+pub(crate) fn time_label(time: Time) -> String {
     let secs = time.secs();
     let whole = secs as u64;
     format!("{:02}:{:02}:{:09.6}", whole / 3600, whole / 60 % 60, secs % 60.)
 }
 
-fn inclusive_to_half_open((first, last): (u64, u64)) -> Range<u64> {
+pub(crate) fn inclusive_to_half_open((first, last): (u64, u64)) -> Range<u64> {
     first..last + 1
 }
 
-fn parse_time(text: &str) -> Option<f64> {
+pub(crate) fn parse_time(text: &str) -> Option<f64> {
     let parts: Vec<_> = text.trim().split(':').collect();
     let seconds = match parts.as_slice() {
         [seconds] => seconds.trim().trim_end_matches('s').trim().parse().ok()?,
@@ -140,7 +140,7 @@ fn parse_time(text: &str) -> Option<f64> {
     (seconds.is_finite() && seconds >= 0.).then_some(seconds)
 }
 
-fn edit_edge(frames: Range<u64>, edge: Edge, text: &str, total: u64, fps: u32) -> Option<Range<u64>> {
+pub(crate) fn edit_edge(frames: Range<u64>, edge: Edge, text: &str, total: u64, fps: u32) -> Option<Range<u64>> {
     let time = parse_time(text)?;
     if time > Time::of_frame(total, fps).secs() + 0.000_001 { return None; }
     let frame = (time * f64::from(fps)).round() as u64;
@@ -153,6 +153,21 @@ fn zoomed(frames: &Range<u64>, total: u64) -> Range<u64> {
     let width = len.saturating_mul(2).max(48).min(total);
     let start = frames.start.saturating_sub((width - len) / 2).min(total - width);
     start..start + width
+}
+
+/// From the first start to the last end of the selected clips.
+pub(crate) fn selection_span(project: &Project, ids: &[String]) -> Option<Span> {
+    project.tracks.iter().flat_map(|track| &track.items)
+        .filter(|item| ids.contains(&item.id) && item.start < item.end)
+        .map(|item| Span { start: item.start, end: item.end })
+        .reduce(|a, b| Span { start: a.start.min(b.start), end: a.end.max(b.end) })
+}
+
+/// The moments that a strip of `view` shows pictures of. `view` must not be empty.
+pub(crate) fn strip_times(view: Range<u64>, fps: u32) -> impl Iterator<Item = Time> {
+    (0..THUMBNAILS).map(move |index| {
+        Time::of_frame(view.start + (view.end - view.start - 1) * (2 * index + 1) as u64 / (2 * THUMBNAILS) as u64, fps)
+    })
 }
 
 impl Preview {
@@ -168,10 +183,7 @@ impl Preview {
 
     fn selected_export_span(&self) -> Option<Span> {
         let ids = self.selection_ids();
-        self.project.tracks.iter().flat_map(|track| &track.items)
-            .filter(|item| ids.contains(&item.id) && item.start < item.end)
-            .map(|item| Span { start: item.start, end: item.end })
-            .reduce(|a, b| Span { start: a.start.min(b.start), end: a.end.max(b.end) })
+        selection_span(&self.project, &ids)
     }
 
     fn range_fps(&self) -> Option<u32> {
@@ -263,16 +275,10 @@ impl Preview {
             .map(|span| span.frames(duration, fps)).filter(|range| !range.is_empty()).unwrap_or(0..total)
     }
 
-    fn strip_times(view: Range<u64>, fps: u32) -> impl Iterator<Item = Time> {
-        (0..THUMBNAILS).map(move |index| {
-            Time::of_frame(view.start + (view.end - view.start - 1) * (2 * index + 1) as u64 / (2 * THUMBNAILS) as u64, fps)
-        })
-    }
-
     pub(super) fn video_range_thumbnail_keys(&self) -> impl Iterator<Item = crate::browser::CutThumbKey> + '_ {
         self.range_fps().and_then(|fps| self.range_frames(fps)
             .filter(|(frames, _)| !frames.is_empty()).map(|(_, total)| (fps, total)))
-            .into_iter().flat_map(|(fps, total)| Self::strip_times(self.strip_view(fps, total), fps))
+            .into_iter().flat_map(|(fps, total)| strip_times(self.strip_view(fps, total), fps))
             .filter_map(|at| {
                 let (media, at) = self.export_strip_sample(at)?;
                 self.video_thumb_key(media, at?)
@@ -286,7 +292,7 @@ impl Preview {
         let end = fraction(selected.end);
         let narrow = end - start < 0.05;
         let measure = &self.chrome.measured;
-        let thumbs = Self::strip_times(view.clone(), fps).map(|at| {
+        let thumbs = strip_times(view.clone(), fps).map(|at| {
             let image = self.export_strip_sample(at).and_then(|(media, at)| {
                 at.and_then(|at| self.video_thumb_key(media, at)).and_then(|key| self.video_thumb_image(&key))
                     .or_else(|| self.asset_thumb_image(media))

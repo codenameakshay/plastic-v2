@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum RequestId {
+pub(crate) enum RequestId {
     Claude(String),
     CodexText(String),
     CodexNumber(i64),
@@ -51,21 +51,21 @@ fn claude(id: &str, response: Value) -> Value {
     }})
 }
 
-pub(super) enum Incoming {
+pub(crate) enum Incoming {
     Ask(Question),
     Dismiss(RequestId),
     Reject(RequestId, &'static str),
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) struct Question {
+pub(crate) struct Question {
     pub id: RequestId,
     pub prompts: Vec<Prompt>,
     claude_input: Option<Value>,
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) struct Prompt {
+pub(crate) struct Prompt {
     key: String,
     pub header: String,
     pub question: String,
@@ -75,13 +75,13 @@ pub(super) struct Prompt {
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) struct OptionLabel {
+pub(crate) struct OptionLabel {
     pub label: String,
     pub description: String,
 }
 
 #[derive(Default)]
-pub(super) struct Answer {
+pub(crate) struct Answer {
     pub options: BTreeSet<usize>,
     pub text: Option<String>,
 }

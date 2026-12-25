@@ -23,6 +23,7 @@ impl Conversation {
         let mut report = json!({
             "status": status, "turn_id": self.app_turn.as_ref().map(app_chat::Turn::id),
             "agent": provider.key(), "running_tools": self.activity.report(),
+            "conversation": self.model.conversation.map(history::Id::hex),
         });
         if let Some(question) = question {
             report["pending_question"] = question.request.report();
@@ -112,6 +113,7 @@ impl Conversation {
             dir: target.dir.into(), playhead: target.playhead, selection: target.selection,
             skills: target.skills, user: input.prompt.trim().into(), attachments: vec![],
         };
+        self.claim_turn(&request.dir)?;
         if !self.launch_with_resume(request, resume, start) {
             if let Some(Row::Error(message)) = self.model.rows.last() {
                 anyhow::bail!("{message}");

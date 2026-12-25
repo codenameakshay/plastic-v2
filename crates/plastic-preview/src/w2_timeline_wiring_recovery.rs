@@ -25,6 +25,45 @@ fn draft_revision_and_locked_tracks_are_required_for_recovery() {
 }
 
 #[test]
+fn a_draft_still_applies_after_edits_from_a_phone() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("plastic-draft-{}-{}", std::process::id(), crate::u5_projects::unique_suffix()));
+    std::fs::create_dir(&dir)?;
+    let result = (|| {
+        let mut project = crate::tests::project();
+        project.media.insert("media".into(), Media {
+            name: "Original".into(), path: "media.mp4".into(),
+            kind: MediaKind::Video { width: 32, height: 16, duration: Time::from_millis(2500), has_audio: false },
+        });
+        project.save(&dir)?;
+        let (saved, revision) = crate::app::read_project(&dir)?;
+        let mut unsaved = saved.clone();
+        unsaved.tracks[0].items[0].name = "Named in the window".into();
+        let draft = DraftRecovery {
+            project: unsaved, revision, project_dir: Some(dir.canonicalize()?), fingerprint: String::new(),
+        };
+        assert!(draft.onto(&dir, &saved)?.1.is_empty());
+
+        let mut phone = saved.clone();
+        phone.name = "Renamed on the phone".into();
+        plastic_core::history::save_with_history(&phone, &dir, "phone edit")?;
+        let (merged, conflicts) = draft.onto(&dir, &phone)?;
+        assert!(conflicts.is_empty());
+        assert_eq!((merged.name.as_str(), merged.tracks[0].items[0].name.as_str()), ("Renamed on the phone", "Named in the window"));
+
+        phone.tracks[0].items[0].name = "Named on the phone".into();
+        plastic_core::history::save_with_history(&phone, &dir, "phone edit")?;
+        let (merged, conflicts) = draft.onto(&dir, &phone)?;
+        assert_eq!((conflicts, merged.tracks[0].items[0].name.as_str()), (vec![phone.tracks[0].items[0].id.clone()], "Named in the window"));
+
+        let lost = DraftRecovery { revision: "gone".into(), ..draft };
+        assert!(lost.onto(&dir, &phone).is_err());
+        Ok(())
+    })();
+    std::fs::remove_dir_all(&dir)?;
+    result
+}
+
+#[test]
 fn mailbox_cannot_confirm_recovery_discard_before_arming_confirmation() {
     use crate::app::{Command, EditorAction};
     let confirm = Command::EditorAction(EditorAction::ActivateControl { control: "recovery_discard_confirm".into() });

@@ -13,7 +13,7 @@ pub(crate) struct Replacement {
     error: Option<String>,
 }
 
-fn range_for(item: &Item, kind: &MediaKind, start: Time) -> Option<(Time, Time)> {
+pub(crate) fn range_for(item: &Item, kind: &MediaKind, start: Time) -> Option<(Time, Time)> {
     let (rate, duration) = match (&item.content, kind) {
         (Content::Video { speed, .. }, MediaKind::Video { duration, .. })
         | (Content::Audio { speed, .. }, MediaKind::Audio { duration })
@@ -25,7 +25,7 @@ fn range_for(item: &Item, kind: &MediaKind, start: Time) -> Option<(Time, Time)>
     (length > Time::ZERO && start >= Time::ZERO && end <= duration).then_some((start, end))
 }
 
-fn replacement_content(content: &mut Content, id: String, start: Time, end: Time, kind: &MediaKind) -> bool {
+pub(crate) fn replacement_content(content: &mut Content, id: String, start: Time, end: Time, kind: &MediaKind) -> bool {
     match content {
         Content::Video { media, src_in, speed, audio, audio_source, .. } if audio_source.is_none() => {
             *media = id;
@@ -49,10 +49,22 @@ fn preview_matches(id: &str, preview_id: Option<&str>, candidate_path: Option<&P
     preview_id == Some(id) && candidate_path.is_some() && candidate_path == preview_path
 }
 
+/// Why this clip keeps its file, whatever the replacement is.
+pub(crate) fn refusal(project: &Project, item: &Item) -> Option<&'static str> {
+    if editing::track_locked(project, &item.id) {
+        Some("Unlock the track before replacing this clip.")
+    } else if item.bound_matte().is_some() {
+        Some("This clip is a cutout of another clip. Replace that clip instead.")
+    } else if matches!(&item.content, Content::Video { audio_source: Some(_), .. }) {
+        Some("This clip has detached or processed audio; replace it after relinking the source audio.")
+    } else {
+        None
+    }
+}
+
 impl Preview {
     pub(crate) fn can_replace_clip(&self, item: &Item) -> bool {
-        !editing::track_locked(&self.project, &item.id) && item.bound_matte().is_none()
-            && !matches!(&item.content, Content::Video { audio_source: Some(_), .. })
+        refusal(&self.project, item).is_none()
             && self.project.media.values().any(|media| range_for(item, &media.kind, Time::ZERO).is_some())
     }
 

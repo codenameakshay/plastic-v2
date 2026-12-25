@@ -67,7 +67,7 @@ fn preset(workspace: Workspace, viewport_h: f32) -> Option<Layout> {
 }
 
 /// The first video track in timeline order is the top one.
-fn top_video_at(project: &Project, at: plastic_core::time::Time) -> Option<&str> {
+pub(crate) fn top_video_at(project: &Project, at: plastic_core::time::Time) -> Option<&str> {
     project.tracks.iter().filter(|track| track.kind == TrackKind::Video)
         .flat_map(|track| &track.items)
         .find(|item| matches!(item.content, Content::Video { .. }) && item.start <= at && at < item.end)

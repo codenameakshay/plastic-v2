@@ -5,13 +5,13 @@ use gpui::AnyElement;
 use plastic_media::cancel::Cancel;
 use std::path::Path;
 
-enum Conversion {
+pub(crate) enum Conversion {
     Image,
     Video,
 }
 
 impl Conversion {
-    fn for_path(path: &Path) -> Option<Self> {
+    pub(crate) fn for_path(path: &Path) -> Option<Self> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "heic" | "heif" | "tif" | "tiff" | "bmp" => Some(Self::Image),
             "avi" | "wmv" | "flv" | "mts" | "m2ts" => Some(Self::Video),
@@ -30,7 +30,7 @@ impl Conversion {
         let _ = send.send(self.run(dir, input, cancel));
     }
 
-    fn run(self, dir: &Path, input: &Path, cancel: &Cancel) -> Result<PathBuf> {
+    pub(crate) fn run(self, dir: &Path, input: &Path, cancel: &Cancel) -> Result<PathBuf> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         cancel.check()?;

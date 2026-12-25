@@ -4,7 +4,7 @@ use crate::chrome::flex_row;
 use crate::theme as t;
 use panels::{Panel, button, look_of, row};
 use plastic_core::model::{
-    AssetRef, CaptionSegment, Content, Easing, Item, KeyProp, Keyframe, Look, MediaKind, Repeat, Word,
+    AssetRef, CaptionSegment, Content, Easing, Item, KeyProp, Keyframe, KeyframeTrack, Look, MediaKind, Repeat, Word,
 };
 use plastic_core::time::Time;
 use std::path::Path;
@@ -149,7 +149,7 @@ pub const PROPERTIES: [(KeyProp, &str); 33] = [
     (KeyProp::TiltY, "tilt y"),
 ];
 
-fn property_visible_in_keys(look: &Look, property: KeyProp) -> bool {
+pub(crate) fn property_visible_in_keys(look: &Look, property: KeyProp) -> bool {
     look.keyframes.iter().any(|track| track.property == property)
         || match property {
             KeyProp::X
@@ -423,7 +423,7 @@ pub fn move_key(item: &Item, track: usize, key: usize, delta: Time) -> Result<se
 }
 
 /// Sets the curve that leaves one key, or every key of the track.
-fn curve_edit(look: &Look, property: KeyProp, key: Option<usize>, ease: Easing) -> serde_json::Value {
+pub(crate) fn curve_edit(look: &Look, property: KeyProp, key: Option<usize>, ease: Easing) -> serde_json::Value {
     let mut tracks = look.keyframes.clone();
     for track in tracks.iter_mut().filter(|track| track.property == property) {
         for (_, k) in track.keyframes.iter_mut().enumerate().filter(|(n, _)| key.is_none_or(|key| key == *n)) {
@@ -433,13 +433,31 @@ fn curve_edit(look: &Look, property: KeyProp, key: Option<usize>, ease: Easing) 
     serde_json::json!({"look":{"keyframes":tracks}})
 }
 
-fn repeat_edit(look: &Look, property: KeyProp, repeat: Option<Repeat>) -> serde_json::Value {
+pub(crate) fn repeat_edit(look: &Look, property: KeyProp, repeat: Option<Repeat>) -> serde_json::Value {
     let mut tracks = look.keyframes.clone();
     for track in tracks.iter_mut().filter(|track| track.property == property) { track.repeat = repeat; }
     serde_json::json!({"look":{"keyframes":tracks}})
 }
 
-fn curve_label(ease: Easing) -> String {
+/// The frame of the nearest keyframe of any property before or after `from`.
+pub(crate) fn neighbour_key(item: &Item, from: u64, fps: u32, total: u64, forward: bool) -> Option<u64> {
+    let frames = look_of(item)?.keyframes.iter().flat_map(|track| &track.keyframes)
+        .filter_map(|key| item.start.0.checked_add(key.time.0).map(Time))
+        .filter(|time| *time >= item.start && *time < item.end)
+        .map(|time| time.frame_ceil(fps))
+        .filter(|frame| *frame < total);
+    if forward { frames.filter(|frame| *frame > from).min() } else { frames.filter(|frame| *frame < from).max() }
+}
+
+/// The curve that a whole row has, or that `key` has. None when they differ.
+pub(crate) fn row_curve(track: &KeyframeTrack, key: Option<usize>) -> Option<Easing> {
+    let mut curves = track.keyframes.iter().enumerate()
+        .filter(|(n, _)| key.is_none_or(|key| key == *n)).map(|(_, key)| track.ease_from(key));
+    let first = curves.next();
+    first.filter(|first| curves.all(|curve| curve == *first))
+}
+
+pub(crate) fn curve_label(ease: Easing) -> String {
     let Some((name, _)) = Easing::NAMED.iter().find(|(_, named)| *named == ease) else { return "Custom".into() };
     let name = name.replace('-', " ");
     name[..1].to_uppercase() + &name[1..]
@@ -458,7 +476,7 @@ fn source_check_is_current(snapshot: &Project, current: &Project, id: &str, acce
 }
 
 /// One inspector asset button: 0 nudges the in point back a frame, 1 forward, 2 toggles loop.
-fn asset_control(asset: &AssetRef, action: usize, fps: f64) -> AssetRef {
+pub(crate) fn asset_control(asset: &AssetRef, action: usize, fps: f64) -> AssetRef {
     let (offset, looping) = match action {
         2 => (asset.offset(), !asset.looping()),
         _ => ((asset.offset() + if action == 0 { -1. } else { 1. } / fps).max(0.), asset.looping()),
@@ -466,17 +484,47 @@ fn asset_control(asset: &AssetRef, action: usize, fps: f64) -> AssetRef {
     AssetRef::new(asset.media(), offset, looping).with_matte(asset.matte())
 }
 
-fn graphic_on_locked_track(project: &Project, id: &str) -> bool {
+pub(crate) fn graphic_on_locked_track(project: &Project, id: &str) -> bool {
     project
         .tracks
         .iter()
         .any(|t| t.locked && t.items.iter().any(|i| i.content.media() == Some(id)))
 }
 
-fn word_target_matches(project: &Project, id: &str, index: usize, expected: &Word) -> bool {
+pub(crate) fn word_target_matches(project: &Project, id: &str, index: usize, expected: &Word) -> bool {
     ops::find(project, id).is_some_and(|(t, i)| {
         matches!(&project.tracks[t].items[i].content, Content::Caption { words, .. } if words.get(index) == Some(expected))
     })
+}
+
+/// Splits the word at `index`, or joins it with the next one.
+pub(crate) fn split_or_merge_words(words: &[Word], index: usize, merge: bool) -> Result<Vec<Word>> {
+    let mut words = words.to_vec();
+    anyhow::ensure!(index < words.len(), "unknown word");
+    if merge {
+        anyhow::ensure!(index + 1 < words.len(), "select a word with a following neighbour");
+        let right = words.remove(index + 1);
+        words[index].text.push(' ');
+        words[index].text.push_str(&right.text);
+        words[index].end = right.end;
+    } else {
+        let (left, right) = split_word_parts(&words[index])?;
+        words[index] = left;
+        words.insert(index + 1, right);
+    }
+    Ok(words)
+}
+
+/// Moves one end of a word to a time in seconds, typed as text and counted from the caption's start.
+pub(crate) fn retime_word_to(item: &Item, index: usize, end: bool, text: &str) -> Result<serde_json::Value> {
+    let Content::Caption { words, .. } = &item.content else {
+        anyhow::bail!("not a caption")
+    };
+    let word = words.get(index).context("unknown word")?;
+    let value = if end { word.end } else { word.start };
+    let target = text.trim().parse::<f64>().ok()
+        .filter(|n| *n >= 0.).and_then(Time::try_from_secs).context("Enter a valid time in seconds.")?;
+    retime_word(item, index, end, Time(target.0.saturating_sub(value.0)))
 }
 
 fn split_word_parts(word: &Word) -> Result<(Word, Word)> {
@@ -762,17 +810,10 @@ impl Preview {
             return;
         };
         let item = &self.project.tracks[t].items[i];
-        let Content::Caption { words, .. } = &item.content else {
+        if !matches!(&item.content, Content::Caption { words, .. } if index < words.len()) {
             return;
-        };
-        let Some(word) = words.get(index) else { return };
-        let value = if end { word.end } else { word.start };
-        let Some(target) = text.trim().parse::<f64>().ok()
-            .filter(|n| *n >= 0.).and_then(Time::try_from_secs) else {
-                self.note = Some("Enter a valid time in seconds.".into());
-                return;
-            };
-        match retime_word(item, index, end, Time(target.0.saturating_sub(value.0))) {
+        }
+        match retime_word_to(item, index, end, text) {
             Ok(set) => self.edit(Op::Patch { item: id.to_owned(), set }),
             Err(e) => self.note = Some(e.to_string()),
         }
@@ -785,49 +826,17 @@ impl Preview {
         let Content::Caption { words, .. } = &item.content else {
             return;
         };
-        let mut words = words.clone();
         if index >= words.len() {
             return;
         }
-        if merge {
-            if index + 1 >= words.len() {
-                self.note = Some("select a word with a following neighbour".into());
-                return;
-            }
-            let right = words.remove(index + 1);
-            words[index].text.push(' ');
-            words[index].text.push_str(&right.text);
-            words[index].end = right.end;
-        } else {
-            let (left, right) = match split_word_parts(&words[index]) {
-                Ok(parts) => parts,
-                Err(e) => {
-                    self.note = Some(e.to_string());
-                    return;
-                }
-            };
-            words[index] = left;
-            words.insert(index + 1, right);
-        }
-        match word_patch(item, words) {
+        match split_or_merge_words(words, index, merge).and_then(|words| word_patch(item, words)) {
             Ok(set) => self.patch_selected(set),
             Err(e) => self.note = Some(e.to_string()),
         }
     }
 
     fn jump_keyframe(&mut self, forward: bool) {
-        let Some(item) = self.selected_item() else { return };
-        let Some(look) = look_of(item) else { return };
-        let frames = look.keyframes.iter().flat_map(|track| &track.keyframes)
-            .filter_map(|key| item.start.0.checked_add(key.time.0).map(Time))
-            .filter(|time| *time >= item.start && *time < item.end)
-            .map(|time| time.frame_ceil(self.fps))
-            .filter(|frame| *frame < self.total);
-        let frame = if forward {
-            frames.filter(|frame| *frame > self.target).min()
-        } else {
-            frames.filter(|frame| *frame < self.target).max()
-        };
+        let frame = self.selected_item().and_then(|item| neighbour_key(item, self.target, self.fps, self.total, forward));
         if let Some(frame) = frame {
             self.seek(frame);
         }
@@ -1307,10 +1316,7 @@ impl Preview {
                     if let Some((t, track)) = track {
                         let disabled = self.fx_disabled(item);
                         let selected = selected_key.filter(|(track, _)| *track == t).map(|(_, key)| key);
-                        let mut curves = track.keyframes.iter().enumerate()
-                            .filter(|(n, _)| selected.is_none_or(|key| key == *n)).map(|(_, key)| track.ease_from(key));
-                        let first = curves.next();
-                        let current = first.filter(|first| curves.all(|curve| curve == *first));
+                        let current = row_curve(track, selected);
                         let patch = move |edit: Rc<dyn Fn(&Look) -> serde_json::Value>| -> crate::fx_inspector::Action {
                             Rc::new(move |this: &mut Preview| {
                                 if let Some(set) = this.selected_item().and_then(look_of).map(|look| edit(look)) {

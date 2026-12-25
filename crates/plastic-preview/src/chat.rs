@@ -1,16 +1,16 @@
-mod attachments;
-mod activity;
-pub(super) mod dashboard;
-mod history;
-mod models;
-mod process;
-mod queue;
-mod skills;
-mod stream;
+pub(crate) mod attachments;
+pub(crate) mod activity;
+pub(crate) mod dashboard;
+pub(crate) mod history;
+pub(crate) mod models;
+pub(crate) mod process;
+pub(crate) mod queue;
+pub(crate) mod skills;
+pub(crate) mod stream;
 pub mod supervisor;
 pub(crate) mod f2_provider_settings;
 mod f2_codex;
-mod f2_questions;
+pub(crate) mod f2_questions;
 mod f2_chat_answers;
 #[path = "app_chat.rs"]
 mod app_chat;
@@ -149,7 +149,7 @@ pub(crate) enum Provider {
 }
 
 impl Provider {
-    fn from_key(key: Option<&str>) -> Option<Self> {
+    pub(crate) fn from_key(key: Option<&str>) -> Option<Self> {
         PROVIDERS.into_iter().find(|provider| Some(provider.key()) == key)
     }
 
@@ -175,7 +175,7 @@ impl Provider {
     }
 }
 
-enum Row {
+pub(crate) enum Row {
     User(String),
     Attachments(Vec<PathBuf>),
     Assistant {
@@ -192,24 +192,25 @@ enum Row {
     },
 }
 
-enum EditUndo {
+pub(crate) enum EditUndo {
     Available(Arc<Change>),
     Blocked(UndoBlock),
     Undone,
     Archived,
 }
 
-struct Model {
-    conversation: Option<history::Id>,
-    selected: Option<Provider>,
-    sessions: [Option<String>; 2],
-    session_choices: [Option<models::Choice>; 2],
-    rows: Vec<Row>,
-    turn_start: usize,
-    invalidated: bool,
+pub(crate) struct Model {
+    pub(crate) conversation: Option<history::Id>,
+    pub(crate) selected: Option<Provider>,
+    pub(crate) sessions: [Option<String>; 2],
+    pub(crate) session_choices: [Option<models::Choice>; 2],
+    pub(crate) rows: Vec<Row>,
+    pub(crate) turn_start: usize,
+    pub(crate) invalidated: bool,
+    pub(crate) seen: history::Seen,
 }
 
-fn activity_runs(rows: &[Row]) -> impl Iterator<Item = (usize, &[Row])> {
+pub(crate) fn activity_runs(rows: &[Row]) -> impl Iterator<Item = (usize, &[Row])> {
     let mut start = 0;
     std::iter::from_fn(move || {
         let first = rows.get(start)?;
@@ -225,7 +226,7 @@ fn activity_runs(rows: &[Row]) -> impl Iterator<Item = (usize, &[Row])> {
 }
 
 impl Model {
-    fn new(selected: Option<Provider>) -> Self {
+    pub(crate) fn new(selected: Option<Provider>) -> Self {
         Self {
             conversation: None,
             selected,
@@ -234,6 +235,7 @@ impl Model {
             rows: vec![],
             turn_start: 0,
             invalidated: false,
+            seen: Default::default(),
         }
     }
 
@@ -253,7 +255,7 @@ impl Model {
         }
     }
 
-    fn choice(&self, provider: Provider, preferences: &serde_json::Value) -> models::Choice {
+    pub(crate) fn choice(&self, provider: Provider, preferences: &serde_json::Value) -> models::Choice {
         let index = provider as usize;
         if self.sessions[index].is_some()
             && let Some(choice) = &self.session_choices[index]
@@ -263,7 +265,7 @@ impl Model {
         models::Choice::read(&preferences[provider.key()])
     }
 
-    fn turn_choice(
+    pub(crate) fn turn_choice(
         &self,
         provider: Provider,
         preferences: &serde_json::Value,
@@ -276,7 +278,7 @@ impl Model {
         Some(catalog?.resolve(choice))
     }
 
-    fn editor_saved(&mut self) {
+    pub(crate) fn editor_saved(&mut self) {
         self.invalidated = true;
         for row in &mut self.rows {
             if let Row::Edits {
@@ -289,14 +291,14 @@ impl Model {
         }
     }
 
-    fn undo_candidates(&self) -> Vec<Arc<Change>> {
+    pub(crate) fn undo_candidates(&self) -> Vec<Arc<Change>> {
         self.rows.iter().filter_map(|row| match row {
             Row::Edits { undo: EditUndo::Available(change), .. } => Some(change.clone()),
             _ => None,
         }).collect()
     }
 
-    fn apply_undo_blocks(&mut self, blocks: UndoBlocks) -> bool {
+    pub(crate) fn apply_undo_blocks(&mut self, blocks: UndoBlocks) -> bool {
         let mut changed = false;
         for row in &mut self.rows {
             if let Row::Edits { undo, .. } = row
@@ -393,7 +395,7 @@ fn append_reply(text: &mut String, delta: &str) {
     }
 }
 
-enum Active {
+pub(crate) enum Active {
     Turn(Job, Provider),
     Undo(Job, usize),
 }
@@ -412,32 +414,35 @@ impl Active {
     }
 }
 
-struct Conversation {
-    model: Model,
-    queued: queue::Queue,
-    active: Option<Active>,
+pub(crate) struct Conversation {
+    pub(crate) model: Model,
+    pub(crate) queued: queue::Queue,
+    pub(crate) active: Option<Active>,
     launched: Option<(usize, Arc<Request>)>,
-    repair: Option<(Arc<Request>, f2_provider_settings::Blocked)>,
-    questions: Vec<PendingQuestion>,
-    stopping: bool,
-    history_dirty: bool,
+    pub(crate) repair: Option<(Arc<Request>, f2_provider_settings::Blocked)>,
+    pub(crate) questions: Vec<PendingQuestion>,
+    pub(crate) stopping: bool,
+    pub(crate) history_dirty: bool,
     last_checkpoint_error: Option<String>,
     checkpoint_retry_after: Option<Instant>,
     app_turn: Option<app_chat::Turn>,
     app_finished: Option<app_chat::Finished>,
-    activity: activity::Activity,
+    pub(crate) activity: activity::Activity,
+    /// Held while a turn or an undo runs. See `History::claim_turn`.
+    turn: Option<std::fs::File>,
+    saved_live: Option<Instant>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ConversationExit {
+pub(crate) enum ConversationExit {
     Close,
     New,
 }
 
 #[derive(Default)]
-struct ComposerDraft {
-    text: String,
-    attachments: Vec<PathBuf>,
+pub(crate) struct ComposerDraft {
+    pub(crate) text: String,
+    pub(crate) attachments: Vec<PathBuf>,
 }
 
 impl ComposerDraft {
@@ -447,7 +452,7 @@ impl ComposerDraft {
 }
 
 impl Conversation {
-    fn new(selected: Option<Provider>) -> Self {
+    pub(crate) fn new(selected: Option<Provider>) -> Self {
         Self {
             model: Model::new(selected),
             queued: Default::default(),
@@ -462,12 +467,14 @@ impl Conversation {
             app_turn: None,
             app_finished: None,
             activity: Default::default(),
+            turn: None,
+            saved_live: None,
         }
     }
 
     /// A blank conversation picks up the project's most recently saved one, keeping its provider
     /// session and model choice, so a reopened editor continues instead of starting a second chat file.
-    fn continue_latest(&mut self, dir: &Path) -> bool {
+    pub(crate) fn continue_latest(&mut self, dir: &Path) -> bool {
         let blank = self.model.conversation.is_none() && self.model.rows.is_empty()
             && self.active.is_none() && self.queued.is_empty() && self.repair.is_none();
         let store = history::History::new(dir);
@@ -483,7 +490,41 @@ impl Conversation {
         true
     }
 
-    fn checkpoint(&mut self, dir: &Path) -> bool {
+    /// Shows what the other editor added to this conversation, while nothing runs here.
+    pub(crate) fn sync_saved(&mut self, dir: &Path) -> bool {
+        self.active.is_none() && history::History::new(dir).refresh(&mut self.model).unwrap_or(false)
+    }
+
+    /// Call it before a turn or an undo. An error means that the other editor runs one.
+    pub(crate) fn claim_turn(&mut self, dir: &Path) -> Result<()> {
+        if self.turn.is_none() { self.turn = history::History::new(dir).claim_turn()?; }
+        Ok(())
+    }
+
+    pub(crate) fn start_undo(&mut self, dir: &Path, row: usize, change: Arc<Change>) -> Result<()> {
+        self.claim_turn(dir)?;
+        match Job::undo(dir.to_owned(), change) {
+            Ok(job) => self.active = Some(Active::Undo(job, row)),
+            Err(error) => {
+                self.turn = None;
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Saves a running turn once a second, so the other editor can show it and a crash loses little.
+    fn save_live(&mut self, dir: &Path) {
+        if self.history_dirty && self.model.rows.len() > self.model.turn_start
+            && self.saved_live.is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
+            && matches!(&self.active, Some(Active::Turn(job, _)) if job.prompt_accepted())
+        {
+            self.saved_live = Some(Instant::now());
+            self.history_dirty = history::History::new(dir).save(&mut self.model).is_err();
+        }
+    }
+
+    pub(crate) fn checkpoint(&mut self, dir: &Path) -> bool {
         if !self.history_dirty {
             return true;
         }
@@ -513,7 +554,7 @@ impl Conversation {
         }
     }
 
-    fn close(&mut self, dir: &Path, draft: &ComposerDraft, exit: ConversationExit) -> std::result::Result<Option<Self>, ()> {
+    pub(crate) fn close(&mut self, dir: &Path, draft: &ComposerDraft, exit: ConversationExit) -> std::result::Result<Option<Self>, ()> {
         if !draft.is_empty() {
             return Err(());
         }
@@ -530,7 +571,7 @@ impl Conversation {
         Ok((closed.active.is_some() || !closed.queued.is_empty() || closed.repair.is_some()).then_some(closed))
     }
 
-    fn stop_turn(&mut self) {
+    pub(crate) fn stop_turn(&mut self) {
         if let Some(Active::Turn(job, _)) = &self.active {
             self.stopping = true;
             job.stop();
@@ -542,7 +583,7 @@ impl Conversation {
         self.questions.first_mut().filter(|question| Arc::ptr_eq(&question.request, request))
     }
 
-    fn answer(&mut self, request: &Arc<f2_questions::Question>, answers: &[f2_questions::Answer]) -> Result<()> {
+    pub(crate) fn answer(&mut self, request: &Arc<f2_questions::Question>, answers: &[f2_questions::Answer]) -> Result<()> {
         let Some(Active::Turn(job, _)) = &self.active else { anyhow::bail!("This turn has ended.") };
         anyhow::ensure!(!self.stopping && self.questions.iter().any(|pending| Arc::ptr_eq(&pending.request, request)),
             "This question is no longer waiting for an answer.");
@@ -551,15 +592,20 @@ impl Conversation {
         Ok(())
     }
 
-    fn launch_next(&mut self, start: impl FnOnce(Request) -> Result<Job>) -> bool {
+    pub(crate) fn launch_next(&mut self, start: impl FnOnce(Request) -> Result<Job>) -> bool {
         if self.repair.is_some() { return false; }
+        let Some(dir) = self.queued.iter().next().map(|(_, request)| request.dir.clone()) else { return false };
+        // The other editor's turn goes first. The message stays in the queue.
+        if self.claim_turn(&dir).is_err() { return false; }
         self.queued.next().is_some_and(|request| self.launch(request, start))
     }
 
-    fn retry(&mut self, expected: &Arc<Request>, agent: Option<PathBuf>, start: impl FnOnce(Request) -> Result<Job>) -> bool {
+    pub(crate) fn retry(&mut self, expected: &Arc<Request>, agent: Option<PathBuf>, start: impl FnOnce(Request) -> Result<Job>) -> bool {
         if self.active.is_some() { return false; }
         let Some(agent) = agent else { return false };
-        let Some(repair) = self.repair.take_if(|(request, _)| Arc::ptr_eq(request, expected)) else { return false };
+        if !self.repair.as_ref().is_some_and(|(request, _)| Arc::ptr_eq(request, expected))
+            || self.claim_turn(&expected.dir).is_err() { return false; }
+        let Some(repair) = self.repair.take() else { return false };
         let mut request = repair.0.as_ref().clone();
         request.agent = agent;
         let accepted = self.launch(request, start);
@@ -567,11 +613,13 @@ impl Conversation {
         accepted
     }
 
-    fn launch(&mut self, request: Request, start: impl FnOnce(Request) -> Result<Job>) -> bool {
+    pub(crate) fn launch(&mut self, request: Request, start: impl FnOnce(Request) -> Result<Job>) -> bool {
         self.launch_with_resume(request, true, start)
     }
 
     fn launch_with_resume(&mut self, mut request: Request, resume: bool, start: impl FnOnce(Request) -> Result<Job>) -> bool {
+        // The agent must go on from the newest turn, also when the other editor ran it.
+        self.sync_saved(&request.dir);
         let provider = request.provider;
         let index = provider as usize;
         request.session = self.model.sessions[index].clone().filter(|_| resume);
@@ -579,7 +627,7 @@ impl Conversation {
             request.choice = choice.clone();
         }
         let draft = Arc::new(request.clone());
-        match start(request) {
+        match self.claim_turn(&request.dir).and_then(|()| start(request)) {
             Ok(job) => {
                 let row = self.model.rows.len();
                 self.model.selected = Some(provider);
@@ -597,6 +645,7 @@ impl Conversation {
                 true
             }
             Err(error) => {
+                self.turn = None;
                 if let Some(blocked) = error.downcast_ref::<f2_provider_settings::Blocked>() {
                     self.repair = Some((draft, *blocked));
                     // The conversation owns the draft until explicit Retry or Discard.
@@ -609,7 +658,7 @@ impl Conversation {
         }
     }
 
-    fn drain(&mut self, dir: &Path) -> (bool, Option<DiskSnapshot>) {
+    pub(crate) fn drain(&mut self, dir: &Path) -> (bool, Option<DiskSnapshot>) {
         let mut redraw = match &self.active {
             Some(Active::Turn(job, _)) => job.poll_activity(&mut self.activity),
             _ => false,
@@ -711,10 +760,14 @@ impl Conversation {
             self.activity = Default::default();
             if redraw { self.stopping = false; }
             self.checkpoint(dir);
-        } else if let Some(turn) = &mut self.app_turn
-            && self.active.as_ref().is_some_and(|active| active.job().prompt_accepted())
-        {
-            turn.start(self.activity.report());
+            self.turn = None;
+        } else {
+            if let Some(turn) = &mut self.app_turn
+                && self.active.as_ref().is_some_and(|active| active.job().prompt_accepted())
+            {
+                turn.start(self.activity.report());
+            }
+            self.save_live(dir);
         }
         (redraw, disk)
     }
@@ -748,12 +801,13 @@ pub struct Chat {
     close_window: bool,
     undo_polled: Option<Instant>,
     undo_probe: Option<std::sync::mpsc::Receiver<UndoBlocks>>,
+    saved_polled: Option<Instant>,
     /// The user pressed "New chat" in this window, so `app chat` must not pick the latest saved one back up.
     started_new: bool,
 }
 
-struct PendingQuestion {
-    request: Arc<f2_questions::Question>,
+pub(crate) struct PendingQuestion {
+    pub(crate) request: Arc<f2_questions::Question>,
     fields: Vec<AnswerField>,
     error: Option<String>,
 }
@@ -888,6 +942,7 @@ impl Chat {
             close_window: false,
             undo_polled: None,
             undo_probe: None,
+            saved_polled: None,
             started_new: false,
         }
     }
@@ -1010,7 +1065,7 @@ impl Chat {
         self.focus.is_focused(window) || self.answer_focus.is_focused(window)
     }
 
-    fn stop_turn(&mut self) {
+    pub(crate) fn stop_turn(&mut self) {
         self.conversation.stop_turn();
     }
 
@@ -1037,11 +1092,13 @@ impl Chat {
         if let Some(job) = self.conversation.active.take().map(Active::into_job) {
             job.reap();
         }
+        self.conversation.turn = None;
         if let Some(background) = &mut self.background {
             background.queued.clear();
             if let Some(job) = background.active.take().map(Active::into_job) {
                 job.reap();
             }
+            background.turn = None;
         }
     }
 
@@ -1167,13 +1224,9 @@ impl Chat {
         if !change.matches_revision(revision) {
             return;
         }
-        match Job::undo(dir.to_path_buf(), change.clone()) {
-            Ok(job) => self.conversation.active = Some(Active::Undo(job, row)),
-            Err(error) => self
-                .conversation
-                .model
-                .rows
-                .push(Row::Error(format!("Undo failed: {error:#}"))),
+        let change = change.clone();
+        if let Err(error) = self.conversation.start_undo(dir, row, change) {
+            self.conversation.model.rows.push(Row::Error(format!("Undo failed: {error:#}")));
         }
         self.jump_to_latest();
     }
@@ -1275,6 +1328,13 @@ impl Preview {
         if let Some(chat) = &mut self.chat {
             let previous = chat.conversation.model.selected;
             chat.refresh_providers();
+            // The draft stays, and nothing is written into a conversation that the other editor is writing.
+            if chat.conversation.active.is_none() && chat.background.is_none()
+                && history::History::new(&self.dir).turn_elsewhere()
+            {
+                self.note = Some("A chat turn from your iPhone is running. Send this when it is done.".into());
+                return;
+            }
             if previous.is_none() || previous == chat.conversation.model.selected {
                 chat.send(&self.dir, playhead, selection, &self.app.chat_models);
             }
@@ -1388,10 +1448,12 @@ impl Preview {
         let detached = chat.background.is_some();
         let running = chat.background.as_mut().unwrap_or(&mut chat.conversation);
         if running.active.is_none() && running.repair.is_none() && !running.queued.is_empty() && !chat.close_window {
-            if !running.launch_next(Job::launch) {
-                running.checkpoint(&self.dir);
+            if running.claim_turn(&self.dir).is_ok() {
+                if !running.launch_next(Job::launch) {
+                    running.checkpoint(&self.dir);
+                }
+                cx.notify();
             }
-            cx.notify();
             return false;
         }
         if running.active.is_none() && !detached {
@@ -1401,6 +1463,13 @@ impl Preview {
             }
             if chat.poll_undo(&self.dir, visible) {
                 cx.notify();
+            }
+            if chat.saved_polled.is_none_or(|last| last.elapsed() >= Duration::from_millis(500)) {
+                chat.saved_polled = Some(Instant::now());
+                if chat.conversation.sync_saved(&self.dir) {
+                    if chat.follow_latest { chat.scroll.scroll_to_bottom(); }
+                    cx.notify();
+                }
             }
             return false;
         }
@@ -1998,11 +2067,7 @@ impl Preview {
             } else {
                 examples = examples.flex_col();
             }
-            for (n, (label, prompt)) in [
-                ("Find pauses", "Find long pauses in this cut"),
-                ("Draft captions", "Draft captions for the opening"),
-                ("Add a marker", "Add a marker at the playhead"),
-            ].into_iter().enumerate() {
+            for (n, (label, prompt)) in EXAMPLE_PROMPTS.into_iter().enumerate() {
                 let example = t::keyboard_button(button(("chat-example", n), if compact { label } else { prompt }))
                     .h_auto().min_h(px(28.)).whitespace_normal().justify_start();
                 examples = examples.child(self.chrome.measured.editor_action(example, format!("chat_example_{n}"),
@@ -2396,7 +2461,13 @@ impl Preview {
     }
 }
 
-fn tool_summary(label: &str, count: usize, finished: bool) -> String {
+pub(crate) const EXAMPLE_PROMPTS: [(&str, &str); 3] = [
+    ("Find pauses", "Find long pauses in this cut"),
+    ("Draft captions", "Draft captions for the opening"),
+    ("Add a marker", "Add a marker at the playhead"),
+];
+
+pub(crate) fn tool_summary(label: &str, count: usize, finished: bool) -> String {
     match (count, label, finished) {
         (1, "plastic source print", false) => "Reading timeline source".into(),
         (1, "plastic source print", true) => "Read timeline source".into(),
@@ -2422,7 +2493,7 @@ fn state_badge(label: &str, hue: u32) -> gpui::Div {
         .child(div().min_w(px(0.)).child(label.to_owned()))
 }
 
-fn message_can_expand(text: &str) -> bool {
+pub(crate) fn message_can_expand(text: &str) -> bool {
     text.encode_utf16().count() > 600 || text.split('\n').take(9).count() > 8
 }
 
