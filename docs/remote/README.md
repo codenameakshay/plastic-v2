@@ -1,0 +1,54 @@
+# Plastic on your iPhone
+
+Plastic Remote edits the projects on your Mac from your iPhone. The Mac does all the work: it draws the picture, runs the AI chat, transcribes and exports. Your projects stay on the Mac.
+
+You need a Mac with Apple silicon that is on and awake, and an iPhone with iOS 26 or later.
+
+![Editing, colour with scopes, captions and chat on the iPhone](images/iphone.png)
+
+## Set it up once
+
+1. On the Mac, open Plastic, then **Settings › iPhone**, and choose **Turn on**. Or run `plastic remote on`.
+2. Choose **Pair an iPhone**, or run `plastic remote pair`. A code appears for five minutes.
+3. On the iPhone, open Plastic and scan the code.
+
+The phone stays paired. It connects again by itself after either side restarts, sleeps or changes network. The service starts when you log in, and the Plastic window does not have to be open.
+
+If macOS asks whether Plastic may accept incoming connections, choose **Allow**. If the phone keeps saying "Connecting…", look in System Settings › Network › Firewall › Options and allow Plastic there.
+
+## Away from home
+
+On the same Wi-Fi there is nothing to set up. For anywhere else, the phone needs a way to reach the Mac:
+
+- **Tailscale** (or another VPN) on both devices. Plastic finds the Mac's Tailscale address by itself.
+- **Your own address**, such as a port forward on your router: `plastic remote address my-mac.example.com`. Port 47625 must lead to the Mac.
+
+A sleeping Mac cannot answer. `plastic remote stay-awake on` keeps it awake while it has power.
+
+## Lost phone
+
+Remove it in **Settings › iPhone**, or with `plastic remote status` and `plastic remote revoke <id>`. Its open connections end within a second, everything that phones started (chat turns, exports, downloads) stops, and it cannot connect again without a new code. `plastic remote off` closes the door for every phone.
+
+## What a paired phone may do
+
+A paired phone can edit, export and chat as you can at the Mac. The chat runs the same local agents with the same abilities, so pair only your own phone.
+
+- Every connection uses TLS 1.3, and both sides prove who they are. The phone's key stays in its Secure Enclave. The phone checks that it talks to the Mac it was paired with.
+- A device that is not paired gets no answer except while a pairing code is open, and then only with that code. A code works once and closes after five wrong tries.
+- The phone sees the projects in your library, any project that is open in a Plastic window, the media those projects use (also when a file lives elsewhere on the Mac) and their exports. It cannot browse the disk or name a path. When a project misses a file, the Mac looks for one with the same name near its old place, near the project's other media and in the library. When the chat names a picture or a video that lies directly beside the project, where exports go, the phone can open that too.
+- To add footage that is already on the Mac, allow it at the Mac in **Settings › iPhone** or with `plastic remote browse on`. The phone can then look through Movies, Downloads, Desktop, Pictures, Music, Documents and mounted drives. It sees folders and media files only, and no hidden folders, apps or photo libraries. The phone cannot turn this on itself.
+- Files from the phone and from links are checked before use. Playlists and other formats that point to further files are refused.
+- The chat is the exception: its agent can do on the Mac what it can do from the Plastic window. A graphic's code runs in the same sandbox as in the window.
+
+How it works inside is in [protocol.md](protocol.md). Speeds are in [measurements.md](measurements.md).
+
+## Build it yourself
+
+```sh
+packaging/macos/release.sh ~/Applications/PlasticTest   # a separate Plastic.app; an installed one is not touched
+~/Applications/PlasticTest/Plastic.app/Contents/MacOS/plastic remote on
+
+cd ios && xcodegen generate && open PlasticRemote.xcodeproj
+```
+
+To try it on test projects only, set `PLASTIC_LIBRARY` to another library folder and `PLASTIC_REMOTE_DIR` to another state folder, then run `plastic remote serve`.

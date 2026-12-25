@@ -1,0 +1,157 @@
+id	state	evidence	gap
+media.rail-all	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:150; crates/plastic-preview/src/remote/media.rs:149	
+media.rail-video	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:150; crates/plastic-preview/src/remote/media.rs:149	
+media.rail-audio	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:150; crates/plastic-preview/src/remote/media.rs:149	
+media.rail-graphics	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:150; crates/plastic-preview/src/remote/media.rs:149	
+media.rail-titles	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:228; crates/plastic-preview/src/remote/media.rs:236	
+media.rail-transitions	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:229; crates/plastic-preview/src/remote/media.rs:236	
+media.rail-effects	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:230; crates/plastic-preview/src/remote/media.rs:236	
+media.rail-layout	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:231; crates/plastic-preview/src/remote/media.rs:236	
+media.rail-transcript	works	ios/PlasticRemote/UI/ToolStrip.swift:54; ios/PlasticRemote/UI/Panels/CaptionsPanel.swift:9; crates/plastic-preview/src/remote/captions.rs:88	
+media.panel-hide	works	ios/PlasticRemote/UI/EditorView.swift:127; crates/plastic-preview/src/browser.rs:1556	view only, no request
+media.view-mode	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:391; crates/plastic-preview/src/w2_library_cards.rs:287	view only; the phone keeps the choice, the Mac does not
+media.options-menu	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:385; crates/plastic-preview/src/w2_library_cards.rs:269	view only
+media.search	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:82; crates/plastic-preview/src/remote/media.rs:195; crates/plastic-preview/src/remote/media/insights.rs:42	also matches the media ID; every keystroke is a request (MediaPanel.swift:126)
+media.search-clear-empty	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:262; crates/plastic-preview/src/remote/media.rs:149	
+media.catalog-search-clear	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:125; ios/PlasticRemote/UI/Panels/TitlesPanel.swift:37; ios/PlasticRemote/UI/Media/LayoutCatalog.swift:35; crates/plastic-preview/src/remote/media.rs:236	
+media.list	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:276; crates/plastic-preview/src/remote/media.rs:173	
+media.card-status	partial	ios/PlasticRemote/UI/Panels/MediaPanel.swift:528; crates/plastic-preview/src/remote/media.rs:168	No "Preview failed" state: a file the Mac cannot draw shows a spinner for 15 s and then a plain icon. When any one file cannot be read, no file is marked missing (see bug 4).
+media.card-thumbnail	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:331; crates/plastic-preview/src/remote/media.rs:551; crates/plastic-preview/src/remote/media.rs:681	
+media.search-count	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:240; crates/plastic-preview/src/remote/media.rs:229	
+media.empty-state	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:256; crates/plastic-preview/src/remote/media.rs:149	
+media.timeline-filmstrip	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:365; ios/PlasticRemote/Model/ClipArt.swift:37; crates/plastic-preview/src/remote/media.rs:575	
+media.timeline-waveform	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:365; ios/PlasticRemote/Model/ClipArt.swift:56; crates/plastic-preview/src/remote/media.rs:681	
+media.card-select	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:443; crates/plastic-preview/src/remote/media.rs:297	a tap opens the details, which hold Preview source
+media.card-insert-double-click	same-as	ios/PlasticRemote/UI/Panels/MediaPanel.swift:361; crates/plastic-preview/src/remote/media.rs:1423	media.card-insert-button
+media.card-insert-button	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:363; ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:65; crates/plastic-preview/src/remote/media.rs:1423	
+media.card-menu	works	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:55; crates/plastic-preview/src/remote/media.rs:297	the details sheet is the menu
+media.choose-toggle	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:349; ios/PlasticRemote/UI/Panels/MediaPanel.swift:387; crates/plastic-preview/src/w2_library_cards.rs:71	view only
+media.choose-all	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:374; crates/plastic-preview/src/w2_library_cards.rs:209	view only
+media.choose-clear	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:387; crates/plastic-preview/src/w2_library_cards.rs:215	Stop selecting clears all ticks; there is no Clear that stays in selection
+media.delete-ask	works	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:93; crates/plastic-preview/src/remote/media.rs:1165	
+media.delete-ask-batch	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:378; crates/plastic-preview/src/remote/media.rs:1165	
+media.delete-confirm	works	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:181; ios/PlasticRemote/UI/Panels/MediaPanel.swift:481; crates/plastic-preview/src/remote/media.rs:1437	
+media.delete-cancel	works	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:158; ios/PlasticRemote/UI/Panels/MediaPanel.swift:116; crates/plastic-preview/src/w2_library_cards.rs:325	
+media.import-place	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:403; ios/PlasticRemote/UI/Panels/MediaPanel.swift:406; crates/plastic-preview/src/remote/upload.rs:576; crates/plastic-preview/src/remote/media.rs:1164	placing is a switch that starts off; files chosen together follow each other instead of stacking, in one undo step
+media.import-catalog	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:403; ios/PlasticRemote/UI/Panels/MediaPanel.swift:404; ios/PlasticRemote/UI/Panels/MediaPanel.swift:405; crates/plastic-preview/src/remote/upload.rs:576; crates/plastic-preview/src/remote/media/mac_files.rs:244	Choose on your Mac needs a permission given at the Mac
+media.import-drop	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:268; crates/plastic-preview/src/remote/upload.rs:576	drop target is the library part of the Media panel only
+media.import-drop-chat	works	ios/PlasticRemote/UI/Panels/ChatPanel.swift:129; ios/PlasticRemote/UI/Panels/ChatPanel.swift:136; crates/plastic-preview/src/remote/chat_service.rs:1552	by the attach buttons; the composer takes no drop
+media.import-convert	works	ios/PlasticRemote/Link/Uploads.swift:497; crates/plastic-preview/src/remote/upload.rs:491; crates/plastic-preview/src/remote/media/mac_files.rs:244	the phone turns its own HEIC pictures into JPEG before sending
+media.import-convert-status	works	ios/PlasticRemote/UI/Media/UploadQueueBar.swift:21; ios/PlasticRemote/Link/Uploads.swift:69; crates/plastic-preview/src/remote/upload.rs:576	
+media.relink-file	partial	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:78; ios/PlasticRemote/UI/Media/FindMissingSheet.swift:84; crates/plastic-preview/src/remote/media/mac_files.rs:140; crates/plastic-preview/src/remote/media/mac_files.rs:191	Only a file with the same name can be found. The Mac takes any file of the same kind, so a file that was renamed on the Mac can only be replaced by uploading a copy from the phone.
+media.relink-folder	works	ios/PlasticRemote/UI/Media/FindMissingSheet.swift:45; crates/plastic-preview/src/remote/media/mac_files.rs:140; crates/plastic-preview/src/remote/media/mac_files.rs:191	looks in subfolders too; needs the browse permission given at the Mac
+media.download-asset	partial	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:88; crates/plastic-preview/src/remote/media.rs:782	Hidden for code graphics; the Mac offers Download for every library file that exists, and /file would serve it.
+media.download-clip	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:434; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:201; ios/PlasticRemote/UI/Media/SaveToPhone.swift:88; crates/plastic-preview/src/remote/media.rs:1375	Cancel does not stop the encoder (bug 9)
+media.download-proof-dialog	mac-only	crates/plastic-preview/src/w2_media_save.rs:138	exists only in background proof builds of the Mac app
+media.insights-open	works	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:73; ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:71; crates/plastic-preview/src/remote/media/insights.rs:94	speech is kept on disk, which the Mac window does not do
+media.insights-retry	works	ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:28; crates/plastic-preview/src/remote/media/insights.rs:94	
+media.insights-results	partial	ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:136; crates/plastic-preview/src/remote/media/insights.rs:28	A shot without labels is an empty row; the Mac writes "No confident labels" and separates labels with commas.
+media.insights-status	works	ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:50; ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:95; crates/plastic-preview/src/remote/media/insights.rs:46	
+media.insights-details	works	ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:86; crates/plastic-preview/src/remote/media/insights.rs:94	
+media.insights-jump	works	ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:36; crates/plastic-preview/src/remote/viewer.rs:1130	
+media.insights-search	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:395; ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:211; crates/plastic-preview/src/remote/media/insights.rs:66	shows the first 300 moments
+media.insights-close	works	ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:60; crates/plastic-preview/src/w2_library_insights.rs:374	view only
+media.reference-inspect	works	ios/PlasticRemote/UI/Media/MediaLinkSheet.swift:40; crates/plastic-preview/src/remote/media.rs:1177	
+media.reference-card	works	ios/PlasticRemote/UI/Media/MediaLinkSheet.swift:61; crates/plastic-preview/src/remote/media.rs:1177	
+media.reference-import	works	ios/PlasticRemote/UI/Media/MediaLinkSheet.swift:152; crates/plastic-preview/src/remote/media.rs:1188	adds sound only and largest picture, which the Mac window lacks
+media.reference-cancel	partial	ios/PlasticRemote/UI/Media/MediaLinkSheet.swift:54; ios/PlasticRemote/UI/Media/MediaLinkSheet.swift:114; crates/plastic-preview/src/remote/media.rs:1185	Cancel during Check link only forgets the answer. The Mac goes on with the look-up for up to 45 s and holds one of six request places. Cancelling the download itself works.
+media.source-open	works	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:57; crates/plastic-preview/src/remote/viewer.rs:284; crates/plastic-preview/src/remote/viewer.rs:1130	
+media.source-play	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:475; crates/plastic-preview/src/remote/viewer.rs:1295	
+media.source-back	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:472; crates/plastic-preview/src/remote/viewer.rs:1276	
+media.source-forward	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:481; crates/plastic-preview/src/remote/viewer.rs:1276	
+media.source-scrub	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:439; crates/plastic-preview/src/remote/viewer.rs:1276	
+media.source-speed	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:485; crates/plastic-preview/src/remote/viewer.rs:1295	a menu instead of a cycle
+media.source-mute	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:501; crates/plastic-preview/src/remote/viewer.rs:1295	
+media.source-expand	partial	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:413; ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:507; crates/plastic-preview/src/remote/viewer.rs:1237	Expand raises the frame from 210 to 340 points, but the width is the limit in portrait, so 16:9 footage stays the same size. In landscape and at half height the fixed column is taller than the screen and does not scroll.
+media.source-fullscreen	mac-only	crates/plastic-preview/src/source_preview.rs:641	macOS window state. A real full-screen source on the phone belongs to media.source-expand.
+media.source-close	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:560; crates/plastic-preview/src/remote/viewer.rs:1154	
+media.source-status	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:396; ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:454; crates/plastic-preview/src/remote/viewer.rs:1237	
+media.source-mark-in	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:518; ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:358; crates/plastic-preview/src/pro_source_edit.rs:41	
+media.source-mark-out	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:522; ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:358; crates/plastic-preview/src/pro_source_edit.rs:41	
+media.source-append	partial	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:544; ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:582; crates/plastic-preview/src/remote/viewer.rs:477	A refusal, such as a locked track or a too short fragment, appears only in the notice bar behind this sheet, so the button seems to do nothing.
+media.source-insert	partial	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:536; ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:582; crates/plastic-preview/src/remote/viewer.rs:477	A refusal, such as a locked track or a too short fragment, appears only in the notice bar behind this sheet, so the button seems to do nothing.
+media.source-overwrite	partial	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:540; ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:582; crates/plastic-preview/src/remote/viewer.rs:477	A refusal, such as a locked track or a too short fragment, appears only in the notice bar behind this sheet, so the button seems to do nothing.
+media.replace-begin	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:196; ios/PlasticRemote/UI/Panels/MediaPanel.swift:429; crates/plastic-preview/src/remote/timeline_tools.rs:473	
+media.replace-choose	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:52; ios/PlasticRemote/UI/Media/MediaReplaceSheet.swift:34; crates/plastic-preview/src/remote/timeline_tools.rs:473; crates/plastic-preview/src/remote/media.rs:1402	
+media.replace-set-in	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:135; ios/PlasticRemote/UI/Media/MediaReplaceSheet.swift:153; crates/plastic-preview/src/w2_replace_clip.rs:16	
+media.replace-play-range	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:138; ios/PlasticRemote/UI/Media/MediaReplaceSheet.swift:143; crates/plastic-preview/src/remote/viewer.rs:1295	
+media.replace-range	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:150; ios/PlasticRemote/UI/Media/MediaReplaceSheet.swift:26; crates/plastic-preview/src/w2_replace_clip.rs:16	
+media.replace-confirm	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:38; ios/PlasticRemote/UI/Media/MediaReplaceSheet.swift:70; crates/plastic-preview/src/remote/timeline_tools.rs:1098; crates/plastic-preview/src/remote/media.rs:1443	
+media.replace-cancel	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:38; ios/PlasticRemote/UI/Media/MediaReplaceSheet.swift:68; crates/plastic-preview/src/w2_replace_clip.rs:154	
+media.storage-open	works	ios/PlasticRemote/UI/LibraryView.swift:303; ios/PlasticRemote/UI/Settings/SettingsView.swift:237; crates/plastic-preview/src/remote/library.rs:261	
+media.storage-location	partial	ios/PlasticRemote/UI/Projects/StorageSheet.swift:37; ios/PlasticRemote/UI/Projects/StorageSheet.swift:88; crates/plastic-preview/src/remote/library.rs:261	The path is there. The state of a move stays on "running" for good when the connection drops before it ends (bug 2).
+media.storage-reveal	mac-only	crates/plastic-preview/src/w2_library_storage.rs:412	opens a Finder window on the Mac
+media.storage-move	partial	ios/PlasticRemote/UI/Projects/StorageSheet.swift:107; ios/PlasticRemote/UI/Projects/StorageSheet.swift:129; crates/plastic-preview/src/remote/library.rs:294; crates/plastic-preview/src/remote/library.rs:307	Only the Movies folder and the top of another drive can be chosen. With the library in its default place inside Movies and no other drive there is no choice at all; the Mac takes any folder.
+media.storage-close	works	ios/PlasticRemote/UI/Projects/StorageSheet.swift:78; ios/PlasticRemote/UI/Projects/StorageSheet.swift:101; crates/plastic-preview/src/remote/jobs.rs:208	
+media.title-add	works	ios/PlasticRemote/UI/Panels/TitlesPanel.swift:47; crates/plastic-preview/src/remote/media.rs:1034	
+media.title-add-default	works	ios/PlasticRemote/UI/Panels/CommandPanel.swift:190; ios/PlasticRemote/UI/Timeline/TimelineStore.swift:339; crates/plastic-preview/src/remote/timeline_tools.rs:1385	
+media.title-preview	works	ios/PlasticRemote/UI/Media/PresetPreviewCard.swift:101; crates/plastic-preview/src/remote/media.rs:1101	
+media.transition-apply-simple	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:177; crates/plastic-preview/src/remote/media.rs:1038	
+media.transition-apply-stylized	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:177; crates/plastic-preview/src/remote/media.rs:1038	
+media.transition-apply-camera	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:177; crates/plastic-preview/src/remote/media.rs:1038	
+media.transition-apply-shapes	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:177; crates/plastic-preview/src/remote/media.rs:1038	
+media.transition-drag	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:98; ios/PlasticRemote/UI/Panels/EffectsPanel.swift:177; crates/plastic-preview/src/remote/media.rs:940	no drag; the Cut picker names every cut and moves the playhead there
+media.transition-preview	works	ios/PlasticRemote/UI/Media/PresetPreviewCard.swift:101; crates/plastic-preview/src/remote/media.rs:1101	
+media.effect-grade-layer	partial	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:85; crates/plastic-preview/src/remote/media.rs:1054	Adds and selects the layer, but does not open Colour as the Mac does. The user closes Effects, opens Adjust and finds the tab.
+media.effect-apply-stylize	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:165; crates/plastic-preview/src/remote/media.rs:1055	
+media.effect-apply-overlays	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:165; crates/plastic-preview/src/remote/media.rs:1055	
+media.effect-apply-distort	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:165; crates/plastic-preview/src/remote/media.rs:1055	
+media.effect-apply-backgrounds	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:165; crates/plastic-preview/src/remote/media.rs:1055	
+media.effect-apply-film	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:165; crates/plastic-preview/src/remote/media.rs:1055	
+media.effect-preview	works	ios/PlasticRemote/UI/Media/PresetPreviewCard.swift:101; crates/plastic-preview/src/remote/media.rs:1101	
+media.look-apply	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:155; crates/plastic-preview/src/remote/media.rs:1065	Colour has no "Browse color looks" link to it
+media.look-preview	works	ios/PlasticRemote/UI/Media/PresetPreviewCard.swift:101; crates/plastic-preview/src/remote/media.rs:1101	
+media.effects-open-shaders	partial	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:76; ios/PlasticRemote/UI/Panels/InspectorPanel.swift:340; crates/plastic-preview/src/remote/inspector.rs:281	Effects has no way to the shader editor. It exists in Adjust once a shader clip is selected.
+media.preset-preview-card	works	ios/PlasticRemote/UI/Media/PresetPreviewCard.swift:31; crates/plastic-preview/src/remote/media.rs:1101	
+media.layout-apply	partial	ios/PlasticRemote/UI/Media/LayoutCatalog.swift:47; ios/PlasticRemote/UI/Panels/CanvasPanel.swift:374; crates/plastic-preview/src/remote/media.rs:1072	Applies and selects the layout, but does not open its slots as the Mac opens the Inspector. They are in another panel, Canvas.
+media.layout-dynamic-zoom	works	ios/PlasticRemote/UI/Media/LayoutCatalog.swift:19; crates/plastic-preview/src/remote/media.rs:1072	
+media.layout-preview	works	ios/PlasticRemote/UI/Media/PresetPreviewCard.swift:101; crates/plastic-preview/src/remote/media.rs:1101	
+media.slot-fill-open	works	ios/PlasticRemote/UI/Panels/CanvasPanel.swift:373; crates/plastic-preview/src/remote/media.rs:149	
+media.slot-fill-use	works	ios/PlasticRemote/UI/Media/SlotPicker.swift:114; crates/plastic-preview/src/remote/media.rs:1485	
+media.slot-fill-cancel	works	ios/PlasticRemote/UI/Media/SlotPicker.swift:76; crates/plastic-preview/src/browser.rs:1302	view only
+media.slot-fill-import	works	ios/PlasticRemote/UI/Media/SlotPicker.swift:78; crates/plastic-preview/src/remote/upload.rs:576	the new file goes straight into the slot
+media.slot-fill-list	works	ios/PlasticRemote/UI/Media/SlotPicker.swift:105; crates/plastic-preview/src/remote/media.rs:149	videos come before images; the Mac sorts by name only
+media.image-open	partial	ios/PlasticRemote/UI/Panels/MediaPanel.swift:414; ios/PlasticRemote/UI/Panels/ChatPanel.swift:98; crates/plastic-preview/src/remote/media.rs:1250; crates/plastic-preview/src/remote/chat_service.rs:1434	There are two screens with two rules. The one in Chat refuses while the Mac window has unsaved edits, as the Mac does. The one in Media has no such check, and the two do not count as one job (bug 5).
+media.image-prompt	works	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:174; crates/plastic-preview/src/remote/media.rs:1250	
+media.image-aspect	works	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:183; crates/plastic-preview/src/remote/media.rs:1250; crates/plastic-preview/src/remote/media.rs:135	
+media.image-duration	works	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:188; crates/plastic-preview/src/remote/media.rs:1250	
+media.image-start	works	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:105; crates/plastic-preview/src/remote/media.rs:1250	can also follow the playhead
+media.image-reference	works	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:193; ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:202; crates/plastic-preview/src/remote/media.rs:1250	a photo is added to the library first
+media.image-generate	partial	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:316; crates/plastic-preview/src/remote/media.rs:1250; crates/plastic-preview/src/remote/jobs.rs:129	Works when codex is in a Homebrew or system folder. With codex in ~/.local/bin or ~/.cargo/bin the button is offered and the job always fails (bug 1).
+media.image-jobs	partial	ios/PlasticRemote/UI/Panels/MediaPanel.swift:174; ios/PlasticRemote/UI/Panels/MediaPanel.swift:134; crates/plastic-preview/src/remote/jobs.rs:207	Running and failed jobs are listed. A finished one leaves no row, and says so only while the Media panel is open. The Mac keeps "Placed on timeline: <path>".
+media.image-retry	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:185; ios/PlasticRemote/Model/MediaWork.swift:14; crates/plastic-preview/src/u4_generation.rs:75	
+media.image-dismiss	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:191; crates/plastic-preview/src/u4_generation.rs:80	a running job can also be cancelled
+media.recipes-open	works	ios/PlasticRemote/UI/LibraryView.swift:283; crates/plastic-preview/src/remote/settings.rs:605	
+media.recipes-list	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:101; crates/plastic-preview/src/remote/settings.rs:605	
+media.recipes-search	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:121; crates/plastic-preview/src/remote/settings.rs:605	
+media.recipes-kind	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:56; crates/plastic-preview/src/remote/settings.rs:605	
+media.recipes-length	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:64; crates/plastic-preview/src/remote/settings.rs:605	
+media.recipes-aspect	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:78; crates/plastic-preview/src/remote/settings.rs:605	
+media.recipes-clear-filters	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:134; crates/plastic-preview/src/remote/settings.rs:605	
+media.recipes-more	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:52; crates/plastic-preview/src/u4_recipes.rs:945	normal scrolling
+media.recipe-select	works	ios/PlasticRemote/UI/Recipes/RecipesView.swift:102; crates/plastic-preview/src/remote/settings.rs:662	
+media.recipe-contents	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:117; crates/plastic-preview/src/remote/settings.rs:662	
+media.recipe-back	partial	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:188; crates/plastic-preview/src/remote/settings.rs:709	Back works while a remix starts; the Mac ignores it. The project is then made but not opened, and its chat draft and chosen starter media are lost.
+media.recipe-preview-render	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:335; crates/plastic-preview/src/remote/settings.rs:693	
+media.recipe-preview-play	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:267; crates/plastic-preview/src/remote/settings.rs:44	starts by itself, without sound; the Mac starts paused
+media.recipe-preview-seek	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:273; crates/plastic-preview/src/remote/settings.rs:44	
+media.recipe-preview-mute	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:283; crates/plastic-preview/src/remote/settings.rs:44	
+media.recipe-preview-fullscreen	mac-only	crates/plastic-preview/src/u4_recipes.rs:607	macOS window state
+media.recipe-preview-status	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:243; crates/plastic-preview/src/remote/settings.rs:693	
+media.recipe-preview-details	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:302; crates/plastic-preview/src/remote/settings.rs:693	
+media.recipe-input	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:59; crates/plastic-preview/src/remote/settings.rs:756	
+media.recipe-starter-media	partial	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:76; ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:83; crates/plastic-preview/src/remote/upload.rs:576	Photos and Files of the phone only. Footage that is already on the Mac cannot be chosen here, as the Mac picker does.
+media.recipe-start-new	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:132; crates/plastic-preview/src/remote/settings.rs:709	made in the library folder; the Mac asks where
+media.recipe-start-existing	works	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:143; crates/plastic-preview/src/remote/settings.rs:709	
+media.recipe-start-status	partial	ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:134; ios/PlasticRemote/UI/Recipes/RecipeDetailView.swift:187; crates/plastic-preview/src/remote/settings.rs:709	Works on a steady connection. When it drops before the job ends, "Starting…" stays and the project never opens (bug 2).
++media.insights-model-setup	works	ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:95; ios/PlasticRemote/UI/Media/MediaInsightsSheet.swift:100; crates/plastic-preview/src/remote/media/insights.rs:46; crates/plastic-preview/src/w2_library_insights.rs:442	Mac: copy the set-up steps for the speech model. The phone can also download it
++media.catalog-search	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:82; ios/PlasticRemote/UI/Panels/EffectsPanel.swift:35; crates/plastic-preview/src/remote/media.rs:236; crates/plastic-preview/src/browser.rs:172	search titles, transitions, effects and layouts by all words
++media.slot-search	works	ios/PlasticRemote/UI/Media/SlotPicker.swift:74; crates/plastic-preview/src/remote/media.rs:149; crates/plastic-preview/src/browser.rs:1255	search in the slot picker; the phone matches the whole text, the Mac each word
++media.card-full-name	works	ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:100; crates/plastic-preview/src/browser.rs:1513	full name of a card whose name is cut off
++media.source-marks-reset	partial	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:356; ios/PlasticRemote/UI/Canvas/ViewerModel.swift:206; crates/plastic-preview/src/main.rs:2148	The Mac drops the source In and Out when the file entry changes, for example after a relink. The phone keeps them, so an edit can use a range chosen in the old file.
++media.voice-generate	partial	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:332; crates/plastic-preview/src/remote/media.rs:1286; crates/plastic-cli/src/main.rs:259	CLI function. Script, voice, sample, captions and delivery are there. The track and the ElevenLabs model cannot be chosen.
++media.music-generate	works	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:334; crates/plastic-preview/src/remote/media.rs:1351; crates/plastic-cli/src/main.rs:365	CLI function
++media.sfx-generate	works	ios/PlasticRemote/UI/Media/MediaGenerateSheet.swift:343; ios/PlasticRemote/UI/Audio/AudioGenerateView.swift:162; crates/plastic-preview/src/remote/media.rs:1330; crates/plastic-cli/src/main.rs:353	CLI function; the length can be set only in the Audio panel
++media.stock-search	works	ios/PlasticRemote/UI/Panels/MediaPanel.swift:409; crates/plastic-preview/src/remote/media.rs:815; crates/plastic-cli/src/stock.rs:18	CLI function
++media.capture-page	partial	ios/PlasticRemote/UI/Media/MediaLinkSheet.swift:145; crates/plastic-preview/src/remote/media.rs:1007; crates/plastic-cli/src/main.rs:497	CLI function. Whole page and light or dark are there. Page part, size, scale, waiting time and the other two themes are not.
++media.split-scenes	partial	ios/PlasticRemote/UI/Panels/MediaPanel.swift:432; crates/plastic-preview/src/remote/media.rs:960; crates/plastic-cli/src/main.rs:1006	CLI function. The sensitivity (--threshold, 0.3) cannot be changed.

@@ -1,0 +1,161 @@
+id	state	evidence	gap
+chat.toggle-panel	works	phone UI/EditorView.swift:58; mac remote/chat_service.rs:1065	
+chat.resume-latest	works	phone UI/Panels/ChatPanel.swift:158-160, Model/ChatStore.swift:143; mac remote/chat_service.rs:137-143 (continue_latest)	
+chat.draft-edit	works	phone UI/Panels/ChatPanel.swift:454; mac remote/chat_service.rs:1082 (same 32 KB limit; phone checks at Model/ChatStore.swift:239)	
+chat.draft-newline	works	phone UI/Panels/ChatPanel.swift:454 (vertical field, return adds a line); mac chat.rs:930 (multiline field)	Better than the Mac: an example or restored request stays multiline too.
+chat.composer-focus	works	phone UI/Panels/ChatPanel.swift:256, UI/Panels/ChatPanel.swift:461; mac chat.rs:2226-2244 (focus only, no request)	
+chat.send	works	phone UI/Panels/ChatPanel.swift:463-481, Model/ChatStore.swift:252; mac remote/chat_service.rs:1073	When the agent cannot start, the phone hides the reason (see Bugs).
+chat.queue-message	works	phone UI/Panels/ChatPanel.swift:481, Model/ChatStore.swift:252; mac remote/chat_service.rs:1150 (chat/queue.rs:11, 10 entries)	
+chat.queue-list	works	phone UI/Panels/ChatPanel.swift:379-409; mac remote/chat_service.rs:547	
+chat.queue-steer	works	phone UI/Panels/ChatPanel.swift:398, Model/ChatStore.swift:283; mac remote/chat_service.rs:1165	
+chat.queue-remove	works	phone UI/Panels/ChatPanel.swift:404, Model/ChatStore.swift:293; mac remote/chat_service.rs:1179	
+chat.stop	works	phone UI/Panels/ChatPanel.swift:187, Model/ChatStore.swift:273; mac remote/chat_service.rs:1188 (also stops a turn of the Mac window, remote/chat_service.rs:341)	
+chat.turn-status	works	phone UI/Panels/ChatPanel.swift:166-187, Model/ChatModel.swift:187; mac remote/chat_service.rs:514	Only inside the Chat sheet. The Chat button in the editor shows nothing while a turn runs or waits for a reply (UI/EditorView.swift:58).
+chat.running-tools	works	phone UI/Panels/ChatPanel.swift:174-201; mac remote/chat_service.rs:333, chat/activity.rs:146	
+chat.transcript	works	phone UI/Panels/ChatPanel.swift:224-246, Model/ChatStore.swift:152; mac remote/chat_service.rs:431, remote/chat_service.rs:658	
+chat.message-expand	works	phone UI/Chat/ChatMessageViews.swift:184-193; mac remote/chat_service.rs:449 (chat.rs:2496)	
+chat.message-copy	works	phone UI/Chat/ChatMessageViews.swift:195-207, Model/ChatStore.swift:343; mac chat.rs:248 (each side copies to its own clipboard)	
+chat.scroll-follow	works	phone UI/Panels/ChatPanel.swift:258-263; mac chat.rs:2000-2023	
+chat.jump-latest	works	phone UI/Panels/ChatPanel.swift:278-293; mac chat.rs:2365	
+chat.tool-details	works	phone UI/Chat/ChatMessageViews.swift:210-287; mac remote/chat_service.rs:470	
+chat.edits-row	works	phone UI/Chat/ChatMessageViews.swift:154-182; mac remote/chat_service.rs:492-507	The label "on disk · conflict" has no phone text. The phone shows conflicts in Mac Window instead.
+chat.undo-turn	works	phone UI/Chat/ChatMessageViews.swift:171-176, Model/ChatStore.swift:311; mac remote/chat_service.rs:1234	Like the Mac, only the side that ran the turn can undo it: a turn from the Mac window is "archived" here.
+chat.error-row	works	phone UI/Chat/ChatMessageViews.swift:102-113; mac remote/chat_service.rs:480	
+chat.error-details	works	phone UI/Chat/ChatMessageViews.swift:130-147; mac remote/chat_service.rs:486	
+chat.error-restore	works	phone UI/Chat/ChatMessageViews.swift:124-128, Model/ChatStore.swift:353; mac remote/chat_service.rs:482	
+chat.error-relink	works	phone UI/Chat/ChatMessageViews.swift:116-122, UI/Chat/ChatRelinkSheet.swift:28-47; mac remote/media/mac_files.rs:140, :191	More than the Mac: searches by name, and a file can come from the phone.
+chat.note-row	works	phone UI/Chat/ChatMessageViews.swift:26-33; mac remote/chat_service.rs:491	
+chat.question-card	works	phone UI/Panels/ChatPanel.swift:248, UI/Chat/ChatQuestionCard.swift:13; mac remote/chat_service.rs:522-540, chat/f2_questions.rs:131	
+chat.question-option	works	phone UI/Chat/ChatQuestionCard.swift:78-112, UI/Chat/ChatQuestionCard.swift:164; mac remote/chat_service.rs:944-968	
+chat.question-other	works	phone UI/Chat/ChatQuestionCard.swift:114-152; mac remote/chat_service.rs:964	
+chat.question-send	works	phone UI/Chat/ChatQuestionCard.swift:176-205, Model/ChatStore.swift:301; mac remote/chat_service.rs:1202	
+chat.provider-pick	works	phone UI/Chat/ChatSheets.swift:141-151, Model/ChatStore.swift:422; mac remote/chat_service.rs:1287	
+chat.model-menu	works	phone UI/Chat/ChatSheets.swift:166-176; mac remote/chat_service.rs:641 (same lock rule as chat.rs:1820)	
+chat.model-pick	works	phone UI/Chat/ChatSheets.swift:166-176, Model/ChatStore.swift:434; mac remote/chat_service.rs:1303 (app.rs:391)	A saved model that the agent no longer offers shows by name; the Mac shows Default, which is what runs (see Bugs).
+chat.effort-pick	works	phone UI/Chat/ChatSheets.swift:179-189, Model/ChatStore.swift:449; mac remote/chat_service.rs:1303, remote/chat_service.rs:995	
+chat.skill-toggle	partial	phone UI/Chat/ChatSheets.swift:203-209, Model/ChatStore.swift:460; mac remote/chat_service.rs:1328	Two quick switches lose the first one: each request sends the whole set from before the first answer.
+chat.config-toggle	works	phone UI/Panels/ChatPanel.swift:97, UI/Panels/ChatPanel.swift:414-429; mac chat.rs:2345 (view only)	
+chat.composer-status	works	phone UI/Panels/ChatPanel.swift:432, Model/ChatStore.swift:119; mac remote/chat_service.rs:636	
+chat.example-prompt	works	phone UI/Panels/ChatPanel.swift:311-330; mac remote/chat_service.rs:757	
+chat.attach-pick	partial	phone UI/Panels/ChatPanel.swift:436-452, Model/ChatStore.swift:594; mac remote/chat_service.rs:889, remote/chat_service.rs:1552	Phone photos arrive as HEIC, which the agents cannot read (see Bugs). A file on the Mac outside the project cannot be attached.
+chat.attach-drop	mac-only	mac main.rs:2537; phone UI/Panels/ChatPanel.swift:436	Dragging from Finder needs the Mac. The Attach menu covers it.
+chat.attach-remove	works	phone UI/Chat/ChatAttachmentStrip.swift:12-14, Model/ChatStore.swift:583; mac chat.rs:1629 (draft lives on the phone)	
+chat.file-thumbnail	partial	phone UI/Chat/ChatMessageViews.swift:290-340, UI/Chat/ChatSheets.swift:530-552; mac remote/chat_service.rs:416, remote/chat_service.rs:1608	Sent and linked pictures open large. A picture in the draft does not: its chip has only Remove (ChatAttachmentStrip.swift:11-31).
+chat.file-quicklook	partial	phone UI/Chat/ChatMessageViews.swift:324, UI/Chat/ChatSheets.swift:594-602; mac remote/chat_service.rs:1608 (remote/files.rs:23)	Sent and linked files play. A file in the draft cannot be played before sending; the Mac has Preview on draft rows.
+chat.file-reveal	mac-only	mac chat.rs:1610; phone UI/Chat/ChatSheets.swift:573-579	Finder is on the Mac. The phone offers Download and Share instead.
+chat.linked-files	partial	phone UI/Chat/ChatMessageViews.swift:86-92; mac remote/chat_service.rs:385-429	A link to a file outside the project, its media or the folder beside it says Unavailable. The Mac opens any local file. The limit is on purpose, but it also ignores the Mac setting that lets a phone look through folders.
+chat.generate-image	partial	phone UI/Panels/ChatPanel.swift:100, UI/Chat/ChatSheets.swift:415-516, Model/ChatStore.swift:682; mac remote/chat_service.rs:1434-1480	Fails when the agent program is in ~/.local/bin or ~/.cargo/bin: the service does not pass the window's tool PATH (see Bugs).
+chat.agent-missing	partial	phone UI/Panels/ChatPanel.swift:217, UI/Panels/ChatPanel.swift:344; mac remote/chat_service.rs:557	Correct online. Opening Chat with no connection shows "No enabled local agent" although the Mac's agents are fine.
+chat.agent-details	works	phone UI/Panels/ChatPanel.swift:346-354 (always shown); mac remote/chat_service.rs:559-573	
+chat.agent-retry	works	phone UI/Panels/ChatPanel.swift:365, Model/ChatStore.swift:318; mac remote/chat_service.rs:1338	
+chat.agent-discard	works	phone UI/Panels/ChatPanel.swift:370, Model/ChatStore.swift:332; mac remote/chat_service.rs:1358	
+chat.agent-settings-open	works	phone UI/Panels/ChatPanel.swift:98, UI/Panels/ChatPanel.swift:361, UI/Chat/ChatSheets.swift:154; mac remote/chat_service.rs:1492	
+chat.agent-enable	works	phone UI/Chat/ChatSheets.swift:250-255, Model/ChatStore.swift:546; mac remote/chat_service.rs:1494	
+chat.agent-status	partial	phone UI/Chat/ChatSheets.swift:246, Model/ChatModel.swift:359; mac remote/chat_service.rs:1019	Switching any agent on or off drops "Signed in" back to "Installed" until the next check. For the second agent the Mac adds that custom providers can still work without a login; the phone does not.
+chat.agent-recheck	works	phone UI/Chat/ChatSheets.swift:287-298, Model/ChatStore.swift:529; mac remote/chat_service.rs:1493	
+chat.agent-install	works	phone UI/Chat/ChatSheets.swift:268-271, UI/Chat/ChatSheets.swift:313-325, Model/ChatStore.swift:561; mac remote/chat_service.rs:1504	
+chat.history-open	works	phone UI/Panels/ChatPanel.swift:91-93, Model/ChatStore.swift:478; mac remote/chat_service.rs:1365	
+chat.history-search	works	phone UI/Chat/ChatSheets.swift:70-73; mac remote/chat_service.rs:1041-1045 (title only, as on the Mac)	
+chat.history-state	works	phone UI/Chat/ChatSheets.swift:18-26; mac remote/chat_service.rs:1039	
+chat.history-select	works	phone UI/Chat/ChatSheets.swift:29-31, UI/Chat/ChatSheets.swift:84-96, Model/ChatStore.swift:489; mac remote/chat_service.rs:1376	With a draft the phone offers to clear it; the Mac only refuses.
+chat.history-rename	works	phone UI/Chat/ChatSheets.swift:56-60, UI/Chat/ChatSheets.swift:97-106, Model/ChatStore.swift:502; mac remote/chat_service.rs:1404 (chat/history.rs:186)	
+chat.history-delete	works	phone UI/Chat/ChatSheets.swift:54, UI/Chat/ChatSheets.swift:107-119, Model/ChatStore.swift:513; mac remote/chat_service.rs:1410	
+chat.history-back	works	phone UI/Chat/ChatSheets.swift:77-79; mac chat.rs:1753 (view only)	
+chat.close	works	phone UI/Panels/ChatPanel.swift:104, Model/ChatStore.swift:382; mac remote/chat_service.rs:1257	
+chat.new	works	phone UI/Panels/ChatPanel.swift:106, Model/ChatStore.swift:368; mac remote/chat_service.rs:1257	
+chat.background-reopen	works	phone UI/Panels/ChatPanel.swift:48-52, Model/ChatStore.swift:395; mac remote/chat_service.rs:1274	
+chat.background-status	works	phone UI/Panels/ChatPanel.swift:47-54; mac remote/chat_service.rs:578	
+chat.close-window-running	mac-only	mac chat.rs:1072, main.rs:1738	Closing a Mac window is window management. A turn that the phone started goes on when the phone leaves.
+chat.external-turn	works	phone UI/Panels/ChatPanel.swift:35-46; mac remote/chat_service.rs:321, remote/chat_service.rs:341	
+chat.preset-pick	works	phone UI/Chat/ChatStartSheet.swift:22-26, UI/Panels/ChatPanel.swift:99, UI/Chat/ChatSheets.swift:337-349; mac remote/chat_service.rs:1488, remote/chat_service.rs:758	
+chat.preset-draft	works	phone UI/Chat/ChatStartSheet.swift:18-20; mac remote/chat_service.rs:1082 (32 KB, checked at send)	
+chat.preset-open-project	works	phone UI/Chat/ChatStartSheet.swift:32-39, UI/LibraryView.swift:236-239, UI/Panels/ChatPanel.swift:151-156; mac chat/dashboard.rs:106	The hand-over changes view state while the view is drawn (UI/LibraryView.swift:206). Test it on a phone (see Bugs).
+chat.preset-recipes	works	phone UI/LibraryView.swift:283; mac chat/dashboard.rs:161	Opened from the project list, not from the prompt sheet.
+chat.preset-error	works	phone UI/EditorView.swift:276-298, Model/Editor.swift:112; mac remote/control.rs:152 (project.open)	
+export.open	works	phone UI/EditorView.swift:59, UI/Panels/CommandPanel.swift:204; mac remote/export.rs:112	
+export.close	works	phone UI/EditorView.swift:127, UI/Export/ExportProgressView.swift:165, Model/ExportStore.swift:298; mac main.rs:2551 (view only)	
+export.title-status	works	phone UI/EditorView.swift:60-84, :157-160; mac remote/export.rs:1355-1378	
+export.preset-youtube	works	phone UI/Export/ExportFormSections.swift:111-115, Model/ExportModels.swift:312; mac remote/export.rs:249-293, remote/export.rs:651	
+export.preset-reel	works	phone UI/Export/ExportFormSections.swift:111-115, Model/ExportModels.swift:312; mac remote/export.rs:249-293, remote/export.rs:651	
+export.preset-prores	works	phone UI/Export/ExportFormSections.swift:111-115, Model/ExportModels.swift:312; mac remote/export.rs:249-293, remote/export.rs:651	
+export.size-estimate	works	phone UI/Export/ExportFormSections.swift:533, Model/ExportStore.swift:214; mac remote/export.rs:912-926 (pro_export.rs:41)	Wrong for the phone's extra ProRes 4444 preset (see Bugs).
+export.kind-video	works	phone UI/Export/ExportFormSections.swift:93-100; mac remote/export.rs:373, remote/export.rs:617-649	
+export.kind-gif	works	phone UI/Export/ExportFormSections.swift:93-100; mac remote/export.rs:375, remote/export.rs:617-649	
+export.kind-finalcut	works	phone UI/Export/ExportFormSections.swift:93-100; mac remote/export.rs:377, remote/export.rs:617-649	
+export.kind-premiere	works	phone UI/Export/ExportFormSections.swift:93-100; mac remote/export.rs:378, remote/export.rs:617-649	
+export.include-media	works	phone UI/Export/ExportFormSections.swift:399-405; mac remote/export.rs:1403-1419	Comes as one zip, and unlike on the Mac it can be cancelled.
+export.import-steps	works	phone UI/Export/ExportFormSections.swift:406-424; mac remote/export.rs:368	
+export.delivery-preset	works	phone UI/Export/ExportFormSections.swift:125-134; mac remote/export.rs:295	
+export.aspect	works	phone UI/Export/ExportFormSections.swift:135-147; mac remote/export.rs:666, panels.rs:485	
+export.resolution	works	phone UI/Export/ExportFormSections.swift:148-157; mac remote/export.rs:665, panels.rs:481	The extra Source button ignores a chosen aspect but leaves it lit (see Bugs).
+export.canvas-fps	works	phone UI/Export/ExportFormSections.swift:643-659, Model/ExportStore.swift:242; mac remote/export.rs:1078	
+export.range-entire	works	phone UI/Export/ExportFormSections.swift:187-194; mac remote/export.rs:776	
+export.range-selection	works	phone UI/Export/ExportFormSections.swift:187-194, Model/ExportModels.swift:360; mac remote/export.rs:777	
+export.range-custom	works	phone UI/Export/ExportFormSections.swift:208, UI/Export/ExportFormSections.swift:216; mac remote/export.rs:779	
+export.range-use-inout	works	phone UI/Export/ExportFormSections.swift:195-206, Model/Player.swift:231; mac remote/export.rs:725	Uses the phone's own marks. The Out frame is included, as on the Mac.
+export.range-draw	works	phone UI/Export/ExportRangeStrip.swift:75-101, Model/ExportRange.swift:33; mac video_export_range.rs:103, :339	
+export.range-trim	works	phone UI/Export/ExportRangeStrip.swift:97, Model/ExportRange.swift:15-32; mac video_export_range.rs:107, :335	
+export.range-move	works	phone UI/Export/ExportRangeStrip.swift:97-101, Model/ExportRange.swift:37; mac video_export_range.rs:109, :337	
+export.range-type-in	works	phone UI/Export/ExportFormSections.swift:229, Model/ExportStore.swift:248; mac remote/export.rs:965	
+export.range-type-out	works	phone UI/Export/ExportFormSections.swift:230, Model/ExportStore.swift:248; mac remote/export.rs:965	
+export.range-zoom	works	phone UI/Export/ExportRangeStrip.swift:39, Model/ExportRange.swift:50; mac video_export_range.rs:151	
+export.range-overview	works	phone UI/Export/ExportRangeStrip.swift:43; mac video_export_range.rs:427	
+export.range-reset	works	phone UI/Export/ExportFormSections.swift:238-247; mac video_export_range.rs:393	Always offered in Custom, not only for an empty range.
+export.range-readout	works	phone UI/Export/ExportFormSections.swift:209-211, UI/Export/ExportFormSections.swift:529, UI/Export/ExportRangeStrip.swift:52; mac remote/export.rs:930-940, remote/export.rs:998	
+export.gif-drag-start	works	phone UI/Export/ExportFormSections.swift:317, Model/ExportRange.swift:27; mac u7c_gif.rs:43	
+export.gif-drag-end	works	phone UI/Export/ExportFormSections.swift:317, Model/ExportRange.swift:30; mac u7c_gif.rs:44	
+export.gif-drag-window	works	phone UI/Export/ExportFormSections.swift:317, UI/Export/ExportRangeStrip.swift:87-93, Model/ExportRange.swift:36-39; mac u7c_gif.rs:45	
+export.gif-type-range	works	phone UI/Export/ExportFormSections.swift:322-343, Model/ExportStore.swift:262; mac remote/export.rs:987 (u7c_gif.rs:87)	
+export.gif-size	works	phone UI/Export/ExportFormSections.swift:268-275; mac remote/export.rs:737	
+export.gif-fps	works	phone UI/Export/ExportFormSections.swift:276-285; mac remote/export.rs:738	
+export.gif-colors	works	phone UI/Export/ExportFormSections.swift:286-295; mac remote/export.rs:739	
+export.gif-dither	works	phone UI/Export/ExportFormSections.swift:296-305; mac remote/export.rs:740	
+export.loudness	works	phone UI/Export/ExportFormSections.swift:432-436; mac remote/export.rs:680	
+export.loudness-target	works	phone UI/Export/ExportFormSections.swift:439-441; mac remote/export.rs:682-686	
+export.loudness-ceiling	works	phone UI/Export/ExportFormSections.swift:442-455; mac remote/export.rs:687-691	Both Mac values, and any value from -20 to 0.
+export.burn-captions	works	phone UI/Export/ExportFormSections.swift:462; mac remote/export.rs:700, remote/export.rs:1181	
+export.srt	works	phone UI/Export/ExportFormSections.swift:463; mac remote/export.rs:701, remote/export.rs:1292	
+export.advanced	works	phone UI/Export/ExportFormSections.swift:547-596; mac panels.rs:2981 (view only)	Stays open when the sheet closes; the Mac closes it.
+export.adv-menu	works	phone UI/Export/ExportFormSections.swift:599-624; mac panels.rs:2676 (view only)	
+export.adv-fps	works	phone UI/Export/ExportFormSections.swift:561; mac remote/export.rs:667, remote/export.rs:795	
+export.adv-quality	works	phone UI/Export/ExportFormSections.swift:562-565; mac remote/export.rs:668	
+export.adv-format	works	phone UI/Export/ExportFormSections.swift:554-557; mac remote/export.rs:662	
+export.adv-codec	works	phone UI/Export/ExportFormSections.swift:558-560; mac remote/export.rs:664	
+export.key-size	works	phone UI/Export/ExportFormSections.swift:148-157; mac remote/export.rs:665	No keyboard needed: the size row has Source, which the Mac reaches only with this key.
+export.watermark	works	phone UI/Export/ExportFormSections.swift:577; mac remote/export.rs:704	
+export.watermark-compare	works	phone UI/Export/ExportFormSections.swift:578-594, Model/ExportStore.swift:408; mac remote/export.rs:107, remote/export.rs:194	
+export.path-readout	partial	phone UI/Export/ExportFormSections.swift:518-521; mac remote/export.rs:924-935	Shows the file name and a folder label. The start folder also differs: a hidden folder inside the project here, the folder beside the project on the Mac.
+export.path-folder-details	partial	phone UI/Export/ExportFormSections.swift:496-511, UI/Export/ExportProgressView.swift:15; mac remote/export.rs:471	The full path is never shown, only a label such as "Beside the project".
+export.path-edit	partial	phone UI/Export/ExportFormSections.swift:487-494, UI/Export/ExportFormSections.swift:499; mac remote/export.rs:594, remote/export.rs:1848	Only the file name can be typed. A path or another folder cannot.
+export.path-folder	partial	phone UI/Export/ExportFormSections.swift:499-509; mac remote/export.rs:458	Three fixed folders (in the project, beside it, Movies). The Mac takes any folder.
+export.verify	works	phone UI/Export/ExportFormSections.swift:668-676, Model/ExportStore.swift:330; mac remote/export.rs:1019	
+export.verify-running	works	phone UI/Export/ExportProgressView.swift:35-52; mac remote/export.rs:1032	As on the Mac, Cancel leaves the check running there.
+export.verify-passed	works	phone UI/Export/ExportFormSections.swift:671, Model/ExportStore.swift:92; mac remote/export.rs:1014 (token), remote/export.rs:1134	
+export.verify-warnings	works	phone UI/Export/ExportProgressView.swift:57-93; mac remote/export.rs:1036-1057	
+export.verify-jump	works	phone UI/Export/ExportProgressView.swift:83, Model/ExportStore.swift:375; mac remote/export.rs:1039-1048	
+export.anyway	works	phone UI/Export/ExportProgressView.swift:97-105, Model/ExportStore.swift:294; mac remote/export.rs:1206	
+export.start	works	phone UI/Export/ExportFormSections.swift:679-691, Model/ExportStore.swift:350; mac remote/export.rs:1121	Exports the saved project. With unsaved edits on the Mac it warns and offers Save on Mac (ExportFormSections.swift:72).
+export.replace	works	phone UI/Export/ExportFormSections.swift:692-700; mac remote/export.rs:1149-1152	
+export.missing-list	partial	phone UI/Export/ExportProgressView.swift:124-157; mac remote/export.rs:1027-1029	Can say "Ready to retry" with no way to relink while the files are still missing: it filters by a list that is only read again after an edit (see Bugs).
+export.missing-relink	works	phone UI/Export/ExportProgressView.swift:195-221, UI/Export/ExportProgressView.swift:173-183; mac remote/upload.rs:634, remote/media/mac_files.rs:191	Sends a file from the phone, or picks one the Mac found.
+export.missing-relink-folder	works	phone UI/Export/ExportProgressView.swift:151, UI/Media/FindMissingSheet.swift:45-57; mac remote/media/mac_files.rs:140	Choosing a folder needs the Mac setting that lets a phone look through folders. The search without a folder does not.
+export.missing-retry	partial	phone UI/Export/ExportProgressView.swift:161; mac remote/export.rs:1121	A chosen Replace is forgotten: the retry writes a second file without asking. The Mac asks again.
+export.progress	works	phone UI/Export/ExportProgressView.swift:229-309, Model/ExportStore.swift:165; mac remote/export.rs:1355-1378	
+export.background	works	phone UI/Export/ExportProgressView.swift:293; mac remote/export.rs:1211 (job of the service)	
+export.cancel	works	phone UI/Export/ExportProgressView.swift:297-307, Model/ExportStore.swift:365; mac remote/jobs.rs:208	
+export.cancel-keep	works	phone UI/Export/ExportProgressView.swift:307; mac panels.rs:2795 (view only)	
+export.outcome	works	phone UI/Export/ExportProgressView.swift:317, UI/Export/ExportProgressView.swift:414, Model/ExportModels.swift:547; mac remote/export.rs:1282-1304	
+export.outcome-details	works	phone UI/Export/ExportProgressView.swift:374-390, UI/Export/ExportProgressView.swift:452; mac remote/export.rs:1661	
+export.reveal	mac-only	mac panels.rs:2891; phone UI/Export/ExportProgressView.swift:525-566	Finder is on the Mac. The phone has Save to Photos, Share and Save to Files.
+export.done	works	phone UI/Export/ExportProgressView.swift:399-405; mac main.rs:2551 (view only)	
+export.recover-folder	partial	phone UI/Export/ExportProgressView.swift:395, UI/Export/ExportFormSections.swift:499; mac remote/export.rs:458	"Change settings" leads back to the same three folders. When none can be written, the phone has no way out.
+export.remembered	works	phone Model/ExportStore.swift:229-239, Model/ExportModels.swift:292; mac remote/export.rs:946, remote/export.rs:1155 (panels.rs:392)	Quick changes can be saved in the wrong order (see Bugs).
+export.live-window	mac-only	mac main.rs:2795	A terminal command, with no control in the window. It serves scripts at the Mac.
+export.legacy-controls	mac-only	mac panels.rs:2996	Test builds only; no user ever sees these buttons.
++chat.saved-sync	works	phone Model/ChatStore.swift:152-183; mac remote/chat_service.rs:224 (chat.rs:1467)	The open conversation takes in messages, a new name or a deletion from the other side.
++chat.turn-elsewhere	works	phone Model/ChatStore.swift:110, Model/ChatStore.swift:121, UI/Panels/ChatPanel.swift:35-46; mac remote/chat_service.rs:312 (chat.rs:1332)	Sending waits while the other side runs a turn. Both sides say so.
++chat.history-active	works	phone UI/Chat/ChatSheets.swift:43-48; mac remote/chat_service.rs:1050	Marks the open and the running conversation. The Mac shows the running turn above the list (chat.rs:1953).
++export.preset-active	partial	phone UI/Export/ExportFormSections.swift:112; mac pro_export.rs:92, panels.rs:449	The Mac lights the preset that the settings match. The phone lights only one tapped in this session, so a saved preset looks unset after reopening.
++export.summary	works	phone UI/Export/ExportProgressView.swift:6-33; mac remote/export.rs:854 (panels.rs:2747)	Kind, format, size, rate and range on the check, warning, missing, progress and result pages.
++export.protected-output	works	phone UI/Panels/ExportPanel.swift:32-41; mac remote/export.rs:1152 (main.rs:2722)	Refuses a file name that would replace project media.
++export.close-window	mac-only	mac main.rs:1717-1750, :1523	Closing the Mac window is window management. An export that the phone started is not tied to a window.

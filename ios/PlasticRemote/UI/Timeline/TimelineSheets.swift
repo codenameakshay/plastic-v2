@@ -33,6 +33,9 @@ struct TimelineSheetHost: View {
                     KeyframeSheet(key: key, editor: editor, store: store)
                 }
             }
+            // At half height a sheet is glass, and the timeline would show through the text.
+            .scrollContentBackground(.hidden)
+            .background(Theme.page)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }

@@ -1,0 +1,91 @@
+# Measurements
+
+Taken on an M5 Pro MacBook Pro (18 cores, 24 GB) that other builds kept busy: load average 15 to 30 throughout. Expect better numbers on an idle Mac. "Loopback" means the scripted phone (`crates/plastic-remote/examples/phone.rs bench`) on the same Mac, so network time is close to zero and the figures show the Mac's own share.
+
+Test project: one 20 s 1080p30 H.264 clip, shown at 960 × 540.
+
+| What | Median | 95th percentile | Runs | How |
+|---|---|---|---|---|
+| TLS connect to first answer | 3.3 ms | 3.9 ms | 20 | loopback |
+| Round trip on an open connection | under 0.1 ms | 0.1 ms | 100 | loopback |
+| Scrub to the next frame | 6.0 ms | 8.0 ms | 60 | loopback |
+| Scrub to a random frame | 20 ms | 53 ms | 40 | loopback |
+| Edit saved and answered | 63 ms | 90 ms | 20 | loopback |
+| Edit to new picture | 114 ms | 146 ms | 20 | loopback |
+
+These are from the last build, at a load average of 9. An earlier build on a busier Mac (load 15 to 30) needed 191 ms for a random frame.
+
+- Random scrubs are limited by the video decoder restarting at a keyframe. The renderer's own trace (`PLASTIC_SEEK_TRACE=1`) puts nearly all of the time in decoding, as in the Mac window.
+- Play sends its first frame after 29 to 69 ms, and 5 s of video in 0.15 to 0.4 s. Every frame arrives in order.
+- A still is 37 KB. Playback at the default rate is 2.5 Mbit/s plus 128 kbit/s of sound.
+- A 20 s 1080p export with H.264 took 3.7 s. The file that the phone received has the same SHA-256 as the file on the Mac.
+- The service used 123 to 133 MB of memory while playing, and 195 MB after the whole benchmark.
+
+## Over a network
+
+`badnet.py` puts a slow or failing network between the scripted phone and the service on the same Mac.
+
+| What | 60 ms round trip, 20 Mbit/s | 200 ms round trip, 3 Mbit/s |
+|---|---|---|
+| Connect to first answer | 200 ms | 620 ms |
+| Round trip on an open connection | 64 ms | 205 ms |
+| Scrub to the next frame | 87 ms | 319 ms |
+| Scrub to a random frame | 208 ms | 829 ms |
+| Edit saved and answered | 145 ms | not measured |
+| Edit to new picture | 251 ms | not measured |
+| Play, first frame | 109 to 195 ms | 431 to 709 ms |
+| Play, 5 s of video arrives in | 0.9 to 1.0 s | 5.0 to 5.3 s |
+
+At 3 Mbit/s the default stream only just keeps up. The app lowers the rate when playback stalls; the scripted phone does not.
+
+## Uploads
+
+| What | Result |
+|---|---|
+| Speed, loopback, 4 parts at a time | 261 to 351 MB/s |
+| Check and add a 339 MB video | 6.9 s |
+| 339 MB, phone killed and then service restarted on the way | continued at part 18 of 41, same SHA-256 |
+| 113 MB over 60 ms and 50 Mbit/s, with every connection cut each 4 s | arrived in 18.9 s, same SHA-256 |
+
+## In the iPhone app
+
+Written by the app itself (`log show --predicate 'category == "timing"'`), in the iOS 27 simulator with a debug build, on the same busy Mac.
+
+| What | Result |
+|---|---|
+| Edit sent and answered | 57 to 102 ms. Earlier, while builds ran: 99 to 143 ms with outliers of 1 to 2.4 s |
+| Still during a scrub | 3 to 7 ms for frames that the Mac drew ahead, 70 to 400 ms for the first ones |
+| Play to moving picture | 58 to 79 ms, 230 to 320 ms for the first one after opening. One play after a long pause took 3.5 s, which did not happen again in 6 tries |
+| A project from a video in the photo library | 0.9 s from the new project to the clip on the timeline |
+| Transcribe 7 s of speech | 5 s |
+| A chat edit ("Make the title say Hello phone and colour it yellow") | saved after 8 s. An earlier one ("Add a marker at the playhead") took 22 s, its undo 0.6 s |
+| Memory of the app | 100 MB with a project open, 106 MB while playing, 116 MB after scrubbing |
+| A .plasticproj of 0.9 MB sent and opened as a project (scripted phone) | 54 ms after the last byte |
+
+## Both sides open, and a network change
+
+On 2026-12-26, simulator app, the service, and a Plastic window in the background with the same project:
+
+| What | Result |
+|---|---|
+| Edit or undo on the phone until the Mac window has it | 0.49 s after it was saved |
+| The address that the phone uses goes away, and only another one works | connected over the other one 3.1 s after the loss, of which the Mac was unreachable for about 3 s |
+| An edit made while there was no connection | saved 0.1 s after the other address came up |
+| 1080p export of 12.2 s, with the check before it | under 6 s after "Export anyway" |
+| That export saved to Photos | 17.3 MB, same SHA-256 as on the Mac |
+
+## Pairing, tried in the app
+
+On 2026-12-26, simulator app against the service on this Mac:
+
+| Step | Result |
+|---|---|
+| Open a pairing link on a paired phone | nothing happens |
+| `plastic remote revoke` while a project is open | the connection ends and the phone shows that it was removed |
+| Wrong code | "That code is not correct", nothing is paired |
+| Right code | paired, and the library shows |
+| The same code from a second phone | the Mac refuses the connection |
+
+## Every control, through the real service
+
+`sweep.py` asks the service for the same descriptions as the app does, sends a new value for every control of Adjust, every title, look, effect with its own controls, transition, layout and caption preset, and the timeline and canvas edits, in the form that the app sends. It checks each answer and undoes it. On 2026-12-26: 1116 of 1123 changed the project. The rest changed nothing because they already had that value, or asked for something first (Face blur needs the faces found).

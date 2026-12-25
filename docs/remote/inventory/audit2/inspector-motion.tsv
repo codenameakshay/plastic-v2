@@ -1,0 +1,212 @@
+id	state	evidence	gap
+inspector-motion.tab-select	works	UI/Panels/InspectorPanel.swift:242; mac/remote/inspector.rs:235; UI/Panels/CaptionsPanel.swift:12	
+inspector-motion.open-captions-tab	works	UI/Panels/CaptionsPanel.swift:6; mac/remote/captions.rs:91	
+inspector-motion.clip-card	works	UI/Panels/InspectorPanel.swift:167; mac/remote/inspector.rs:214	
+inspector-motion.numeric-field-gestures	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:374; mac/remote/inspector.rs:2049	
+inspector-motion.animated-badge	works	UI/Inspector/InspectorControls.swift:50; mac/remote/inspector.rs:390	
+inspector-motion.keyframe-add-four	partial	UI/Panels/InspectorPanel.swift:308; mac/remote/inspector.rs:2747; mac/remote/timeline_tools.rs:1311; mac/panels.rs:935	Adjust > Motion refuses when the playhead is outside the clip; the Mac puts the keys on the nearest edge. Add keyframe in the clip menu and in Find uses the Mac rule.
+inspector-motion.motion-preset-slow-push-in	works	UI/Inspector/InspectorCustomViews.swift:547; mac/remote/inspector.rs:2681	
+inspector-motion.motion-preset-slow-pull-out	works	UI/Inspector/InspectorCustomViews.swift:547; mac/remote/inspector.rs:2681	
+inspector-motion.motion-preset-punch-in	works	UI/Inspector/InspectorCustomViews.swift:547; mac/remote/inspector.rs:2681	
+inspector-motion.motion-preset-rack-focus-in	works	UI/Inspector/InspectorCustomViews.swift:547; mac/remote/inspector.rs:2681	
+inspector-motion.transition-cycle	works	UI/Inspector/InspectorCustomViews.swift:311; mac/remote/inspector.rs:2706	
+inspector-motion.transition-remove	works	UI/Inspector/InspectorCustomViews.swift:331; mac/remote/inspector.rs:2706	
+inspector-motion.transition-pick	works	UI/Inspector/InspectorCustomViews.swift:392; mac/remote/inspector.rs:2706	
+inspector-motion.transition-duration	works	UI/Inspector/InspectorCustomViews.swift:336; mac/remote/inspector.rs:2173	
+inspector-motion.transition-direction	works	UI/Inspector/InspectorCustomViews.swift:346; mac/remote/inspector.rs:2706	
+inspector-motion.transition-easing	works	UI/Inspector/InspectorCustomViews.swift:365; mac/remote/inspector.rs:2706	
+inspector-motion.transition-apply-all	works	UI/Inspector/InspectorCustomViews.swift:377; mac/remote/inspector.rs:2718	
+inspector-motion.transition-cut-info	works	UI/Inspector/InspectorCustomViews.swift:413; mac/remote/inspector.rs:1919	
+inspector-motion.key-previous	works	UI/Inspector/InspectorCustomViews.swift:706; mac/remote/inspector.rs:1525	
+inspector-motion.key-next	works	UI/Inspector/InspectorCustomViews.swift:708; mac/remote/inspector.rs:1526	
+inspector-motion.key-select	works	UI/Inspector/InspectorCustomViews.swift:800; mac/remote/inspector.rs:2770	
+inspector-motion.key-list	works	UI/Inspector/InspectorCustomViews.swift:711; mac/remote/inspector.rs:1477	
+inspector-motion.key-nudge	works	UI/Inspector/InspectorCustomViews.swift:905; mac/remote/inspector.rs:2770	
+inspector-motion.key-value	works	UI/Inspector/InspectorCustomViews.swift:825; mac/remote/inspector.rs:2770	
+inspector-motion.key-delete	works	UI/Inspector/InspectorCustomViews.swift:872; mac/remote/inspector.rs:2794	
+inspector-motion.key-add-property	works	UI/Inspector/InspectorCustomViews.swift:722; mac/remote/inspector.rs:2757	
+inspector-motion.key-curve	partial	UI/Inspector/InspectorCustomViews.swift:847; mac/remote/inspector.rs:2801; mac/workflow.rs:1319	Setting works for one key and for a row. The sheet of one key does not show which curve that key has; the Mac shows it in the menu and ticks it.
+inspector-motion.key-loop	works	UI/Inspector/InspectorCustomViews.swift:763; mac/remote/inspector.rs:2811	
+inspector-motion.lane-expand-all	works	UI/Timeline/TimelineBar.swift:211; UI/Timeline/TimelineStore.swift:520	
+inspector-motion.lane-expand-track	works	UI/TimelineView.swift:724; mac/w2_keyframe_lanes.rs:387	
+inspector-motion.lane-previous-next	works	UI/TimelineView.swift:702; mac/remote/timeline_tools.rs:438	
+inspector-motion.lane-key-select	works	UI/TimelineView.swift:636; mac/w2_keyframe_lanes.rs:514	
+inspector-motion.lane-key-drag	works	UI/TimelineView.swift:864; mac/remote/timeline_tools.rs:1331	
+inspector-motion.lane-easing	works	UI/Timeline/TimelineSheets.swift:730; mac/remote/timeline_tools.rs:1361	
+inspector-motion.lane-copy	works	UI/Timeline/TimelineSheets.swift:740; mac/remote/timeline_tools.rs:393	
+inspector-motion.lane-paste	works	UI/Timeline/TimelineSheets.swift:751; mac/remote/timeline_tools.rs:1372	
+inspector-motion.lane-delete	works	UI/Timeline/TimelineSheets.swift:757; mac/remote/timeline_tools.rs:1349	
+inspector-motion.speed-preset	works	UI/Inspector/InspectorCustomViews.swift:481; mac/remote/inspector.rs:2612	
+inspector-motion.speed-rate	works	UI/Inspector/InspectorCustomViews.swift:484; mac/remote/inspector.rs:2612	
+inspector-motion.speed-ramp	works	UI/Inspector/InspectorCustomViews.swift:488; mac/remote/inspector.rs:2617	
+inspector-motion.speed-interpolation	works	UI/Inspector/InspectorCustomViews.swift:515; mac/remote/inspector.rs:2624	
+inspector-motion.speed-clear-ramp	works	UI/Inspector/InspectorCustomViews.swift:506; mac/remote/inspector.rs:2623	
+inspector-motion.speed-ramp-info	works	UI/Inspector/InspectorCustomViews.swift:490; mac/remote/inspector.rs:1134	
+inspector-motion.freeze-hold	works	UI/Inspector/InspectorCustomViews.swift:521; mac/remote/inspector.rs:1151	
+inspector-motion.freeze-frame	works	UI/Inspector/InspectorCustomViews.swift:523; mac/remote/inspector.rs:2628	
+inspector-motion.reverse	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2258	
+inspector-motion.audio-volume	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:486; mac/remote/inspector.rs:2097	
+inspector-motion.audio-fades	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:486; mac/remote/inspector.rs:2097	
+inspector-motion.audio-fade-curve	works	UI/Inspector/InspectorControls.swift:188; mac/remote/inspector.rs:2264	
+inspector-motion.fx-pan	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2561	
+inspector-motion.fx-eq-toggle	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2562	
+inspector-motion.fx-de-esser-toggle	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2567	
+inspector-motion.fx-duck-toggle	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2568	
+inspector-motion.fx-reverb-toggle	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2569	
+inspector-motion.fx-delay-toggle	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2570	
+inspector-motion.fx-eq-kind	works	UI/Inspector/InspectorControls.swift:188; mac/remote/inspector.rs:2216	
+inspector-motion.fx-eq-remove	works	UI/Inspector/InspectorControls.swift:266; mac/remote/inspector.rs:2233	
+inspector-motion.fx-eq-add	works	UI/Inspector/InspectorControls.swift:266; mac/remote/inspector.rs:2566	
+inspector-motion.fx-eq-fields	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2221	
+inspector-motion.fx-de-esser-fields	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2571	
+inspector-motion.fx-duck-fields	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2573	
+inspector-motion.fx-reverb-fields	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2577	
+inspector-motion.fx-delay-fields	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2580	
+inspector-motion.fx-volume-keys-info	works	UI/Inspector/InspectorControls.swift:292; mac/remote/inspector.rs:1088; UI/Audio/AutomationView.swift:114	
+inspector-motion.fx-low-pass-keys-info	works	UI/Inspector/InspectorControls.swift:292; mac/remote/inspector.rs:1091; UI/Audio/AutomationView.swift:114	
+inspector-motion.audio-clean-voice	works	UI/Audio/AudioToolsView.swift:92; mac/remote/captions.rs:1582	
+inspector-motion.audio-remove-music	works	UI/Audio/AudioToolsView.swift:103; mac/remote/captions.rs:1582	
+inspector-motion.audio-split-vocals	works	UI/Audio/AudioToolsView.swift:110; mac/remote/captions.rs:1582	
+inspector-motion.audio-job-cancel	works	Model/JobStore.swift:65; mac/remote/jobs.rs:208	
+inspector-motion.audio-job-status	works	Model/JobStore.swift:51; mac/remote/jobs.rs:93	
+inspector-motion.audio-mute	works	UI/Audio/AudioToolsView.swift:47; mac/remote/captions.rs:1528	
+inspector-motion.audio-detach	works	UI/Audio/AudioToolsView.swift:57; mac/remote/captions.rs:1543	
+inspector-motion.audio-pitch-preserved	works	Model/Player.swift:81; UI/Timeline/TimelineBar.swift:191; mac/remote/player.rs:397	
+inspector-motion.title-add	works	UI/Panels/CommandPanel.swift:190; mac/remote/timeline_tools.rs:1385	
+inspector-motion.title-text	works	UI/Inspector/InspectorControls.swift:311; mac/remote/inspector.rs:2296	
+inspector-motion.title-colour-native	same-as	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2287	title-fill-colour. The phone has its own system colour picker there.
+inspector-motion.title-typography	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:483; mac/remote/inspector.rs:2097	
+inspector-motion.title-font	works	UI/Inspector/InspectorControls.swift:568; mac/remote/inspector.rs:2271; mac/remote/inspector.rs:112	
+inspector-motion.title-bold	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2275	
+inspector-motion.title-italic	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2275	
+inspector-motion.title-underline	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2275	
+inspector-motion.title-strikethrough	works	UI/Inspector/InspectorControls.swift:160; mac/remote/inspector.rs:2275	
+inspector-motion.title-align	works	UI/Inspector/InspectorControls.swift:188; mac/remote/inspector.rs:2279	
+inspector-motion.title-fill-colour	works	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2287	
+inspector-motion.title-background-colour	works	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2288	
+inspector-motion.title-outline-colour	works	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2289	
+inspector-motion.title-shadow-colour	works	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2290	
+inspector-motion.title-background-shape	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:487; mac/remote/inspector.rs:2097	
+inspector-motion.title-outline-width	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:488; mac/remote/inspector.rs:2097	
+inspector-motion.title-shadow	partial	UI/Inspector/InspectorMath.swift:43; UI/Inspector/InspectorControls.swift:37; mac/inspector_control.rs:332; mac/remote/inspector.rs:489	With one title selected, Shadow X and Shadow Y always save 0, whatever is typed or stepped: the phone rounds on a range of +-3.4e38 and the value is lost. Blur works, and so does X and Y with several titles.
+inspector-motion.title-style-to-tracks	works	UI/Inspector/InspectorControls.swift:266; mac/remote/inspector.rs:2291	
+inspector-motion.picker-type	works	UI/Inspector/InspectorControls.swift:459; mac/remote/inspector.rs:1890; mac/remote/inspector.rs:2969	
+inspector-motion.picker-swatches	works	UI/Inspector/InspectorControls.swift:441; mac/remote/inspector.rs:428	
+inspector-motion.picker-format	works	UI/Inspector/InspectorControls.swift:449; mac/remote/inspector.rs:1890	
+inspector-motion.picker-sample	works	UI/Inspector/InspectorControls.swift:481; mac/remote/inspector.rs:2969	
+inspector-motion.title-animation-edge	works	UI/Inspector/InspectorCustomViews.swift:578; mac/remote/inspector.rs:1096	
+inspector-motion.title-entrance-preset	works	UI/Inspector/InspectorCustomViews.swift:591; mac/remote/inspector.rs:2687	
+inspector-motion.title-entrance-timing	works	UI/Inspector/InspectorCustomViews.swift:604; mac/remote/inspector.rs:2173	
+inspector-motion.title-entrance-easing	works	UI/Inspector/InspectorCustomViews.swift:614; mac/remote/inspector.rs:2687	
+inspector-motion.title-exit-preset	works	UI/Inspector/InspectorCustomViews.swift:591; mac/remote/inspector.rs:2687	
+inspector-motion.title-exit-timing	works	UI/Inspector/InspectorCustomViews.swift:604; mac/remote/inspector.rs:2173	
+inspector-motion.title-exit-easing	works	UI/Inspector/InspectorCustomViews.swift:614; mac/remote/inspector.rs:2687	
+inspector-motion.template-name	works	UI/Inspector/InspectorCustomViews.swift:1084; mac/remote/inspector.rs:1590	
+inspector-motion.template-edit-open	works	UI/Inspector/InspectorCustomViews.swift:1142; mac/remote/inspector.rs:1590	
+inspector-motion.template-edit-apply	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858; tools/code-render/motion/templates/catalog.rs:64	The request, checks, split of a shared graphic and undo match the Mac. The text box leaves autocorrection, capitals and curly quotes on, so typed code and JSON lists arrive changed or are refused. Return adds a line in one-line fields; the Mac applies.
+inspector-motion.template-edit-cancel	works	UI/Inspector/InspectorCustomViews.swift:1134; mac/remote/inspector.rs:1590	
+inspector-motion.template-params-code-walkthrough-v2	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for code and steps. The other values work.
+inspector-motion.template-params-code-diff-v2	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for before and after. The other values work.
+inspector-motion.template-params-function-plot-v2	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for expression. The other values work.
+inspector-motion.template-params-bar-race-v2	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for series, snapshots and emphasis. The other values work.
+inspector-motion.template-params-equation-derivation-v2	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for steps. The other values work.
+inspector-motion.template-params-explainer-title-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-bounce-ball-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-type-slam-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-shape-morph-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-split-cube-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-halftone-pulse-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-ribbons-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-toggle-dashboard-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-rhythm-shapes-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-title-lockup-v2	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.template-params-code-walkthrough	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for code and steps. The other values work.
+inspector-motion.template-params-code-diff	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for before and after. The other values work.
+inspector-motion.template-params-function-plot	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for expression. The other values work.
+inspector-motion.template-params-bar-race	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for series, snapshots and emphasis. The other values work.
+inspector-motion.template-params-equation-derivation	partial	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	Autocorrection, capitals and curly quotes change what is typed for steps. The other values work.
+inspector-motion.template-params-explainer-title	works	UI/Inspector/InspectorCustomViews.swift:1124; mac/remote/inspector.rs:2858	
+inspector-motion.graphic-edit-source	partial	UI/Inspector/InspectorCustomViews.swift:1018; UI/Inspector/InspectorCustomViews.swift:1045; mac/remote/inspector.rs:2867	The source is edited on the phone itself, but its text box leaves curly quotes and long dashes on, so a quote typed in TSX is not a quote. Pasted text is fine.
+inspector-motion.graphic-source-apply	works	UI/Inspector/InspectorCustomViews.swift:1072; mac/remote/inspector.rs:2867; mac/remote/session.rs:212	
+inspector-motion.graphic-source-stop	works	UI/Inspector/InspectorCustomViews.swift:1062; mac/remote/inspector.rs:1735	
+inspector-motion.graphic-source-status	works	UI/Inspector/InspectorCustomViews.swift:1067; mac/remote/session.rs:212	
+inspector-motion.graphic-bind-asset	works	UI/Inspector/InspectorCustomViews.swift:1229; mac/remote/inspector.rs:2882	
+inspector-motion.graphic-asset-in	works	UI/Inspector/InspectorCustomViews.swift:1190; mac/remote/inspector.rs:2899	
+inspector-motion.graphic-asset-loop	works	UI/Inspector/InspectorCustomViews.swift:1196; mac/remote/inspector.rs:2899	
+inspector-motion.graphic-asset-list	works	UI/Inspector/InspectorCustomViews.swift:1187; mac/remote/inspector.rs:1758	
+inspector-motion.graphic-render-error	works	UI/EditorView.swift:468; mac/remote/player.rs:372	
+inspector-motion.timeline-tsx-live	mac-only	mac/workflow.rs:618	Saving a project file in a text editor on the Mac. The phone gets the result when the project is saved.
+inspector-motion.live-snapshot	mac-only	mac/remote/player.rs:282	Another process on the Mac asks the window for its unsaved picture. No person starts it.
+inspector-motion.matte-prepare	missing	mac/main.rs:930; mac/remote/player.rs:309; mac/code_mattes.rs:100	Only the Mac window starts this job. The renderer for the phone never does, so a graphic behind a person is drawn in front of them while no window has the project open.
+inspector-motion.shader-region	works	UI/Inspector/InspectorControls.swift:188; mac/remote/inspector.rs:2831	
+inspector-motion.shader-presets-reference	works	UI/Inspector/InspectorSubjectViews.swift:251; mac/remote/inspector.rs:1999	
+inspector-motion.shader-presets-bundled	works	UI/Inspector/InspectorControls.swift:188; mac/remote/inspector.rs:1693	
+inspector-motion.shader-preset-apply	works	UI/Inspector/InspectorControls.swift:188; mac/remote/inspector.rs:2843	
+inspector-motion.shader-blend-fades	works	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2119	
+inspector-motion.shader-params	partial	UI/Inspector/InspectorControls.swift:3; mac/remote/inspector.rs:2132; mac/remote/inspector.rs:2148; mac/shader_ui.rs:1063	Numbers and switches match. A colour changes only on Apply in a sheet: no slider per channel and no picture while choosing. The Mac draws each drag of Red, Green, Blue and Alpha.
+inspector-motion.shader-point	works	UI/Inspector/InspectorCustomViews.swift:954; mac/remote/inspector.rs:2156	
+inspector-motion.shader-reset-params	works	UI/Inspector/InspectorControls.swift:266; mac/remote/inspector.rs:2838	
+inspector-motion.shader-code-open	works	UI/Inspector/InspectorCustomViews.swift:1018; mac/remote/inspector.rs:1708	
+inspector-motion.shader-code-apply	works	UI/Inspector/InspectorCustomViews.swift:1072; mac/remote/inspector.rs:2850	
+inspector-motion.shader-code-cancel	works	UI/Inspector/InspectorCustomViews.swift:1062; mac/remote/inspector.rs:1708	
+inspector-motion.caption-preset-step	works	UI/Captions/PresetStrip.swift:25; mac/remote/captions.rs:957	
+inspector-motion.caption-preset-pick	works	UI/Captions/PresetStrip.swift:87; mac/remote/captions.rs:935	
+inspector-motion.caption-preset-subject	works	UI/Captions/PresetStrip.swift:106; mac/remote/captions.rs:717	
+inspector-motion.caption-preset-scope	works	UI/Captions/PresetStrip.swift:14; UI/Captions/CaptionsModel.swift:110; mac/remote/captions.rs:938	
+inspector-motion.caption-preset-applied	works	UI/Captions/PresetStrip.swift:53; mac/remote/captions.rs:953	
+inspector-motion.caption-preset-undo	works	UI/Captions/PresetStrip.swift:57; mac/remote/captions.rs:998	
+inspector-motion.caption-preset-only-this	works	UI/Captions/PresetStrip.swift:61; mac/remote/captions.rs:1004	
+inspector-motion.caption-reset	works	UI/Captions/CaptionWordsView.swift:140; mac/remote/captions.rs:1134	
+inspector-motion.caption-words-per-line	works	UI/Captions/CaptionWordsView.swift:53; mac/remote/captions.rs:1045	
+inspector-motion.caption-position	works	UI/Captions/CaptionWordsView.swift:37; mac/remote/captions.rs:1021	
+inspector-motion.caption-position-key	same-as	UI/Captions/CaptionWordsView.swift:37; mac/remote/captions.rs:1021	caption-position. Only the shortcut key is different.
+inspector-motion.caption-text-colour	works	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2308	
+inspector-motion.caption-spoken-colour	works	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2309	
+inspector-motion.caption-background-colour	works	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2310	
+inspector-motion.caption-style-all	works	UI/Captions/CaptionWordsView.swift:119; mac/remote/captions.rs:1081	
+inspector-motion.caption-layer	works	UI/Captions/CaptionWordsView.swift:74; mac/remote/captions.rs:1148	
+inspector-motion.caption-matte-status	works	UI/Captions/CaptionWordsView.swift:265; mac/remote/captions.rs:1184; mac/remote/player.rs:335	
+inspector-motion.caption-matte-retry	works	UI/Captions/CaptionWordsView.swift:286; mac/remote/player.rs:282	
+inspector-motion.caption-text	works	UI/Captions/CaptionWordsView.swift:340; mac/remote/captions.rs:1198	
+inspector-motion.caption-highlight-native	same-as	UI/Inspector/InspectorControls.swift:359; mac/remote/inspector.rs:2309	caption-spoken-colour.
+inspector-motion.words-seek	works	UI/Captions/CaptionWordsView.swift:246; UI/EditorView.swift:641	
+inspector-motion.word-text	works	UI/Captions/WordSheet.swift:105; mac/remote/captions.rs:1265	
+inspector-motion.word-time-nudge	works	UI/Captions/WordSheet.swift:205; mac/remote/captions.rs:1270	
+inspector-motion.word-time-type	works	UI/Captions/WordSheet.swift:209; mac/remote/captions.rs:1272	
+inspector-motion.word-split	works	UI/Captions/WordSheet.swift:128; mac/remote/captions.rs:1273	
+inspector-motion.word-merge	works	UI/Captions/WordSheet.swift:132; mac/remote/captions.rs:1275	
+inspector-motion.words-list	works	UI/Captions/CaptionWordsView.swift:228; mac/remote/captions.rs:338	
+inspector-motion.transcript-toggle	works	UI/Panels/CaptionsPanel.swift:45; mac/remote/captions.rs:756	
+inspector-motion.transcript-list	works	UI/Captions/TranscriptView.swift:199; mac/remote/captions.rs:756	
+inspector-motion.transcript-search	works	UI/Captions/TranscriptView.swift:40; UI/Captions/CaptionsModel.swift:147	
+inspector-motion.transcript-search-clear	works	UI/Captions/TranscriptView.swift:45; UI/Captions/CaptionsModel.swift:147	
+inspector-motion.transcript-seek	works	UI/Captions/TranscriptView.swift:221; UI/Captions/CaptionsModel.swift:157	
+inspector-motion.transcript-edit-open	works	UI/Captions/TranscriptView.swift:219; mac/remote/captions.rs:1169	
+inspector-motion.transcript-edit-commit	works	UI/Captions/CaptionsModel.swift:274; mac/remote/captions.rs:1198	
+inspector-motion.transcript-edit-cancel	works	UI/Captions/CaptionsModel.swift:299; mac/remote/player.rs:262	
+inspector-motion.transcript-delete	works	UI/Captions/TranscriptView.swift:226; UI/Captions/CaptionsModel.swift:415	
+inspector-motion.transcribe	partial	UI/Captions/TranscriptView.swift:365; mac/remote/captions.rs:811; mac/remote/captions.rs:871	Refused when the speech model is not on the Mac, also when the words were heard before. The Mac window then makes captions from the saved words without the model.
+inspector-motion.transcribe-stage	works	UI/Panels/CaptionsPanel.swift:56; mac/remote/jobs.rs:148	
+inspector-motion.transcribe-cancel	works	Model/JobStore.swift:65; mac/remote/jobs.rs:208	
+inspector-motion.transcribe-error	partial	UI/Captions/TranscriptView.swift:318; UI/Captions/CaptionsModel.swift:508; mac/remote/captions.rs:886	The four cases and their way out are there, but only when the Captions panel is open as the job fails. Later the reason is only in Background Jobs. The Mac keeps the card.
+inspector-motion.transcribe-details	works	UI/Captions/TranscriptView.swift:349; UI/Captions/CaptionsModel.swift:124	
+inspector-motion.whisper-download	partial	UI/Captions/TranscriptView.swift:299; UI/Captions/CaptionsModel.swift:518; mac/remote/captions.rs:898; mac/caption_jobs.rs:546	Download and check work. Transcription starts by itself only while the Captions panel is open; close it during the download and nothing follows. The Mac always goes on.
+inspector-motion.whisper-download-stage	works	UI/Panels/CaptionsPanel.swift:56; mac/remote/captions.rs:921	
+inspector-motion.whisper-download-cancel	works	Model/JobStore.swift:65; mac/remote/jobs.rs:208	
+inspector-motion.transcribe-relink	works	UI/Captions/TranscriptView.swift:332; mac/remote/captions.rs:747	
+inspector-motion.transcript-empty	works	UI/Captions/TranscriptView.swift:143; mac/remote/captions.rs:726	
+inspector-motion.marker-add	works	UI/Timeline/TimelineBar.swift:201; mac/remote/timeline_tools.rs:1204	
+inspector-motion.marker-jump	works	UI/Timeline/TimelineBar.swift:203; mac/remote/timeline_tools.rs:430	
+inspector-motion.marker-seek	works	UI/TimelineView.swift:623; mac/remote/timeline_tools.rs:430	
+inspector-motion.marker-list	works	UI/Timeline/TimelineArt.swift:444; UI/Panels/TimelinePanel.swift:143	
+inspector-motion.marker-menu	works	UI/TimelineView.swift:986; mac/remote/timeline_tools.rs:1223	
+inspector-motion.marker-rename	works	UI/Timeline/TimelineSheets.swift:343; mac/remote/timeline_tools.rs:1223	
+inspector-motion.marker-delete	works	UI/Timeline/TimelineSheets.swift:354; mac/remote/timeline_tools.rs:1246	
+inspector-motion.marker-delete-all	works	UI/Panels/TimelinePanel.swift:174; mac/remote/timeline_tools.rs:1252	
+inspector-motion.marker-split	works	UI/Timeline/TimelineSheets.swift:127; mac/remote/timeline_tools.rs:634	
+inspector-motion.status-note	works	UI/EditorView.swift:270; mac/remote/timeline_tools.rs:153	
++inspector-motion.lane-name	partial	UI/Timeline/TimelineArt.swift:538; mac/w2_keyframe_lanes.rs:402	The Mac names the clip and the property on each keyframe lane. The phone draws only the property, so two animated clips on one track give lanes that look alike.
++inspector-motion.lane-key-readout	partial	UI/Timeline/TimelineSheets.swift:702; mac/w2_keyframe_lanes.rs:490	The Mac shows value and time when the pointer is on a diamond. The phone sheet for that diamond shows neither and cannot change the value; that is only in Adjust > Keyframes.
++inspector-motion.speed-length-note	works	UI/Inspector/InspectorCustomViews.swift:485; mac/remote/inspector.rs:1152	
++inspector-motion.transcribe-result	works	UI/Captions/CaptionsModel.swift:528; mac/caption_jobs.rs:565	
++inspector-motion.multi-select-drag-preview	partial	UI/Inspector/InspectorModel.swift:105; mac/remote/inspector.rs:275; mac/inspector_control.rs:827	A drag shows on every selected clip up to 24. Above that only the first clip moves in the picture; releasing still changes all. The Mac has no such limit.

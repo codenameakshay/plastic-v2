@@ -142,6 +142,8 @@ private struct EditorScreen: View {
                     if panel == .export { ExportPanel(editor: editor, store: exportStore) }
                     else { panel.view(editor) }
                 }
+                .scrollContentBackground(.hidden)
+                .background(Theme.page)
                 .navigationTitle(panel.title).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -538,7 +540,7 @@ struct Viewer: View {
         if !editor.loaded { return editor.problem == nil ? "Loading project…" : nil }
         guard editor.doc.frames > 0 else { return nil }
         if player.isWaiting { return player.macIsBusy ? "Preparing graphics…" : "Buffering…" }
-        return player.still == nil || player.isDrawing ? "Rendering preview…" : nil
+        return (player.still == nil && !player.showsVideo) || player.isDrawing ? "Rendering preview…" : nil
     }
 
     private func stateLabel(_ words: String) -> some View {
