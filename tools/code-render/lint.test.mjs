@@ -41,6 +41,12 @@ test("lint accepts fresh per-frame objects and SVG namespaces", () => {
   assert(lint(`export default function Graphic({assets}) { const points = {}; [assets].forEach(points => {points.x = 1}); return <div/>; }`).some((s) => s.includes("persistent-state")));
 });
 
+test("lint accepts writes to a list built in this frame", () => {
+  const graphic = (list) => `export default function Graphic({time, assets}) { const list = ${list}; list[0] = time; return <div>{list[0]}</div>; }`;
+  for (const list of ["new Array(3).fill(0)", "Array.from({length: 3}, () => 0)", "Float32Array.from([1, 2])"]) assert.deepEqual(lint(graphic(list)), [], list);
+  for (const list of ["assets.list", "assets.list.fill(0)", "assets.from(1)"]) assert(lint(graphic(list)).some((s) => s.includes("persistent-state")), list);
+});
+
 test("lint distinguishes erased types and local data from runtime APIs", () => {
   assert.deepEqual(lint(`import type { CSSProperties } from "react";
     export default function Graphic(_input) {

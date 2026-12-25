@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v14";
+const RENDERER_SALT = "plastic-fast-atlas-v15";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -229,7 +229,14 @@ function getFrameLayers(chainIdx, time) {
   return entry;
 }
 
-function applyStyle(el, style) {
+// Pictures travel as placeholders. Styles can hold them too: backgroundImage, maskImage, borderImage.
+function resolveImages(value, imageUrls) {
+  return value.includes(IMAGE_PREFIX)
+    ? value.replace(new RegExp(IMAGE_PREFIX + "([^)'\\"]+)", "g"), (_, name) => imageUrls[name.trim()] ?? "")
+    : value;
+}
+
+function applyStyle(el, style, imageUrls) {
   if (!style) return;
   const s = el.style;
   for (const k in style) {
@@ -238,7 +245,7 @@ function applyStyle(el, style) {
     if (typeof v === "number" && v !== 0 && !UNITLESS.has(k)) {
       s[k] = v + "px";
     } else {
-      s[k] = String(v);
+      s[k] = resolveImages(String(v), imageUrls);
     }
   }
 }
@@ -271,7 +278,7 @@ function buildDom(node, imageUrls, isSvg = false) {
       if (k === "children" || k === "key") continue;
       const v = p[k];
       if (v == null) continue;
-      if (k === "style") applyStyle(el, v);
+      if (k === "style") applyStyle(el, v, imageUrls);
       else if (k === "className") el.setAttribute("class", String(v));
       else {
         const val = (k === "src" || (svgNow && (k === "href" || k === "xlinkHref")))
@@ -294,6 +301,13 @@ function buildDom(node, imageUrls, isSvg = false) {
 const atlasEl = document.getElementById("atlas");
 const measureEl = document.getElementById("measure");
 const GAP = 4;
+// ponytail: longer layers are cut here (8192 is the usual texture limit); split them into tiles if it matters.
+const MAX_SIDE = 8192;
+
+async function imagesReady(root) {
+  const pending = [...root.querySelectorAll("img")].filter((img) => !img.complete || img.naturalWidth === 0);
+  await Promise.all(pending.map((img) => img.decode().catch(() => {})));
+}
 
 const SVG_LEAF_SELECTOR = "path,rect,circle,ellipse,line,polyline,polygon,text,image,use";
 
@@ -445,7 +459,7 @@ function svgOverflow(dom, box) {
 // 3. Partition into packed atlas pages in memory; each __mountBatchPage(k) just appends pre-built DOM nodes!
 let PACKED_PAGES = [];
 
-window.__prepareBatch = (tuples) => {
+window.__prepareBatch = async (tuples) => {
   atlasEl.textContent = "";
   measureEl.textContent = "";
   PACKED_PAGES = [];
@@ -525,6 +539,8 @@ window.__prepareBatch = (tuples) => {
     built.push({ tuple: t, wrap, dom });
   }
   measureEl.appendChild(frag);
+  // An image without a fixed height measures as zero until it is loaded
+  await imagesReady(measureEl);
 
   const rects = built.map((b) => (b.dom.getBoundingClientRect ? b.dom.getBoundingClientRect() : b.wrap.getBoundingClientRect()));
 
@@ -538,8 +554,8 @@ window.__prepareBatch = (tuples) => {
     const off = (Math.abs(r.left) > 0.01 || Math.abs(r.top) > 0.01) ? [r.left, r.top] : null;
     const hash = b.tuple[3];
     const [padL, padT, padR, padB] = overflows[i].map((side, k) => Math.max(side, b.tuple[4 + k]));
-    const slotW = Math.min(CANVAS_W, ew + padL + padR);
-    const slotH = Math.min(CANVAS_H, eh + padT + padB);
+    const slotW = Math.min(MAX_SIDE, ew + padL + padR);
+    const slotH = Math.min(MAX_SIDE, eh + padT + padB);
     const [pL, pR] = clampPads(padL, padR, Math.max(0, slotW - ew));
     const [pT, pB] = clampPads(padT, padB, Math.max(0, slotH - eh));
     const slot = document.createElement("div");
@@ -616,8 +632,8 @@ window.__prepareBatch = (tuples) => {
   }
   for (let pi = 0; pi < openPages.length; pi++) {
     const pg = openPages[pi];
-    pg.clipW = Math.min(ATLAS_W, Math.max(2, (Math.ceil(pg.usedW) + 1) & ~1));
-    pg.clipH = Math.min(ATLAS_H, Math.max(2, (Math.ceil(pg.usedH) + 1) & ~1));
+    pg.clipW = Math.max(2, (Math.ceil(pg.usedW) + 1) & ~1);
+    pg.clipH = Math.max(2, (Math.ceil(pg.usedH) + 1) & ~1);
   }
   PACKED_PAGES = openPages;
   return PACKED_PAGES.length;
@@ -630,19 +646,31 @@ window.__mountBatchPage = async (pageIdx) => {
   const frag = document.createDocumentFragment();
   for (let i = 0; i < pg.nodes.length; i++) frag.appendChild(pg.nodes[i]);
   atlasEl.appendChild(frag);
-  if (document.images.length > 0) {
-    const pending = [];
-    for (let i = 0; i < document.images.length; i++) {
-      const img = document.images[i];
-      if (!img.complete || img.naturalWidth === 0) pending.push(img.decode().catch(() => {}));
-    }
-    if (pending.length > 0) await Promise.all(pending);
+  for (const el of [atlasEl, document.body, document.documentElement]) {
+    el.style.width = Math.max(ATLAS_W, pg.clipW) + "px";
+    el.style.height = Math.max(ATLAS_H, pg.clipH) + "px";
   }
+  await imagesReady(atlasEl);
   const res = { placements: pg.placements, clipW: pg.clipW, clipH: pg.clipH };
   PACKED_PAGES[pageIdx] = null; // release DOM nodes immediately after screenshot
   return res;
 };
 </script></body></html>`;
+}
+
+// Pages are canvas sized. A layer larger than the canvas gets a larger page for its one screenshot.
+async function captureAtlasPage(cdp, clipW, clipH, width, height) {
+  const grow = clipW > width || clipH > height;
+  const metrics = (w, h) => cdp.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  if (grow) await metrics(Math.max(width, clipW), Math.max(height, clipH));
+  const { data } = await cdp.send("Page.captureScreenshot", {
+    format: "png",
+    optimizeForSpeed: true,
+    captureBeyondViewport: false,
+    clip: { x: 0, y: 0, width: clipW, height: clipH, scale: 1 },
+  });
+  if (grow) await metrics(width, height);
+  return data;
 }
 
 // Full-canvas frames are about 1 MB each, so a minute of video leaves gigabytes behind. Keeps the
@@ -1908,12 +1936,7 @@ async function run(manifest) {
                 chromeMountMs += performance.now() - tMnt0;
                 if (!placements || placements.length === 0) continue;
                 const tSh0 = performance.now();
-                const { data } = await cdp.send("Page.captureScreenshot", {
-                  format: "png",
-                  optimizeForSpeed: true,
-                  captureBeyondViewport: false,
-                  clip: { x: 0, y: 0, width: clipW, height: clipH, scale: 1 },
-                });
+                const data = await captureAtlasPage(cdp, clipW, clipH, width, height);
                 chromeShotMs += performance.now() - tSh0;
                 const tWr0 = performance.now();
                 const pngBuf = Buffer.from(data, "base64");
@@ -2131,12 +2154,7 @@ async function run(manifest) {
             for (let pi = 0; pi < pageCount; pi++) {
               const { placements, clipW, clipH } = await p.evaluate((idx) => window.__mountBatchPage(idx), pi);
               if (!placements || placements.length === 0) continue;
-              const { data } = await cdp.send("Page.captureScreenshot", {
-                format: "png",
-                optimizeForSpeed: true,
-                captureBeyondViewport: false,
-                clip: { x: 0, y: 0, width: clipW, height: clipH, scale: 1 },
-              });
+              const data = await captureAtlasPage(cdp, clipW, clipH, width, height);
               const pngBuf = Buffer.from(data, "base64");
               const atlasHash = sha256Hex(pngBuf).slice(0, 32);
               const fileName = `${atlasHash}.png`;

@@ -407,6 +407,7 @@ function containsVideo(node) {
   if (!node || typeof node !== "object") return false;
   if (Array.isArray(node)) return node.some(containsVideo);
   if (node.t === "img" && typeof node.p?.src === "string" && node.p.src.startsWith(VIDEO_PREFIX)) return true;
+  if (Object.values(node.p?.style ?? {}).some((v) => typeof v === "string" && v.includes(VIDEO_PREFIX))) return true;
   return containsVideo(node.p?.children);
 }
 
@@ -1009,6 +1010,18 @@ export function resolveLayerMatrix(parentMat, localGpu, posX, posY, elemW, elemH
   return matMul(parentMat, matAroundOrigin(M, ox, oy));
 }
 
+// True when the transformed box hides nothing a viewer could see: all four canvas corners lie inside it.
+function boxCoversCanvas(M, x, y, w, h, canvasW, canvasH) {
+  const det = M[0] * M[3] - M[1] * M[2];
+  if (Math.abs(det) < 1e-9) return false;
+  const eps = 0.01;
+  return [[0, 0], [canvasW, 0], [0, canvasH], [canvasW, canvasH]].every(([cx, cy]) => {
+    const dx = cx - M[4], dy = cy - M[5];
+    const bx = (M[3] * dx - M[2] * dy) / det - x, by = (-M[1] * dx + M[0] * dy) / det - y;
+    return bx >= -eps && by >= -eps && bx <= w + eps && by <= h + eps;
+  });
+}
+
 // Resolve clip-path: inset(...) spec into [top, right, bottom, left] pixels relative to padded dst_rect
 export function resolveClipInset(clipSpec, elemW, elemH, pad) {
   if (!clipSpec) return null;
@@ -1091,6 +1104,16 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     const x1 = Math.min(a[0] + a[2], b[0] + b[2]);
     const y1 = Math.min(a[1] + a[3], b[1] + b[3]);
     return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0), 0];
+  }
+
+  // Clip that an overflow:hidden box puts on its children. undefined: it cannot be passed on, so the box
+  // has to stay one layer.
+  function hiddenClip(M, x, y, w, h, radius, outer) {
+    if (!(radius > 0) && boxCoversCanvas(M, x, y, w, h, canvasW, canvasH)) return outer;
+    if (!isAxisAligned(M)) return undefined;
+    const cw = M[0] * w, ch = M[3] * h;
+    const cr = Math.min(radius * Math.min(M[0], M[3]), cw * 0.5, ch * 0.5);
+    return intersectClipRects(outer, [M[0] * x + M[4], M[3] * y + M[5], cw, ch, cr]) ?? undefined;
   }
 
   function tryParseRadialMaskWrapper(node) {
@@ -1297,8 +1320,11 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
         }
         if (canUnwrap) {
           const nextMat = resolveLayerMatrix(parentMat, gpu, originX, originY, w, h);
-          walk(node.p?.children, nextMat, effOp, effBlur, originX, originY, w, h, false, parentClip, parentMask);
-          return;
+          const childClip = st?.overflow === "hidden" ? hiddenClip(nextMat, originX, originY, w, h, 0, parentClip) : parentClip;
+          if (childClip !== undefined) {
+            walk(node.p?.children, nextMat, effOp, effBlur, originX, originY, w, h, false, childClip, parentMask);
+            return;
+          }
         }
       }
     }
@@ -1306,7 +1332,7 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     // 3. Absolute container with numeric (left, top, width, height) whose children are ALL position:absolute
     //    and whose own styles have NO inherited typography/mask/flex!
     //    Supports `overflow: hidden` + `borderRadius` by propagating exact canvas-space rounded-rect clip!
-    const isOvHiddenBox = st?.overflow === "hidden" && !(st.width === canvasW && st.height === canvasH);
+    const isOvHiddenBox = st?.overflow === "hidden";
     const canSplitAbs =
       node.t === "div" &&
       st &&
@@ -1330,22 +1356,9 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
       const cx = originX + lx;
       const cy = originY + ly;
       const nextMat = resolveLayerMatrix(parentMat, gpu, cx, cy, st.width, st.height);
-      let childClip = parentClip;
-      let clipOk = true;
-      if (isOvHiddenBox) {
-        if (!isAxisAligned(nextMat)) {
-          clipOk = false;
-        } else {
-          const sx = nextMat[0], sy = nextMat[3], tx = nextMat[4], ty = nextMat[5];
-          const cw = sx * st.width;
-          const ch = sy * st.height;
-          const cr = Math.min(numVal(st.borderRadius, 0) * Math.min(sx, sy), cw * 0.5, ch * 0.5);
-          const nextClip = [sx * cx + tx, sy * cy + ty, cw, ch, cr];
-          childClip = intersectClipRects(parentClip, nextClip);
-          if (!childClip) clipOk = false;
-        }
-      }
-      if (clipOk) {
+      const childClip = isOvHiddenBox
+        ? hiddenClip(nextMat, cx, cy, st.width, st.height, numVal(st.borderRadius, 0), parentClip) : parentClip;
+      if (childClip !== undefined) {
         const hasPaint = !!(baseStyle?.background || baseStyle?.backgroundColor || baseStyle?.backgroundImage || baseStyle?.border || baseStyle?.boxShadow);
         if (hasPaint) {
           const shellVdom = { t: "div", p: { style: { ...baseStyle, left: 0, top: 0 } } };
@@ -1376,8 +1389,13 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
     const isOversizedOrRootInset =
       (isFullInset && originX === 0 && originY === 0 && parentW === canvasW && parentH === canvasH) ||
       (rawEstW >= canvasW && rawEstH >= canvasH);
+    // This path draws the canvas area only. A larger or shifted element that moves, scales or blurs
+    // afterwards would show the cut edge, so it keeps its own size below.
+    const exactCanvas = isFullInset ||
+      (rawEstW === canvasW && rawEstH === canvasH && !baseStyle.left && !baseStyle.top && !baseStyle.inset);
+    const placedAsIs = !gpu?.mat && effBlur === 0 && parentMat.every((v, i) => Math.abs(v - IDENTITY_MAT[i]) < 1e-6);
 
-    if (isOversizedOrRootInset) {
+    if (isOversizedOrRootInset && (exactCanvas || placedAsIs)) {
       posX = 0;
       posY = 0;
       const leafVdom = finalStyle !== st ? { t: node.t, p: { ...node.p, style: finalStyle } } : node;
