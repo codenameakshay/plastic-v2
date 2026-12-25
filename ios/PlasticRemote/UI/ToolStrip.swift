@@ -1,0 +1,122 @@
+import SwiftUI
+
+/// Every panel an editor can open. A feature adds a case here and a view in its own file.
+enum Panel: String, Identifiable, CaseIterable {
+    case inspector, media, text, captions, audio, effects, layout, timeline, chat, export, commands
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .inspector: "Adjust"
+        case .media: "Media"
+        case .text: "Titles"
+        case .captions: "Captions"
+        case .audio: "Audio"
+        case .effects: "Effects"
+        case .layout: "Canvas"
+        case .timeline: "Timeline"
+        case .chat: "Chat"
+        case .export: "Export"
+        case .commands: "Commands"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .inspector: "slider.horizontal.3"
+        case .media: "photo.on.rectangle"
+        case .text: "textformat"
+        case .captions: "captions.bubble"
+        case .audio: "waveform"
+        case .effects: "camera.filters"
+        case .layout: "crop"
+        case .timeline: "timeline.selection"
+        case .chat: "bubble.left.and.text.bubble.right"
+        case .export: "square.and.arrow.up"
+        case .commands: "magnifyingglass"
+        }
+    }
+
+    /// Panels that change the picture open at half height, so the picture stays in view.
+    var detents: Set<PresentationDetent> {
+        switch self {
+        case .chat, .export, .media, .commands: [.large, .medium]
+        default: [.medium, .large, .height(260)]
+        }
+    }
+
+    /// The height that a panel opens with: the lowest one.
+    var opening: PresentationDetent { detents.contains(.height(260)) ? .height(260) : .medium }
+
+    @ViewBuilder func view(_ editor: Editor) -> some View {
+        switch self {
+        case .inspector: InspectorPanel(editor: editor)
+        case .media: MediaPanel(editor: editor)
+        case .text: TitlesPanel(editor: editor)
+        case .captions: CaptionsPanel(editor: editor)
+        case .audio: AudioPanel(editor: editor)
+        case .effects: EffectsPanel(editor: editor)
+        case .layout: CanvasPanel(editor: editor)
+        case .timeline: TimelinePanel(editor: editor)
+        case .chat: ChatPanel(editor: editor)
+        case .export: ExportPanel(editor: editor)
+        case .commands: CommandPanel(editor: editor)
+        }
+    }
+}
+
+/// The row under the timeline. It shows what fits the selection first, then the panels.
+struct ToolStrip: View {
+    let editor: Editor
+    @Binding var panel: Panel?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    SelectionTools(editor: editor, panel: $panel)
+                    ForEach([Panel.media, .text, .captions, .audio, .effects, .layout, .timeline]) { choice in
+                        ToolButton(choice.title, choice.symbol) { panel = choice }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            Divider().overlay(Theme.raised).padding(.vertical, 12)
+            // Always in reach: every action can be found here by name.
+            ToolButton("Find", Panel.commands.symbol) { panel = .commands }
+                .accessibilityLabel("Find a command")
+        }
+        .frame(height: 64)
+        .onChange(of: editor.timeline.wantedPanel) { _, wanted in
+            guard let wanted else { return }
+            panel = wanted
+            editor.timeline.wantedPanel = nil
+        }
+    }
+}
+
+struct ToolButton: View {
+    let name: String
+    let symbol: String
+    let action: () -> Void
+
+    init(_ name: String, _ symbol: String, action: @escaping () -> Void) {
+        self.name = name
+        self.symbol = symbol
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 19)).frame(height: 22).accessibilityHidden(true)
+                Text(name).font(.caption2).lineLimit(1)
+            }
+            .frame(minWidth: 60, minHeight: 52)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tool.\(name.lowercased())")
+    }
+}

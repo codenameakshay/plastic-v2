@@ -1,0 +1,100 @@
+import SwiftUI
+import VisionKit
+
+struct PairView: View {
+    let link: MacLink
+    @Binding var incoming: PairingCode?
+    @State private var scanning = false
+    @State private var typed = ""
+    @State private var typing = false
+    @State private var working = false
+    @State private var problem: String?
+    @State private var asked: PairingCode?
+
+    var body: some View {
+        VStack(spacing: 28) {
+            Spacer()
+            Image(systemName: "macbook.and.iphone").font(.system(size: 64, weight: .light)).foregroundStyle(Theme.accent)
+            VStack(spacing: 10) {
+                Text("Edit on your Mac, from here").font(.title2.weight(.semibold))
+                Text(link.phase == .removed ? "This iPhone was removed on your Mac. Pair it again to continue."
+                     : "In Plastic on your Mac, open Settings and choose iPhone. Then scan the code.")
+                    .foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.error)
+            }
+            Spacer()
+            if working {
+                ProgressView("Pairing…").controlSize(.large)
+            } else {
+                VStack(spacing: 12) {
+                    if DataScannerViewController.isSupported {
+                        Button { scanning = true } label: { Label("Scan code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
+                            .buttonStyle(.glassProminent).accessibilityIdentifier("pair.scan")
+                    }
+                    Button("Paste a pairing link") { typing = true }.buttonStyle(.glass).accessibilityIdentifier("pair.paste")
+                }
+                .controlSize(.extraLarge)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.page)
+        .sheet(isPresented: $scanning) {
+            Scanner { text in
+                guard let code = PairingCode(text) else { return }
+                scanning = false
+                pair(code)
+            }
+            .ignoresSafeArea()
+        }
+        .alert("Pairing link", isPresented: $typing) {
+            TextField("plastic://pair…", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Pair") {
+                if let code = PairingCode(typed) { pair(code) } else { problem = "That is not a Plastic pairing link." }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Run “plastic remote pair” on your Mac to get a link.") }
+        .onChange(of: incoming, initial: true) {
+            if let code = incoming { incoming = nil; asked = code }
+        }
+        // Any app or web page can open a link. The user has to want it.
+        .alert("Pair with \(asked?.name ?? "this Mac")?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), presenting: asked) { code in
+            Button("Pair") { pair(code) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Only continue if you just asked Plastic on that Mac for a pairing link.") }
+    }
+
+    private func pair(_ code: PairingCode) {
+        guard !working else { return }
+        working = true
+        problem = nil
+        Task {
+            do { try await link.pair(with: code) } catch { problem = error.localizedDescription }
+            working = false
+        }
+    }
+}
+
+private struct Scanner: UIViewControllerRepresentable {
+    var found: (String) -> Void
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
+        scanner.delegate = context.coordinator
+        try? scanner.startScanning()
+        return scanner
+    }
+
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(found: found) }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let found: (String) -> Void
+        init(found: @escaping (String) -> Void) { self.found = found }
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
+            for case .barcode(let code) in items { if let text = code.payloadStringValue { found(text) } }
+        }
+    }
+}

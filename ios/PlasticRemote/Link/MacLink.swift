@@ -1,0 +1,251 @@
+import Foundation
+import Network
+import Observation
+import UIKit
+
+/// The phone's connection to its Mac. It keeps itself open: after sleep, a network change or a Mac
+/// restart it finds the Mac again and carries on.
+@Observable
+final class MacLink {
+    enum Phase: Equatable {
+        case unpaired
+        case connecting(since: Date)
+        case online
+        /// The Mac turned this phone away.
+        case removed
+    }
+
+    private(set) var phase: Phase = .unpaired
+    private(set) var mac: PairedMac?
+    /// Milliseconds for one question and answer, for the connection label.
+    private(set) var delay: Double?
+    private(set) var macVersion = ""
+    private(set) var macProtocol: Int64 = 0
+    var currentHost: String? { socket?.host ?? mac?.lastHost }
+
+    @ObservationIgnored private var listeners: [String: (event: (JSON) -> Void, online: () -> Void)] = [:]
+
+    /// `event` gets everything the Mac sends. `online` runs after every new connection, before waiting
+    /// requests go out again. A name replaces its earlier listener.
+    func listen(_ name: String, event: @escaping (JSON) -> Void, online: @escaping () -> Void = {}) { listeners[name] = (event, online) }
+    func stopListening(_ name: String) { listeners[name] = nil }
+
+    @ObservationIgnored private var socket: Socket?
+    @ObservationIgnored private var runner: Task<Void, Never>?
+    @ObservationIgnored private var nextID: Int64 = 1
+    @ObservationIgnored private var waiting: [Int64: Waiting] = [:]
+    @ObservationIgnored private var nudge: AsyncStream<Void>.Continuation?
+
+    private struct Waiting {
+        var body: Data
+        /// Safe to send again after a reconnect.
+        var repeats: Bool
+        var done: CheckedContinuation<JSON, Error>
+    }
+
+    struct MacError: LocalizedError { var errorDescription: String? }
+    struct Offline: LocalizedError { var errorDescription: String? { "Not connected to your Mac." } }
+
+    init() {
+        mac = PairedMac.saved()
+        if mac != nil { start() }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wake() }
+        }
+    }
+
+    // MARK: Pairing
+
+    func pair(with code: PairingCode) async throws {
+        let mac = PairedMac(name: code.name, pin: Pin(fingerprint: code.fingerprint), port: code.port, hosts: code.hosts)
+        let key = try PhoneKey.make(for: mac.publicID)
+        let web = Web(mac: mac, host: nil)
+        let body: JSON = ["token": .string(code.token), "key": .string(key.base64URL),
+                          "name": .string(UIDevice.current.name), "model": .string(UIDevice.current.localizedModel)]
+        let (reply, host) = try await web.pair(body: body.data)
+        guard let certificate = reply["certificate"].string.flatMap(Data.init(base64URL:)) else {
+            throw MacError(errorDescription: "The Mac's answer made no sense. Update Plastic on your Mac.")
+        }
+        try PhoneKey.store(certificate: certificate, for: mac.publicID)
+        guard PhoneKey.identity(for: mac.publicID) != nil else {
+            throw PhoneKey.Failure(what: "This iPhone could not save the pairing.")
+        }
+        if let old = self.mac, old.publicID != mac.publicID { PhoneKey.forget(old.publicID) }
+        var paired = mac
+        paired.lastHost = host
+        paired.save()
+        self.mac = paired
+        start()
+    }
+
+    func unpair() {
+        runner?.cancel()
+        socket?.close()
+        socket = nil
+        fail(Offline())
+        PairedMac.forget()
+        mac = nil
+        phase = .unpaired
+    }
+
+    // MARK: Staying connected
+
+    private func start() {
+        runner?.cancel()
+        runner = Task { [weak self] in await self?.run() }
+    }
+
+    /// Something changed that makes a new attempt worthwhile now: the app opened or the network came back.
+    private func wake() {
+        nudge?.yield()
+        // The connection may have died while the phone slept. A question finds out quickly.
+        if phase == .online { Task { await checkPulse() } }
+    }
+
+    private func run() async {
+        let (nudges, nudge) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        self.nudge = nudge
+        let monitor = NWPathMonitor()
+        // A connection over the old network can look alive for a long time, so a change also checks it.
+        monitor.pathUpdateHandler = { path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor [weak self] in self?.wake() }
+        }
+        monitor.start(queue: .main)
+        defer { monitor.cancel() }
+        var nudged = nudges.makeAsyncIterator()
+        var attempt = 0
+        phase = .connecting(since: .now)
+        var lost = ContinuousClock.now
+        while !Task.isCancelled, let mac {
+            do {
+                let dialer = Dialer(pin: mac.pin, identityName: mac.publicID)
+                let socket = try await Socket.open(mac.routes("/v1/control"), dialer: dialer)
+                self.socket = socket
+                let listener = Task { try await self.listen(to: socket) }
+                let limit = Task { try await Task.sleep(for: .seconds(8)); socket.close() }
+                defer { limit.cancel() }
+                try await greet(socket)
+                limit.cancel()
+                attempt = 0
+                Timing.note("connect", since: lost)
+                let pulse = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); await self.checkPulse() } }
+                defer { pulse.cancel() }
+                try await listener.value
+            } catch is Socket.Refused {
+                phase = .removed
+                fail(Socket.Refused())
+                return
+            } catch {}
+            socket?.close()
+            socket = nil
+            if Task.isCancelled { return }
+            if case .online = phase {
+                phase = .connecting(since: .now)
+                lost = .now
+            }
+            // Short waits first: most drops are a network change that is over in a second.
+            let pause = [0.2, 0.5, 1, 2, 3, 5][min(attempt, 5)]
+            attempt += 1
+            let timer = Task { try? await Task.sleep(for: .seconds(pause)); nudge.yield() }
+            _ = await nudged.next()
+            timer.cancel()
+        }
+    }
+
+    private func greet(_ socket: Socket) async throws {
+        let hello = try await ask("hello", [:], repeats: false, on: socket)
+        guard var mac else { return }
+        mac.name = hello["mac"].string ?? mac.name
+        mac.hosts = hello["addresses"].array?.compactMap(\.string) ?? mac.hosts
+        mac.port = hello["port"].int.flatMap(UInt16.init(exactly:)) ?? mac.port
+        mac.lastHost = socket.host
+        macVersion = hello["version"].string ?? ""
+        macProtocol = hello["protocol"].int ?? 0
+        self.mac = mac
+        mac.save()
+        phase = .online
+        for listener in listeners.values { listener.online() }
+        for id in waiting.keys.sorted() { if let request = waiting[id] { socket.send(request.body) } }
+    }
+
+    private func checkPulse() async {
+        guard let socket else { return }
+        let start = ContinuousClock.now
+        let timeout = Task { try await Task.sleep(for: .seconds(4)); socket.close() }
+        _ = try? await ask("ping", [:], repeats: false, on: socket)
+        timeout.cancel()
+        delay = (ContinuousClock.now - start) / .milliseconds(1)
+    }
+
+    private func listen(to socket: Socket) async throws {
+        // Nobody will answer these now. Leaving them open would also block the next attempt to connect.
+        defer {
+            for (id, request) in waiting where !request.repeats {
+                waiting[id] = nil
+                request.done.resume(throwing: Offline())
+            }
+        }
+        for try await message in socket.messages {
+            guard case .text(let data) = message else { continue }
+            // Parsing a big change off the main actor keeps scrolling smooth.
+            guard let body = try? await parse(data) else { continue }
+            if body["event"].string != nil {
+                for listener in listeners.values { listener.event(body) }
+            } else if let id = body["id"].int, let request = waiting.removeValue(forKey: id) {
+                if let message = body["error"].string { request.done.resume(throwing: MacError(errorDescription: message)) }
+                else { request.done.resume(returning: body["result"]) }
+            }
+        }
+    }
+
+    @concurrent private nonisolated func parse(_ data: Data) async throws -> JSON { try JSON(data) }
+
+    // MARK: Asking
+
+    /// Asks the Mac something. With `repeats`, the question survives a lost connection and is sent again.
+    /// Use it only for questions that are safe to ask twice.
+    func ask(_ method: String, _ params: JSON = [:], repeats: Bool = false) async throws -> JSON {
+        guard phase != .unpaired, phase != .removed else { throw Offline() }
+        if socket == nil || phase != .online, !repeats { throw Offline() }
+        return try await ask(method, params, repeats: repeats, on: phase == .online ? socket : nil)
+    }
+
+    private func ask(_ method: String, _ params: JSON, repeats: Bool, on socket: Socket?) async throws -> JSON {
+        let id = nextID
+        nextID += 1
+        let body = (["id": .int(id), "method": .string(method), "params": params] as JSON).data
+        return try await withCheckedThrowingContinuation { done in
+            waiting[id] = Waiting(body: body, repeats: repeats, done: done)
+            socket?.send(body)
+        }
+    }
+
+    private func fail(_ error: Error) {
+        let requests = waiting.values
+        waiting = [:]
+        for request in requests { request.done.resume(throwing: error) }
+    }
+
+    // MARK: Other connections to the same Mac
+
+    /// Opens the picture channel on the address that the control channel found.
+    func openPreview(project: String) async throws -> Socket {
+        guard let mac, let host = socket?.host else { throw Offline() }
+        let dialer = Dialer(pin: mac.pin, identityName: mac.publicID)
+        return try await Socket.open(mac.routes("/v1/preview?project=\(project)", only: host), dialer: dialer)
+    }
+
+    /// Opens a source clip preview channel on the same Mac address.
+    func openSource(project: String, media: String) async throws -> Socket {
+        guard let mac, let host = socket?.host else { throw Offline() }
+        let dialer = Dialer(pin: mac.pin, identityName: mac.publicID)
+        let enc = media.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? media
+        return try await Socket.open(mac.routes("/v1/source?project=\(project)&media=\(enc)", only: host), dialer: dialer)
+    }
+
+    var web: Web? {
+        guard let mac else { return nil }
+        return Web(mac: mac, host: socket?.host ?? mac.lastHost)
+    }
+}

@@ -1,0 +1,230 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Creates a new project with name, frame shape, frame rate, and optional initial media.
+/// When media is picked, the first finished upload creates and opens the project immediately.
+struct NewProjectSheet: View {
+    let link: MacLink
+    let uploads: Uploads
+    let shapes: [ProjectShapePreset]
+    let fpsOptions: [Int64]
+    let onOpen: (ProjectCard) -> Void
+    let onWaitingForUpload: (ProjectCard) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    /// The tag of "Same as the first video".
+    private static let match = "match"
+    @State private var selectedShapeID = "landscape"
+    @State private var place = true
+    @State private var fps: Int64 = 30
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    /// Kept when adding media fails after the project was made, so trying again does not make a second one.
+    @State private var created: ProjectCard?
+    @State private var pickedFiles: [URL] = []
+    @State private var showFileImporter = false
+    @State private var busy = false
+    @State private var error: String?
+
+    private var selectedShape: ProjectShapePreset? {
+        shapes.first { $0.id == selectedShapeID } ?? shapes.first
+    }
+    private var mediaCount: Int { pickedPhotos.count + pickedFiles.count }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Project") {
+                    TextField(mediaCount > 0 ? "Project name (optional)" : "Project name", text: $name)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("newProject.name")
+                }
+
+                if !shapes.isEmpty {
+                    Section("Frame shape") {
+                        Picker("Shape", selection: $selectedShapeID) {
+                            if mediaCount > 0 { Text("Same as the first video").tag(Self.match) }
+                            ForEach(shapes) { shape in
+                                Text("\(shape.label) (\(shape.width)×\(shape.height))").tag(shape.id)
+                            }
+                        }
+                        .accessibilityIdentifier("newProject.shape")
+                    }
+                }
+
+                if !fpsOptions.isEmpty, selectedShapeID != Self.match {
+                    Section("Frame rate") {
+                        Picker("FPS", selection: $fps) {
+                            ForEach(fpsOptions, id: \.self) { rate in
+                                Text("\(rate) fps").tag(rate)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("newProject.fps")
+                    }
+                }
+
+                Section("Start with media (optional)") {
+                    let photoLabel = pickedPhotos.isEmpty ? "Pick from Photos" : "\(pickedPhotos.count) selected from Photos"
+                    PhotosPicker(selection: $pickedPhotos, matching: .any(of: [.videos, .images]), preferredItemEncoding: .current) {
+                        Label(photoLabel, systemImage: "photo.on.rectangle")
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("newProject.pickPhotos")
+
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label(
+                            pickedFiles.isEmpty ? "Choose from Files" : "\(pickedFiles.count) chosen from Files",
+                            systemImage: "folder"
+                        )
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("newProject.pickFiles")
+
+                    if mediaCount > 0 {
+                        Toggle("Place on the timeline", isOn: $place)
+                            .accessibilityIdentifier("newProject.place")
+                        Text("The project opens as soon as the first file finishes uploading.")
+                            .font(.caption)
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                }
+
+                if let error {
+                    Section {
+                        Text(error).foregroundStyle(Theme.error).font(.footnote)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.page)
+            .navigationTitle("New project")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(busy ? "Creating…" : "Create") { Task { await create() } }
+                        .disabled(busy || (mediaCount == 0 && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                        .accessibilityIdentifier("newProject.create")
+                }
+            }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.movie, .video, .image, .audio],
+                allowsMultipleSelection: true
+            ) { result in
+                if case .success(let urls) = result {
+                    pickedFiles = urls
+                }
+            }
+            .onChange(of: mediaCount > 0) { _, hasMedia in
+                // The frame of the footage is nearly always the right one. Another choice stays.
+                if hasMedia, selectedShapeID == "landscape" { selectedShapeID = Self.match }
+                if !hasMedia, selectedShapeID == Self.match { selectedShapeID = shapes.first?.id ?? "landscape" }
+            }
+            .onAppear {
+                if let firstFps = fpsOptions.first, !fpsOptions.contains(fps) {
+                    fps = fpsOptions.contains(30) ? 30 : firstFps
+                }
+            }
+        }
+    }
+
+    private func create() async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || mediaCount > 0, let shape = selectedShape else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            let project = try await made(trimmed, shape)
+            if mediaCount == 0 {
+                dismiss()
+                onOpen(project)
+                return
+            }
+            for file in pickedFiles {
+                try uploads.enqueue(fileURL: file, projectID: project.id, place: place)
+            }
+            if !pickedPhotos.isEmpty {
+                _ = await uploads.enqueue(photos: pickedPhotos, projectID: project.id, place: place)
+            }
+            onWaitingForUpload(project)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func made(_ name: String, _ shape: ProjectShapePreset) async throws -> ProjectCard {
+        if let created { return created }
+        var format = ClipFormat(width: shape.width, height: shape.height, fps: fps)
+        if selectedShapeID == Self.match, let clip = await firstVideo() { format = clip.even }
+        let project = ProjectCard(json: try await link.ask("library.create", [
+            "name": .string(name),
+            "width": .int(format.width),
+            "height": .int(format.height),
+            "fps": .int(format.rate(in: fpsOptions)),
+        ]))
+        created = project
+        return project
+    }
+
+    /// Reads the frame of the first video that was picked. Photos leave the preset as it is: a camera's still is
+    /// far larger than a video frame.
+    private func firstVideo() async -> ClipFormat? {
+        for file in pickedFiles {
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            if let format = await ClipFormat.read(video: file) { return format }
+        }
+        for photo in pickedPhotos where photo.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            guard let file = try? await photo.loadTransferable(type: PickedMediaFile.self) else { continue }
+            defer { try? FileManager.default.removeItem(at: file.url) }
+            if let format = await ClipFormat.read(video: file.url) { return format }
+        }
+        return nil
+    }
+}
+
+/// The frame size and rate of a clip as it is shown, so an upright iPhone video is 1080 × 1920.
+nonisolated struct ClipFormat: Equatable, Sendable {
+    var width: Int64
+    var height: Int64
+    var fps: Double
+
+    init(width: Int64, height: Int64, fps: Int64) { (self.width, self.height, self.fps) = (width, height, Double(fps)) }
+
+    init(size: CGSize, turned: CGAffineTransform, fps: Double) {
+        let shown = CGRect(origin: .zero, size: size).applying(turned)
+        let w = shown.width.isFinite ? Int64(min(max(0, shown.width.rounded()), 100_000)) : 1920
+        let h = shown.height.isFinite ? Int64(min(max(0, shown.height.rounded()), 100_000)) : 1080
+        (width, height, self.fps) = (w, h, fps.isFinite && fps > 0 ? fps : 30)
+    }
+
+    @concurrent static func read(video: URL) async -> ClipFormat? {
+        guard let track = try? await AVURLAsset(url: video).loadTracks(withMediaType: .video).first,
+              let (size, turned, rate) = try? await track.load(.naturalSize, .preferredTransform, .nominalFrameRate) else { return nil }
+        return ClipFormat(size: size, turned: turned, fps: Double(rate))
+    }
+
+    /// The Mac takes even sizes between 160 and 7680.
+    var even: ClipFormat {
+        var copy = self
+        let w = min(max(160, width - width % 2), 7680)
+        let h = min(max(160, height - height % 2), 7680)
+        (copy.width, copy.height) = (w, h)
+        return copy
+    }
+
+    /// The nearest rate that the Mac offers: 29.97 is 30.
+    func rate(in rates: [Int64]) -> Int64 {
+        rates.min { abs(Double($0) - fps) < abs(Double($1) - fps) } ?? Int64(fps.rounded())
+    }
+}

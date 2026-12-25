@@ -1,0 +1,396 @@
+import Foundation
+import Observation
+import os
+
+/// How long things take on this phone. Read with: log show --predicate 'category == "timing"'
+nonisolated enum Timing {
+    private static let log = Logger(subsystem: "com.codenameakshay.plasticremote", category: "timing")
+    static func note(_ what: String, since start: ContinuousClock.Instant) {
+        log.notice("\(what, privacy: .public) \((ContinuousClock.now - start) / .milliseconds(1), format: .fixed(precision: 1), privacy: .public) ms")
+    }
+}
+
+/// One open project: what the Mac holds, plus the edits still on their way there.
+@Observable
+final class Editor {
+    let link: MacLink
+    let id: String
+    let player: Player
+    let jobs: JobStore
+    let art: ClipArt
+    let timeline = TimelineStore()
+
+    /// What the screen shows: the Mac's project with this phone's unanswered edits on top.
+    private(set) var doc = Doc()
+    private(set) var loaded = false
+    private(set) var problem: String?
+    /// The open Mac window has edits that it has not saved, which the phone cannot see.
+    private(set) var dirtyOnMac = false
+    private(set) var macWindow = MacWindowState()
+    var selection: Set<String> = [] {
+        didSet {
+            // The Mac applies some edits to the first selected clip only. Keep the one chosen first.
+            if let lead, selection.contains(lead) { return }
+            lead = selection.subtracting(oldValue).min() ?? selection.min()
+        }
+    }
+    /// The clip whose values the panels show when several are selected. Set it only through `choose`.
+    private(set) var lead: String?
+
+    /// Makes one of the selected clips the lead, or selects it alone.
+    func choose(_ item: String) {
+        if !selection.contains(item) { selection = [item] }
+        lead = item
+    }
+    /// What to tell the user. An error stays until it is tapped away, and later messages show below it.
+    var notice: Notice? {
+        get { failure ?? message }
+        set { if newValue?.isError == true { failure = newValue } else { message = newValue } }
+    }
+    private(set) var failure: Notice?
+    private(set) var message: Notice?
+    var initialChatDraft: String?
+    @ObservationIgnored var onChatEvent: ((JSON) -> Void)?
+
+    struct Notice: Equatable, Identifiable {
+        var text: String
+        var isError = false
+        /// A locked track that stood in the way. The timeline offers to unlock it.
+        var unlock: String?
+        let id = UUID()
+    }
+
+    func dismiss(_ notice: Notice) {
+        if failure?.id == notice.id { failure = nil }
+        if message?.id == notice.id { message = nil }
+    }
+
+    /// An edit the Mac has not confirmed. Saved to disk, so closing the app or losing the network keeps it.
+    private struct Pending: Codable {
+        var op: String
+        var method: String
+        var params: Data
+        /// Ops that show the likely result until the Mac answers.
+        var guess: Data
+    }
+
+    /// An edit whose RPC reply arrived before `project.changed`, kept until `truth` catches up.
+    private struct Settling {
+        var op: String
+        var revision: String?
+        var guess: Data
+    }
+
+    /// What to select when the change of an edit is here. Its answer can come first.
+    private struct Choice {
+        var revision: String?
+        var isStep: Bool
+        var answer: JSON
+        /// The project and the selection when the edit was made.
+        var before: Doc
+        var chosen: Set<String>
+    }
+
+    @ObservationIgnored private var truth = Doc()
+    /// The selection at each revision, for undo.
+    @ObservationIgnored private var selected: [String: Set<String>] = [:]
+    /// Watched by the screen, which says how many edits wait.
+    private var pending: [Pending] = []
+    @ObservationIgnored private var settling: [Settling] = []
+    @ObservationIgnored private var seenOps: Set<String> = []
+    @ObservationIgnored private var choice: Choice?
+    /// The selection when each edit was made.
+    @ObservationIgnored private var chosen: [String: Set<String>] = [:]
+    @ObservationIgnored private var waiters: [String: CheckedContinuation<JSON, Error>] = [:]
+    @ObservationIgnored private var pumping = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
+
+    init(id: String, link: MacLink) {
+        self.id = id
+        self.link = link
+        jobs = JobStore(link: link)
+        art = ClipArt(project: id, link: link)
+        player = Player(project: id, link: link)
+        pending = (try? JSONDecoder().decode([Pending].self, from: Data(contentsOf: file))) ?? []
+        if !pending.isEmpty { pump() }
+        jobs.ended = { [weak self] job in
+            guard let self, job.project == self.id, let notice = Self.outcome(of: job) else { return }
+            self.notice = notice
+        }
+        player.onProblem = { [weak self] in self?.notice = Notice(text: $0, isError: true) }
+    }
+
+    private var file: URL {
+        URL.applicationSupportDirectory.appending(path: "edits-\(id).json")
+    }
+
+    var waitingEdits: Int { pending.count }
+    var playhead: Int64 { player.frame * doc.canvas.frame }
+    var primary: Item? { selection.count == 1 ? selection.first.flatMap(doc.item) : nil }
+
+    // MARK: Keeping up with the Mac
+
+    func load() {
+        loading?.cancel()
+        loading = Task {
+            do {
+                _ = try await link.ask("project.open", ["project": .string(id)], repeats: true)
+                guard let web = link.web else { return }
+                let snapshot = try await Self.parse(web.data("/v1/projects/\(id)"))
+                try Task.checkCancellation()
+                truth = Doc(snapshot: snapshot)
+                settling.removeAll()
+                seenOps.removeAll()
+                dirtyOnMac = snapshot["dirty_on_mac"].bool ?? false
+                if !snapshot["mac_window"].isNull {
+                    macWindow = MacWindowState(snapshot["mac_window"])
+                    dirtyOnMac = macWindow.open && macWindow.dirty
+                }
+                problem = nil
+                loaded = true
+                rebuild()
+                applyDeferredSelection()
+                if !pending.isEmpty { pump() }
+                await jobs.load()
+                player.open(frames: truth.frames, canvas: truth.canvas)
+            } catch is CancellationError {} catch { problem = error.localizedDescription }
+        }
+    }
+
+    @concurrent private nonisolated static func parse(_ data: Data) async throws -> JSON { try JSON(data) }
+
+    func close() {
+        loading?.cancel()
+        player.close()
+        art.close()
+        Task { try? await link.ask("project.close") }
+    }
+
+    func take(_ event: JSON) {
+        jobs.take(event)
+        switch event["event"].string {
+        case "resync":
+            load()
+            onChatEvent?(event)
+        case "chat.changed" where event["project"].string == id:
+            onChatEvent?(event)
+        case "project.changed" where event["project"].string == id:
+            if let op = event["op"].string {
+                if seenOps.count > 200 { seenOps.removeAll() }
+                seenOps.insert(op)
+                settling.removeAll { $0.op == op }
+            }
+            guard loaded else { return }
+            if truth.take(event) {
+                settling.removeAll { $0.revision == truth.revision }
+                rebuild()
+                applyDeferredSelection()
+                player.changed(frames: truth.frames, canvas: truth.canvas)
+            } else if event["revision"].string != truth.revision {
+                load()
+            }
+        case "problem" where event["project"].string == id:
+            notice = Notice(text: event["message"].string ?? "Something went wrong on your Mac.", isError: true)
+        case "mac.window" where event["project"].string == id:
+            updateMacWindow(event["mac_window"])
+        default: break
+        }
+    }
+
+    private func rebuild() {
+        var next = truth
+        for edit in settling {
+            for op in (try? JSON(edit.guess))?.array ?? [] { next.guess(op) }
+        }
+        for edit in pending {
+            for op in (try? JSON(edit.guess))?.array ?? [] { next.guess(op) }
+        }
+        doc = next
+        selection = selection.filter { doc.item($0) != nil }
+    }
+
+    // MARK: Editing
+
+    /// Makes an undoable edit. It shows at once and reaches the Mac when it can.
+    func apply(_ ops: [JSON], _ label: String) {
+        guard !ops.isEmpty else { return }
+        run("edit.apply", ["label": .string(label + " (iPhone)"), "ops": .array(ops)], guess: ops)
+    }
+
+    /// Runs an `edit.` method from a button. `done` shows only when the Mac did it; a refusal shows its own notice.
+    /// What the Mac says about the result, such as "Split 3 clips.", comes before `done`.
+    func run(_ method: String, _ params: JSON = [:], guess: [JSON] = [], done: String? = nil, then: ((JSON) -> Void)? = nil) {
+        Task {
+            guard let answer = try? await perform(method, params, guess: guess) else { return }
+            if let text = answer["note"].string ?? done { notice = Notice(text: text) }
+            then?(answer)
+        }
+    }
+
+    /// Selects what an edit made, or what was selected before an undone one.
+    private func select(_ next: Choice) {
+        // The user chose something else in the meantime. A late answer must not take that back.
+        guard selection == next.chosen.filter({ doc.item($0) != nil }) else { return }
+        if next.isStep {
+            if let then = next.revision.flatMap({ selected[$0] }) { selection = then.filter { doc.item($0) != nil } }
+        } else if !next.before.revision.isEmpty, let made = Self.made(by: next.answer, before: next.before, now: doc, selection: selection) {
+            selection = made
+        }
+    }
+
+    private func applyDeferredSelection() {
+        guard let next = choice, next.revision == nil || next.revision == truth.revision else { return }
+        choice = nil
+        select(next)
+    }
+
+    /// How work on the sound ended. It takes long, so the button that started it is often gone by then.
+    static func outcome(of job: Job) -> Notice? {
+        guard job.kind == "sound" else { return nil }
+        if job.isFailed { return Notice(text: job.detail.isEmpty ? "\(job.title) did not work." : job.detail, isError: true) }
+        guard job.isDone else { return nil }
+        // Work on one clip names its action. What only measures shows its numbers in Audio.
+        return (AudioModel.summary(job.result) ?? job.result["action"].string.map { "\($0): done." }).map { Notice(text: $0) }
+    }
+
+    /// The clips to select because an edit made or replaced them, or nil. A clip that was there `before` was only moved or
+    /// changed, and the user did not choose it. A group that the user picked stays, unless the edit made a new group.
+    static func made(by answer: JSON, before: Doc, now: Doc, selection: Set<String>) -> Set<String>? {
+        let added = (answer["added"].array ?? []).compactMap(\.string).filter { now.item($0) != nil }
+        if added.count > 1 { return Set(added) }
+        guard selection.count <= 1, let one = added.first ?? answer["selected"].string, before.item(one) == nil, now.item(one) != nil else { return nil }
+        return [one]
+    }
+
+    func patch(_ item: String, _ set: JSON, _ label: String = "Change") {
+        apply([["op": "patch", "item": .string(item), "set": set]], label)
+    }
+
+    func undo() { Task { try? await perform("edit.undo") } }
+    func redo() { Task { try? await perform("edit.redo") } }
+
+    /// Runs any `edit.` method. The edit is on disk before it is sent, goes out in order, and is sent again
+    /// after a lost connection or a restart until the Mac answers. A refusal shows as a notice.
+    @discardableResult
+    func perform(_ method: String, _ params: JSON = [:], guess: [JSON] = []) async throws -> JSON {
+        guard !macWindow.readOnly else {
+            // The Mac would refuse it. Without this the edit shows for a moment and goes away again.
+            let refusal = MacLink.MacError(errorDescription: macWindow.readOnlyReason ?? "This project is read-only. Restart Plastic on your Mac to update before editing.")
+            player.draft([])
+            notice = Notice(text: refusal.localizedDescription, isError: true)
+            throw refusal
+        }
+        if !selection.isEmpty { selected[truth.revision] = selection }
+        let edit = Pending(op: UUID().uuidString, method: method, params: params.data, guess: JSON.array(guess).data)
+        pending.append(edit)
+        chosen[edit.op] = selection
+        store()
+        rebuild()
+        return try await withCheckedThrowingContinuation { continuation in
+            waiters[edit.op] = continuation
+            pump()
+        }
+    }
+
+    /// Sends the waiting edits one after another, so they reach the Mac in the order they were made, also after a restart.
+    private func pump() {
+        guard !pumping else { return }
+        pumping = true
+        Task {
+            defer { pumping = false }
+            while let edit = pending.first {
+                let before = truth
+                do {
+                    let params = ((try? JSON(edit.params)) ?? [:]).merging(["project": .string(id), "op": .string(edit.op)])
+                    let start = ContinuousClock.now
+                    let answer = try await link.ask(edit.method, params, repeats: true)
+                    Timing.note(edit.method, since: start)
+                    settle(edit.op)
+                    let revision = answer["revision"].string
+                    let arrived = answer["changed"].bool == false || seenOps.contains(edit.op) || (revision != nil && revision == truth.revision)
+                    if !arrived { settling.append(Settling(op: edit.op, revision: revision, guess: edit.guess)) }
+                    rebuild()
+                    // Without the choice at that time, the edit is from before a restart, and selects nothing.
+                    if let then = chosen.removeValue(forKey: edit.op) {
+                        let next = Choice(revision: revision, isStep: edit.method == "edit.undo" || edit.method == "edit.redo",
+                                          answer: answer, before: before, chosen: then)
+                        if arrived { select(next) } else { choice = next }
+                    }
+                    if answer["changed"].bool == false { player.draft([]) }
+                    waiters.removeValue(forKey: edit.op)?.resume(returning: answer)
+                } catch let error as MacLink.Offline {
+                    // Still on disk. It goes out when the Mac is back, or with the next launch.
+                    let waiting = waiters
+                    waiters.removeAll()
+                    for continuation in waiting.values { continuation.resume(throwing: error) }
+                    return
+                } catch {
+                    settle(edit.op)
+                    chosen[edit.op] = nil
+                    rebuild()
+                    player.draft([]) // The picture may still show the edit as it was being dragged.
+                    notice = Notice(text: error.localizedDescription, isError: true, unlock: lockedTrack(edit, error.localizedDescription))
+                    waiters.removeValue(forKey: edit.op)?.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// The locked track that made the Mac refuse an edit, if that was the reason.
+    private func lockedTrack(_ edit: Pending, _ refusal: String) -> String? {
+        guard refusal.localizedCaseInsensitiveContains("locked") else { return nil }
+        let named = Set(((try? JSON(edit.params)) ?? .null).strings)
+        return doc.tracks.first { track in
+            track.locked && (named.contains(track.id) || refusal.contains("\"\(track.name)\"") || track.items.contains { named.contains($0.id) })
+        }?.id
+    }
+
+    private func settle(_ op: String) {
+        pending.removeAll { $0.op == op }
+        store()
+    }
+
+    private func store() {
+        if pending.isEmpty { try? FileManager.default.removeItem(at: file); return }
+        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(pending).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Asks the Mac about this project.
+    func ask(_ method: String, _ params: JSON = [:]) async throws -> JSON {
+        try await link.ask(method, params.merging(["project": .string(id)]))
+    }
+
+    func updateMacWindow(_ json: JSON) {
+        macWindow = MacWindowState(json)
+        dirtyOnMac = macWindow.open && macWindow.dirty
+    }
+
+    func refreshMacWindow() async {
+        if let reply = try? await ask("mac.window") {
+            updateMacWindow(reply)
+        }
+    }
+
+    func saveOnMac() async {
+        do {
+            let reply = try await ask("mac.save")
+            updateMacWindow(reply)
+            notice = Notice(text: "Saved on Mac")
+        } catch {
+            notice = Notice(text: error.localizedDescription, isError: true)
+        }
+    }
+}
+
+private extension JSON {
+    /// Every text inside, to find which clips and tracks a request names.
+    nonisolated var strings: [String] {
+        switch self {
+        case .string(let text): [text]
+        case .array(let list): list.flatMap(\.strings)
+        case .object(let map): map.values.flatMap(\.strings)
+        default: []
+        }
+    }
+}
