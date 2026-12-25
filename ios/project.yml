@@ -36,6 +36,11 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes: [com.codenameakshay.plastic.project]
+          # Puts Plastic in the share sheet of Photos and Files.
+          - CFBundleTypeName: Footage
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie, public.image, public.audio]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.codenameakshay.plastic.project
             UTTypeDescription: Plastic project
@@ -45,6 +50,7 @@ targets:
         UILaunchScreen: { UIColorName: Page }
         UIUserInterfaceStyle: Dark
         UIBackgroundModes: [audio]
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).work.*"]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Scans the pairing code on your Mac.

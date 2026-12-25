@@ -18,8 +18,11 @@ final class ExportDownloader {
 
     private(set) var states: [String: State] = [:]
 
+    @ObservationIgnored private var moving: Set<String> = []
     @ObservationIgnored private var backgroundCompletion: (() -> Void)?
     @ObservationIgnored private var session: URLSession!
+    /// Taken away by the user. Anything else that arrives is welcome, also when iOS finished it while the app was closed.
+    @ObservationIgnored private var removed: Set<String> = []
     @ObservationIgnored private var waiting: [String: [CheckedContinuation<URL, Error>]] = [:]
 
     private init() {
@@ -60,6 +63,7 @@ final class ExportDownloader {
     func start(id: String, path: String, name: String, web: Web) async throws {
         if let existing = existing(id: id, name: name) { states[id] = .completed(url: existing); return }
         if case .downloading = states[id] { return }
+        removed.remove(id)
         guard let url = web.url(path) else { throw MacLink.Offline() }
         states[id] = .downloading(progress: 0, received: 0, total: 0)
         if await session.allTasks.contains(where: { $0.state == .running && Self.parse($0.taskDescription)?.id == id }) { return }
@@ -74,6 +78,29 @@ final class ExportDownloader {
         }
         task.taskDescription = "\(id)|\(name)"
         task.resume()
+    }
+
+    /// iOS keeps asking the address that a download began with. After a network change the Mac is at another one,
+    /// so what still runs begins again there.
+    // ponytail: from the start, because resume data is tied to the old address. Range requests if big files on the move matter.
+    func move(to web: Web) {
+        Task {
+            for task in await session.allTasks where task.state == .running {
+                guard let (id, name) = Self.parse(task.taskDescription), let old = task.originalRequest?.url,
+                      let query = URLComponents(url: old, resolvingAgainstBaseURL: false),
+                      let url = web.url(query.percentEncodedPath + (query.percentEncodedQuery.map { "?" + $0 } ?? "")),
+                      url.host() != old.host() || url.port != old.port else { continue }
+                moving.insert(id)
+                task.cancel()
+                let fresh = session.downloadTask(with: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+                fresh.taskDescription = "\(id)|\(name)"
+                fresh.resume()
+                states[id] = .downloading(progress: 0, received: 0, total: 0)
+                // The end of the old one is reported within moments, and is not the end of the download.
+                try? await Task.sleep(for: .seconds(1))
+                moving.remove(id)
+            }
+        }
     }
 
     func pause(_ id: String) {
@@ -97,6 +124,7 @@ final class ExportDownloader {
 
     func remove(id: String) {
         states[id] = nil
+        removed.insert(id)
         finish(id, .failure(CancellationError()))
         try? FileManager.default.removeItem(at: folder().appending(path: id))
         try? FileManager.default.removeItem(at: resumeFile(id))
@@ -127,7 +155,7 @@ final class ExportDownloader {
     }
 
     fileprivate func recordFinished(id: String, name: String, staged: URL) {
-        guard states[id] != nil else {
+        guard !removed.contains(id) else {
             try? FileManager.default.removeItem(at: staged)
             return
         }
@@ -145,7 +173,7 @@ final class ExportDownloader {
     }
 
     fileprivate func recordFailure(id: String, message: String, resumeData: Data?, cancelled: Bool) {
-        guard states[id] != nil else { return }
+        guard !removed.contains(id), !moving.contains(id) else { return }
         if cancelled { keep(resumeData, of: id); return }
         if let resumeData { try? resumeData.write(to: resumeFile(id), options: .atomic) }
         states[id] = .failed(message)

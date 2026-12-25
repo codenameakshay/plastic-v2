@@ -1,0 +1,72 @@
+import Foundation
+import Testing
+@testable import PlasticRemote
+
+struct TroubleTests {
+    @Test func theClearestAnswerExplainsTheSilence() {
+        #expect(Trouble.judge([.nothing, .nothing], online: true) == .silent)
+        #expect(Trouble.judge([.nothing, .denied, .noRoute], online: true) == .localNetworkDenied)
+        #expect(Trouble.judge([.nothing, .refused], online: true) == .serviceOff)
+        #expect(Trouble.judge([.open, .refused], online: true) == .silent, "something listens, so the service may be on")
+        #expect(Trouble.judge([.denied], online: false) == .offline)
+    }
+
+    @Test(arguments: [Trouble.offline, .localNetworkDenied, .serviceOff, .silent, .oldMac, .oldPhone])
+    func everyTroubleSaysWhatToDo(_ trouble: Trouble) { #expect(!trouble.title.isEmpty && !trouble.steps.isEmpty) }
+
+    @Test func aPairingFromAnOlderVersionStillLoads() throws {
+        let mac = PairedMac(name: "Mac", pin: Pin(fingerprint: Data(repeating: 1, count: 32)), port: 1, hosts: ["a"], lastHost: "b")
+        var json = try JSON(JSONEncoder().encode(mac))
+        json["added"] = nil
+        #expect(try JSONDecoder().decode(PairedMac.self, from: json.data).everywhere == ["b", "a"])
+        var more = mac
+        more.added = ["c"]
+        #expect(more.routes("/v1/control").map(\.host) == ["b", "a", "c"])
+    }
+}
+
+/// Edits made while the Mac is away.
+@MainActor struct WaitingEditTests {
+    private let id = "test-\(UUID().uuidString)"
+    private func file() -> URL { URL.applicationSupportDirectory.appending(path: "edits-\(id).json") }
+    private func edit(_ editor: Editor, _ name: String) async {
+        let count = editor.waitingEdits
+        editor.apply([["op": "rename", "name": .string(name)]], name)
+        while editor.waitingEdits == count { await Task.yield() }
+    }
+
+    @Test func undoTakesBackWhatTheMacHasNotHeardOfAndRedoBringsItBack() async throws {
+        defer { try? FileManager.default.removeItem(at: file()) }
+        let editor = Editor(id: id, link: MacLink(mac: nil))
+        await edit(editor, "One")
+        await edit(editor, "Two")
+        #expect(editor.waitingEdits == 2 && editor.canUndo && !editor.canRedo)
+        editor.undo()
+        #expect(editor.waitingEdits == 1 && editor.canRedo)
+        editor.redo()
+        while editor.waitingEdits == 1 { await Task.yield() }
+        #expect(!editor.canRedo)
+        // The first one may already be on its way, so its undo has to go to the Mac too.
+        editor.undo()
+        editor.undo()
+        while editor.waitingEdits == 1 { await Task.yield() }
+        #expect(editor.waitingEdits == 2)
+    }
+
+    @Test func theyAreStillThereAfterTheAppWasClosed() async throws {
+        defer { try? FileManager.default.removeItem(at: file()) }
+        let link = MacLink(mac: nil)
+        await edit(Editor(id: id, link: link), "One")
+        #expect(Editor(id: id, link: link).waitingEdits == 1)
+        #expect(Editor.open(id, link: link).waitingEdits == 1)
+    }
+
+    @Test func bothHalvesOfASplitHaveTheNamesThatTheMacGivesThem() {
+        var doc = Doc(snapshot: ["revision": "a", "frames": 300, "project": ["name": "P", "canvas": ["width": 1920, "height": 1080, "fps": 30], "tracks": [
+            ["id": "v", "kind": "video", "items": [["id": "one", "type": "video", "start": 0, "end": 7_056_000_000, "src_in": 0]]],
+        ]]])
+        doc.guess(["op": "split", "item": "one", "at": 3_528_000_000])
+        doc.guess(["op": "split", "item": "one", "at": 1_764_000_000])
+        #expect(doc.tracks[0].items.map(\.id) == ["one", "one~3", "one~2"])
+    }
+}

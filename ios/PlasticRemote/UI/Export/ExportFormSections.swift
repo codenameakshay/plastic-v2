@@ -106,6 +106,12 @@ struct ExportFormView: View {
                     }
                 }
             }
+            if isVideo {
+                Toggle("Save to Photos when done", isOn: Bindable(store).goesToPhotos)
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("export.toPhotos")
+            }
         }
     }
 

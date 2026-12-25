@@ -72,6 +72,7 @@ nonisolated struct Item: Identifiable, Equatable, Sendable {
     var hasAudio: Bool { kind == .audio || (kind == .video && !json["audio"].isNull) }
     var fadeIn: Int64 { (kind == .video ? json[path: ["audio", "fade_in"]] : json[path: ["gain", "fade_in"]]).int ?? 0 }
     var fadeOut: Int64 { (kind == .video ? json[path: ["audio", "fade_out"]] : json[path: ["gain", "fade_out"]]).int ?? 0 }
+    var takesTransition: Bool { kind == .video || kind == .image || kind == .code }
     var isMuted: Bool { (kind == .video ? json[path: ["audio", "muted"]] : json[path: ["gain", "muted"]]).bool ?? false }
     var volume: Double { (kind == .video ? json[path: ["audio", "volume"]] : json[path: ["gain", "volume"]]).double ?? 100 }
     var volumeKeyframes: [JSON] { (kind == .video ? json[path: ["audio", "fx", "volumeKeyframes"]] : json[path: ["gain", "fx", "volumeKeyframes"]]).array ?? [] }
@@ -283,7 +284,8 @@ nonisolated struct Doc: Equatable, Sendable {
             var right = left
             left.end = at
             right.start = at
-            right.json["id"] = .string(left.id + "~new")
+            // The name that the Mac gives it, so an edit of this half that is made before the Mac answers finds it.
+            right.json["id"] = .string((2...).lazy.map { "\(left.id)~\($0)" }.first { item($0) == nil } ?? "")
             if let source = right.json["src_in"].int { right.json["src_in"] = .int(source + Int64(Double(at - left.start) * left.rate)) }
             tracks[place.track].items.replaceSubrange(place.item...place.item, with: [left, Item(right.json)])
         case "set_track":

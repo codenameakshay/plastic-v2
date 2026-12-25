@@ -62,6 +62,7 @@ struct TimelineBar: View {
     let editor: Editor
     let store: TimelineStore
     let viewport: TimelineViewport
+    var wide = false
     @State private var startHeight: CGFloat?
     private var player: Player { editor.player }
 
@@ -74,13 +75,14 @@ struct TimelineBar: View {
         HStack(spacing: 0) {
             // Undo and redo stay in place, next to the thumb.
             iconButton("Undo", "arrow.uturn.backward", "timeline.undo") { editor.undo() }
-                .disabled(!editor.doc.canUndo || editor.macWindow.readOnly)
+                .disabled(!editor.canUndo || editor.macWindow.readOnly)
                 .padding(.leading, 6)
             iconButton("Redo", "arrow.uturn.forward", "timeline.redo") { editor.redo() }
-                .disabled(!editor.doc.canRedo || editor.macWindow.readOnly)
-            handle
+                .disabled(!editor.canRedo || editor.macWindow.readOnly)
+            if !wide { handle }
             tools
         }
+        .modifier(DenseBar())
         .background(Theme.page)
     }
 
@@ -253,6 +255,7 @@ struct TimelineBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
         .accessibilityIdentifier(id)
     }
 
@@ -268,6 +271,7 @@ struct TimelineBar: View {
         }
         .buttonStyle(DimmingButtonStyle())
         .accessibilityLabel(label)
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
         .accessibilityIdentifier(id)
     }
 }

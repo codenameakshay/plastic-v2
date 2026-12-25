@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import Photos
 import UIKit
-import UserNotifications
 
 /// The Export sheet of one open project. It lives as long as the editor, so closing the sheet loses nothing.
 @Observable
@@ -51,6 +50,15 @@ final class ExportStore {
     var phase: Phase = .form { didSet { remember() } }
     var showAdvanced = false
     var showExportsTab = false
+    /// Finished videos go to Photos by themselves. That is what most people export for.
+    var goesToPhotos = UserDefaults.standard.object(forKey: "export-to-photos") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(goesToPhotos, forKey: "export-to-photos") }
+    }
+    /// The export whose video still has to go to Photos. On disk, so it also happens when the app was closed meanwhile.
+    private var forPhotos: String? {
+        get { UserDefaults.standard.string(forKey: "export-photos-\(editor.id)") }
+        set { UserDefaults.standard.set(newValue, forKey: "export-photos-\(editor.id)") }
+    }
 
     private var passed: Passed?
     @ObservationIgnored private var catalogueRevision: String?
@@ -137,6 +145,18 @@ final class ExportStore {
         if case .form = phase, let running = runningJob { phase = .job(running.id) }
         if catalogue == nil || catalogueRevision != editor.doc.revision { await reload() }
         if await refreshExports(), editor.link.phase == .online { upToDate = true }
+        deliver()
+    }
+
+    /// Saves the finished video that waits for it.
+    private func deliver() {
+        guard let job = forPhotos, let outcome = outcome(of: job) else { return }
+        forPhotos = nil
+        guard outcome.error == nil, !outcome.cancelled, let file = outcome.files.first, file.kind == "video" else { return }
+        Task {
+            if await saveToPhotos(file) { Away.shared.say("export-\(job)", "Saved to Photos", file.name) }
+            else { Away.shared.say("export-\(job)", "Not saved to Photos", error ?? "Open Plastic to try again.") }
+        }
     }
 
     func reload() async {
@@ -178,32 +198,23 @@ final class ExportStore {
             let job = Job(json: event["job"])
             guard job.kind == "export", job.project == editor.id, !job.isRunning, notifiedJobs.insert(job.id).inserted else { return }
             notifyIfBackground(job)
-            Task { await refreshExports() }
+            Task {
+                await refreshExports()
+                deliver()
+            }
         default: break
         }
     }
 
     // MARK: - Notifications
 
-    private func requestNotificationPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { @Sendable _, _ in }
-    }
-
     private func notifyIfBackground(_ job: Job) {
-        guard UIApplication.shared.applicationState != .active else { return }
-        let content = UNMutableNotificationContent()
         if job.isDone {
             let name = job.result["files"][0]["name"].string ?? "Your file"
-            content.title = "Export complete"
-            content.body = "\(name) is ready to download."
+            Away.shared.say("export-\(job.id)", "Export complete", forPhotos == job.id ? "\(name) is on its way to Photos." : "\(name) is ready to download.")
         } else if job.isFailed {
-            content.title = "Export failed"
-            content.body = job.detail.isEmpty ? "Open Plastic to see what happened." : job.detail
-        } else {
-            return
+            Away.shared.say("export-\(job.id)", "Export failed", job.detail.isEmpty ? "Open Plastic to see what happened." : job.detail)
         }
-        content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "export-\(job.id)", content: content, trigger: nil))
     }
 
     // MARK: - Options & Estimate
@@ -297,7 +308,9 @@ final class ExportStore {
 
     /// `replacing` puts the new file in the place of the old one with the same name.
     func startExport(replacing: Bool = false) {
-        requestNotificationPermission()
+        Away.shared.mayNotify()
+        // Asked now, while the user looks, and not when the export ends.
+        if goesToPhotos, draft.destination == "video" { PHPhotoLibrary.requestAuthorization(for: .addOnly) { @Sendable _ in } }
         replaces = replacing
         let checked = checkPassed ? passed?.checked : nil
         let checks = currentDestination?.checks != false
@@ -377,7 +390,10 @@ final class ExportStore {
         if editor.jobs.job(job.id) == nil { editor.jobs.take(["event": "job.changed", "job": answer["job"]]) }
         if Task.isCancelled { stop(job.id); return }
         phase = .job(job.id)
+        if goesToPhotos, draft.destination == "video" { forPhotos = job.id }
         await refreshExports()
+        // A short one can be over already.
+        deliver()
     }
 
     func cancelExport(_ job: String) {

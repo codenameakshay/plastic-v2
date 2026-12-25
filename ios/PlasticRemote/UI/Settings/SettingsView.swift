@@ -59,6 +59,14 @@ struct SettingsView: View {
                     .listRowBackground(Theme.surface)
                 }
 
+                if settings == nil, link.phase != .online {
+                    LinkSections(link: link)
+                    Section {
+                        Button("Unpair this iPhone", role: .destructive) { confirmUnpair = true }.accessibilityIdentifier("settings.unpairOffline")
+                    } footer: { Text("Your Mac keeps this iPhone in its list until you remove it there, in Settings › iPhone.") }
+                    .listRowBackground(Theme.surface)
+                }
+
                 if let settings {
                     Section("This Mac") {
                         LabeledContent("Name", value: settings.macName)
@@ -319,7 +327,7 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.page)
             .overlay {
-                if settings == nil && error == nil {
+                if settings == nil && error == nil, link.phase == .online {
                     ProgressView("Loading settings…")
                 } else if let error, settings == nil {
                     ContentUnavailableView("Couldn't load settings", systemImage: "gear", description: Text(error))

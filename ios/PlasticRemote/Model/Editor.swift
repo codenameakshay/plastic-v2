@@ -72,6 +72,9 @@ final class Editor {
         var params: Data
         /// Ops that show the likely result until the Mac answers.
         var guess: Data
+        /// For undo and redo: the revision on screen when nothing else waited. The Mac refuses a step from another one,
+        /// which would take back what someone else did in the meantime.
+        var seen: String?
     }
 
     /// An edit whose RPC reply arrived before `project.changed`, kept until `truth` catches up.
@@ -96,6 +99,8 @@ final class Editor {
     @ObservationIgnored private var selected: [String: Set<String>] = [:]
     /// Watched by the screen, which says how many edits wait.
     private var pending: [Pending] = []
+    /// Edits that the user took back before the Mac heard of them.
+    private var takenBack: [Pending] = []
     @ObservationIgnored private var settling: [Settling] = []
     @ObservationIgnored private var seenOps: Set<String> = []
     @ObservationIgnored private var choice: Choice?
@@ -104,6 +109,30 @@ final class Editor {
     @ObservationIgnored private var waiters: [String: CheckedContinuation<JSON, Error>] = [:]
     @ObservationIgnored private var pumping = false
     @ObservationIgnored private var loading: Task<Void, Never>?
+    /// What the Mac saved for the edit before.
+    @ObservationIgnored private var answered: String?
+    /// Another editor of this project has the waiting edits now.
+    @ObservationIgnored private var handedOver = false
+
+    /// Projects that are not open but still have edits for the Mac.
+    private static var delivering: [String: Editor] = [:]
+    /// Says that such an edit was refused, when no editor is there to say it.
+    static var onRefused: ((String) -> Void)?
+
+    static func open(_ id: String, link: MacLink) -> Editor {
+        delivering.removeValue(forKey: id)?.handedOver = true
+        return Editor(id: id, link: link)
+    }
+
+    /// Sends the edits that an earlier run of the app could not, also when nobody opens their project again.
+    static func deliver(link: MacLink) {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: URL.applicationSupportDirectory.path(percentEncoded: false))) ?? []
+        for file in files where file.hasPrefix("edits-") && file.hasSuffix(".json") {
+            let id = String(file.dropFirst(6).dropLast(5))
+            let editor = Editor(id: id, link: link)
+            if editor.waitingEdits > 0 { delivering[id] = editor }
+        }
+    }
 
     init(id: String, link: MacLink) {
         self.id = id
@@ -125,6 +154,8 @@ final class Editor {
     }
 
     var waitingEdits: Int { pending.count }
+    var canUndo: Bool { doc.canUndo || !pending.isEmpty }
+    var canRedo: Bool { doc.canRedo || !takenBack.isEmpty }
     var playhead: Int64 { player.frame * doc.canvas.frame }
     var primary: Item? { selection.count == 1 ? selection.first.flatMap(doc.item) : nil }
 
@@ -134,11 +165,17 @@ final class Editor {
         loading?.cancel()
         loading = Task {
             do {
-                _ = try await link.ask("project.open", ["project": .string(id)], repeats: true)
+                var snapshot = try await link.ask("project.open", ["project": .string(id)], repeats: true)
                 guard let web = link.web else { return }
-                let snapshot = try await Self.parse(web.data("/v1/projects/\(id)"))
+                if loaded, let now = snapshot["revision"].string, now == truth.revision {
+                    // After a short drop nothing changed, so a slow network need not carry the project again.
+                    truth.read(status: snapshot)
+                } else {
+                    snapshot = try await Self.parse(web.data("/v1/projects/\(id)"))
+                    try Task.checkCancellation()
+                    truth = Doc(snapshot: snapshot)
+                }
                 try Task.checkCancellation()
-                truth = Doc(snapshot: snapshot)
                 settling.removeAll()
                 seenOps.removeAll()
                 dirtyOnMac = snapshot["dirty_on_mac"].bool ?? false
@@ -163,6 +200,7 @@ final class Editor {
         loading?.cancel()
         player.close()
         art.close()
+        if !pending.isEmpty { Self.delivering[id] = self }
         Task { try? await link.ask("project.close") }
     }
 
@@ -202,7 +240,10 @@ final class Editor {
         for edit in settling {
             for op in (try? JSON(edit.guess))?.array ?? [] { next.guess(op) }
         }
-        for edit in pending {
+        // An undo that waits hides the edit before it, when that one waits too.
+        var shown: [Pending] = []
+        for edit in pending { if edit.method == "edit.undo" { _ = shown.popLast() } else { shown.append(edit) } }
+        for edit in shown {
             for op in (try? JSON(edit.guess))?.array ?? [] { next.guess(op) }
         }
         doc = next
@@ -266,13 +307,28 @@ final class Editor {
         apply([["op": "patch", "item": .string(item), "set": set]], label)
     }
 
-    func undo() { Task { try? await perform("edit.undo") } }
-    func redo() { Task { try? await perform("edit.redo") } }
+    /// An edit that the Mac has not been asked for yet just goes away again. The first one may be on its way already.
+    func undo() {
+        if pending.count > 1, let last = pending.last, last.method != "edit.undo", last.method != "edit.redo" {
+            settle(last.op)
+            chosen[last.op] = nil
+            takenBack.append(last)
+            rebuild()
+            waiters.removeValue(forKey: last.op)?.resume(throwing: CancellationError())
+            return
+        }
+        Task { try? await perform("edit.undo") }
+    }
+
+    func redo() {
+        guard let last = takenBack.popLast() else { Task { try? await perform("edit.redo") }; return }
+        Task { _ = try? await perform(last.method, (try? JSON(last.params)) ?? [:], guess: (try? JSON(last.guess))?.array ?? [], redoes: true) }
+    }
 
     /// Runs any `edit.` method. The edit is on disk before it is sent, goes out in order, and is sent again
     /// after a lost connection or a restart until the Mac answers. A refusal shows as a notice.
     @discardableResult
-    func perform(_ method: String, _ params: JSON = [:], guess: [JSON] = []) async throws -> JSON {
+    func perform(_ method: String, _ params: JSON = [:], guess: [JSON] = [], batch: String? = nil, redoes: Bool = false) async throws -> JSON {
         guard !macWindow.readOnly else {
             // The Mac would refuse it. Without this the edit shows for a moment and goes away again.
             let refusal = MacLink.MacError(errorDescription: macWindow.readOnlyReason ?? "This project is read-only. Restart Plastic on your Mac to update before editing.")
@@ -281,7 +337,12 @@ final class Editor {
             throw refusal
         }
         if !selection.isEmpty { selected[truth.revision] = selection }
-        let edit = Pending(op: UUID().uuidString, method: method, params: params.data, guess: JSON.array(guess).data)
+        let isStep = method == "edit.undo" || method == "edit.redo"
+        if !redoes { takenBack = [] }
+        // Edits of one batch are one undo step on the Mac.
+        let name = batch.map { "batch-\($0)-\(UUID().uuidString)" } ?? UUID().uuidString
+        let edit = Pending(op: name, method: method, params: params.data, guess: JSON.array(guess).data,
+                           seen: isStep && pending.isEmpty ? settling.last?.revision ?? truth.revision : nil)
         pending.append(edit)
         chosen[edit.op] = selection
         store()
@@ -297,22 +358,31 @@ final class Editor {
         guard !pumping else { return }
         pumping = true
         Task {
-            defer { pumping = false }
-            while let edit = pending.first {
+            defer {
+                pumping = false
+                if pending.isEmpty, Self.delivering[id] === self { Self.delivering[id] = nil }
+            }
+            while !handedOver, let edit = pending.first {
                 let before = truth
                 do {
-                    let params = ((try? JSON(edit.params)) ?? [:]).merging(["project": .string(id), "op": .string(edit.op)])
+                    let isStep = edit.method == "edit.undo" || edit.method == "edit.redo"
+                    var params = ((try? JSON(edit.params)) ?? [:]).merging(["project": .string(id), "op": .string(edit.op)])
+                    if isStep, let seen = edit.seen ?? answered { params["seen"] = .string(seen) }
                     let start = ContinuousClock.now
                     let answer = try await link.ask(edit.method, params, repeats: true)
                     Timing.note(edit.method, since: start)
                     settle(edit.op)
                     let revision = answer["revision"].string
-                    let arrived = answer["changed"].bool == false || seenOps.contains(edit.op) || (revision != nil && revision == truth.revision)
+                    answered = revision
+                    // The Mac made this edit before it restarted and no longer knows the result, so load the project.
+                    let again = answer["repeated"].bool == true
+                    if again { load() }
+                    let arrived = again || answer["changed"].bool == false || seenOps.contains(edit.op) || (revision != nil && revision == truth.revision)
                     if !arrived { settling.append(Settling(op: edit.op, revision: revision, guess: edit.guess)) }
                     rebuild()
                     // Without the choice at that time, the edit is from before a restart, and selects nothing.
                     if let then = chosen.removeValue(forKey: edit.op) {
-                        let next = Choice(revision: revision, isStep: edit.method == "edit.undo" || edit.method == "edit.redo",
+                        let next = Choice(revision: revision, isStep: isStep,
                                           answer: answer, before: before, chosen: then)
                         if arrived { select(next) } else { choice = next }
                     }
@@ -330,6 +400,7 @@ final class Editor {
                     rebuild()
                     player.draft([]) // The picture may still show the edit as it was being dragged.
                     notice = Notice(text: error.localizedDescription, isError: true, unlock: lockedTrack(edit, error.localizedDescription))
+                    if Self.delivering[id] === self { Self.onRefused?("An edit from before could not be made. \(error.localizedDescription)") }
                     waiters.removeValue(forKey: edit.op)?.resume(throwing: error)
                 }
             }
@@ -351,9 +422,15 @@ final class Editor {
     }
 
     private func store() {
+        if handedOver { return }
         if pending.isEmpty { try? FileManager.default.removeItem(at: file); return }
-        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(pending).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(pending).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch where link.phase != .online {
+            // The edit still goes out while the app runs. The user must know what closing it would cost.
+            notice = Notice(text: "This iPhone can't save your waiting edits, probably because it is full. Keep Plastic open until your Mac is back.", isError: true)
+        } catch {}
     }
 
     /// Asks the Mac about this project.

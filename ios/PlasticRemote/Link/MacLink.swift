@@ -21,6 +21,10 @@ final class MacLink {
     private(set) var delay: Double?
     private(set) var macVersion = ""
     private(set) var macProtocol: Int64 = 0
+    /// Why the Mac can't be reached. Nil while connected and in the first seconds without a connection.
+    private(set) var trouble: Trouble?
+    /// Mobile data, a hotspot or Low Data Mode.
+    private(set) var isCostly = false
     var currentHost: String? { socket?.host ?? mac?.lastHost }
 
     @ObservationIgnored private var listeners: [String: (event: (JSON) -> Void, online: () -> Void)] = [:]
@@ -33,6 +37,8 @@ final class MacLink {
     @ObservationIgnored private var socket: Socket?
     @ObservationIgnored private var runner: Task<Void, Never>?
     @ObservationIgnored private var nextID: Int64 = 1
+    /// When the Mac last said anything.
+    @ObservationIgnored private var heard = ContinuousClock.now
     @ObservationIgnored private var waiting: [Int64: Waiting] = [:]
     @ObservationIgnored private var nudge: AsyncStream<Void>.Continuation?
 
@@ -43,11 +49,19 @@ final class MacLink {
         var done: CheckedContinuation<JSON, Error>
     }
 
+    /// Raised when the messages change in a way that an older app would get wrong.
+    static let spoken: Int64 = 1
+    private struct Mismatch: Error { var trouble: Trouble }
     struct MacError: LocalizedError { var errorDescription: String? }
+    /// Pairing never reached the Mac.
+    struct Blocked: LocalizedError {
+        var trouble: Trouble
+        var errorDescription: String? { trouble.title }
+    }
     struct Offline: LocalizedError { var errorDescription: String? { "Not connected to your Mac." } }
 
-    init() {
-        mac = PairedMac.saved()
+    init(mac: PairedMac? = PairedMac.saved()) {
+        self.mac = mac
         if mac != nil { start() }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.wake() }
@@ -62,7 +76,10 @@ final class MacLink {
         let web = Web(mac: mac, host: nil)
         let body: JSON = ["token": .string(code.token), "key": .string(key.base64URL),
                           "name": .string(UIDevice.current.name), "model": .string(UIDevice.current.localizedModel)]
-        let (reply, host) = try await web.pair(body: body.data)
+        let (reply, host): (JSON, String)
+        do { (reply, host) = try await web.pair(body: body.data) } catch is Socket.Unreachable {
+            throw Blocked(trouble: await Trouble.find(mac))
+        }
         guard let certificate = reply["certificate"].string.flatMap(Data.init(base64URL:)) else {
             throw MacError(errorDescription: "The Mac's answer made no sense. Update Plastic on your Mac.")
         }
@@ -78,6 +95,19 @@ final class MacLink {
         start()
     }
 
+    /// One more place to look for the Mac, for example its Tailscale name. The pin still decides whether it is the Mac.
+    func add(address: String) {
+        let host = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty, var mac else { return }
+        // Tried first until something else works.
+        mac.lastHost = host
+        mac.added = Array(([host] + (mac.added ?? []).filter { $0 != host }).prefix(4))
+        mac.save()
+        self.mac = mac
+        trouble = nil
+        wake()
+    }
+
     func unpair() {
         runner?.cancel()
         socket?.close()
@@ -85,6 +115,7 @@ final class MacLink {
         fail(Offline())
         PairedMac.forget()
         mac = nil
+        trouble = nil
         phase = .unpaired
     }
 
@@ -95,11 +126,11 @@ final class MacLink {
         runner = Task { [weak self] in await self?.run() }
     }
 
-    /// Something changed that makes a new attempt worthwhile now: the app opened or the network came back.
-    private func wake() {
+    /// Something changed that makes a new attempt worthwhile now: the app opened, the network came back, or the user asks.
+    func wake() {
         nudge?.yield()
         // The connection may have died while the phone slept. A question finds out quickly.
-        if phase == .online { Task { await checkPulse() } }
+        if phase == .online { Task { await checkPulse(patience: 4) } }
     }
 
     private func run() async {
@@ -109,10 +140,16 @@ final class MacLink {
         // A connection over the old network can look alive for a long time, so a change also checks it.
         monitor.pathUpdateHandler = { path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor [weak self] in self?.wake() }
+            let costly = path.isExpensive || path.isConstrained
+            Task { @MainActor [weak self] in
+                self?.isCostly = costly
+                self?.wake()
+            }
         }
         monitor.start(queue: .main)
         defer { monitor.cancel() }
+        let doctor = Task { await examine() }
+        defer { doctor.cancel() }
         var nudged = nudges.makeAsyncIterator()
         var attempt = 0
         phase = .connecting(since: .now)
@@ -129,14 +166,19 @@ final class MacLink {
                 limit.cancel()
                 attempt = 0
                 Timing.note("connect", since: lost)
-                let pulse = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); await self.checkPulse() } }
+                let pulse = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)); await self.checkPulse(patience: 10) } }
                 defer { pulse.cancel() }
                 try await listener.value
+            } catch let other as Mismatch {
+                trouble = other.trouble
             } catch is Socket.Refused {
                 phase = .removed
                 fail(Socket.Refused())
                 return
-            } catch {}
+            } catch {
+                // This address answers but goes no further. The others get their turn before it.
+                if phase != .online, let host = socket?.host, self.mac?.lastHost == host { self.mac?.lastHost = nil }
+            }
             socket?.close()
             socket = nil
             if Task.isCancelled { return }
@@ -153,26 +195,46 @@ final class MacLink {
         }
     }
 
+    /// Finds out what is wrong when a connection takes longer than a network change does.
+    private func examine() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            guard let mac, case .connecting(let since) = phase else { trouble = nil; continue }
+            guard Date.now.timeIntervalSince(since) > 4, UIApplication.shared.applicationState == .active else { continue }
+            // Already known from the Mac itself.
+            if trouble == .oldMac || trouble == .oldPhone { continue }
+            let found = await Trouble.find(mac)
+            if case .connecting = phase { trouble = found }
+            try? await Task.sleep(for: .seconds(4))
+        }
+    }
+
     private func greet(_ socket: Socket) async throws {
         let hello = try await ask("hello", [:], repeats: false, on: socket)
         guard var mac else { return }
+        macVersion = hello["version"].string ?? ""
+        macProtocol = hello["protocol"].int ?? 0
+        guard macProtocol == Self.spoken else { throw Mismatch(trouble: macProtocol < Self.spoken ? .oldMac : .oldPhone) }
         mac.name = hello["mac"].string ?? mac.name
         mac.hosts = hello["addresses"].array?.compactMap(\.string) ?? mac.hosts
         mac.port = hello["port"].int.flatMap(UInt16.init(exactly:)) ?? mac.port
         mac.lastHost = socket.host
-        macVersion = hello["version"].string ?? ""
-        macProtocol = hello["protocol"].int ?? 0
         self.mac = mac
         mac.save()
         phase = .online
+        trouble = nil
         for listener in listeners.values { listener.online() }
         for id in waiting.keys.sorted() { if let request = waiting[id] { socket.send(request.body) } }
     }
 
-    private func checkPulse() async {
+    /// On a slow network a big answer can be ahead of this one, so the regular check waits longer.
+    private func checkPulse(patience: Double) async {
         guard let socket else { return }
         let start = ContinuousClock.now
-        let timeout = Task { try await Task.sleep(for: .seconds(4)); socket.close() }
+        let timeout = Task {
+            repeat { try await Task.sleep(for: .seconds(patience)) } while heard > .now - .seconds(patience)
+            socket.close()
+        }
         _ = try? await ask("ping", [:], repeats: false, on: socket)
         timeout.cancel()
         delay = (ContinuousClock.now - start) / .milliseconds(1)
@@ -187,6 +249,7 @@ final class MacLink {
             }
         }
         for try await message in socket.messages {
+            heard = .now
             guard case .text(let data) = message else { continue }
             // Parsing a big change off the main actor keeps scrolling smooth.
             guard let body = try? await parse(data) else { continue }

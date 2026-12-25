@@ -75,7 +75,7 @@ nonisolated final class Web: NSObject, URLSessionDelegate, Sendable {
             if answered.withLock({ $0 }) {
                 throw MacLink.MacError(errorDescription: "Your Mac no longer accepts this code. Show a new one on your Mac and try again.")
             }
-            throw MacLink.MacError(errorDescription: "This iPhone can't reach your Mac. Connect both to the same Wi-Fi or the same Tailscale network, then show a new code.")
+            throw Socket.Unreachable()
         }
     }
 

@@ -4,15 +4,38 @@ import SwiftUI
 struct UploadQueueBar: View {
     let uploads: Uploads
     let projectID: String?
+    /// One line, for the editor, where every point of height counts.
+    var compact = false
+    @State private var showsAll = false
+
+    private var gathering: [Uploads.Gathering] { uploads.gathered.values.filter { projectID == nil || $0.projectID == projectID } }
+    private var isShort: Bool { !showsAll && (compact || shown.count > 2) }
 
     private var shown: [Uploads.Item] {
         uploads.items(for: projectID).filter { $0.state != .done }
     }
 
     var body: some View {
-        if !shown.isEmpty {
+        if !shown.isEmpty || !gathering.isEmpty {
             VStack(spacing: 6) {
-                ForEach(shown) { item in
+                ForEach(Array(gathering.enumerated()), id: \.offset) { _, one in
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(one.total == 1 ? "Getting it from Photos…" : "Getting \(one.done + 1) of \(one.total) from Photos…").font(.caption.weight(.medium))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("upload.gathering")
+                }
+                if isShort, !shown.isEmpty { summary }
+                if !isShort, shown.count > 2 || compact {
+                    Button("Show less", systemImage: "chevron.up") { showsAll = false }.font(.caption).frame(maxWidth: .infinity, minHeight: 32)
+                }
+                ScrollView { VStack(spacing: 6) {
+                ForEach(isShort ? [] : shown) { item in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
@@ -55,10 +78,39 @@ struct UploadQueueBar: View {
                     .padding(.vertical, 4)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
                 }
+                } }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: isShort ? 0 : min(CGFloat(shown.count) * 58, 240))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("upload.queue")
         }
+    }
+
+    /// All of them in one line. What needs the user comes first.
+    private var summary: some View {
+        let failed = shown.filter { $0.state == .failed }
+        let size = shown.reduce(0) { $0 + $1.size }
+        let sent = shown.reduce(0.0) { $0 + Double($1.size) * ($1.state == .finishing ? 1 : $1.progress) }
+        let text = if let first = failed.first {
+            failed.count == 1 ? "\(first.name) did not arrive" : "\(failed.count) files did not arrive"
+        } else { shown.count == 1 ? "Sending \(shown[0].name)" : "Sending \(shown.count) files" }
+        return Button { showsAll = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: failed.isEmpty ? "arrow.up.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(failed.isEmpty ? Theme.accent : Theme.error)
+                Text(text).font(.caption.weight(.medium)).lineLimit(1)
+                ProgressView(value: size > 0 ? min(1, sent / Double(size)) : 0)
+                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Theme.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("upload.summary")
     }
 }

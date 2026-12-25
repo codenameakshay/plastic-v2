@@ -10,6 +10,8 @@ struct NewProjectSheet: View {
     let uploads: Uploads
     let shapes: [ProjectShapePreset]
     let fpsOptions: [Int64]
+    /// Files from the share sheet of another app. More can arrive while this is open.
+    @Binding var footage: [URL]
     let onOpen: (ProjectCard) -> Void
     let onWaitingForUpload: (ProjectCard) -> Void
 
@@ -68,7 +70,7 @@ struct NewProjectSheet: View {
 
                 Section("Start with media (optional)") {
                     let photoLabel = pickedPhotos.isEmpty ? "Pick from Photos" : "\(pickedPhotos.count) selected from Photos"
-                    PhotosPicker(selection: $pickedPhotos, matching: .any(of: [.videos, .images]), preferredItemEncoding: .current) {
+                    PhotosPicker(selection: $pickedPhotos, selectionBehavior: .ordered, matching: .any(of: [.videos, .images]), preferredItemEncoding: .current) {
                         Label(photoLabel, systemImage: "photo.on.rectangle")
                     }
                     .frame(minHeight: 44)
@@ -88,7 +90,7 @@ struct NewProjectSheet: View {
                     if mediaCount > 0 {
                         Toggle("Place on the timeline", isOn: $place)
                             .accessibilityIdentifier("newProject.place")
-                        Text("The project opens as soon as the first file finishes uploading.")
+                        Text("The project opens when the first file is there. The others follow by themselves, in the order you chose them.")
                             .font(.caption)
                             .foregroundStyle(Theme.tertiary)
                     }
@@ -128,6 +130,7 @@ struct NewProjectSheet: View {
                 if hasMedia, selectedShapeID == "landscape" { selectedShapeID = Self.match }
                 if !hasMedia, selectedShapeID == Self.match { selectedShapeID = shapes.first?.id ?? "landscape" }
             }
+            .onChange(of: footage, initial: true) { _, files in pickedFiles += files.filter { !pickedFiles.contains($0) } }
             .onAppear {
                 if let firstFps = fpsOptions.first, !fpsOptions.contains(fps) {
                     fps = fpsOptions.contains(30) ? 30 : firstFps
@@ -149,14 +152,16 @@ struct NewProjectSheet: View {
                 onOpen(project)
                 return
             }
+            let batch = pickedFiles.count > 1 ? Uploads.newBatch() : nil
             for file in pickedFiles {
-                try uploads.enqueue(fileURL: file, projectID: project.id, place: place)
-            }
-            if !pickedPhotos.isEmpty {
-                _ = await uploads.enqueue(photos: pickedPhotos, projectID: project.id, place: place)
+                try uploads.enqueue(fileURL: file, projectID: project.id, place: place, batch: batch)
+                if Uploads.isInboxCopy(file) { try? FileManager.default.removeItem(at: file) }
             }
             onWaitingForUpload(project)
             dismiss()
+            // Photos may have to fetch them from iCloud first. The list of uploads shows how far that is.
+            let photos = pickedPhotos, place = place
+            if !photos.isEmpty { Task { await uploads.enqueue(photos: photos, projectID: project.id, place: place) } }
         } catch {
             self.error = error.localizedDescription
         }

@@ -49,7 +49,7 @@ struct MediaPanel: View {
     @State private var showPhotos = false
     @State private var showFileImporter = false
     /// Puts new files on the timeline too. It stays as the user left it.
-    @AppStorage("media.placeImports") private var placesImports = false
+    @AppStorage("media.placeImports") private var placesImports = true
     @AppStorage("media.grid") private var showsGrid = false
     @State private var sheet: Sheet?
     @State private var multiSelect = false
@@ -390,11 +390,31 @@ struct MediaPanel: View {
             Spacer()
             Text("\(ticked.count) selected").font(.caption).foregroundStyle(Theme.tertiary)
             Spacer()
+            Button("Add to timeline") { insertTicked() }.frame(minHeight: 44).disabled(ticked.isEmpty || editor.macWindow.readOnly)
+                .accessibilityIdentifier("media.insertSelected")
+            Spacer()
             Button("Delete", role: .destructive) { askDeleteTicked() }.frame(minHeight: 44).disabled(ticked.isEmpty)
                 .accessibilityIdentifier("media.deleteSelected")
         }
         .padding(.horizontal, 16)
         .background(Theme.surface)
+    }
+
+    /// One after another from the playhead, in the order of the list.
+    private func insertTicked() {
+        let chosen = entries.filter { ticked.contains($0.id) && $0.exists }
+        let batch = Uploads.newBatch(), start = editor.playhead
+        Task {
+            var at = start
+            for entry in chosen {
+                guard let answer = try? await editor.perform("edit.media.insert", ["media": .string(entry.id), "at": .int(at)], batch: batch) else { return }
+                // Where the Mac put it decides where the next one goes.
+                at = answer["selected"].string.flatMap(editor.doc.item)?.end ?? at + (entry.duration ?? Flicks.from(seconds: 5))
+            }
+            editor.notice = Editor.Notice(text: chosen.count == 1 ? "Added \(chosen[0].name)." : "Added \(chosen.count) files.")
+        }
+        multiSelect = false
+        ticked.removeAll()
     }
 
     private var optionsMenu: some View {

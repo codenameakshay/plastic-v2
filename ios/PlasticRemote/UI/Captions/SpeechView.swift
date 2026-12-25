@@ -10,9 +10,10 @@ struct SpeechView: View {
     @State private var searching = false
     @State private var problem: String?
     @State private var recordings: [Recording] = []
+    @State private var reading: Recording?
     @State private var language = "auto"
 
-    private struct Recording: Identifiable {
+    private struct Recording: Identifiable, Hashable {
         let id: String
         let name: String
         let words: Int
@@ -79,11 +80,13 @@ struct SpeechView: View {
                 LanguagePicker(codes: model.languages, language: $language)
                 ForEach(recordings) { recording in
                     if recording.words > 0 {
-                        NavigationLink {
-                            RecordingTextView(editor: editor, model: model, media: recording.id, name: recording.name, language: language)
-                        } label: {
-                            LabeledContent(recording.name, value: "\(recording.words) words")
+                        Button { reading = recording } label: {
+                            HStack {
+                                LabeledContent(recording.name, value: "\(recording.words) words")
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.tertiary).accessibilityHidden(true)
+                            }
                         }
+                        .foregroundStyle(Theme.text)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("speech.read.\(recording.id)")
                     } else {
@@ -108,6 +111,7 @@ struct SpeechView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.page)
+        .pages($reading) { RecordingTextView(editor: editor, model: model, media: $0.id, name: $0.name, language: language) }
         .navigationTitle("Recordings")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: model.activeJob(editor)) { _, job in

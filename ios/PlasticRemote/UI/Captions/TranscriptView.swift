@@ -55,6 +55,13 @@ struct TranscriptView: View {
                 .frame(minHeight: 40)
                 .background(Theme.surface, in: .rect(cornerRadius: 10))
 
+                Button("Search all recordings", systemImage: "text.magnifyingglass") { page = .speech }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.surface, in: .rect(cornerRadius: 10))
+                    .disabled(!model.hasAudioMedia)
+                    .accessibilityIdentifier("transcript.speech")
+
                 Menu {
                     if !model.captions.isEmpty {
                         Section("Captions") { exportButtons("captions") }
@@ -71,16 +78,6 @@ struct TranscriptView: View {
                 .accessibilityLabel("Export transcript")
                 .accessibilityIdentifier("transcript.export")
             }
-
-            Button {
-                page = .speech
-            } label: {
-                Label("Search all recordings", systemImage: "text.magnifyingglass")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .disabled(!model.hasAudioMedia)
-            .accessibilityIdentifier("transcript.speech")
 
             // A relinked file on its way to the Mac.
             UploadQueueBar(uploads: .shared, projectID: editor.id)

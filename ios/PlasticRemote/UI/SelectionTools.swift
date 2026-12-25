@@ -22,11 +22,16 @@ struct SelectionTools: View {
             // The panels come after the clip's own tools, out of view. This brings them back.
             ToolButton("Back", "chevron.backward") { editor.selection = [] }.accessibilityLabel("Clear the selection")
         }
-        // With nothing selected it shows the whole project.
-        ToolButton(Panel.inspector.title, Panel.inspector.symbol) { panel = .inspector }
         // With nothing selected the Mac splits the clip under the playhead.
         ToolButton("Split", "square.split.2x1") { store.split(editor) }
             .disabled(readOnly || editor.primary.map(isOutside) ?? false)
+        if !editor.selection.isEmpty { ToolButton("Delete", "trash") { store.delete(editor) }.disabled(readOnly) }
+        // With nothing selected it shows the whole project.
+        ToolButton(Panel.inspector.title, Panel.inspector.symbol) { panel = .inspector }
+        if let item = editor.primary, item.kind == .video || item.kind == .audio {
+            ToolButton("Speed", "speedometer") { store.activeSheet = .speed(item.id) }.disabled(readOnly)
+            ToolButton("Volume", "speaker.wave.2") { store.activeSheet = .audio(item.id) }.disabled(readOnly || !item.hasAudio)
+        }
         if let item = editor.primary {
             ToolButton("Trim In", "arrow.right.to.line") { store.trimToPlayhead(editor, start: true) }
                 .disabled(readOnly || isOutside(item))
@@ -42,7 +47,6 @@ struct SelectionTools: View {
                 let mutes = sounds.contains { !$0.isMuted }
                 ToolButton(mutes ? "Mute" : "Unmute", mutes ? "speaker.slash" : "speaker.wave.2") { store.mute(editor) }.disabled(readOnly)
             }
-            ToolButton("Delete", "trash") { store.delete(editor) }.disabled(readOnly)
             ToolButton("Ripple", "trash.slash") { store.rippleDelete(editor) }.disabled(readOnly)
         }
     }

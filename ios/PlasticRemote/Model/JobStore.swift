@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Long work on the Mac: transcribing, generating, exporting. It goes on when the phone disconnects.
 nonisolated struct Job: Identifiable, Equatable, Sendable {
-    let json: JSON
+    fileprivate(set) var json: JSON
     var id: String { json["id"].string ?? "" }
     var title: String { json["title"].string ?? "" }
     var kind: String { json["kind"].string ?? "" }
@@ -28,9 +28,16 @@ final class JobStore {
 
     func load() async {
         guard let list = try? await link.ask("jobs.list", repeats: true)["jobs"].array else { return }
-        let running = Set(jobs.filter(\.isRunning).map(\.id))
+        let before = jobs, running = Set(jobs.filter(\.isRunning).map(\.id))
         jobs = list.map(Job.init)
         for job in jobs where !job.isRunning && running.contains(job.id) { ended(job) }
+        // The Mac keeps its list only while the service runs, so what is gone from it did not finish. Exports have a list of their own.
+        for var lost in before where lost.isRunning && lost.kind != "export" && job(lost.id) == nil {
+            lost.json["state"] = "failed"
+            lost.json["detail"] = "Plastic on your Mac restarted before this was done. Start it again."
+            jobs.append(lost)
+            ended(lost)
+        }
     }
 
     func take(_ event: JSON) {

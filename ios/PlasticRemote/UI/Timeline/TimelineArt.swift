@@ -222,11 +222,20 @@ final class TimelineArt: UIView {
             let track = doc.tracks[left.trackIndex]
             guard !track.locked, left.width >= 15, right.width >= 15,
                   track.items[left.itemIndex].end == track.items[right.itemIndex].start else { continue }
-            let dot = UIBezierPath(ovalIn: CGRect(x: right.x - 4.5, y: right.y + right.height / 2 - 4, width: 8, height: 8))
+            // Wide enough to tap, it is a button for a transition.
+            let cut = (track.items[left.itemIndex], track.items[right.itemIndex])
+            let side: CGFloat = cut.0.takesTransition && cut.1.takesTransition && left.width >= 60 && right.width >= 60 ? 16 : 8
+            let dot = UIBezierPath(ovalIn: CGRect(x: right.x - side / 2 - 0.5, y: right.y + (right.height - side) / 2, width: side, height: side))
             UIColor(Theme.page).setFill()
             dot.fill()
-            UIColor.white.withAlphaComponent(0.45).setStroke()
+            UIColor.white.withAlphaComponent(side > 8 ? 0.8 : 0.45).setStroke()
             dot.stroke()
+            guard side > 8 else { continue }
+            let plus = UIBezierPath(), middle = CGPoint(x: right.x - 0.5, y: right.y + right.height / 2)
+            plus.move(to: CGPoint(x: middle.x - 4, y: middle.y)); plus.addLine(to: CGPoint(x: middle.x + 4, y: middle.y))
+            plus.move(to: CGPoint(x: middle.x, y: middle.y - 4)); plus.addLine(to: CGPoint(x: middle.x, y: middle.y + 4))
+            plus.lineWidth = 1.5
+            plus.stroke()
         }
     }
 

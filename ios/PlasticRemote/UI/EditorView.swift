@@ -9,7 +9,7 @@ struct EditorView: View {
 
     var body: some View {
         Once {
-            let editor = Editor(id: project.id, link: link)
+            let editor = Editor.open(project.id, link: link)
             editor.initialChatDraft = initialChatDraft
             return (editor, ExportStore(editor: editor), ChatStore.of(editor))
         } content: { editor, exports, chat in
@@ -31,6 +31,11 @@ private struct EditorScreen: View {
     @State private var pendingToolSheet: EditorToolSheet?
     /// How the last export ended, until the export panel opens.
     @State private var exportEnded: Job?
+    @Environment(\.verticalSizeClass) private var height
+
+    /// An iPhone on its side: the picture is on the left, and the timeline or a panel is beside it.
+    private var wide: Bool { height == .compact }
+    private var beside: Panel? { wide ? panel.flatMap { $0.fitsBeside ? $0 : nil } : nil }
 
     fileprivate enum EditorToolSheet: String, Identifiable {
         case history, verify, macWindow, proxies, package, motion, jobs, settings
@@ -38,21 +43,7 @@ private struct EditorScreen: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            EditorStatusBanner(editor: editor) { open(.macWindow) }
-            Viewer(editor: editor, viewer: viewer)
-            if viewer.isCropping {
-                CropToolbarView(editor: editor, viewer: viewer)
-                    .padding(.vertical, 4)
-            }
-            if viewer.inlineItemID != nil { InlineTextBar(editor: editor, viewer: viewer) }
-            VStack(spacing: 0) {
-                Transport(editor: editor, viewer: viewer)
-                TimelineView(editor: editor)
-                ToolStrip(editor: editor, panel: $panel)
-            }
-            .disabled(!editor.loaded)
-        }
+        Group { if wide { wideLayout } else { tallLayout } }
         // Photos and files from another app. A drop on the picture or the timeline also places them, as on the Mac.
         .dropDestination(for: PickedMediaFile.self) { files, _ in return take(files) }
         .background(Theme.page)
@@ -61,7 +52,8 @@ private struct EditorScreen: View {
         .navigationSubtitle(!editor.loaded ? "" : link.phase != .online ? "Offline" : editor.waitingEdits > 0 ? "Saving…" : "Saved")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            // The buttons of a panel beside the picture come here too, and two menus side by side look the same.
+            if beside == nil { ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { panel = .chat } label: {
                     Image(systemName: "bubble.left.and.text.bubble.right")
                         .overlay(alignment: .topTrailing) {
@@ -117,7 +109,7 @@ private struct EditorScreen: View {
                 }
                 .accessibilityLabel("Project tools")
                 .accessibilityIdentifier("toolbar.projectTools")
-            }
+            } }
         }
         .sheet(item: $toolSheet) { sheet in
             switch sheet {
@@ -131,36 +123,22 @@ private struct EditorScreen: View {
             case .settings: SettingsView(link: link)
             }
         }
-        .sheet(item: $panel, onDismiss: {
+        .sheet(item: Binding(get: { beside == nil ? panel : nil }, set: { if beside == nil { panel = $0 } }), onDismiss: {
             if let next = pendingToolSheet {
                 pendingToolSheet = nil
                 toolSheet = next
             }
         }) { panel in
-            NavigationStack {
-                Group {
-                    if panel == .export { ExportPanel(editor: editor, store: exportStore) }
-                    else { panel.view(editor) }
-                }
-                .scrollContentBackground(.hidden)
-                .background(Theme.page)
-                .navigationTitle(panel.title).navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Close", systemImage: "xmark") { self.panel = nil }.accessibilityIdentifier("panel.close")
-                    }
-                }
-            }
+            page(panel)
                 .modifier(EditorSheets(editor: editor, viewer: viewer, active: !viewer.fullscreen))
                 .modifier(FullscreenCover(editor: editor, viewer: viewer, active: true))
-                .environment(viewer)
                 .modifier(PanelHeight(panel: panel, viewer: viewer))
                 // The picture above stays live while its controls are open.
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 .presentationContentInteraction(.scrolls)
         }
-        .modifier(EditorSheets(editor: editor, viewer: viewer, active: panel == nil && !viewer.fullscreen))
-        .modifier(FullscreenCover(editor: editor, viewer: viewer, active: panel == nil))
+        .modifier(EditorSheets(editor: editor, viewer: viewer, active: (panel == nil || beside != nil) && !viewer.fullscreen))
+        .modifier(FullscreenCover(editor: editor, viewer: viewer, active: panel == nil || beside != nil))
         .onAppear {
             editor.player.onError = { [weak viewer] frame, msg in
                 viewer?.handlePlayerError(frame: frame, message: msg, editor: editor)
@@ -250,6 +228,71 @@ private struct ViewerReactions: ViewModifier {
 }
 
 private extension EditorScreen {
+    var tallLayout: some View {
+        VStack(spacing: 0) {
+            EditorStatusBanner(editor: editor) { open(.macWindow) }
+            uploadLine
+            Viewer(editor: editor, viewer: viewer)
+            pictureTools
+            VStack(spacing: 0) {
+                Transport(editor: editor, viewer: viewer)
+                TimelineView(editor: editor)
+                ToolStrip(editor: editor, panel: $panel)
+            }
+            .disabled(!editor.loaded)
+        }
+    }
+
+    var wideLayout: some View {
+        VStack(spacing: 0) {
+            EditorStatusBanner(editor: editor) { open(.macWindow) }
+            uploadLine
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    Viewer(editor: editor, viewer: viewer, wide: true)
+                    pictureTools
+                    Transport(editor: editor, viewer: viewer).disabled(!editor.loaded)
+                }
+                .frame(maxWidth: .infinity)
+                if let beside {
+                    Beside(editor: editor, title: beside.title) { panel = nil } content: { beside.view(editor).scrollContentBackground(.hidden).environment(viewer) }.id(beside).frame(maxWidth: .infinity)
+                } else {
+                    TimelineView(editor: editor, wide: true).disabled(!editor.loaded).frame(maxWidth: .infinity)
+                }
+            }
+            // A panel needs the whole height, and typing even more.
+            if beside == nil { ToolStrip(editor: editor, panel: $panel, wide: true).disabled(!editor.loaded) }
+        }
+    }
+
+    /// An empty project shows them in the middle instead.
+    @ViewBuilder var uploadLine: some View {
+        if editor.loaded, editor.doc.frames > 0 { UploadQueueBar(uploads: .shared, projectID: editor.id, compact: true) }
+    }
+
+    @ViewBuilder var pictureTools: some View {
+        if viewer.isCropping { CropToolbarView(editor: editor, viewer: viewer).padding(.vertical, 4) }
+        if viewer.inlineItemID != nil { InlineTextBar(editor: editor, viewer: viewer) }
+    }
+
+    func page(_ panel: Panel) -> some View {
+        NavigationStack {
+            Group {
+                if panel == .export { ExportPanel(editor: editor, store: exportStore) }
+                else { panel.view(editor) }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.page)
+            .navigationTitle(panel.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close", systemImage: "xmark") { self.panel = nil }.accessibilityIdentifier("panel.close")
+                }
+            }
+        }
+        .environment(viewer)
+    }
+
     var exportLabel: String {
         if let progress = exportStore.buttonProgress { return "Export, \(Int((progress * 100).rounded())) percent" }
         return exportEnded.map { $0.isDone ? "Export, finished" : "Export, failed" } ?? "Export"
@@ -275,6 +318,77 @@ private extension EditorScreen {
             try? FileManager.default.removeItem(at: file.url) // The upload has its own copy.
         }
         return true
+    }
+}
+
+/// A panel beside the picture. It has no navigation stack, because one inside the editor's own closes the editor.
+private struct Beside<Content: View>: View {
+    let editor: Editor
+    let title: String
+    let close: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title).font(.headline)
+                Spacer()
+                // The timeline and its own Undo are behind the panel.
+                Button("Undo", systemImage: "arrow.uturn.backward") { editor.undo() }
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+                    .disabled(!editor.canUndo || editor.macWindow.readOnly)
+                    .accessibilityIdentifier("panel.undo")
+                Button("Close", systemImage: "xmark", action: close)
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+                    .accessibilityIdentifier("panel.close")
+            }
+            .padding(.leading, 14)
+            .modifier(DenseBar())
+            content
+        }
+        .background(Theme.page)
+        // A search field takes a fifth of the height here, so it waits behind a button.
+        .searchToolbarBehavior(.minimize)
+        .environment(\.isBeside, true)
+    }
+}
+
+extension EnvironmentValues {
+    /// This panel stands beside the picture, without a navigation stack.
+    @Entry var isBeside = false
+}
+
+extension View {
+    /// Opens a further page of a panel: as a step of its navigation stack, or in its place when it has none.
+    func pages<Item: Identifiable & Hashable, Page: View>(_ item: Binding<Item?>, @ViewBuilder page: @escaping (Item) -> Page) -> some View {
+        modifier(Pages(item: item, page: page))
+    }
+}
+
+private struct Pages<Item: Identifiable & Hashable, Page: View>: ViewModifier {
+    @Binding var item: Item?
+    @ViewBuilder let page: (Item) -> Page
+    @Environment(\.isBeside) private var isBeside
+
+    func body(content: Content) -> some View {
+        if isBeside {
+            // The first page stays, so it is as it was after the way back.
+            ZStack {
+                content.opacity(item == nil ? 1 : 0).allowsHitTesting(item == nil).accessibilityHidden(item != nil)
+                if let item {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button("Back", systemImage: "chevron.backward") { self.item = nil }
+                            .frame(minHeight: 44).padding(.horizontal, 14).accessibilityIdentifier("panel.back")
+                        page(item)
+                    }
+                    .background(Theme.page)
+                }
+            }
+        } else { content.navigationDestination(item: $item, destination: page) }
     }
 }
 
@@ -403,7 +517,9 @@ private struct NoticeBar: View {
 
     private var state: String? {
         if link.phase != .online {
-            return editor.waitingEdits > 0 ? "Offline. \(editor.waitingEdits) edits will be sent when your Mac is back." : "Looking for your Mac…"
+            let why = link.trouble.map { "\($0.title)." }
+            guard editor.waitingEdits > 0 else { return why ?? "Looking for your Mac…" }
+            return "\(why ?? "Offline.") \(editor.waitingEdits == 1 ? "1 edit waits" : "\(editor.waitingEdits) edits wait") here and will be sent when your Mac is back."
         }
         // Before the project is open, the banner over the picture says it and offers Retry.
         return editor.loaded ? editor.problem : nil
@@ -497,13 +613,25 @@ private struct FailureCard: View {
 struct Viewer: View {
     let editor: Editor
     @Bindable var viewer: ViewerModel
+    /// The picture's buttons stand beside it, because height is short.
+    var wide = false
+    @State private var width: CGFloat = 390
     private var player: Player { editor.player }
+
+    /// As high as the picture, so the timeline gets what would be black bars. A little more lets a finger take the corners.
+    private var height: CGFloat {
+        let canvas = editor.doc.canvas
+        guard hasPicture, viewer.errorState == nil, canvas.width > 0 else { return 360 }
+        let picture = width * CGFloat(canvas.height) / CGFloat(canvas.width) + 20
+        return min(360, max(viewer.showScopes ? 240 : 160, picture))
+    }
     private var hasPicture: Bool { editor.loaded && editor.doc.frames > 0 }
 
     var body: some View {
         VStack(spacing: 0) {
-            if hasPicture, !viewer.isCropping, viewer.inlineItemID == nil { viewerTopBar }
+            if !wide, hasPicture, !viewer.isCropping, viewer.inlineItemID == nil { viewerTopBar }
             HStack(spacing: 0) {
+                if wide, hasPicture, !viewer.isCropping, viewer.inlineItemID == nil { viewerSideBar }
                 GeometryReader { area in
                     stage(viewer.picture(in: area.size))
                         .onChange(of: area.size, initial: true) { _, size in viewer.stage = size }
@@ -514,7 +642,8 @@ struct Viewer: View {
                 // Beside the picture, not in a sheet: a colour panel leaves only this part of the screen in view.
                 if hasPicture, viewer.showScopes { ScopesView(editor: editor, viewer: viewer).frame(width: 160) }
             }
-            .frame(maxWidth: .infinity, maxHeight: editor.timeline.isSized ? .infinity : 360)
+            .frame(maxWidth: .infinity, maxHeight: wide || editor.timeline.isSized ? .infinity : height)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
     }
 
@@ -584,58 +713,66 @@ struct Viewer: View {
 
     private var viewerTopBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                if viewer.selectedBox(editor)?.movable == true {
-                    Button { viewer.beginCrop(editor: editor) } label: {
-                        chip { Label("Crop", systemImage: "crop").font(.caption2.weight(.semibold)) }
-                    }
-                    .disabled(editor.macWindow.readOnly)
-                    .accessibilityIdentifier("viewer.crop")
-                }
-
-                Menu {
-                    ForEach(viewer.aspectPresets, id: \.label) { preset in
-                        Button(preset.label) { editor.run("edit.viewer.canvas", ["aspect": .string(preset.label)]) }
-                    }
-                } label: {
-                    chipLabel(viewer.info?["canvas"]["aspect"].string ?? "\(Int(editor.doc.canvas.width))×\(Int(editor.doc.canvas.height))")
-                }
-                .disabled(editor.macWindow.readOnly)
-                .accessibilityLabel("Project aspect ratio")
-                .accessibilityIdentifier("viewer.aspect")
-
-                Menu {
-                    Button("Fit") { viewer.clearZoom() }
-                    ForEach(viewer.zooms, id: \.self) { zoom in Button(viewer.name(ofZoom: zoom)) { viewer.setZoom(zoom) } }
-                } label: {
-                    chipLabel(viewer.zoom.map(viewer.name(ofZoom:)) ?? "Fit")
-                }
-                .accessibilityLabel("Zoom")
-                .accessibilityIdentifier("viewer.zoom")
-
-                Menu {
-                    ForEach(viewer.qualityOptions, id: \.percent) { opt in
-                        Button(opt.label) { viewer.setQuality(opt.percent, editor: editor) }
-                    }
-                } label: {
-                    chipLabel(viewer.qualityOptions.first { $0.percent == viewer.quality }?.label ?? "\(viewer.quality)%")
-                }
-                .accessibilityLabel("Preview quality")
-                .accessibilityIdentifier("viewer.quality")
-
-                viewerIconChip("Guides", symbol: "grid", active: viewer.showGuides) { viewer.showGuides.toggle() }
-                    .accessibilityIdentifier("viewer.guides")
-                viewerIconChip("Scopes", symbol: "waveform.path.ecg", active: viewer.showScopes) { viewer.showScopes.toggle() }
-                    .accessibilityIdentifier("viewer.scopes")
-                viewerIconChip("Save frame", symbol: "camera", active: false) { viewer.captureFrame(editor) }
-                    .accessibilityIdentifier("viewer.snapshot")
-                viewerIconChip("Full screen", symbol: "arrow.up.left.and.arrow.down.right", active: false) { viewer.fullscreen = true }
-                    .accessibilityIdentifier("viewer.fullscreen")
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
+            HStack(spacing: 6) { viewerChips }.padding(.horizontal, 12)
         }
+        .modifier(DenseBar())
         .background(Theme.page)
+    }
+
+    private var viewerSideBar: some View {
+        ScrollView(showsIndicators: false) { VStack(spacing: 0) { viewerChips } }
+            .modifier(DenseBar())
+            .frame(width: 64)
+            .background(Theme.page)
+    }
+
+    @ViewBuilder private var viewerChips: some View {
+        if viewer.selectedBox(editor)?.movable == true {
+            Button { viewer.beginCrop(editor: editor) } label: {
+                chip { Label("Crop", systemImage: "crop").font(.caption2.weight(.semibold)) }
+            }
+            .disabled(editor.macWindow.readOnly)
+            .accessibilityIdentifier("viewer.crop")
+        }
+
+        Menu {
+            ForEach(viewer.aspectPresets, id: \.label) { preset in
+                Button(preset.label) { editor.run("edit.viewer.canvas", ["aspect": .string(preset.label)]) }
+            }
+        } label: {
+            chipLabel(viewer.info?["canvas"]["aspect"].string ?? "\(Int(editor.doc.canvas.width))×\(Int(editor.doc.canvas.height))")
+        }
+        .disabled(editor.macWindow.readOnly)
+        .accessibilityLabel("Project aspect ratio")
+        .accessibilityIdentifier("viewer.aspect")
+
+        Menu {
+            Button("Fit") { viewer.clearZoom() }
+            ForEach(viewer.zooms, id: \.self) { zoom in Button(viewer.name(ofZoom: zoom)) { viewer.setZoom(zoom) } }
+        } label: {
+            chipLabel(viewer.zoom.map(viewer.name(ofZoom:)) ?? "Fit")
+        }
+        .accessibilityLabel("Zoom")
+        .accessibilityIdentifier("viewer.zoom")
+
+        Menu {
+            ForEach(viewer.qualityOptions, id: \.percent) { opt in
+                Button(opt.label) { viewer.setQuality(opt.percent, editor: editor) }
+            }
+        } label: {
+            chipLabel(viewer.qualityOptions.first { $0.percent == viewer.quality }?.label ?? "\(viewer.quality)%")
+        }
+        .accessibilityLabel("Preview quality")
+        .accessibilityIdentifier("viewer.quality")
+
+        viewerIconChip("Guides", symbol: "grid", active: viewer.showGuides) { viewer.showGuides.toggle() }
+            .accessibilityIdentifier("viewer.guides")
+        viewerIconChip("Scopes", symbol: "waveform.path.ecg", active: viewer.showScopes) { viewer.showScopes.toggle() }
+            .accessibilityIdentifier("viewer.scopes")
+        viewerIconChip("Save frame", symbol: "camera", active: false) { viewer.captureFrame(editor) }
+            .accessibilityIdentifier("viewer.snapshot")
+        viewerIconChip("Full screen", symbol: "arrow.up.left.and.arrow.down.right", active: false) { viewer.fullscreen = true }
+            .accessibilityIdentifier("viewer.fullscreen")
     }
 
     /// A small capsule in a target that a thumb can hit.
@@ -858,7 +995,7 @@ struct Transport: View {
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .frame(width: 80, alignment: .leading)
+                    .frame(minWidth: 80, alignment: .leading)
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
@@ -907,6 +1044,7 @@ struct Transport: View {
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 12)
         }
+        .modifier(DenseBar())
     }
 
     private func button(_ name: String, _ symbol: String, active: Bool = false, action: @escaping () -> Void) -> some View {
@@ -915,6 +1053,7 @@ struct Transport: View {
         }
         .foregroundStyle(active ? Theme.accent : Theme.text)
         .accessibilityLabel(name)
+        .accessibilityShowsLargeContentViewer { Label(name, systemImage: symbol) }
     }
 
     private func jump(_ frames: Int64) {

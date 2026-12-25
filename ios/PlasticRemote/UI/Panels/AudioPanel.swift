@@ -1,7 +1,10 @@
 import SwiftUI
 
 /// Screens that open on top of the Audio panel. They stay inside it, so the picture above can be touched.
-enum AudioPage: Hashable { case adjust, automation }
+enum AudioPage: Hashable, Identifiable {
+    case adjust, automation
+    var id: Self { self }
+}
 
 struct AudioPanel: View {
     let editor: Editor
@@ -83,7 +86,7 @@ struct AudioPanel: View {
         .onChange(of: model.activeJob(editor)) { _, job in
             if let job { model.handleJobUpdate(editor, job: job) }
         }
-        .navigationDestination(item: $page) { page in
+        .pages($page) { page in
             switch page {
             case .adjust: InspectorPanel(editor: editor).navigationTitle("Adjust")
             case .automation: AutomationView(editor: editor)

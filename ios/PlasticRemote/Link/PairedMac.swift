@@ -7,6 +7,8 @@ nonisolated struct PairedMac: Codable, Equatable, Identifiable {
     var port: UInt16
     /// Where the Mac said it can be reached. It sends a fresh list at every connection.
     var hosts: [String]
+    /// Addresses that the user typed on this phone.
+    var added: [String]?
     /// The address that worked last, tried first.
     var lastHost: String?
 
@@ -27,11 +29,13 @@ nonisolated struct PairedMac: Codable, Equatable, Identifiable {
     /// Where to try, best first: the address that worked last, then what the Mac listed.
     func routes(_ path: String, only: String? = nil) -> [(host: String, url: URL)] {
         var tried: Set<String> = []
-        let all = only.map { [$0] } ?? [lastHost].compactMap(\.self) + hosts
+        let all = only.map { [$0] } ?? everywhere
         return all.filter { tried.insert($0).inserted }.compactMap { host in
             Dialer.url(route(host), path, scheme: "wss").map { (host, $0) }
         }
     }
+
+    var everywhere: [String] { [lastHost].compactMap(\.self) + hosts + (added ?? []) }
 
     static func saved() -> PairedMac? {
         UserDefaults.standard.data(forKey: "mac").flatMap { try? JSONDecoder().decode(PairedMac.self, from: $0) }

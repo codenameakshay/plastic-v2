@@ -1,7 +1,10 @@
 import SwiftUI
 
 /// Screens that open on top of the Captions panel. They stay inside it, so the picture above can be touched.
-enum CaptionsPage: Hashable { case adjust, media, speech }
+enum CaptionsPage: Hashable, Identifiable {
+    case adjust, media, speech
+    var id: Self { self }
+}
 
 struct CaptionsPanel: View {
     let editor: Editor
@@ -103,7 +106,7 @@ struct CaptionsPanel: View {
         .onChange(of: model.activeJob(editor)) { _, job in
             if let job { model.handleJobUpdate(editor, job: job) }
         }
-        .navigationDestination(item: $page) { page in
+        .pages($page) { page in
             switch page {
             case .adjust: InspectorPanel(editor: editor, insideCaptions: true).navigationTitle("Adjust")
             case .media: MediaPanel(editor: editor).navigationTitle("Media")

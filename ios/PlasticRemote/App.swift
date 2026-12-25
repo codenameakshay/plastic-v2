@@ -23,20 +23,27 @@ struct PlasticRemoteApp: App {
     @UIApplicationDelegateAdaptor(RemoteAppDelegate.self) private var appDelegate
     @State private var link = MacLink()
     @State private var pairing: PairingCode?
-    /// A project file from Files or Mail. It waits here until a Mac is paired.
-    @State private var projectFile: URL?
+    /// A project file or footage from another app. It waits here until a Mac is paired.
+    @State private var files: [URL] = []
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if link.mac == nil || link.phase == .removed { PairView(link: link, incoming: $pairing) }
-                else { LibraryView(link: link, projectFile: $projectFile) }
+                else { LibraryView(link: link, files: $files) }
             }
             .tint(Theme.accent)
             .preferredColorScheme(.dark)
-            .onChange(of: link.phase, initial: true) { Uploads.shared.attach(link: link) }
+            .onChange(of: link.phase, initial: true) {
+                Uploads.shared.attach(link: link)
+                if link.phase == .online, let web = link.web { ExportDownloader.shared.move(to: web) }
+            }
+            .task {
+                Editor.deliver(link: link)
+                Away.shared.attach(link: link)
+            }
             .onOpenURL { url in
-                if url.isFileURL { projectFile = url } else { pairing = PairingCode(url.absoluteString) }
+                if url.isFileURL { files.append(url) } else { pairing = PairingCode(url.absoluteString) }
             }
         }
     }

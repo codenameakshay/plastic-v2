@@ -20,7 +20,7 @@ struct ImportButtons: View {
         HStack(spacing: 10) {
             Button("Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
                 .accessibilityIdentifier("import.photos")
-                .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: single ? 1 : nil,
+                .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: single ? 1 : nil, selectionBehavior: .ordered,
                               matching: .any(of: [.videos, .images]), preferredItemEncoding: .current)
             Button("Files", systemImage: "folder") { showFiles = true }
                 .accessibilityIdentifier("import.files")

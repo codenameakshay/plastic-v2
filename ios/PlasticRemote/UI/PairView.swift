@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import VisionKit
 
@@ -9,37 +10,17 @@ struct PairView: View {
     @State private var typing = false
     @State private var working = false
     @State private var problem: String?
+    @State private var trouble: Trouble?
+    /// The code that did not get through. It stays good for five minutes, so it can go again without a scan.
+    @State private var failed: PairingCode?
+    @State private var cameraDenied = false
     @State private var asked: PairingCode?
 
     var body: some View {
-        VStack(spacing: 28) {
-            Spacer()
-            Image(systemName: "macbook.and.iphone").font(.system(size: 64, weight: .light)).foregroundStyle(Theme.accent)
-            VStack(spacing: 10) {
-                Text("Edit on your Mac, from here").font(.title2.weight(.semibold))
-                Text(link.phase == .removed ? "This iPhone was removed on your Mac. Pair it again to continue."
-                     : "In Plastic on your Mac, open Settings and choose iPhone. Then scan the code.")
-                    .foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-            }
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.error)
-            }
-            Spacer()
-            if working {
-                ProgressView("Pairing…").controlSize(.large)
-            } else {
-                VStack(spacing: 12) {
-                    if DataScannerViewController.isSupported {
-                        Button { scanning = true } label: { Label("Scan code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
-                            .buttonStyle(.glassProminent).accessibilityIdentifier("pair.scan")
-                    }
-                    Button("Paste a pairing link") { typing = true }.buttonStyle(.glass).accessibilityIdentifier("pair.paste")
-                }
-                .controlSize(.extraLarge)
-            }
+        // With large text or in landscape the steps need more room than the screen has.
+        GeometryReader { screen in
+            ScrollView { content.frame(maxWidth: .infinity, minHeight: screen.size.height) }.scrollBounceBehavior(.basedOnSize)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.page)
         .sheet(isPresented: $scanning) {
             Scanner { text in
@@ -66,12 +47,65 @@ struct PairView: View {
         } message: { _ in Text("Only continue if you just asked Plastic on that Mac for a pairing link.") }
     }
 
+    private var content: some View {
+        VStack(spacing: 28) {
+            Spacer()
+            Image(systemName: "macbook.and.iphone").font(.system(size: 64, weight: .light)).foregroundStyle(Theme.accent)
+            VStack(spacing: 10) {
+                Text("Edit on your Mac, from here").font(.title2.weight(.semibold))
+                Text(link.phase == .removed ? "This iPhone was removed on your Mac. Pair it again to continue."
+                     : "In Plastic on your Mac, open Settings and choose iPhone. Then scan the code.")
+                    .foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            }
+            if let trouble {
+                TroubleSteps(trouble: trouble).padding(16).background(Theme.surface, in: .rect(cornerRadius: 18))
+            } else if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.error)
+                    .accessibilityIdentifier("pair.problem")
+            }
+            if cameraDenied { SettingsButton() }
+            Spacer()
+            if working {
+                ProgressView("Pairing…").controlSize(.large)
+            } else {
+                VStack(spacing: 12) {
+                    if let failed, trouble != nil {
+                        Button { pair(failed) } label: { Label("Try again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
+                            .buttonStyle(.glassProminent).accessibilityIdentifier("pair.retry")
+                    }
+                    if DataScannerViewController.isSupported {
+                        Button { scan() } label: { Label("Scan code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
+                            .buttonStyle(.glassProminent).accessibilityIdentifier("pair.scan")
+                    }
+                    Button("Paste a pairing link") { typing = true }.buttonStyle(.glass).accessibilityIdentifier("pair.paste")
+                }
+                .controlSize(.extraLarge)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: 560)
+    }
+
+    private func scan() {
+        Task {
+            cameraDenied = await !AVCaptureDevice.requestAccess(for: .video)
+            trouble = nil
+            problem = cameraDenied ? "Plastic may not use the camera. Allow it in Settings, or paste the link." : nil
+            scanning = !cameraDenied
+        }
+    }
+
     private func pair(_ code: PairingCode) {
         guard !working else { return }
         working = true
         problem = nil
+        trouble = nil
+        cameraDenied = false
         Task {
-            do { try await link.pair(with: code) } catch { problem = error.localizedDescription }
+            do { try await link.pair(with: code) } catch let blocked as MacLink.Blocked {
+                trouble = blocked.trouble
+                failed = code
+            } catch { problem = error.localizedDescription }
             working = false
         }
     }

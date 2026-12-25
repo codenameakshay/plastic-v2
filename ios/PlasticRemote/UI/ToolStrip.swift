@@ -41,10 +41,13 @@ enum Panel: String, Identifiable, CaseIterable {
     /// Panels that change the picture open at half height, so the picture stays in view.
     var detents: Set<PresentationDetent> {
         switch self {
-        case .chat, .export, .media, .commands: [.large, .medium]
+        case .chat, .export, .media, .commands, .captions: [.large, .medium]
         default: [.medium, .large, .height(260)]
         }
     }
+
+    /// Beside the picture on a wide screen. The others need the whole screen, or close themselves.
+    var fitsBeside: Bool { self != .export && self != .commands }
 
     /// The height that a panel opens with: the lowest one.
     var opening: PresentationDetent { detents.contains(.height(260)) ? .height(260) : .medium }
@@ -70,13 +73,14 @@ enum Panel: String, Identifiable, CaseIterable {
 struct ToolStrip: View {
     let editor: Editor
     @Binding var panel: Panel?
+    var wide = false
 
     var body: some View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     SelectionTools(editor: editor, panel: $panel)
-                    ForEach([Panel.media, .text, .captions, .audio, .effects, .layout, .timeline]) { choice in
+                    ForEach([Panel.chat, .media, .text, .captions, .audio, .effects, .layout, .timeline]) { choice in
                         ToolButton(choice.title, choice.symbol) { panel = choice }
                     }
                 }
@@ -87,7 +91,8 @@ struct ToolStrip: View {
             ToolButton("Find", Panel.commands.symbol) { panel = .commands }
                 .accessibilityLabel("Find a command")
         }
-        .frame(height: 64)
+        .frame(height: wide ? 52 : 64)
+        .modifier(DenseBar())
         .onChange(of: editor.timeline.wantedPanel) { _, wanted in
             guard let wanted else { return }
             panel = wanted
@@ -117,6 +122,13 @@ struct ToolButton: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Label(name, systemImage: symbol) }
         .accessibilityIdentifier("tool.\(name.lowercased())")
     }
+}
+
+/// A bar with many small controls. As in Apple's own bars, very large text stops growing here, and a long press
+/// shows a control in large type instead. Otherwise two of its ten buttons would fill the screen.
+struct DenseBar: ViewModifier {
+    func body(content: Content) -> some View { content.dynamicTypeSize(...DynamicTypeSize.xLarge) }
 }

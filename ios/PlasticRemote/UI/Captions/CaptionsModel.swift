@@ -311,8 +311,11 @@ final class CaptionsModel {
 
     func startTranscribe(_ editor: Editor, words: Int, preset: String, language: String, captions: Bool = true,
                          newTrack: Bool = false, listenAgain: Bool = false) {
-        startSpeechJob(editor, "captions.transcribe", Self.transcribing(words: words, preset: preset, language: language, captions: captions,
-                                                                        newTrack: newTrack, listenAgain: listenAgain))
+        let wish = Self.transcribing(words: words, preset: preset, language: language, captions: captions, newTrack: newTrack, listenAgain: listenAgain)
+        // The first time the Mac has no speech model yet. It fetches one, then goes on with this.
+        let onlyKnownWords = hasTranscript && !listenAgain && language == "auto"
+        if whisperReady || onlyKnownWords { startSpeechJob(editor, "captions.transcribe", wish) }
+        else { startSpeechJob(editor, "captions.download_model", ["then_transcribe": wish.merging(["project": .string(editor.id)])]) }
     }
 
     private static func transcribing(words: Int, preset: String, language: String = "auto", captions: Bool = true, newTrack: Bool,

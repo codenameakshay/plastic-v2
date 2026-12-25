@@ -108,8 +108,8 @@ nonisolated final class Socket: Sendable {
             for (index, route) in routes.enumerated() {
                 group.addTask {
                     try await Task.sleep(for: .milliseconds(120 * index))
-                    // Each address tries again by itself. Otherwise one that hangs would hold back one that is about to work.
-                    let end = ContinuousClock.now + .seconds(10)
+                    // Each address tries again by itself, for at most 14 seconds. Otherwise one that hangs would hold back one that is about to work.
+                    let end = ContinuousClock.now + .seconds(8)
                     while !Task.isCancelled, .now < end {
                         let proof = Dialer.Proof()
                         do { return try await connect(.url(route.url), host: route.host, dialer: dialer, proof: proof) } catch {
@@ -157,7 +157,7 @@ nonisolated final class Socket: Sendable {
                 }
                 connection.start(queue: queue)
                 // `connectionTimeout` ends with TCP. A firewall can accept that and then never let TLS answer.
-                queue.asyncAfter(deadline: .now() + 8) {
+                queue.asyncAfter(deadline: .now() + 6) {
                     if once.withLock({ $0 != nil }) { connection.cancel(); finish(.failure(NWError.posix(.ETIMEDOUT))) }
                 }
             }

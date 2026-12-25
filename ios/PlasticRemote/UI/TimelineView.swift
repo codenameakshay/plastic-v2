@@ -14,17 +14,20 @@ final class TimelineViewport {
 /// Full timeline container: overview mini-map, thumb toolbar, 120 Hz CoreGraphics timeline, and sheets.
 struct TimelineView: View {
     let editor: Editor
+    /// Beside the picture, where the height is given and the divider has nothing to share.
+    private let wide: Bool
     private let store: TimelineStore
     @State private var viewport = TimelineViewport()
 
-    init(editor: Editor) {
+    init(editor: Editor, wide: Bool = false) {
         self.editor = editor
+        self.wide = wide
         store = editor.timeline
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if store.showOverview, !store.lanesHidden {
+            if store.showOverview, wide || !store.lanesHidden {
                 TimelineOverview(
                     editor: editor,
                     store: store,
@@ -34,12 +37,12 @@ struct TimelineView: View {
                 .padding(.vertical, 3)
                 .background(Theme.page)
             }
-            TimelineBar(editor: editor, store: store, viewport: viewport)
-            if !store.lanesHidden { lanes }
+            TimelineBar(editor: editor, store: store, viewport: viewport, wide: wide)
+            if wide || !store.lanesHidden { lanes }
         }
         .background(Theme.page)
-        .frame(maxHeight: store.isSized ? .infinity : nil, alignment: .bottom)
-        .layoutPriority(store.isSized ? -1 : 0)
+        .frame(maxHeight: wide || store.isSized ? .infinity : nil, alignment: wide ? .top : .bottom)
+        .layoutPriority(!wide && store.isSized ? -1 : 0)
         .task(id: editor.doc.revision) {
             guard editor.loaded else { return }
             await store.loadMeta(editor: editor)
@@ -56,7 +59,7 @@ struct TimelineView: View {
             viewport: viewport
         )
         .accessibilityIdentifier("timeline")
-        .frame(height: store.lanesHeight)
+        .frame(height: wide ? nil : store.lanesHeight)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { store.lanesFrame = $0 }
     }
 
@@ -535,6 +538,14 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         return nil
     }
 
+    /// Only near the dot itself, which is drawn when both clips are wide enough. The rest of the edge still picks a clip.
+    private func hitCutDot(at point: CGPoint) -> (Item, Item)? {
+        guard let (left, right) = hitRollCut(at: point), left.takesTransition, right.takesTransition, left.end == right.start, let row = trackIndex(atY: point.y),
+              x(left.end) - x(left.start) >= 60, x(right.end) - x(right.start) >= 60,
+              abs(point.y - rowTop(row) - rowHeight / 2) <= 16, abs(x(left.end) - point.x) <= 14 else { return nil }
+        return (left, right)
+    }
+
     private func hitFadeHandle(at point: CGPoint) -> Drag? {
         guard let leadId = editor.lead,
               let item = doc.item(leadId),
@@ -652,6 +663,18 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         if store.tool == .blade, let (item, row) = hit(point) {
             if doc.tracks[row].locked { refuse(doc.tracks[row]) }
             else if let range = cuts(item), range.contains(doc.canvas.onFrame(time(point.x))) { cut(item, at: doc.canvas.onFrame(time(point.x))) }
+            return
+        }
+
+        // The dot on a cut
+        if store.tool == .select, !store.multiSelect, !editor.macWindow.readOnly, let (left, right) = hitCutDot(at: point) {
+            store.selectedGap = nil
+            store.selectedKey = nil
+            editor.choose(right.id)
+            editor.player.seek(doc.canvas.frameNumber(at: left.end))
+            store.activeSheet = .transitions
+            click.selectionChanged()
+            redraw()
             return
         }
 

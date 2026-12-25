@@ -10,6 +10,41 @@ struct ChatPanel: View {
     }
 }
 
+/// Ask, watch, ask again: playing and undo stay in reach while the chat covers the timeline.
+private struct ChatPlayBar: View {
+    let editor: Editor
+    @Environment(ViewerModel.self) private var viewer: ViewerModel?
+    private var player: Player { editor.player }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
+                if let viewer { viewer.togglePlay(editor) } else { player.toggle() }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+            .accessibilityIdentifier("chat.play")
+            Slider(value: Binding(get: { Double(player.frame) }, set: { player.seek(Int64($0.rounded())) }), in: 0...Double(max(editor.doc.frames - 1, 1)))
+                .accessibilityLabel("Position")
+                .accessibilityValue(timecode(player.frame, fps: editor.doc.canvas.fps))
+                .accessibilityIdentifier("chat.position")
+            Text(timecode(player.frame, fps: editor.doc.canvas.fps)).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary)
+                .padding(.horizontal, 4)
+            Button("Undo", systemImage: "arrow.uturn.backward") { editor.undo() }
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+                .disabled(!editor.canUndo || editor.macWindow.readOnly)
+                .accessibilityIdentifier("chat.undo")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .tint(Theme.text)
+        .padding(.horizontal, 8)
+        .modifier(DenseBar())
+        .background(Theme.surface)
+    }
+}
+
 private struct ChatScreen: View {
     let editor: Editor
     @Bindable var store: ChatStore
@@ -30,9 +65,11 @@ private struct ChatScreen: View {
     @State private var previewFile: ChatFileRef?
     @State private var userScrolls = false
     @FocusState private var composerFocused: Bool
+    @Environment(\.isBeside) private var isBeside
 
     var body: some View {
         VStack(spacing: 0) {
+            if !isBeside, editor.loaded, editor.doc.frames > 0 { ChatPlayBar(editor: editor) }
             if let status = store.status {
                 activityBar(status) { EmptyView() }
             }

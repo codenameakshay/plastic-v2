@@ -42,8 +42,9 @@ struct OpenedProject: Hashable {
 
 struct LibraryView: View {
     let link: MacLink
-    /// A project file that another app handed over.
-    @Binding var projectFile: URL?
+    /// What another app handed over: a project file, or footage for a new project.
+    @Binding var files: [URL]
+    @State private var footage: [URL] = []
     @State private var art: ArtStore
     @State private var uploads = Uploads.shared
     @State private var projects: [ProjectCard] = []
@@ -79,9 +80,9 @@ struct LibraryView: View {
     @State private var sheetUp = false
     @State private var opening: OpenedProject?
 
-    init(link: MacLink, projectFile: Binding<URL?>) {
+    init(link: MacLink, files: Binding<[URL]>) {
         self.link = link
-        _projectFile = projectFile
+        _files = files
         _art = State(initialValue: ArtStore(link: link))
     }
 
@@ -160,12 +161,15 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 0) {
-                UploadQueueBar(uploads: uploads, projectID: nil)
-                list
-            }
+            list.safeAreaInset(edge: .top, spacing: 0) { UploadQueueBar(uploads: uploads, projectID: nil) }
             .overlay {
-                if let problem, projects.isEmpty {
+                if let trouble = link.trouble, projects.isEmpty {
+                    VStack(spacing: 18) {
+                        TroubleSteps(trouble: trouble)
+                        Button("Try now", systemImage: "arrow.clockwise") { link.wake() }.buttonStyle(.glass).controlSize(.large)
+                    }
+                    .padding(24)
+                } else if let problem, projects.isEmpty {
                     ContentUnavailableView("Can't load projects", systemImage: "wifi.exclamationmark", description: Text(problem))
                 } else if !loaded {
                     ProgressView()
@@ -216,14 +220,19 @@ struct LibraryView: View {
                 case .failure(let error): say(error)
                 }
             }
-            .onChange(of: projectFile, initial: true) {
-                guard let file = projectFile else { return }
-                projectFile = nil
-                send(file)
+            // The shapes for a new project come with the list.
+            .onChange(of: loaded ? files : [], initial: true) { _, new in
+                guard !new.isEmpty else { return }
+                files = []
+                for file in new where file.pathExtension.lowercased() == "plasticproj" { send(file) }
+                let clips = new.filter { $0.pathExtension.lowercased() != "plasticproj" }
+                guard !clips.isEmpty else { return }
+                footage += clips
+                showNew = true
             }
             .refreshable { await load() }
-            .sheet(isPresented: $showNew, onDismiss: openWaiting) {
-                NewProjectSheet(link: link, uploads: uploads, shapes: shapes, fpsOptions: fpsOptions, onOpen: { created in
+            .sheet(isPresented: $showNew, onDismiss: { footage = []; openWaiting() }) {
+                NewProjectSheet(link: link, uploads: uploads, shapes: shapes, fpsOptions: fpsOptions, footage: $footage, onOpen: { created in
                     Task { await load() }
                     open(created)
                 }, onWaitingForUpload: { created in
@@ -288,6 +297,7 @@ struct LibraryView: View {
             }
         }
         .onAppear {
+            Editor.onRefused = { notice = Editor.Notice(text: $0, isError: true) }
             link.listen("library", event: { event in
                 if event["event"].string == "library.changed" { Task { await load() } }
                 let job = Job(json: event["job"])
@@ -306,15 +316,23 @@ struct LibraryView: View {
     @ToolbarContentBuilder private var mainToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { LinkBadge(link: link) }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("New project", systemImage: "plus") { showNew = true }
-                .accessibilityIdentifier("library.new")
-            Button("Recipes", systemImage: "sparkles.rectangle.stack") { showRecipes = true }
-                .accessibilityIdentifier("library.recipes")
-            Button("Settings", systemImage: "gear") { showSettings = true }
-                .accessibilityIdentifier("library.settings")
             Menu {
+                Button("New project", systemImage: "plus.rectangle") { showNew = true }
+                    .accessibilityIdentifier("library.new")
                 Button("Start with a prompt", systemImage: "text.badge.star") { showStart = true }
                     .accessibilityIdentifier("library.start")
+                Button("Recipes", systemImage: "sparkles.rectangle.stack") { showRecipes = true }
+                    .accessibilityIdentifier("library.recipes")
+                Divider()
+                Button("Open project file", systemImage: "doc.badge.arrow.up") { picksFile = true }
+                    .accessibilityIdentifier("library.openFile")
+                Button("Sample edit", systemImage: "sparkles") { Task { await createSample() } }
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("New")
+            .accessibilityIdentifier("library.add")
+            Menu {
                 Picker("Sort", selection: $sort) {
                     ForEach(ProjectSort.allCases) { option in
                         Text(option.label).tag(option)
@@ -324,15 +342,14 @@ struct LibraryView: View {
                     .disabled(visible.isEmpty)
                     .accessibilityIdentifier("library.select")
                 Divider()
-                Button("Open project file", systemImage: "doc.badge.arrow.up") { picksFile = true }
-                    .accessibilityIdentifier("library.openFile")
-                Button("Sample edit", systemImage: "sparkles") { Task { await createSample() } }
                 Button(trashCount > 0 ? "Deleted Projects (\(trashCount))" : "Deleted Projects", systemImage: "trash") {
                     showTrash = true
                 }
                 Button("Storage", systemImage: "internaldrive") { showStorage = true }
+                Button("Settings", systemImage: "gear") { showSettings = true }
+                    .accessibilityIdentifier("library.settings")
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis")
             }
             .accessibilityLabel("Library options")
             .accessibilityIdentifier("library.menu")
@@ -611,20 +628,5 @@ struct MessageBar: View {
 
     private func words(_ notice: Editor.Notice) -> some View {
         Text(notice.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Says whether the Mac is there, in words as well as colour.
-struct LinkBadge: View {
-    let link: MacLink
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(link.phase == .online ? Theme.waveform : Theme.warning).frame(width: 8, height: 8)
-            Text(link.phase == .online ? link.mac?.name ?? "Mac" : "Connecting…").font(.caption.weight(.medium)).lineLimit(1).fixedSize()
-        }
-        .padding(.horizontal, 6)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("link.status")
     }
 }

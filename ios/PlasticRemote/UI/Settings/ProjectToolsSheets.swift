@@ -7,6 +7,8 @@ struct EditorStatusBanner: View {
     @State private var draft: CrashDraft?
     @State private var missing: [MissingFile] = []
     @State private var sheet: OpeningSheet?
+    /// Only when the project opens. Later the banner says it.
+    @State private var asksToSave = false
 
     private enum OpeningSheet: String, Identifiable {
         case draft, missing
@@ -19,6 +21,17 @@ struct EditorStatusBanner: View {
             banner
         }
         .task(id: "\(editor.loaded) \(editor.macWindow.open)") { await lookForDraft() }
+        // From the desk to the sofa: what was not saved there would be missing here, and edits on both sides would clash.
+        .onChange(of: editor.loaded, initial: true) { _, loaded in
+            let window = editor.macWindow
+            asksToSave = loaded && window.open && window.dirty && !window.readOnly && sheet == nil
+        }
+        .alert("Save your edits on the Mac first?", isPresented: $asksToSave) {
+            Button("Save on Mac") { Task { await editor.saveOnMac() } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("This project is open on your Mac with edits that are not saved. Until they are, you don't see them here.")
+        }
         // A relink ends the missing files, and a drive can go away while the project is open.
         .task(id: [editor.loaded ? "loaded" : "", editor.doc.revision] + editor.timeline.missingMedia.sorted()) {
             // Several quick edits need only one answer.

@@ -132,8 +132,8 @@ struct CommandPanel: View {
         add(playback, "Toggle loop", "repeat", isOn: player.loops) { player.loops.toggle() }
 
         let edit = "Edit"
-        add(edit, "Undo", "arrow.uturn.backward", enabled: editor.doc.canUndo && editable) { editor.undo() }
-        add(edit, "Redo", "arrow.uturn.forward", enabled: editor.doc.canRedo && editable) { editor.redo() }
+        add(edit, "Undo", "arrow.uturn.backward", enabled: editor.canUndo && editable) { editor.undo() }
+        add(edit, "Redo", "arrow.uturn.forward", enabled: editor.canRedo && editable) { editor.redo() }
         add(edit, "Copy selection", "doc.on.doc", enabled: chosen) { store.copySelection(editor) }
         add(edit, "Cut selection", "scissors", enabled: chosen && editable) { store.cutSelection(editor) }
         add(edit, "Paste", "doc.on.clipboard", enabled: store.clipboardCount > 0 && editable) { store.pasteAtPlayhead(editor) }

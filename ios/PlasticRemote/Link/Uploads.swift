@@ -83,6 +83,14 @@ final class Uploads: NSObject {
 
     private(set) var items: [Item] = []
     @ObservationIgnored var link: MacLink?
+    /// Files that Photos still has to hand over. From iCloud that can take minutes.
+    struct Gathering: Equatable {
+        let projectID: String?
+        var done: Int
+        let total: Int
+    }
+    private(set) var gathered: [UUID: Gathering] = [:]
+
     /// Incremented every time an upload finishes so SwiftUI views can react with `.onChange`.
     private(set) var lastFinished: FinishedEvent?
 
@@ -142,7 +150,19 @@ final class Uploads: NSObject {
             macPin = mac.pin
             macPublicID = mac.publicID
         }
+        if link.phase == .online, let host = link.currentHost { move(to: host) }
         resumeAll()
+    }
+
+    /// iOS sends a part to the address it began with, for hours if it has to. After a network change the Mac is at
+    /// another one, so those parts start again there.
+    private func move(to host: String) {
+        guard let route = link?.mac?.route(host) else { return }
+        Task {
+            for task in await bgSession.allTasks where task.originalRequest?.url.map({ $0.host() != route.host || $0.port != Int(route.port) }) == true {
+                task.cancel()
+            }
+        }
     }
 
     func resumeAll() {
@@ -207,7 +227,12 @@ final class Uploads: NSObject {
             archive: archive
         )
         items.append(item)
-        save()
+        // Not in the list on disk means gone with the app, so the caller must keep its original.
+        do { try persist() } catch {
+            items.removeLast()
+            try? FileManager.default.removeItem(at: itemDir)
+            throw MacLink.MacError(errorDescription: "This iPhone can't save the upload. Free some space, then try again.")
+        }
         Self.log.info("queued \(localID, privacy: .public) \(size) bytes")
         Task { await drive(localID) }
         return localID
@@ -229,8 +254,12 @@ final class Uploads: NSObject {
         relinkMediaID: String? = nil
     ) async -> [String] {
         var created: [String] = []
+        let gathering = UUID()
+        gathered[gathering] = Gathering(projectID: projectID, done: 0, total: photos.count)
+        defer { gathered[gathering] = nil }
         let batch = photos.count > 1 ? Self.newBatch() : nil
         for (index, photo) in photos.enumerated() {
+            gathered[gathering]?.done = index
             do {
                 guard let transferred = try await photo.loadTransferable(type: PickedMediaFile.self) else {
                     throw MacLink.MacError(errorDescription: "Photos could not hand over this item.")
@@ -556,8 +585,10 @@ final class Uploads: NSObject {
     private func itemDir(_ id: String) -> URL { folder.appending(path: id, directoryHint: .isDirectory) }
     private func sourceURL(_ item: Item) -> URL { itemDir(item.id).appending(path: item.localFile) }
 
-    private func save() {
-        try? JSONEncoder().encode(items).write(
+    private func save() { try? persist() }
+
+    private func persist() throws {
+        try JSONEncoder().encode(items).write(
             to: queueFile,
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )

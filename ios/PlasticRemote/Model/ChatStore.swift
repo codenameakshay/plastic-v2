@@ -60,7 +60,8 @@ final class ChatStore {
     private(set) var agentsError: String?
     private(set) var checkingAgents = false
 
-    var draft = ""
+    /// Kept on disk, so closing the app does not lose what was typed.
+    var draft = "" { didSet { UserDefaults.standard.set(draft.isEmpty ? nil : draft, forKey: "chat-draft-\(editor.id)") } }
     private(set) var attachments: [ChatDraftAttachment] = []
     private(set) var uploads: [ChatUpload] = []
     /// Pictures of the attachments that this phone sent, by attachment ID.
@@ -73,6 +74,9 @@ final class ChatStore {
     var image = ChatImageForm()
 
     @ObservationIgnored private var lastSeq: Int64 = 0
+    @ObservationIgnored private var followed = false
+    /// The question that the user was told about.
+    @ObservationIgnored private var asked: String?
     @ObservationIgnored private var fileCache: [String: Data] = [:]
     @ObservationIgnored private var isReloading = false
     @ObservationIgnored private var needsReload = false
@@ -85,6 +89,7 @@ final class ChatStore {
     private init(editor: Editor) {
         self.editor = editor
         art = ArtStore(link: editor.link)
+        draft = UserDefaults.standard.string(forKey: "chat-draft-\(editor.id)") ?? ""
     }
 
     var displayItems: [ChatDisplayItem] { ChatDisplayItem.group(rows) }
@@ -118,11 +123,10 @@ final class ChatStore {
             && status?.state != "undoing"
             && selectedProvider != nil
             && currentCatalog?.loading != true
-            && editor.link.phase == .online
     }
 
     var composerStatusText: String? {
-        if editor.link.phase != .online { return "Offline. Connect to your Mac to chat." }
+        if editor.link.phase != .online { return sending ? "Goes out when your Mac is back." : "Offline. A message waits for your Mac." }
         if windowBusy { return "A chat turn is running on your Mac." }
         if status?.state == "undoing" { return "Restoring revision…" }
         if uploads.contains(where: { $0.error != nil }) { return "A file did not arrive. Send it again or remove it." }
@@ -204,7 +208,25 @@ final class ChatStore {
         backgroundStatus = ChatStatus(json["background"]["status"])
         windowStatus = ChatStatus(json["window"])
         windowConversation = json["window"]["conversation"].string
+        follow()
         missingMedia = (json["missing_media"].array ?? []).map(ChatMissingMedia.init)
+    }
+
+    /// Tells the lock screen how the turn goes. Reading a chat for the first time is no news.
+    private func follow() {
+        let id = "chat-\(editor.id)", name = editor.doc.name
+        if let question = (status ?? backgroundStatus)?.pendingQuestion {
+            if asked != question.id { Away.shared.over(id, notice: ("\(name): a question for you", question.prompts.first?.question ?? "Open Plastic to answer.")) }
+            asked = question.id
+        } else if let turn = status ?? backgroundStatus, turn.isTurn {
+            asked = nil
+            Away.shared.going(id, Away.Work(title: "Chat: \(name)", detail: turn.runningTools.last?.label ?? turn.badgeText))
+            followed = true
+        } else if followed {
+            followed = false
+            let last = rows.last { !$0.text.isEmpty && $0.kind == .assistant }?.text
+            Away.shared.over(id, notice: ("\(name): chat is done", last ?? "Open Plastic to see the result."))
+        }
     }
 
     /// Agents, models and skills. The Mac sends them again when they change, for example when it has found the models.
@@ -250,6 +272,11 @@ final class ChatStore {
         let sentAttachments = attachments
         let sentDraft = draft
         sending = true
+        Away.shared.mayNotify()
+        // The same message after a restart of the app has the same name, so the Mac never runs it twice.
+        let key = "chat-op-\(editor.id)", names = UserDefaults.standard.stringArray(forKey: key) ?? []
+        let op = names.count == 2 && names[1] == text ? names[0] : UUID().uuidString
+        UserDefaults.standard.set([op, text], forKey: key)
         followLatest = true
         error = nil
         Task {
@@ -258,17 +285,19 @@ final class ChatStore {
                 // The Mac knows a repeated `op`, so this can go out again after a lost connection. The draft stays until then.
                 _ = try await editor.link.ask("chat.send", [
                     "project": .string(editor.id),
-                    "op": .string(UUID().uuidString),
+                    "op": .string(op),
                     "text": .string(text),
                     "playhead": .int(editor.player.frame),
                     "selection": .array(editor.selection.sorted().map(JSON.string)),
                     "attachments": .array(sentAttachments.map(\.requestJSON)),
                 ], repeats: true)
+                UserDefaults.standard.removeObject(forKey: key)
                 if draft == sentDraft { draft = "" }
                 attachments.removeAll { sentAttachments.contains($0) }
                 for sent in sentAttachments { thumbnails[sent.id] = nil }
                 await loadState()
             } catch {
+                UserDefaults.standard.removeObject(forKey: key)
                 // The Mac writes the reason why an agent did not start into the conversation.
                 await loadState()
                 self.error = error.localizedDescription
@@ -778,7 +807,8 @@ final class ChatStore {
         let fps = max(Double(editor.doc.canvas.fps), 1)
         let target = Int64(min(max(0, seconds * fps), Double(Int64.max / 2)).rounded())
         let clamped = max(0, min(target, max(editor.doc.frames - 1, 0)))
+        // Whoever taps a moment in an answer wants to see it.
         editor.player.seek(clamped)
-        notice = "Moved playhead to \(timecode(clamped, fps: editor.doc.canvas.fps))"
+        if !editor.player.isPlaying { editor.player.play() }
     }
 }

@@ -53,6 +53,8 @@ final class Player {
     private(set) var meters = Meters()
     /// The rules for the meters. They come from the Mac.
     var meterScale: Meters.Scale?
+    /// Plays without sound, for a voice-over that the loudspeaker would spoil.
+    var isSilent = false { didSet { sound.isMuted = isSilent } }
     var rate: Float = 1 { didSet { if streaming, oldValue != rate { start() } } }
     /// The In and Out frames, both included. Only Loop and Play In to Out keep to them.
     private(set) var markIn: Int64?
@@ -101,8 +103,10 @@ final class Player {
     @ObservationIgnored private var draftLater: Task<Void, Never>?
 
     /// Kilobits per second to ask for. Learned from stalls and kept for the next play.
-    @ObservationIgnored private var bitrate = UserDefaults.standard.object(forKey: "bitrate") as? Int64 ?? 2500 {
-        didSet { UserDefaults.standard.set(bitrate, forKey: "bitrate") }
+    /// Mobile data has its own number, so Wi-Fi at home does not decide how a train ride begins.
+    private var bitrate: Int64 {
+        get { UserDefaults.standard.object(forKey: link.isCostly ? "bitrate-mobile" : "bitrate") as? Int64 ?? (link.isCostly ? 1000 : 2500) }
+        set { UserDefaults.standard.set(newValue, forKey: link.isCostly ? "bitrate-mobile" : "bitrate") }
     }
     @ObservationIgnored private var started = Date.distantPast
     @ObservationIgnored private var playAsked = ContinuousClock.now
@@ -125,6 +129,8 @@ final class Player {
         if watch == nil {
             watch = SoundWatch(sound, pause: { [weak self] in self?.pause() }, restart: { [weak self] in self?.restart() })
         }
+        // After a short drop of the other channel this one often still lives. Starting it again would stop the playing.
+        if socket != nil, runner != nil { return changed(frames: frames, canvas: canvas) }
         adopt(frames, canvas)
         runner?.cancel()
         runner = Task { [weak self] in
@@ -225,11 +231,15 @@ final class Player {
         generation &+= 1
         wanted = nil
         asked = (generation, .now)
-        send(["t": "seek", "gen": .int(Int64(generation)), "frame": .int(target)])
+        // A picture of 30 KB instead of 90 KB, where the network needs it.
+        send(["t": "seek", "gen": .int(Int64(generation)), "frame": .int(target), "quality": .int(bitrate < 1500 ? 45 : 70)])
         slow?.cancel()
         slow = Task {
             try? await Task.sleep(for: .milliseconds(400))
             if !Task.isCancelled { isDrawing = true }
+            // A heavy frame can take this long. A connection that died would stay silent for ever.
+            try? await Task.sleep(for: .seconds(12))
+            if !Task.isCancelled { wanted = wanted ?? frame; socket?.close() }
         }
     }
 
@@ -359,7 +369,8 @@ final class Player {
         guard frames > 0 else { return }
         goOn?.cancel()
         falling?.cancel()
-        if AVAudioSession.sharedInstance().category != .playback { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
+        // While the microphone records, another category would stop it.
+        if ![.playback, .playAndRecord].contains(AVAudioSession.sharedInstance().category) { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
         flush()
         generation &+= 1
         wanted = nil
@@ -483,6 +494,11 @@ final class Player {
                 }
                 showsVideo = true
                 clock.setRate(rate, time: time(frame))
+            } else if !macIsBusy, socket != nil, ContinuousClock.now - playAsked > .seconds(6) {
+                // It never got going. A smaller stream on a new connection may.
+                bitrate = max(300, bitrate / 2)
+                playAsked = .now
+                socket?.close()
             }
         } else if ahead < 0.04, !ended {
             isWaiting = true
