@@ -2,7 +2,7 @@
 
 Read `plastic docs editing-principles` first and lock the five lines in `work/glue.md` before building.
 
-A quiet, intimate film of any length (`12 to 60 s`; `48.0 s` default example) that tells a life or product story purely through what someone types or speaks into one input field. We never see a person. Shoot words close like faces (`>=4.5% H` at 16:9, up to `~8% H` on macro emotional beats, widening only 3 to 4 times). Changing `entry.light` washes the page over time with pure code shadow shapes — in **both** light and dark modes. Search results sit straight on the lit page in large serif type with a self-drawing highlighter and blurred ghost lines below. At `9:16`, the layout stays inside phone safe margins (`8%–86% W`, `12%–78% H`), wraps to 2–3 lines in a growing field, uses a soft concentric touch ring instead of a mouse arrow, and supports both dark and crisp white composer cards (`cardStyle: "dark" | "white"`) plus plain true-aspect app screenshot captures (`result.screenAsset`).
+A quiet, intimate film of any length (`6 to 60 s`; `48.0 s` default example) that tells a life or product story purely through what someone types or speaks into one input field. We never see a person. Shoot words close like faces (`>=4.5% H` at 16:9, up to `~8% H` on macro emotional beats, widening only 3 to 4 times). Changing `entry.light` washes the page over time with pure code shadow shapes — in **both** light and dark modes. Search results sit straight on the lit page in large serif type with a self-drawing highlighter and blurred ghost lines below. At `9:16`, the layout stays inside phone safe margins (`8%–86% W`, `12%–78% H`), wraps to 2–3 lines in a growing field, uses a soft concentric touch ring instead of a mouse arrow, and supports both dark and crisp white composer cards (`cardStyle: "dark" | "white"`) plus plain true-aspect app screenshot captures (`result.screenAsset`).
 
 ## Format
 
@@ -75,7 +75,7 @@ Run `python3 <project>/recipe/build_audio.py --config work/typed-story.tsx --ass
 - Loads `piano.(wav|mp3)`, `typing.(wav|mp3)`, and **any** `<cue>.(wav|mp3)` named in `entry.sound` (prints warnings to stderr for missing cues).
 - Shapes piano dynamically from `entry.musicDip: true` and `entry.musicBloom: true` — zero hardcoded entry IDs.
 - Supports `replace` tail-backspace steps and `voiceMode` spoken groups with exact frame sync.
-- Start with `plastic music <project> calm` (rename/copy to `piano.wav`) before trying `plastic stock --audio` (which can hit HTTP 429). If stock returns 429, warn and synthesize or fall back cleanly.
+- Start with `plastic music <project> calm` (rename/copy to `piano.wav`) before trying `plastic stock "<mood>" --audio` (which can hit HTTP 429). If stock returns 429, warn and synthesize or fall back cleanly.
 - If adding stock footage/stills behind or beside cards, pass `--aspect tall` for `9:16`, `wide` for `16:9`, `square` for `1:1`, and confirm real dimensions with `ffprobe` after `media add`.
 
 ## Exact timeline JSX example
@@ -99,7 +99,7 @@ For optional overall colour balance, add an adjustment track above graphics:
 
 ## Common failures checklist
 
-- **Hardcoded dog IDs or missing cues**: Always use `musicDip: true` / `musicBloom: true` / `slow: true` and read stderr warnings from `build_audio.py`.
+- **Music arc or cues missing**: Always use `musicDip: true` / `musicBloom: true` / `slow: true` and read stderr warnings from `build_audio.py`.
 - **Dark-mode white hotspot / invisible rain**: Never paint bright white washes on dark grounds; use the built-in dark `renderLightLayer` branch in both templates.
 - **Wide marks squished into a square**: Always pass `markViewBox` (for SVG) or `markAsset` (sized by height with `width: "auto"`).
 - **Phone safe-zone clipping**: Keep 9:16 field/cards within `8%–86% W` and `12%–78% H` (`safeArea: true` default).

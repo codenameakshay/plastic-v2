@@ -9,7 +9,7 @@ Usage:
   python3 build_audio.py --config work/typed-story.tsx --assets ./audio/raw --out master.wav [--total 48.0]
   python3 build_audio.py --config work/config.json --assets ./audio/raw --out master.wav [--total 12.0]
 """
-import argparse, array, json, math, os, random, re, subprocess, sys, wave
+import argparse, array, json, math, os, random, re, shutil, subprocess, sys, wave
 
 SR = 48000
 
@@ -24,6 +24,8 @@ def load_config(path):
             m = re.search(r"const CONFIG = (\{.*?\});", src, re.S)
         if not m:
             raise SystemExit(f"Could not find `const CONFIG = {{ ... }};` in {path}")
+        if not shutil.which("node"):
+            raise SystemExit("Reading a .tsx config needs node. Install Node.js, or pass a JSON config.")
         js = f"console.log(JSON.stringify(({m.group(1)})));"
         out = subprocess.check_output(["node", "-e", js], text=True)
         return json.loads(out)
@@ -32,8 +34,8 @@ def load_config(path):
 def build_typing_script(entry, voice_mode=False):
     ops = []
     is_voice = bool(voice_mode) and not entry.get("forceCharTyping")
-    typos = entry.get("typos", [])
-    base_speed = 9.5 if entry.get("slow") else entry.get("typeSpeed", 14.5)
+    typos = entry.get("typos") or []
+    base_speed = 9.5 if entry.get("slow") else entry.get("typeSpeed") or 14.5
     del_speed = 13.0 if entry.get("slow") else 24.0
 
     def add_text(s, spd):
@@ -58,33 +60,33 @@ def build_typing_script(entry, voice_mode=False):
     # Optional inline tail-replace mode: keeps `prefix`, types `wrong`, pauses, deletes `wrong`, types `right`!
     repl = entry.get("replace")
     if isinstance(repl, dict):
-        add_text(str(repl.get("prefix", "")), base_speed)
-        wrong = str(repl.get("wrong", ""))
+        add_text(str(repl.get("prefix") or ""), base_speed)
+        wrong = str(repl.get("wrong") or "")
         add_text(wrong, base_speed)
-        ops.push if False else ops.append(("pause", "", float(repl.get("pause", 0.65))))
+        ops.push if False else ops.append(("pause", "", float(repl.get("pause") or 0.65)))
         if len(wrong) > 0:
             add_back(len(wrong), del_speed * (0.78 if entry.get("slow") else 1.0))
         if repl.get("pauseAfter"):
             ops.append(("pause", "", float(repl["pauseAfter"])))
-        add_text(str(repl.get("right", "")), base_speed * 0.88)
+        add_text(str(repl.get("right") or ""), base_speed * 0.88)
         return ops, sum(o[2] for o in ops) or 0.5
 
     for tp in typos:
         if tp.get("appendAfterText"):
             continue
-        add_text(str(tp.get("type", "")), base_speed * 1.05)
-        ops.append(("pause", "", float(tp.get("pause", 0.36))))
-        if tp.get("back", 0) > 0:
+        add_text(str(tp.get("type") or ""), base_speed * 1.05)
+        ops.append(("pause", "", float(tp.get("pause") or 0.36)))
+        if (tp.get("back") or 0) > 0:
             add_back(int(tp["back"]), del_speed)
         if tp.get("pauseAfter"):
             ops.append(("pause", "", float(tp["pauseAfter"])))
 
-    txt = str(entry.get("text", ""))
+    txt = str(entry.get("text") or "")
     hes = entry.get("hesitate")
     if hes and len(txt) > 3:
         sp = int(clamp(round(len(txt) * float(hes["at"])), 1, len(txt) - 1))
         add_text(txt[:sp], base_speed)
-        ops.append(("pause", "", float(hes.get("pause", 0.48))))
+        ops.append(("pause", "", float(hes.get("pause") or 0.48)))
         add_text(txt[sp:], base_speed * 0.86)
     else:
         add_text(txt, base_speed)
@@ -92,9 +94,9 @@ def build_typing_script(entry, voice_mode=False):
     for tp in typos:
         if not tp.get("appendAfterText"):
             continue
-        add_text(str(tp.get("type", "")), base_speed)
-        ops.append(("pause", "", float(tp.get("pause", 0.42))))
-        if tp.get("back", 0) > 0:
+        add_text(str(tp.get("type") or ""), base_speed)
+        ops.append(("pause", "", float(tp.get("pause") or 0.42)))
+        if (tp.get("back") or 0) > 0:
             add_back(int(tp["back"]), del_speed * 0.82)
         if tp.get("pauseAfter"):
             ops.append(("pause", "", float(tp["pauseAfter"])))
@@ -102,7 +104,7 @@ def build_typing_script(entry, voice_mode=False):
     return ops, sum(o[2] for o in ops) or 0.5
 
 def compute_schedule(cfg):
-    entries = cfg.get("story", [])
+    entries = cfg.get("story") or [{"text": ""}]
     story_dur = float(cfg.get("duration", 46.2))
     if cfg.get("showEndingInside"):
         story_dur = max(2.0, story_dur - min(2.0, float(cfg.get("endingDuration", 1.8))))
@@ -116,12 +118,12 @@ def compute_schedule(cfg):
             weights.append(float(e["duration"]))
             continue
         base = float(e.get("weight", 1.0))
-        chars = len(str(e.get("text", "")))
-        tchars = sum(len(str(tp.get("type", ""))) * 1.1 + tp.get("back", 0) * 0.55 + float(tp.get("pause", 0.3)) * 14 for tp in e.get("typos", []))
+        chars = len(str(e.get("text") or ""))
+        tchars = sum(len(str(tp.get("type") or "")) * 1.1 + (tp.get("back") or 0) * 0.55 + float(tp.get("pause") or 0.3) * 14 for tp in e.get("typos") or [])
         if isinstance(e.get("replace"), dict):
             r = e["replace"]
-            chars = len(str(r.get("prefix", ""))) + len(str(r.get("right", "")))
-            tchars += len(str(r.get("wrong", ""))) * 1.65 + float(r.get("pause", 0.65)) * 14
+            chars = len(str(r.get("prefix") or "")) + len(str(r.get("right") or ""))
+            tchars += len(str(r.get("wrong") or "")) * 1.65 + float(r.get("pause") or 0.65) * 14
         has_res = bool(e.get("result"))
         g = 0.5 + (chars + tchars) * (0.095 if e.get("slow") else 0.056) + (1.55 if has_res else 0.72) + (0.45 if idx == 0 else 0.0)
         weights.append(max(2.1, g * (0.65 + 0.35 * base)))
@@ -139,10 +141,10 @@ def compute_schedule(cfg):
         res_kind = e["result"].get("kind") if has_res else None
         if has_res:
             default_res = 1.85 if res_kind == "map" else (2.15 if is_composer else 1.55)
-            reserve = min(dur * 0.50, max(1.25, float(e.get("holdResult", default_res))))
+            reserve = min(dur * 0.50, max(1.25, float(e.get("holdResult") or default_res)))
         else:
             default_fld = 1.9 if is_last else 0.72
-            reserve = min(dur * 0.52, max(0.62, float(e.get("holdField", default_fld))))
+            reserve = min(dur * 0.52, max(0.62, float(e.get("holdField") or default_fld)))
         click_win = min(0.50, dur * 0.14) if has_res else 0.0
         avail = max(0.42, dur - lead - click_win - reserve)
         sc = avail / total_op
@@ -336,6 +338,8 @@ def main():
     total_dur = args.total if args.total is not None else (story_dur if cfg.get("showEndingInside") else story_dur + end_dur)
     n_total = int(round(total_dur * SR))
 
+    tmp_dir = os.path.dirname(os.path.abspath(args.out))
+    os.makedirs(tmp_dir, exist_ok=True)
     sched_path = os.path.splitext(args.out)[0] + ".schedule.json"
     with open(sched_path, "w") as f:
         json.dump({"duration": total_dur, "storyDuration": story_dur, "voiceMode": bool(cfg.get("voiceMode")), "entries": sched}, f, indent=2)
@@ -344,8 +348,6 @@ def main():
     for s in sched:
         print(f"  {s['id']:3s} | {s['start']:5.2f}-{s['end']:5.2f}s | {s['light']:11s} | submit={str(s['submit']):7s} | events={len(s['keys']):2d} | {s['text']}")
 
-    tmp_dir = os.path.dirname(os.path.abspath(args.out))
-    os.makedirs(tmp_dir, exist_ok=True)
     rng = random.Random(2026)
     mixL = array.array("f", [0.0]) * n_total
     mixR = array.array("f", [0.0]) * n_total
@@ -363,6 +365,8 @@ def main():
                 missing_warned.add(stem)
             loaded[stem] = None
             return None
+        if not shutil.which("ffmpeg"):
+            raise SystemExit("Mixing audio files needs ffmpeg on the PATH.")
         loaded[stem] = load_stereo(path, tmp_dir)
         return loaded[stem]
 

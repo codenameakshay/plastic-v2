@@ -66,7 +66,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
   const stepFrames = Math.max(1, Math.round(exactFps / 12));
   const stopIdx = Math.floor(fIdx / stepFrames);
   const st = (stopIdx * stepFrames) / exactFps;
-  const p = clamp(st / CONFIG.duration);
+  const p = clamp(st / Math.max(0.1, CONFIG.duration));
   const boil = stopIdx % 3;
   const boilDX = boil === 0 ? 0 : boil === 1 ? 0.8 : -0.7;
   const boilDY = boil === 0 ? 0 : boil === 1 ? -0.6 : 0.6;
@@ -79,7 +79,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
     <div style={{ position: "absolute", inset: 0, background: flickerLight ? `rgba(255,248,228,${flickerAlpha.toFixed(4)})` : `rgba(20,16,10,${flickerAlpha.toFixed(4)})`, pointerEvents: "none" }} />
   );
 
-  const camP = easeInOut(time / CONFIG.duration);
+  const camP = easeInOut(time / Math.max(0.1, CONFIG.duration));
   const camX = Math.round(width * 0.012 * (0.5 - camP));
   const camY = isPortrait ? Math.round(height * 0.014 * (0.5 - camP)) : 0;
 

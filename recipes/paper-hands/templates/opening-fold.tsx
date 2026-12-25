@@ -1,7 +1,6 @@
 export default function Graphic({ time, frame, fps, width, height, assets = {} }) {
   // ── CONFIG (edit only this block to adapt for any object, story, or brand) ──
   const CONFIG = {
-    brandName: "Paper Boat",
     openingTitle: "Desk to sea",
     accent: "#C84336",
     ink: "#231F1C",
@@ -81,7 +80,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
   const stepFrames = Math.max(1, Math.round(exactFps / 12));
   const stopIdx = Math.floor(fIdx / stepFrames);
   const st = (stopIdx * stepFrames) / exactFps;
-  const p = st / CONFIG.duration;
+  const p = st / Math.max(0.1, CONFIG.duration);
   const boil = stopIdx % 3;
   const boilDX = boil === 0 ? 0 : boil === 1 ? 0.9 : -0.8;
   const boilDY = boil === 0 ? 0 : boil === 1 ? -0.6 : 0.7;
@@ -92,7 +91,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
   const flickerLight = hash(stopIdx + 29.1) >= 0.5;
 
   // Smooth slow camera drift on ones (integer px to avoid JPEG mipmap jitter)
-  const camP = easeInOut(time / CONFIG.duration);
+  const camP = easeInOut(time / Math.max(0.1, CONFIG.duration));
   const camY = Math.round(-u * 0.016 * camP);
 
   // Fractional timing so any duration works cleanly
@@ -156,7 +155,12 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
   const gullY = height * (0.24 - 0.11 * Math.sin(gullP * Math.PI));
   const gullFlap = stopIdx % 2 === 0 ? -12 : 10;
 
-  const titleSize = Math.max(30, Math.round(u * 0.056));
+  // A long title first gets smaller, down to 0.7 of its size, then wraps inside the strip
+  const titleBase = Math.max(30, Math.round(u * 0.056));
+  const titleRoom = width * (isPortrait ? 0.78 : 0.88) - u * 0.076 - (markImgUrl || CONFIG.markPath ? titleBase * 0.8 * (markImgUrl ? 1.5 : markAspect) + u * 0.014 : 0);
+  const titleFit = titleRoom / Math.max(1, String(CONFIG.openingTitle).length * titleBase * 0.54);
+  const titleSize = Math.round(titleBase * clamp(titleFit, 0.7, 1));
+  const titleWraps = titleFit < 0.7;
   const handLUrl = texUrl("hA_slide");
   const handRUrl = texUrl("hA_corner");
 
@@ -383,7 +387,10 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
               overflow: "hidden",
               boxShadow: "6px 10px 18px rgba(32,20,10,0.28), inset 0 0 0 1px rgba(255,252,244,0.85)",
               borderBottom: `3px solid ${CONFIG.accent}`,
-              whiteSpace: "nowrap",
+              whiteSpace: titleWraps ? "normal" : "nowrap",
+              width: "max-content",
+              textAlign: "center",
+              boxSizing: "border-box",
               maxWidth: isPortrait ? "78%" : "88%",
             }}
           >

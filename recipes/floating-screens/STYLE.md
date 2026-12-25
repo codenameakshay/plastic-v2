@@ -96,7 +96,7 @@ Replace the example descriptions with any product's real footage, screens, and s
 
 ## Sound map
 
-- **Music bed (`0.00–D`)**: Use `plastic music <project> calm` for the sunlit opening (`0.00–0.196 * D`) and closing (`0.585 * D–D`), layered with `plastic music <project> upbeat --bpm 116` for the intermission through ring (`0.196 * D–0.558 * D`), leaving a quiet `0.4–0.8 s` dip during the breath beat (`0.558 * D–0.585 * D`). Search `plastic stock --audio` only as a secondary option.
+- **Music bed (`0.00–D`)**: Use `plastic music <project> calm` for the sunlit opening (`0.00–0.196 * D`) and closing (`0.585 * D–D`), layered with `plastic music <project> upbeat --bpm 116` for the intermission through ring (`0.196 * D–0.558 * D`), leaving a quiet `0.4–0.8 s` dip during the breath beat (`0.558 * D–0.585 * D`). Search `plastic stock "<mood>" --audio` only as a secondary option.
 - **Tactile SFX (`plastic sfx`)**: `click` on the tactile cause right before `intermission`, `whoosh` + `hit` into `intermission` (and optional cursor `click`), `whoosh` bridges on vignette whip-pans, `ding` / `pop` at `touchAt` on the hand-tracked prompt, `click` + `ding` on the payoff action, and soft `pop` tick on the end card (or each word swap when `endMode: "swap"`).
 - **Master**: Export with `--target-lufs -14 --limiter-ceiling-dbtp -1`.
 

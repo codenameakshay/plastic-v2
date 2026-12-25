@@ -65,7 +65,7 @@ plastic fonts install "Plus Jakarta Sans" --styles 400,500,600,700
 
 ## Sound map
 
-- Try `plastic music <project> calm --bpm 120` first (or `plastic stock --audio` second).
+- Try `plastic music <project> calm --bpm 120` first (or `plastic stock "<mood>" --audio` second).
 - Or synthesize a seamless-loop 48 kHz stereo soundtrack synced to your exact world durations using the included script:
   ```sh
   python3 <project>/recipe/build_audio.py --duration 30 --bpm 120 --mood evening --weights <w1,w2,...> --out work/audio.wav

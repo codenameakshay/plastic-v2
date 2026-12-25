@@ -34,8 +34,11 @@ export default function Graphic({ time, frame, fps, width, height, assets }) {
 
   const unifiedWarm = `color-mix(in srgb, ${CONFIG.accentA} 76%, ${CONFIG.accentB} 24%)`;
   const seamFade = 1 - easeOutCubic(clamp01(tSafe / Math.max(0.08, CONFIG.seamFadeDuration)));
+  // A close shorter than fadeOutEnd still has to reach bgColor on its last frame
+  const fadeOutEnd = Math.min(CONFIG.fadeOutEnd, CONFIG.duration);
+  const fadeOutStart = Math.min(CONFIG.fadeOutStart, Math.max(0, fadeOutEnd - 0.45));
   const fadeOut = easeInOutCubic(
-    clamp01((tSafe - CONFIG.fadeOutStart) / Math.max(0.1, CONFIG.fadeOutEnd - CONFIG.fadeOutStart))
+    clamp01((tSafe - fadeOutStart) / Math.max(0.1, fadeOutEnd - fadeOutStart))
   );
 
   const hasAssetMark = Boolean(assets && assets.mark && assets.mark.url);
@@ -67,7 +70,7 @@ export default function Graphic({ time, frame, fps, width, height, assets }) {
   const textFontSize = Math.round(unit * (isVertical ? 0.032 : 0.028) * textScale);
 
   const stackIn = easeOutCubic(clamp01((tSafe - 0.18) / 0.38));
-  const stackOut = clamp01((tSafe - Math.max(CONFIG.fadeOutStart + 0.15, CONFIG.duration - 0.25)) / 0.25);
+  const stackOut = clamp01((tSafe - Math.max(fadeOutStart + 0.15, CONFIG.duration - 0.25)) / 0.25);
   const stackOpacity = hasEndStack ? stackIn * (1 - stackOut) : 0;
   const stackY = (1 - stackIn) * unit * 0.018;
 

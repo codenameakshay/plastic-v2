@@ -55,7 +55,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
   const stepFrames = Math.max(1, Math.round(exactFps / 12));
   const stopIdx = Math.floor(fIdx / stepFrames);
   const st = (stopIdx * stepFrames) / exactFps;
-  const p = clamp(st / CONFIG.duration);
+  const p = clamp(st / Math.max(0.1, CONFIG.duration));
   const boil = stopIdx % 3;
   const boilDX = boil === 0 ? 0 : boil === 1 ? 0.9 : -0.8;
   const boilDY = boil === 0 ? 0 : boil === 1 ? -0.6 : 0.7;
@@ -68,7 +68,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
     <div style={{ position: "absolute", inset: 0, background: flickerLight ? `rgba(255,248,228,${flickerAlpha.toFixed(4)})` : `rgba(28,18,8,${flickerAlpha.toFixed(4)})`, pointerEvents: "none" }} />
   );
 
-  const camP = easeInOut(time / CONFIG.duration);
+  const camP = easeInOut(time / Math.max(0.1, CONFIG.duration));
   const camX = Math.round(width * 0.014 * (0.5 - camP));
   const camY = isPortrait ? Math.round(height * 0.014 * (0.5 - camP)) : 0;
 
@@ -263,7 +263,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
               </defs>
               {/* Layer 1 (back, slow right) — real blueSea paper texture tinted translucent teal */}
               <g clipPath="url(#stream-back-wave)">
-                {texUrl("blueSea") ? <image href={texUrl("blueSea")} x={-80} y={horizonY - 80} width={width + 160} height={height - horizonY + 120} preserveAspectRatio="xMidYMid slice" opacity={0.55} /> : <rect x={0} y={0} width={width} height={height} fill="rgba(78,142,164,0.34)" />}
+                {texUrl("blueSea") ? <image href={texUrl("blueSea")} x={-80} y={horizonY - 80} width={width + 160} height={height - horizonY + 120} preserveAspectRatio="xMidYMid slice" opacity={0.55} /> : <rect x={0} y={0} width={width} height={height} fill={`color-mix(in srgb, ${CONFIG.washColor} 34%, transparent)`} />}
                 <rect x={-80} y={horizonY - 80} width={width + 160} height={height - horizonY + 120} fill="rgba(244,240,230,0.36)" />
               </g>
               <polygon points={tornWavePts(horizonY - 22, u * 0.022, 1.3, driftA, height)} fill="none" stroke="rgba(255,252,244,0.82)" style={{ strokeWidth: 3.5 }} />
@@ -291,7 +291,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
               <clipPath id="stream-front-wave"><polygon points={tornWavePts(horizonY + 56, u * 0.024, 8.9, driftC, height)} /></clipPath>
             </defs>
             <g clipPath="url(#stream-mid-wave)">
-              {texUrl("blueSea") ? <image href={texUrl("blueSea")} x={-80} y={horizonY - 40} width={width + 160} height={height - horizonY + 80} preserveAspectRatio="xMidYMid slice" opacity={0.62} /> : <rect x={0} y={0} width={width} height={height} fill="rgba(59,107,130,0.44)" />}
+              {texUrl("blueSea") ? <image href={texUrl("blueSea")} x={-80} y={horizonY - 40} width={width + 160} height={height - horizonY + 80} preserveAspectRatio="xMidYMid slice" opacity={0.62} /> : <rect x={0} y={0} width={width} height={height} fill={`color-mix(in srgb, ${CONFIG.seaColor} 44%, transparent)`} />}
               <rect x={-80} y={horizonY - 40} width={width + 160} height={height - horizonY + 80} fill="rgba(244,240,230,0.26)" />
             </g>
             <polygon points={tornWavePts(horizonY + 10, u * 0.020, 4.7, driftB, height)} fill="none" stroke="rgba(255,252,244,0.88)" style={{ strokeWidth: 4 }} />
@@ -341,7 +341,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
         <div style={{ position: "absolute", left: 0, top: 0, width, height, backgroundColor: CONFIG.paperCream, overflow: "hidden" }}>
           {renderTex("creamCrisp", CONFIG.paperCream)}
         </div>
-        <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: height * 0.56, background: "linear-gradient(180deg, rgba(78,142,164,0.14), rgba(78,142,164,0.0))" }} />
+        <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: height * 0.56, background: `linear-gradient(180deg, color-mix(in srgb, ${CONFIG.washColor} 14%, transparent), transparent)` }} />
         <div style={{ position: "absolute", inset: 0, transform: `translate(${camX}px, ${camY}px)` }}>
           {/* Extra paper life: punched paper rain dots drifting down across sky */}
           {CONFIG.event === "paper-rain" ? (

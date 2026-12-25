@@ -192,6 +192,7 @@ export default function Graphic({ time, width, height, fps = 30, assets }) {
   const W = width;
   const H = height;
   const N = C.worlds.length;
+  if (N === 0) return <div style={{ width, height, background: "#07090F" }} />;
   const D = Math.max(0.01, C.totalDuration ?? 30.0);
   const gTime = (C.globalOffset ?? 0) + time;
   const frameNum = Math.round(gTime * fps);
@@ -578,7 +579,8 @@ export default function Graphic({ time, width, height, fps = 30, assets }) {
     const nextApproxScale = parentScale * childScale;
 
     // Delayed soft reveal for real app screens: keep screen untouched during hold / until hole reaches revealAtWidth.
-    let childOpacity = 1.0;
+    // Inside its host the screen is still untouched too, so nothing vanishes at the handover.
+    let childOpacity = depth > 0 && (world.revealAtWidth ?? 0) > 0 ? 0.0 : 1.0;
     if (depth === 0 && (world.revealAtWidth ?? 0) > 0) {
       const targetW = clamp(world.revealAtWidth, 0.05, 0.95);
       const revDur = Math.max(0.08, world.revealDur ?? 0.40);

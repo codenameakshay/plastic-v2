@@ -51,7 +51,7 @@ Search Pexels with `--aspect tall` for `9:16` reels:
 - **Stack mode:** 4 to 10 unique portrait photos (plus optional `runLooks`), and square headshots (`256x256`) for round sender avatars.
 - Crops of real app screens can be passed as `photo` thumbnails inside notifications (rendered as clean rounded cards).
 - Resize photos to `900x1600` JPEG (quality ~88) so total assets stay well under Plastic's 32 MiB per-graphic limit.
-- For behind-the-subject clocks (`clock: "behind"`), bind a transparent cutout PNG as `fgAsset` (Apple Vision or `plastic cutout --subject object`).
+- For behind-the-subject clocks (`clock: "behind"`), bind a transparent cutout PNG as `fgAsset` (`plastic media cutout <photo.jpg> --subject object -o <photo_fg.png>`).
 - Keep all credits in `work/credits.txt`.
 
 ## Clock styles & neutral widgets
@@ -68,7 +68,7 @@ Widgets: `"rings"`, `"weather"`, `"calendar"`, `"audio"`, `"stats"`, or `"none"`
 | 2 | Lock-screen montage | `0.172` | `0.833` | `7.93` | Generic lock screen snaps in with streak-free concave lens bend; wallpapers, clock styles, and widgets accelerate and ease out. Locked pill swaps copy once at `copySwapIndex`. `0.38 s` silence breath before the end. | `lock-screen.tsx` | Pacing, Beat sync, Camera, Match cuts, Speed ramps, Colour, Rhythm, Sound bridges |
 | 3 | Pill-morph end card | `0.833` | `1.000` | `2.00` | Last locked pill expands smoothly from its exact scaled screen position (cross-dissolving frosted fill into the backdrop) into `brandName`, one-line `tagline`, and `markPath`. | `lock-screen.tsx` / `end-card.tsx` | Motion design, Silence, Callbacks, Hold a shot |
 
-*(Long launch cut: set `pill2At: 50/<FPS>, dropAt: 92/<FPS>, endCardAt: 301/<FPS>, taglineAt: 345/<FPS>, markAt: 405/<FPS>, duration: 507/<FPS>` for ~16.9 s.)*
+*(Long launch cut: set `pill2At: 50/30, dropAt: 92/30, endCardAt: 301/30, taglineAt: 345/30, markAt: 405/30, duration: 507/30` for ~16.9 s. These times and `cutFrame` count 1/30 s at every project frame rate.)*
 
 ## Motion rules (with numbers)
 
@@ -81,7 +81,7 @@ Widgets: `"rings"`, `"weather"`, `"calendar"`, `"audio"`, `"stats"`, or `"none"`
 
 ## Sound map
 
-- **Music bed:** `plastic music <project> upbeat --bpm 150` (launch) or `--bpm 120` (stack) first, or `plastic stock --audio --category music`.
+- **Music bed:** `plastic music <project> upbeat --bpm 150` (launch) or `--bpm 120` (stack) first, or `plastic stock "<mood>" --audio --category music`.
 - **Silence drop before end card:** Split the music `<audio>` track into two clips leaving a `0.35–0.40 s` gap right before `endCardAt` (shown in `templates/timeline.example.tsx`), or shape with `ffmpeg -af "volume=enable='between(t,9.62,10.0)':volume=0"`.
 - **Chimes & haptics:** Two-tone chime on each pill, sub-kick slam on `dropAt`, haptic thud per wallpaper cut/swap, warm resolving chord for the `<= 2.0 s` ending.
 - **Master:** `--target-lufs -14 --limiter-ceiling-dbtp -1`.

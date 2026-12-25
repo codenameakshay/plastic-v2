@@ -53,7 +53,7 @@ const DEFAULT_CONFIG = {
     { label: "FOOD", count: 20, color: "#328A62" },
     { label: "REST", count: 50, color: "#7F52B3" },
   ],
-  slowMo: { start: 11.8, end: 14.8, factor: 0.28 },
+  slowMo: { start: null, end: null, factor: 0.28 }, // video seconds; null follows the slow-motion shot (see autoSlowMo)
   firstBallJar: 0,
   lastBallJar: 4,
   // Release choreography (in SIMULATION seconds; null computes clean fractions of CFG.duration)
@@ -75,9 +75,18 @@ const CFG = {
   ...userCfg,
   slowMo: { ...DEFAULT_CONFIG.slowMo, ...(userCfg.slowMo || {}) },
 };
+// Under 12 s there is no time for slow motion unless the config asks for it
+const autoSlowMo = CFG.duration >= 12 ? [(11.8 / 24) * CFG.duration, (14.8 / 24) * CFG.duration] : [CFG.duration, CFG.duration + 1];
+CFG.slowMo.start ??= autoSlowMo[0];
+CFG.slowMo.end ??= autoSlowMo[1];
 
 if (!CFG.shares || CFG.shares.length < 2 || CFG.shares.length > 5) {
   throw new Error("CFG.shares must contain between 2 and 5 vessels.");
+}
+for (const s of CFG.shares) {
+  if (!Number.isInteger(s.count) || s.count < 0) {
+    throw new Error(`Share "${s.label}": count must be a whole number of balls (0 or more), not ${JSON.stringify(s.count)}.`);
+  }
 }
 
 // ---------- Vessel inner profile helper (shared with renderer LatheGeometry!) ----------

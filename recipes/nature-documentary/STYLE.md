@@ -125,7 +125,7 @@ Keep 16:9 clean with zero burned-in captions. For 9:16 social posts, place **`ca
 - **Voice (first):** Warm, older, calm British/neutral ElevenLabs library voice (`--speed 0.95..1.00 --stability 0.54..0.62 --style 0.10..0.18`; never imitate or name a real narrator). Optional **second casual voice** may break the spell once for dialogue pivots. Time drafts with macOS `say` first.
 - **Habitat air (`0.00–D`):** Continuous quiet room tone + subtle hum (`volume: 34`) running unbroken even through the silence drop.
 - **Birds (`~0.42–0.63 D`):** Distant morning birds panned left (`-0.35`, `volume: 38`) across peering/animal cutaways.
-- **Score (layered strings):** Calm bed (`0.00–0.56 D`, ducked `-7 dB`), rising tension build (`0.51–0.83 D`, hard stop with `40 ms` fade-out before the silence drop), warm resolving chord (`0.90–1.00 D`). Try `plastic music` first, then `plastic stock --audio` (fall back to synthesized bowed strings if Openverse returns `429`).
+- **Score (layered strings):** Calm bed (`0.00–0.56 D`, ducked `-7 dB`), rising tension build (`0.51–0.83 D`, hard stop with `40 ms` fade-out before the silence drop), warm resolving chord (`0.90–1.00 D`). Try `plastic music` first, then `plastic stock "<mood>" --audio` (fall back to synthesized bowed strings if Openverse returns `429`).
 - **Close Foley:** Quiet ceramic/prop tap, soft leaf rustle on the foliage wipe, delicate click/clink inside the silence hush.
 - **Master:** Export with `--target-lufs -14 --limiter-ceiling-dbtp -1`.
 
@@ -138,7 +138,7 @@ Copy templates from `<project>/recipe/templates/` into `work/`, edit only each f
 | `title-card.tsx` | Wide-tracked serif opening/closing title + optional brand mark (`any viewBox`) + soft scrim | `title`, `subtitle`, `eyebrow`, `accent`, `ink`, `titleFont`, `subFont`, `eyebrowFont`, `markPath`, `markViewBox`, `markColor`, `markSizePct`, `mode`, `duration`, `fadeIn`, `fadeOut`, `scrimOpacity`, `showRule`, `verticalOffset` | `mark` (optional image) |
 | `specimen-label.tsx` | Field-guide mock-Latin ID tag with drawn hairline rule & feathered glow | `latinName`, `commonName`, `habitat`, `plateCode`, `accent`, `ink`, `latinFont`, `monoFont`, `scrimBg`, `scrimOpacity`, `position`, `duration`, `enterDuration`, `exitDuration` | none |
 | `foreground-overlay.tsx` | Hidden-camera doorway/foliage parallax layer & lens vignette | `mode`, `tint`, `accent`, `duration`, `parallaxShift`, `direction`, `side`, `edgeWidth`, `opacity`, `vignetteStrength`, `blurPx`, `useAsset` | `foreground` (optional real video/still) |
-| `captions-overlay.tsx` | Quiet 9:16 documentary captions (`5.2%` width, 2 lines, soft bottom gradient, fixed safe place) | `fontFamily`, `fontWeight`, `fontStyle`, `ink`, `accent`, `scrimBg`, `gradientOpacity`, `fadeIn`, `fadeOut`, `fontWidthPct`, `bottomPct`, `leftPct`, `rightPct`, `textAlign`, `duration`, `lines` | none |
+| `captions-overlay.tsx` | Quiet 9:16 documentary captions (`5.2%` width, 2 lines, soft bottom gradient, fixed safe place) | `fontFamily`, `fontWeight`, `fontStyle`, `ink`, `scrimBg`, `gradientOpacity`, `fadeIn`, `fadeOut`, `fontWidthPct`, `bottomPct`, `leftPct`, `rightPct`, `textAlign`, `duration`, `lines` | none |
 
 ## Common failures checklist
 
@@ -149,4 +149,4 @@ Copy templates from `<project>/recipe/templates/` into `work/`, edit only each f
 - **Double vignette or tinted white UI.** Set `vignetteStrength: 0` on stacked secondary overlays; keep real app UI cards **above** the teal-green grade track.
 - **Specimen/caption collision on 9:16.** Move `specimen-label.tsx` to `position: "top-left"` whenever `captions-overlay.tsx` is active.
 - **Milky grey blacks.** Never combine high `master[0]` lift with positive `lift.y`; anchor `master [0, 0.008]` with `lift: r:-0.042, g:0.024, b:0.028, y:-0.028`, saturation `1.06`.
-- **Missing silence drop or hardcoded brand values.** Hard-stop strings `0.9–1.2 s` before the dry last line; test all templates with a 3-letter, 14+ letter, and `#E4572E` (`Quillhaven`) config at `1080x1920`.
+- **Missing silence drop or hardcoded brand values.** Hard-stop strings `0.9–1.2 s` before the dry last line; test all templates with a short name, a long name and your own accent at `1080x1920`.

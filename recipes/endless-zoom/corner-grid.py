@@ -104,6 +104,31 @@ def inscribed_rest(hole: dict, margin: float):
     return cx, cy, r, x0, x1, y0, y1
 
 
+def bad(message):
+    print(message, file=sys.stderr)
+    sys.exit(2)
+
+
+def parse_canvas(spec: str):
+    try:
+        w, h = (int(v) for v in spec.lower().split("x"))
+    except ValueError:
+        w = h = 0
+    if w < 1 or h < 1:
+        bad(f"--canvas expects WxH, e.g. 1080x1920, not {spec!r}")
+    return w, h
+
+
+def parse_numbers(name: str, spec: str, count: int):
+    try:
+        vals = [float(v) for v in spec.split(",")]
+    except ValueError:
+        vals = []
+    if len(vals) != count:
+        bad(f"{name} expects {count} comma-separated numbers, not {spec!r}")
+    return vals
+
+
 def check_coverage(img_size, canvas_w: int, canvas_h: int, hole: dict, margin: float, center=(0.5, 0.5), ext_rect=None):
     sw, sh = img_size
     rest_ar = canvas_w / canvas_h
@@ -192,16 +217,25 @@ def main():
     ap.add_argument("--check-coverage", action="store_true", help="Check whether this image covers --hole (prints 'too tight' if not)")
     args = ap.parse_args()
 
-    center = tuple(float(v) for v in args.center.split(","))
+    center = tuple(parse_numbers("--center", args.center, 2))
+    if args.steps < 1:
+        bad("--steps must be 1 or more")
+    if args.out and Path(args.out).resolve() == Path(args.image).resolve():
+        bad("--out is the source image; choose another file so the photo is not overwritten")
     img_raw = ImageOps.exif_transpose(Image.open(args.image))
 
     if args.check_coverage or args.hole:
         if not args.canvas or not args.hole:
             print("--check-coverage requires both --canvas WxH and --hole ...", file=sys.stderr)
             sys.exit(2)
-        cw, ch = [int(v) for v in args.canvas.lower().split("x")]
-        hole = parse_hole(args.hole)
-        ext = [float(v) for v in args.ext_rect.split(",")] if args.ext_rect else None
+        cw, ch = parse_canvas(args.canvas)
+        try:
+            hole = parse_hole(args.hole)
+        except ValueError as e:
+            bad(f"--hole: {e}")
+        if hole.get("type") != "polygon" and min(hole.get("rx", 0), hole.get("ry", 0)) <= 0:
+            bad("--hole: rx and ry must be above 0")
+        ext = parse_numbers("--ext-rect", args.ext_rect, 4) if args.ext_rect else None
         ok = check_coverage(img_raw.size, cw, ch, hole, min(0.999, max(0.80, args.margin)), center=center, ext_rect=ext)
         if not args.out:
             sys.exit(0 if ok else 1)
@@ -212,12 +246,13 @@ def main():
 
     img = img_raw.convert("RGBA")
     if args.canvas:
-        w_s, h_s = args.canvas.lower().split("x")
-        img = cover_crop(img, int(w_s), int(h_s), center=center)
+        img = cover_crop(img, *parse_canvas(args.canvas), center=center)
 
     x_lo, y_lo, x_hi, y_hi = 0.0, 0.0, 1.0, 1.0
     if args.zoom:
-        x_lo, y_lo, x_hi, y_hi = [float(v) for v in args.zoom.split(",")]
+        x_lo, y_lo, x_hi, y_hi = parse_numbers("--zoom", args.zoom, 4)
+        if not (0 <= x_lo < x_hi <= 1 and 0 <= y_lo < y_hi <= 1):
+            bad("--zoom expects x0,y0,x1,y1 inside 0..1 with x0 < x1 and y0 < y1")
         sw, sh = img.size
         img = img.crop((
             int(round(x_lo * sw)),
@@ -284,10 +319,7 @@ def main():
             kx += 1
 
     if args.corners:
-        vals = [float(v) for v in args.corners.split(",")]
-        if len(vals) != 8:
-            print("--corners expects 8 numbers: x0,y0,x1,y1,x2,y2,x3,y3", file=sys.stderr)
-            sys.exit(2)
+        vals = parse_numbers("--corners", args.corners, 8)
         pts = [to_px(vals[i], vals[i + 1]) for i in range(0, 8, 2)]
         draw.polygon(pts, fill=(255, 64, 129, 55), outline=(255, 64, 129, 255))
         draw.line(pts + [pts[0]], fill=(255, 64, 129, 255), width=4)

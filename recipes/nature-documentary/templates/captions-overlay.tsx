@@ -9,7 +9,6 @@ export default function Graphic({ time, width, height }) {
     fontWeight: 600,                      // Crisp on mobile screens over moving footage
     fontStyle: "normal",                  // 'normal' | 'italic'
     ink: "#F4F6F5",                       // Soft documentary off-white text
-    accent: "#8EBAB2",                    // Optional tint for subtle gradient undertone
     scrimBg: "#040A0B",                   // Deep cool charcoal-teal gradient base
     gradientOpacity: 0.72,                // Soft bottom gradient strength (0..0.92)
     fadeIn: 0.16,                         // Gentle opacity reveal per line (s)

@@ -31,7 +31,7 @@
     "track": "captions",
     "from": 0.0,
     "to": 1.0,
-    "configKeys": ["fontFamily", "fontWeight", "fontStyle", "ink", "accent", "scrimBg", "gradientOpacity", "fadeIn", "fadeOut", "fontWidthPct", "bottomPct", "leftPct", "rightPct", "textAlign", "duration", "lines"],
+    "configKeys": ["fontFamily", "fontWeight", "fontStyle", "ink", "scrimBg", "gradientOpacity", "fadeIn", "fadeOut", "fontWidthPct", "bottomPct", "leftPct", "rightPct", "textAlign", "duration", "lines"],
     "note": "Optional 9:16 documentary captions (5.2% width, max two lines, soft bottom gradient, fixed phone safe band). When active, set specimen-label.tsx position to 'top-left'."
   },
   "scenes": [

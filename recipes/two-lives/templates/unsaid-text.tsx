@@ -11,7 +11,7 @@ export default function Graphic({ time, frame, fps, width, height }) {
       {
         theme: "light", // "light" | "dark"
         accent: "#D8A673",
-        draft: "I wanted to say",
+        draft: "I wanted to say", // up to about 40 characters fit on the card
         final: "See you soon",
         typeStart: 0.25,
         typeEnd: 1.15,
@@ -253,7 +253,7 @@ export default function Graphic({ time, frame, fps, width, height }) {
         const enterP = easeOutCubic(clamp01((tSafe - Math.max(0, side.typeStart - 0.18)) / 0.24));
         const longest = Math.max(String(side.draft || "").length, String(side.final || "").length, 10);
         const availW = cw - 90;
-        const fontSize = Math.round(Math.min(cw * 0.082, Math.max(18, availW / (longest * 0.52))));
+        const fontSize = Math.round(Math.min(cw * 0.082, Math.max(12, availW / (longest * 0.52))));
         const sendShiftY = st.isSending ? -14 * st.sendP : 0;
 
         return (

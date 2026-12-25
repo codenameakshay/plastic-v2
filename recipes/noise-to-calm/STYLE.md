@@ -14,7 +14,9 @@ A flexible **15 to 35 s** (`26.5 s` default) three-act contrast film built nativ
 | Scene fractions of `D` | Act 1 `0 -> 0.272 D`, Act 2 `0.272 D -> 0.543 D` (starts with `>= 0.5 s` black silence), Act 3 `0.543 D -> 1 - endDur/D`, End `min(2.0, 0.072 D)`. |
 | Export | H.264, `--size <W>x<H> --fps <FPS> --bitrate 12 --target-lufs -14 --limiter-ceiling-dbtp -1`. |
 
-Example cuts: at `D = 26.5 s` (`30 fps`): `0 -> 7.20 -> 14.40 -> 24.60 -> 26.50`. At `D = 19.0 s` (`30 fps`): `0 -> 5.17 -> 10.33 -> 17.20 -> 19.00`.
+Example cuts: at `D = 26.5 s` (`30 fps`): `0 -> 7.20 -> 14.40 -> 24.60 -> 26.50`. At `D = 19.0 s` (`30 fps`): `0 -> 5.17 -> 10.33 -> 17.63 -> 19.00`.
+
+`duration` in a CONFIG does not move the other times. When a clip is not the length its template ships with, multiply every other time in that CONFIG (`rollStart`, `rollEnd`, `deadStopAt`, `typeEnd`, `openStart`, `openEnd`, `flipStart`, `calmRollEnd`, `isolateEnd` and so on) by new length / shipped length, and keep `fadeInStart >= 0.50`.
 
 ## Type, colours, and fonts
 

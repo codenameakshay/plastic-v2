@@ -1,14 +1,11 @@
 export default function Graphic({ time, frame, fps, width, height, assets = {} }) {
   // ── CONFIG (edit only this block to adapt for any object, story, or brand) ──
   const CONFIG = {
-    brandName: "Paper Boat",
     closingTitle: "Home by paper",
     accent: "#C84336",
-    blueprintColor: "#2F568D",
-    seaColor: "#3B6B82",
     ink: "#231F1C",
     paperCream: "#EDE6D6",
-    paperKraft: "#B69168",
+    paperAged: "#CBB692",
     tableTint: "#9E8464",
     fonts: {
       display: "Fraunces, Georgia, serif",
@@ -77,7 +74,7 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
   const stepFrames = Math.max(1, Math.round(exactFps / 12));
   const stopIdx = Math.floor(fIdx / stepFrames);
   const st = (stopIdx * stepFrames) / exactFps;
-  const p = clamp(st / CONFIG.duration);
+  const p = clamp(st / Math.max(0.1, CONFIG.duration));
   const boil = stopIdx % 3;
   const boilDX = boil === 0 ? 0 : boil === 1 ? 0.7 : -0.6;
   const boilDY = boil === 0 ? 0 : boil === 1 ? -0.5 : 0.6;
@@ -146,7 +143,12 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
   // ONE clean stamped title strip held calmly <= 2 s
   const stampIn = backOut((p - 0.46) / 0.14);
   const handOut = easeInOut((p - 0.28) / 0.16);
-  const titleSize = Math.max(28, Math.round(u * 0.058));
+  // A long title first gets smaller, down to 0.7 of its size, then wraps inside the strip
+  const titleBase = Math.max(28, Math.round(u * 0.058));
+  const titleRoom = width * (isPortrait ? 0.76 : 0.88) - u * 0.092 - (markImgUrl || CONFIG.markPath ? titleBase * 0.8 * (markImgUrl ? 1.5 : markAspect) + u * 0.014 : 0);
+  const titleFit = titleRoom / Math.max(1, String(CONFIG.closingTitle).length * titleBase * 0.54);
+  const titleSize = Math.round(titleBase * clamp(titleFit, 0.7, 1));
+  const titleWraps = titleFit < 0.7;
   const handA = texUrl("hA_slide");
   const handSize = u * 0.42;
 
@@ -162,14 +164,14 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
           top: height * 0.05,
           width: width * 0.92,
           height: height * 0.90,
-          backgroundColor: "#CBB692",
+          backgroundColor: CONFIG.paperAged,
           overflow: "hidden",
           opacity: 0.85,
           transform: "rotate(-0.6deg)",
           boxShadow: "0 18px 42px rgba(28,18,8,0.28)",
         }}
       >
-        {renderTex("parchment", "#CBB692")}
+        {renderTex("parchment", CONFIG.paperAged)}
       </div>
 
       {/* 6 Journey Tiles sliding inward on twos (vertical emphasis on 9:16!) — ZERO tile numbers/words */}
@@ -323,7 +325,10 @@ export default function Graphic({ time, frame, fps, width, height, assets = {} }
           overflow: "hidden",
           boxShadow: "10px 14px 26px rgba(24,16,8,0.36), inset 0 0 0 2px rgba(255,252,244,0.85)",
           borderBottom: `4px solid ${CONFIG.accent}`,
-          whiteSpace: "nowrap",
+          whiteSpace: titleWraps ? "normal" : "nowrap",
+          width: "max-content",
+          textAlign: "center",
+          boxSizing: "border-box",
           maxWidth: isPortrait ? "76%" : "88%",
         }}
       >

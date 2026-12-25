@@ -448,22 +448,25 @@ export default function Graphic({ time, width, height, fps = 30, assets = {} }) 
     return Math.max(1, Math.min(3, lines));
   };
 
+  // Whole characters, so an emoji is typed and deleted in one key press (build_audio.py counts the same way)
+  const chars = (s) => Array.from(String(s || ""));
+
   // --- Deterministic Schedule Builder (matches build_audio.py line for line!) ---
-  const entries = Array.isArray(C.story) && C.story.length > 0 ? C.story : [];
+  const entries = Array.isArray(C.story) && C.story.length > 0 ? C.story : [{ text: "" }];
   const rawWeights = entries.map((e, idx) => {
     if (typeof e.duration === "number" && e.duration > 0) return e.duration;
     const base = typeof e.weight === "number" ? e.weight : 1;
-    let chars = String(e.text || "").length;
+    let nChars = chars(e.text).length;
     let typoChars = (e.typos || []).reduce(
-      (s, tp) => s + String(tp.type || "").length * 1.1 + (tp.back || 0) * 0.55 + (tp.pause || 0.3) * 14,
+      (s, tp) => s + chars(tp.type).length * 1.1 + (tp.back || 0) * 0.55 + (tp.pause || 0.3) * 14,
       0
     );
     if (e.replace && typeof e.replace === "object") {
-      chars = String(e.replace.prefix || "").length + String(e.replace.right || "").length;
-      typoChars += String(e.replace.wrong || "").length * 1.65 + (e.replace.pause || 0.65) * 14;
+      nChars = chars(e.replace.prefix).length + chars(e.replace.right).length;
+      typoChars += chars(e.replace.wrong).length * 1.65 + (e.replace.pause || 0.65) * 14;
     }
     const hasRes = Boolean(e.result);
-    const durGuess = 0.5 + (chars + typoChars) * (e.slow ? 0.095 : 0.056) + (hasRes ? 1.55 : 0.72) + (idx === 0 ? 0.45 : 0);
+    const durGuess = 0.5 + (nChars + typoChars) * (e.slow ? 0.095 : 0.056) + (hasRes ? 1.55 : 0.72) + (idx === 0 ? 0.45 : 0);
     return Math.max(2.1, durGuess * (0.65 + 0.35 * base));
   });
   const totalWeight = rawWeights.reduce((a, b) => a + b, 0) || 1;
@@ -495,9 +498,10 @@ export default function Graphic({ time, width, height, fps = 30, assets = {} }) 
           i += take;
         }
       } else {
-        for (let i = 0; i < s.length; i++) {
-          const ch = s[i];
-          const jit = ((i * 37 + s.charCodeAt(i) * 13) % 100) / 100;
+        const list = chars(s);
+        for (let i = 0; i < list.length; i++) {
+          const ch = list[i];
+          const jit = ((i * 37 + ch.codePointAt(0) * 13) % 100) / 100;
           const mult = ch === " " ? 1.28 : 0.78 + jit * 0.48;
           ops.push({ kind: "type", str: ch, dt: mult / spd });
         }
@@ -516,7 +520,7 @@ export default function Graphic({ time, width, height, fps = 30, assets = {} }) 
       addText(String(r.prefix || ""), baseSpeed);
       addText(wrong, baseSpeed);
       ops.push({ kind: "pause", str: "", dt: r.pause || 0.65 });
-      if (wrong.length > 0) addBack(wrong.length, delSpeed * (entry.slow ? 0.78 : 1.0));
+      if (wrong.length > 0) addBack(chars(wrong).length, delSpeed * (entry.slow ? 0.78 : 1.0));
       if (r.pauseAfter) ops.push({ kind: "pause", str: "", dt: r.pauseAfter });
       addText(String(r.right || ""), baseSpeed * 0.88);
       const total = ops.reduce((s, o) => s + o.dt, 0) || 0.5;
@@ -530,14 +534,14 @@ export default function Graphic({ time, width, height, fps = 30, assets = {} }) 
       if (tp.back > 0) addBack(tp.back, delSpeed);
       if (tp.pauseAfter) ops.push({ kind: "pause", str: "", dt: tp.pauseAfter });
     }
-    const txt = String(entry.text || "");
+    const txt = chars(entry.text);
     if (entry.hesitate && txt.length > 3) {
       const splitIdx = clamp(Math.round(txt.length * entry.hesitate.at), 1, txt.length - 1);
-      addText(txt.slice(0, splitIdx), baseSpeed);
+      addText(txt.slice(0, splitIdx).join(""), baseSpeed);
       ops.push({ kind: "pause", str: "", dt: entry.hesitate.pause || 0.48 });
-      addText(txt.slice(splitIdx), baseSpeed * 0.86);
+      addText(txt.slice(splitIdx).join(""), baseSpeed * 0.86);
     } else {
-      addText(txt, baseSpeed);
+      addText(txt.join(""), baseSpeed);
     }
     for (const tp of typos) {
       if (!tp.appendAfterText) continue;
@@ -604,7 +608,7 @@ export default function Graphic({ time, width, height, fps = 30, assets = {} }) 
             if (C.voiceMode) voiceActive = true;
           }
         } else if (op.kind === "back") {
-          typed = typed.slice(0, -1);
+          typed = chars(typed).slice(0, -1).join("");
           lastKeyAt = acc;
           if (localT < acc + opDur) typingActive = true;
         }
@@ -951,6 +955,7 @@ export default function Graphic({ time, width, height, fps = 30, assets = {} }) 
               fontFamily: `${C.fontSans}, Inter, sans-serif`,
               fontSize: Math.round(unit * (isPortrait ? 0.036 : 0.024)),
               color: endPal.inkMuted,
+              maxWidth: Math.round(width * 0.78), textAlign: "center", lineHeight: 1.3, textWrap: "balance",
             }}>{C.ending}</div>
           ) : null}
         </div>

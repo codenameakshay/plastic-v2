@@ -935,7 +935,7 @@ export default function Graphic({ time = 0, width = 1080, height = 1080 }: Graph
   // -------------------------------------------------------------------------
   // Resolve timeline state at current `time`
   // -------------------------------------------------------------------------
-  const beats = CONFIG.beats;
+  const beats: BeatConfig[] = CONFIG.beats.length ? CONFIG.beats : [{ at: 0, icon: "mark", text: "" }];
   const nBeats = beats.length;
   const loopWipeAt = CONFIG.loopWipeAt;
   const hasLoopWipe = loopWipeAt !== null && loopWipeAt !== undefined;

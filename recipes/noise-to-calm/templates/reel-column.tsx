@@ -518,6 +518,7 @@ export default function Graphic({ time, frame, width, height, fps = 30, assets }
         if (C.noDuplicates && (rawIdx < 0 || rawIdx >= count)) continue;
         const idx = ((rawIdx % count) + count) % count;
         const item = C.items[idx];
+        if (!item) continue;
         const y = centerSlotY + (slot - frac) * pitch - pillH / 2;
         if (y < -pillH * 1.8 || y > height + pillH * 1.8) continue;
         let entryOp = 1;
@@ -642,6 +643,9 @@ export default function Graphic({ time, frame, width, height, fps = 30, assets }
             : 0;
   const drW = Math.round(isPortrait ? width * 0.84 : Math.min(width * 0.46, height * 0.62));
   const drH = Math.round(isPortrait ? Math.min(height * 0.56, drW * 1.38) : height * 0.64);
+  // Lift the column while the drawer is open so its lower edge stays in the frame (78% of the height on a phone)
+  const drTop = height * 0.5 + (dr.itemIndex - Math.floor(calmPosAt(dr.start || 0)) - 2) * pitch + pillH / 2 + Math.round(pillGap * 0.45);
+  const drLift = drActive ? Math.max(0, drTop + drH - height * (isPortrait ? 0.78 : 0.94)) * drAmount : 0;
   const drAsset = drActive && assets ? assets[dr.asset || "screenshot"] || assets.screenshot : null;
 
   const sunRise = easeInOutCubic(clamp(time / Math.max(0.2, C.sunriseDur), 0, 1));
@@ -661,7 +665,7 @@ export default function Graphic({ time, frame, width, height, fps = 30, assets }
       if (idx < 0 || idx >= count) continue;
 
       const item = C.items[idx];
-      let y = centerSlotY + (slot - frac) * pitch - pillH / 2;
+      let y = centerSlotY + (slot - frac) * pitch - pillH / 2 - drLift;
       // Push adjacent pills gently below the drawer when open
       if (drActive && drAmount > 0.01 && idx > dr.itemIndex) {
         y += drAmount * (drH + pillGap);
@@ -745,7 +749,7 @@ export default function Graphic({ time, frame, width, height, fps = 30, assets }
           height: unit * 1.45,
           borderRadius: "50%",
           transform: "translate(-50%, -50%)",
-          background: `radial-gradient(circle, ${C.sunriseGlow}E8 0%, ${C.sunriseMid}88 38%, transparent 72%)`,
+          background: `radial-gradient(circle, ${mixHex(C.sunriseGlow, "#000000", 0)}E8 0%, ${mixHex(C.sunriseMid, "#000000", 0)}88 38%, transparent 72%)`,
           opacity: 0.92 * (1 - isolateU * 0.4),
         }}
       />

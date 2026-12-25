@@ -54,7 +54,7 @@ export default function Graphic({ time = 0, frame, fps = 30, width = 1080, heigh
       { text: "still faster than coffee", time: "2m ago" },
     ],
     copySwapIndex: 11,
-    // Lock-screen montage looks (cutFrame at fps=30; each uses a unique photo asset key)
+    // Lock-screen montage looks (cutFrame counts 1/30 s at any project frame rate; each uses a unique photo asset key)
     looks: [
       { cutFrame: 62, asset: "p01", clock: "poster", clockColor: "#f7e3a2", accentColor: "#e6c367", tone: "dark", widget: "rings", widgetLabel: "RENDER", widgetVal: "98%" },
       { cutFrame: 86, asset: "p02", clock: "rounded", clockTopPct: "6%", clockColor: "#fff8ec", accentColor: "#c8523b", tone: "dark", widget: "none", widgetLabel: "", widgetVal: "" },
@@ -155,7 +155,8 @@ export default function Graphic({ time = 0, frame, fps = 30, width = 1080, heigh
 
   // --- Deterministic math & color helpers ---
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-  const f = typeof frame === "number" ? frame : Math.round(time * fps);
+  // cutFrame is in 1/30 s whatever the project frame rate, so cuts keep their time at 24, 25 or 60 fps
+  const f = Math.floor(time * 30 + 0.001);
   const easeOutExpo = (u: number) => (u >= 1 ? 1 : 1 - Math.pow(2, -9 * clamp(u, 0, 1)));
   const easeInOutCubic = (u: number) => {
     const x = clamp(u, 0, 1);
@@ -872,7 +873,7 @@ export default function Graphic({ time = 0, frame, fps = 30, width = 1080, heigh
   // =========================================================================
   if (!phoneFirst && time < CONFIG.dropAt - 0.0001) {
     const p1Pop = springPop(time - CONFIG.pill1At, 20, 0.65);
-    const p2Pop = springPop(time - CONFIG.pill2At, 19, 0.62);
+    const p2Pop = CONFIG.openingPills[1] ? springPop(time - CONFIG.pill2At, 19, 0.62) : 0;
     const pill1W = Math.round(isLandscape ? width * 0.44 : width * 0.62);
     const pill1H = Math.round(unit * 0.128);
     const pill2W = Math.round(pill1W * 0.94);
@@ -887,10 +888,10 @@ export default function Graphic({ time = 0, frame, fps = 30, width = 1080, heigh
       <div style={{ position: "relative", width, height, overflow: "hidden" }}>
         {renderBackdrop()}
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", transform: `scale(${groupScale.toFixed(4)})` }}>
-          <div style={{ position: "absolute", opacity: p1Opacity, transform: `translateY(${(-shiftUp + (1 - p1Pop) * unit * 0.04).toFixed(1)}px) scale(${(0.84 + 0.16 * p1Pop).toFixed(4)})` }}>
+          {CONFIG.openingPills[0] && <div style={{ position: "absolute", opacity: p1Opacity, transform: `translateY(${(-shiftUp + (1 - p1Pop) * unit * 0.04).toFixed(1)}px) scale(${(0.84 + 0.16 * p1Pop).toFixed(4)})` }}>
             {renderNotification({ title: CONFIG.notifTitle, text: CONFIG.openingPills[0].text, timeLabel: CONFIG.openingPills[0].time, variant: "light", w: pill1W, h: pill1H, radius: Math.round(pill1H * 0.24) })}
-          </div>
-          {time >= CONFIG.pill2At && (
+          </div>}
+          {time >= CONFIG.pill2At && CONFIG.openingPills[1] && (
             <div style={{ position: "absolute", opacity: p2Opacity, transform: `translateY(${(Math.round(pill1H * 0.62) + (1 - p2Pop) * unit * 0.055).toFixed(1)}px) scale(${(0.82 + 0.18 * p2Pop).toFixed(4)})` }}>
               {renderNotification({ title: CONFIG.notifTitle, text: CONFIG.openingPills[1].text, timeLabel: CONFIG.openingPills[1].time, variant: "light", w: pill2W, h: pill2H, radius: Math.round(pill2H * 0.44) })}
             </div>
@@ -908,7 +909,7 @@ export default function Graphic({ time = 0, frame, fps = 30, width = 1080, heigh
   for (let i = 0; i < looks.length; i++) {
     if (f >= looks[i].cutFrame) activeIdx = i;
   }
-  const look = looks[activeIdx];
+  const look: Record<string, any> = looks[activeIdx] || { cutFrame: 0 };
   const imgEntry = assets && assets[look.asset];
   const fgEntry = look.fgAsset && assets && assets[look.fgAsset];
 
@@ -926,13 +927,13 @@ export default function Graphic({ time = 0, frame, fps = 30, width = 1080, heigh
   const phoneRadius = isFullLaunch ? 0 : Math.round(basePhoneW * 0.088);
   const liftY = isPortrait ? 0 : Math.round(easedPush * unit * 0.025);
 
-  const cutDt = Math.max(0, (f - look.cutFrame) / fps);
+  const cutDt = Math.max(0, (f - look.cutFrame) / 30);
   const photoMicroZoom = 1.035 - 0.025 * easeOutExpo(cutDt / 0.18);
 
   const isSwapped = activeIdx >= CONFIG.copySwapIndex;
-  const activeCopy = isSwapped ? CONFIG.runCopy[1] : CONFIG.runCopy[0];
+  const activeCopy = (isSwapped && CONFIG.runCopy[1]) || CONFIG.runCopy[0] || { text: "", time: "" };
   const swapFrame = looks[CONFIG.copySwapIndex] ? looks[CONFIG.copySwapIndex].cutFrame : 99999;
-  const swapDt = (f - swapFrame) / fps;
+  const swapDt = (f - swapFrame) / 30;
   const textSwapOpacity = isSwapped && swapDt >= 0 && swapDt < 0.10 ? 0.35 + 0.65 * clamp(swapDt / 0.10, 0, 1) : 1;
   const textSwapY = isSwapped && swapDt >= 0 && swapDt < 0.12 ? (1 - easeOutExpo(swapDt / 0.12)) * 8 : 0;
 

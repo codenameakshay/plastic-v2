@@ -114,7 +114,7 @@ Optional subtle warm grade over a scene track:
 
 ## Sound map
 
-- **Music bed:** Warm light plucked acoustic bed (`plastic music <project> calm --bpm 100` layered, or local synthesis; try `plastic stock --audio` second because Openverse often returns HTTP 429). Leave brief quiet dips inside the rolled tunnel and right before the closing title stamp.
+- **Music bed:** Warm light plucked acoustic bed (`plastic music <project> calm --bpm 100` layered, or local synthesis; try `plastic stock "<mood>" --audio` second because Openverse often returns HTTP 429). Leave brief quiet dips inside the rolled tunnel and right before the closing title stamp.
 - **Paper foley:** Real tactile cues (`tap`, `flip`, `pencil`, `slide`, `fold`, `tear`, `stamp`) split cleanly across `Foley` and `Foley2` with subtle stereo `pan`.
 - **Master:** Export with `--target-lufs -14 --limiter-ceiling-dbtp -1`.
 
@@ -124,10 +124,10 @@ Copy all 4 files from `<project>/recipe/templates/` into `work/`, edit only each
 
 | Template | Purpose | Key `CONFIG` fields |
 |---|---|---|
-| `opening-fold.tsx` | Hook: table, scraps, 3-panel gatefold (left/right or top/bottom), vector or photo hero, opening title, mark, `event` | `brandName`, `openingTitle`, `accent`, `ink`, `paper*`, `fonts`, `markPath`, `markViewBox`, `markImageKey`, `event`, `showHands`, `duration`, `hero` (`imageKey`, `imageAspect`, `accentDot`, `viewBox`, `paths`, `fills`, `construction`), `deskScraps` |
+| `opening-fold.tsx` | Hook: table, scraps, 3-panel gatefold (left/right or top/bottom), vector or photo hero, opening title, mark, `event` | `openingTitle`, `accent`, `ink`, `paper*`, `fonts`, `markPath`, `markViewBox`, `markImageKey`, `event`, `showHands`, `duration`, `hero` (`imageKey`, `imageAspect`, `accentDot`, `viewBox`, `paths`, `fills`, `construction`), `deskScraps` |
 | `fold-and-tear.tsx` | Paper terrain acts: `sketch-wash` (3 torn tracing-paper wave layers), `fold-hill`, `torn-coast` | `mechanic`, `event`, `accent`, `seaColor`, `washColor`, `ink`, `paper*`, `showHands`, `duration`, `hero` |
 | `blueprint-tunnel.tsx` | Crossing & transform acts: `blueprint`, `roll-tunnel` (with recessed arch on both 16:9 and 9:16), `harbour` | `mechanic`, `event`, `accent`, `blueprintColor`, `seaColor`, `ink`, `paper*`, `showHands`, `duration`, `hero` (`blueprintFrame`, `accentDot`, `imageKey`), `landmark` (`imageKey`, `viewBox`, `elements`, `beaconX`, `beaconY`) |
-| `align-close.tsx` | Ending: 4–6 unlabeled tiles align, hero stops inside the final tile, one held closing title (`<= 2 s`) | `brandName`, `closingTitle`, `accent`, `fonts`, `markPath`, `markViewBox`, `markImageKey`, `showHands`, `duration`, `tiles` (`imageKey`, `motifPaths`, `motifViewBox`, `motif`, `tex`, `bg`, `fromX`, `fromY`, `rot`), `hero` |
+| `align-close.tsx` | Ending: 4–6 unlabeled tiles align, hero stops inside the final tile, one held closing title (`<= 2 s`) | `closingTitle`, `accent`, `ink`, `paper*`, `fonts`, `markPath`, `markViewBox`, `markImageKey`, `showHands`, `duration`, `tiles` (`imageKey`, `motifPaths`, `motifViewBox`, `motif`, `tex`, `bg`, `fromX`, `fromY`, `rot`), `hero` |
 
 ## Common failures checklist
 

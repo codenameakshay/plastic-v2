@@ -812,6 +812,81 @@ mod tests {
         }
     }
 
+    const VIDEO_STYLES: [&str; 10] = ["launch.status-morph", "reel.typed-story", "launch.lock-screen",
+        "launch.floating-screens", "reel.nature-documentary", "reel.fair-share", "reel.two-lives",
+        "reel.endless-zoom", "launch.noise-to-calm", "reel.paper-hands"];
+
+    #[test]
+    fn every_config_key_of_the_video_styles_does_something() {
+        for id in VIDEO_STYLES {
+            for (name, content) in kit(id).iter().filter(|(name, _)| name.starts_with("templates/")) {
+                let Some((_, rest)) = content.split_once("CONFIG = {\n") else { continue };
+                let (config, code) = rest.split_once("\n  }").unwrap();
+                for line in config.lines() {
+                    let Some(key) = line.strip_prefix("    ").and_then(|line| line.split_once(':')).map(|(key, _)| key)
+                        .filter(|key| key.chars().all(|c| c.is_ascii_alphanumeric())) else { continue };
+                    // `duration` may only tell the reader how long the clip is
+                    let used = code.match_indices(&format!(".{key}"))
+                        .any(|(at, hit)| !code[at + hit.len()..].starts_with(|c: char| c.is_ascii_alphanumeric()));
+                    assert!(used || key == "duration", "{id} {name}: nothing reads CONFIG.{key}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn video_style_prompts_give_commands_that_run_on_any_mac_and_frame_rate() {
+        for id in VIDEO_STYLES {
+            let texts = std::iter::once(find(id).unwrap().prompt.as_str())
+                .chain(kit(id).iter().filter(|(name, _)| name.ends_with(".md")).map(|(_, text)| *text));
+            for text in texts {
+                assert!(!text.contains("plastic cutout --subject"), "{id}: a photo needs `plastic media cutout <file> -o <png>`");
+                assert!(!text.contains("PLASTIC_CODE_CACHE"), "{id}: a recipe must not delete the shared cache");
+                assert!(!text.contains("0/<FPS>`") && !text.contains("2/<FPS>`"), "{id}: a time in seconds must not change with the frame rate");
+            }
+        }
+        let lock = kit_file("launch.lock-screen", "templates/lock-screen.tsx");
+        assert!(lock.contains("const f = Math.floor(time * 30 + 0.001);"), "cutFrame counts 1/30 s");
+        assert!(!lock.contains("cutFrame) / fps"));
+    }
+
+    #[test]
+    fn video_style_scripts_keep_user_files_and_explain_bad_input() {
+        let root = crate::TempDir::new().unwrap();
+        let folder = root.0.join("my film");
+        fs::create_dir_all(folder.join("sounds")).unwrap();
+        let script = |id, name: &str| {
+            let path = folder.join(name);
+            fs::write(&path, kit_file(id, name)).unwrap();
+            path
+        };
+        let run = |program: &str, script: PathBuf, args: &[&str]| {
+            std::process::Command::new(program).arg(script).args(args).current_dir(&folder).output().unwrap()
+        };
+
+        // A new output folder, an emoji and empty fields
+        fs::write(folder.join("story.json"),
+            r#"{"duration":1,"story":[{"text":"hi 🎉","typos":null,"result":null,"sound":null}]}"#).unwrap();
+        let audio = run("python3", script("reel.typed-story", "build_audio.py"),
+            &["--config", "story.json", "--assets", "sounds", "--out", "new folder/master.wav", "--total", "1"]);
+        assert!(audio.status.success(), "{}", String::from_utf8_lossy(&audio.stderr));
+        assert!(folder.join("new folder/master.wav").exists());
+        let schedule: Value = serde_json::from_slice(&fs::read(folder.join("new folder/master.schedule.json")).unwrap()).unwrap();
+        assert_eq!(schedule["entries"][0]["keys"].as_array().unwrap().len(), 4, "an emoji is one key press");
+
+        crate::write_png(&folder.join("photo.png"), 2, 2, &[255; 16]).unwrap();
+        let photo = fs::read(folder.join("photo.png")).unwrap();
+        let grid = run("python3", script("reel.endless-zoom", "corner-grid.py"), &["photo.png", "--out", "./photo.png"]);
+        assert!(!grid.status.success());
+        assert_eq!(fs::read(folder.join("photo.png")).unwrap(), photo, "the source photo must stay as it was");
+
+        fs::write(folder.join("shares.json"),
+            r##"{"shares":[{"label":"A","count":"20","color":"#fff"},{"label":"B","count":5,"color":"#000"}]}"##).unwrap();
+        let bake = run("node", script("reel.fair-share", "bake.mjs"), &["--config", "shares.json", "--out", "baked.json"]);
+        assert!(!bake.status.success() && !folder.join("baked.json").exists());
+        assert!(String::from_utf8_lossy(&bake.stderr).contains("whole number of balls"));
+    }
+
     fn kit_file(id: &str, name: &str) -> &'static str {
         kit(id)
             .iter()

@@ -83,7 +83,7 @@ export default function Graphic({ time, width, height, assets }) {
   const unit = Math.min(width, height);
   const isPortrait = height > width;
   const mode = C.act2 === "auto" ? (isPortrait ? "field" : "card") : C.act2;
-  const glow = C.glowColor || C.accent;
+  const glow = mixHex(C.glowColor || C.accent, "#000000", 0); // six digits, so an alpha suffix also works with #abc
 
   // Deterministic word completion times + auto-cascade so ALL knockoutLabels finish even when words < labels
   const fullLine = C.segments.map((s) => s.text).join("");
@@ -247,7 +247,7 @@ export default function Graphic({ time, width, height, assets }) {
               height: sendSize,
               borderRadius: "50%",
               background: C.accent,
-              boxShadow: `0 6px 20px ${C.accent}66`,
+              boxShadow: `0 6px 20px ${mixHex(C.accent, "#000000", 0)}66`,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -342,7 +342,7 @@ export default function Graphic({ time, width, height, assets }) {
                   justifyContent: "center",
                   opacity: op,
                   transform: `rotate(${rot.toFixed(1)}deg) scale(${(knocked ? 1 - 0.18 * dt : 1).toFixed(3)})`,
-                  boxShadow: flash > 0.05 ? `0 0 36px ${C.accent}99` : "none",
+                  boxShadow: flash > 0.05 ? `0 0 36px ${mixHex(C.accent, "#000000", 0)}99` : "none",
                 }}
               >
                 <div style={{ fontFamily: fontStack(C.titleFont), fontWeight: 700, fontSize: Math.round(bgH * 0.34), letterSpacing: "0.08em", color: "#FFFFFF", textTransform: "uppercase", textDecoration: knocked ? "line-through" : "none", whiteSpace: "nowrap" }}>

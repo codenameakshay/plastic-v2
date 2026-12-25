@@ -11,7 +11,7 @@ A tactile 3D physics product film that shows how one whole is divided across 2 t
 | Frame | `<W>x<H>` — `1920x1080` (16:9 wide default) or `1080x1920` (9:16 tall portrait, using `"layout": "tall"` in `bake.mjs`). |
 | Safe area (9:16) | Keep key subjects inside `8%–86%` of the width and `12%–78%` of the height. In wide shots vessels sit at `62%–80%` height and span `8%–90%` width with no empty floor below; the ramp fills the upper `55%`. |
 | Frame rate & length | `<FPS>` (`30` default), any length `D` from `10 to 28 s` (`24.0 s` wide default, `18–20 s` tall reels; `6–9 s` works when tightening `floodStartTime`, `floodDuration`, and `lastBall.stall`). Physics baked at `240 Hz` fixed substeps via `bake.mjs`. |
-| Export | H.264, `--size <W>x<H> --fps <FPS> --bitrate 12 --target-lufs -14 --limiter-ceiling-dbtp -1 --code-workers 1`. |
+| Export | H.264, `--size <W>x<H> --fps <FPS> --bitrate 12 --target-lufs -14 --limiter-ceiling-dbtp -1` (add `--code-workers 1` on a low-memory machine). |
 
 ## Vessels, type and colour
 
@@ -70,7 +70,7 @@ Cuts `[0.0, 0.08, 0.155, 0.225, 0.40, 0.50, 0.61, 0.73, 0.86, 1.0]` keep every p
 | `valuePrefix`, `valueSuffix`, `valuePerBall` | `""`, `""`, `1` | Formats vessel readouts (e.g. `"$"`, `"%"`, `"L"`, `"h"`). |
 | `ballRadius` | `0.123` | Ceramic ball radius in world units. |
 | `jarRadius`, `jarHeight`, `jarFloorY`, `jarSpacing` | `0.56`, `2.02`, `0.085`, `1.32` | Shared base vessel dimensions and spacing (uniform spacing when vessels match; auto width-aware spacing when mixed). |
-| `slowMo` | `{start: 11.8, end: 14.8, factor: 0.28}` | Smooth slow-motion window in video seconds. |
+| `slowMo` | `{start: null, end: null, factor: 0.28}` | Smooth slow-motion window in video seconds. `null` follows the slow-motion shot (`0.492*D` to `0.617*D`) from 12 s up; shorter films get none unless you set both times. |
 | `firstBallJar`, `lastBallJar` | `0`, `4` | Vessel index receiving Ball #1 and the final ball. |
 | `lastBall` | `null` | Optional `{ target, hesitateOver, stall }` — last ball pauses and tips toward `hesitateOver`, then returns and lands in `target`. |
 | `equalSeedCount` | `0` | When `> 0`, puts this many equal balls in every vessel before diverging. |

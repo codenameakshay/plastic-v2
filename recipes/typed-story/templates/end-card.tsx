@@ -121,6 +121,7 @@ export default function Graphic({ time, width, height, assets = {} }) {
             fontFamily: `${C.fontSans}, Inter, sans-serif`,
             fontSize: endingSize, fontWeight: 400,
             letterSpacing: "0.015em", color: inkMuted,
+            maxWidth: Math.round(width * 0.78), textAlign: "center", lineHeight: 1.3, textWrap: "balance",
           }}>{C.ending}</div>
         ) : null}
       </div>
