@@ -1040,6 +1040,30 @@ const INHERITED_ROOT_STYLES = [
   "textAlign", "textRendering",
 ];
 
+// A layer is drawn and cached by itself. One that uses a clip path, gradient or symbol of another layer
+// needs the whole frame.
+function refersAcrossLayers(layers) {
+  const owners = new Map();
+  const uses = [];
+  const visit = (node, layer) => {
+    if (Array.isArray(node)) { for (const child of node) visit(child, layer); return; }
+    if (!node || typeof node !== "object" || !node.p) return;
+    for (const [name, value] of Object.entries(node.p)) {
+      if (name === "children") visit(value, layer);
+      else if (name === "id") owners.set(String(value), (owners.get(String(value)) ?? new Set()).add(layer));
+      else if (name === "style") { for (const v of Object.values(value ?? {})) note(v, layer); }
+      else if ((name === "href" || name === "xlinkHref") && typeof value === "string" && value.startsWith("#")) uses.push([value.slice(1), layer]);
+      else note(value, layer);
+    }
+  };
+  const note = (value, layer) => {
+    if (typeof value !== "string" || !value.includes("url(")) return;
+    for (const [, id] of value.matchAll(/url\(\s*["']?#([^"')]+)["']?\s*\)/g)) uses.push([id, layer]);
+  };
+  layers.forEach((layer, i) => visit(layer.vdom, i));
+  return uses.some(([id, layer]) => owners.has(id) && !owners.get(id).has(layer));
+}
+
 // Main general-purpose frame extractor:
 // Given an evaluated VDOM tree + canvas dimensions, returns:
 //   { ok: true, opaqueBg: [r,g,b,1]|null, rootInherited: object|null, videoHoles: [...], layers: [...] }
@@ -1556,5 +1580,6 @@ export function extractFrame(tree, canvasW = 1920, canvasH = 1080, assets = null
 
   walk(tree, IDENTITY_MAT, 1, 0, 0, 0, canvasW, canvasH, true, null, null, true);
   if (unhoistedVideo) return { ok: false, reason: "unhoistable-video" };
+  if (layers.length > 1 && refersAcrossLayers(layers)) return { ok: false, reason: "shared-svg-id" };
   return { ok: true, opaqueBg, videoHoles, layers };
 }

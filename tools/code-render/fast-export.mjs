@@ -24,7 +24,7 @@ const RUNTIME_PACKAGES = new RegExp(`^(@react-three/fiber|(@plastic|${LEGACY_SCO
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
 const vdomDecomposePath = path.join(here, "vdom-decompose.mjs");
-const RENDERER_SALT = "plastic-fast-atlas-v15";
+const RENDERER_SALT = "plastic-fast-atlas-v16";
 // The export frame rate. Graphics get `frame` and `fps` props like render.mjs; `frame` is
 // round(time * fps), the integer the legacy export sends.
 let FPS = 0;
@@ -298,6 +298,33 @@ function buildDom(node, imageUrls, isSvg = false) {
   return el;
 }
 
+// Many frames share one page, and url(#id) or href="#id" takes the first match on it. Give each layer names of
+// its own. Only names that the layer itself refers to change, so that #id rules in a style sheet still match.
+let layerCount = 0;
+function ownIds(root) {
+  const all = [...(root.nodeType === 1 ? [root] : []), ...root.querySelectorAll("*")];
+  const ids = new Map(all.filter((el) => el.id).map((el) => [el.id, el]));
+  if (ids.size === 0) return;
+  const suffix = "--" + ++layerCount;
+  const used = new Set();
+  const own = (id) => {
+    if (!ids.has(id)) return id;
+    used.add(id);
+    return id + suffix;
+  };
+  for (const el of all) {
+    for (const { name, value } of [...el.attributes]) {
+      const next = /^(xlink:)?href$/.test(name) && value.startsWith("#") ? "#" + own(value.slice(1))
+        : value.includes("url(") ? value.replace(/url\\(\\s*(["']?)#([^"')]+)\\1\\s*\\)/g, (_, quote, id) => "url(" + quote + "#" + own(id) + quote + ")")
+        : value;
+      if (next === value) continue;
+      if (name === "xlink:href") el.setAttributeNS(XLINK_NS, name, next);
+      else el.setAttribute(name, next);
+    }
+  }
+  for (const id of used) ids.get(id).id = id + suffix;
+}
+
 const atlasEl = document.getElementById("atlas");
 const measureEl = document.getElementById("measure");
 const GAP = 4;
@@ -473,6 +500,7 @@ window.__prepareBatch = async (tuples) => {
     const dom = buildDom(layer.vdom, imageUrls);
     let node = null;
     if (dom) {
+      ownIds(dom);
       const box = document.createElement("div");
       box.style.position = "absolute";
       box.style.left = "0px";
@@ -509,6 +537,7 @@ window.__prepareBatch = async (tuples) => {
     if (!layer) continue;
     const dom = buildDom(layer.vdom, imageUrls);
     if (!dom) continue;
+    ownIds(dom);
     const st = layer.vdom?.p?.style;
     const wrap = document.createElement("div");
     wrap.style.position = "absolute";
