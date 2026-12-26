@@ -3,10 +3,11 @@
 //! The phone makes the same guess in Magnet.swift.
 
 use super::*;
-use plastic_core::edit::{cut_speech, is_music};
-use plastic_core::model::{Content, Gain, Item, MediaKind, Track, TrackKind};
+use plastic_core::edit::{cut_around, is_music};
+use plastic_core::model::{Content, Gain, Item, Look, MediaKind, Track, TrackKind};
 use plastic_core::ops::{self, Op};
 use plastic_core::time::Time;
+use std::collections::HashSet;
 
 pub(super) fn is_picture(item: &Item) -> bool {
     matches!(item.content, Content::Video { .. } | Content::Image { .. } | Content::Code { .. })
@@ -51,10 +52,22 @@ fn main_clip<'a>(project: &'a Project, id: &str) -> Result<(usize, &'a Item)> {
     Ok((row, item))
 }
 
-/// Moves clips and markers in time. Music and what is bound to a clip stay out of it.
-fn shift(project: &mut Project, to: impl Fn(Time) -> Result<Time>) -> Result<()> {
+/// Narration: the voices of a track where one runs over a place that the edit touches. It was not made for that clip,
+/// so nothing of it may go away or move. A tenth of a second more than the clip, as detached sound can have, is not that.
+fn narration(project: &Project, places: &[Time]) -> HashSet<String> {
+    let slack = Time::from_millis(100);
+    project.tracks.iter().filter(|track| track.kind == TrackKind::Audio).flat_map(|track| {
+        let voices: Vec<&Item> = track.items.iter().filter(|item| !is_music(&project.media, track, item)).collect();
+        let runs = voices.iter().any(|item| places.iter().any(|&place| item.start + slack < place && place + slack < item.end));
+        voices.into_iter().filter(move |_| runs).map(|item| item.id.clone())
+    }).collect()
+}
+
+/// Moves clips and markers in time. Music, narration and what is bound to a clip stay out of it.
+fn shift(project: &mut Project, places: &[Time], to: impl Fn(Time) -> Result<Time>) -> Result<()> {
+    let narration = narration(project, places);
     let stays: Vec<Vec<bool>> = project.tracks.iter()
-        .map(|track| track.items.iter().map(|item| is_music(&project.media, track, item) || item.bound_matte().is_some()).collect()).collect();
+        .map(|track| track.items.iter().map(|item| is_music(&project.media, track, item) || item.bound_matte().is_some() || narration.contains(&item.id)).collect()).collect();
     for (track, stays) in project.tracks.iter_mut().zip(stays) {
         for (item, stay) in track.items.iter_mut().zip(stays) {
             if stay { continue; }
@@ -77,11 +90,37 @@ fn shift(project: &mut Project, to: impl Fn(Time) -> Result<Time>) -> Result<()>
 
 fn cut(project: &mut Project, ranges: &[(Time, Time)]) -> Result<()> {
     let first = ranges.iter().map(|range| range.0).min().context("Select a clip first.")?;
-    if let Some(track) = project.tracks.iter().find(|track| track.locked && track.items.iter().any(|item| item.end > first)) {
+    let narration = narration(project, &ranges.iter().flat_map(|&(from, to)| [from, to]).collect::<Vec<_>>());
+    if let Some(track) = project.tracks.iter().find(|track| track.locked && track.items.iter().any(|item| item.end > first && !narration.contains(&item.id))) {
         anyhow::bail!("Track \"{}\" is locked. Unlock it first.", track.name);
     }
-    cut_speech(project, ranges);
+    cut_around(project, ranges, &narration);
     Ok(())
+}
+
+fn look_mut(item: &mut Item) -> Option<&mut Look> {
+    match &mut item.content {
+        Content::Video { look, .. } | Content::Image { look, .. } | Content::Code { look, .. } => Some(look),
+        _ => None,
+    }
+}
+
+/// A transition belongs to two clips that touch. Where they no longer do, each half would be a fade to black.
+fn part_transitions(before: &Project, after: &mut Project) {
+    for track in before.tracks.iter().filter(|track| track.kind == TrackKind::Video) {
+        for pair in track.items.windows(2) {
+            let (mut left, mut right) = (pair[0].clone(), pair[1].clone());
+            if left.end != right.start || !look_mut(&mut left).is_some_and(|look| look.transition_out.is_some())
+                || !look_mut(&mut right).is_some_and(|look| look.transition_in.is_some()) { continue; }
+            let place = |after: &Project, id: &str| ops::find(after, id).map(|(row, index)| (row, after.tracks[row].items[index].start, after.tracks[row].items[index].end));
+            if let (Some(a), Some(b)) = (place(after, &left.id), place(after, &right.id)) && a.0 == b.0 && a.2 == b.1 { continue; }
+            for (id, out) in [(&left.id, true), (&right.id, false)] {
+                let Some((row, index)) = ops::find(after, id) else { continue };
+                let Some(look) = look_mut(&mut after.tracks[row].items[index]) else { continue };
+                if out { look.transition_out = None; } else { look.transition_in = None; }
+            }
+        }
+    }
 }
 
 /// Takes clips of the main video out, with everything that belongs to that time.
@@ -89,6 +128,7 @@ pub(super) fn remove(project: &Project, ids: &[String]) -> Result<Project> {
     let ranges = ids.iter().map(|id| main_clip(project, id).map(|(_, item)| (item.start, item.end))).collect::<Result<Vec<_>>>()?;
     let mut next = project.clone();
     cut(&mut next, &ranges)?;
+    part_transitions(project, &mut next);
     Ok(next)
 }
 
@@ -125,7 +165,7 @@ pub(super) fn trim(project: &Project, id: &str, start_edge: bool, to: Time) -> R
     };
     anyhow::ensure!(gained > Time::ZERO, "There is no more footage at this end of the clip.");
     let edge = if start_edge { start } else { end };
-    shift(&mut next, |time| {
+    shift(&mut next, &[edge], |time| {
         if time >= edge { time.0.checked_add(gained.0).map(Time).context("The timeline would be too long.") } else { Ok(time) }
     })?;
     let op = if start_edge {
@@ -149,12 +189,13 @@ pub(super) fn reorder(project: &Project, id: &str, before: Option<&str>) -> Resu
     let mut next = project.clone();
     if start <= target && target <= end { return Ok(next); }
     let dest = if target < start { target } else { target - length };
-    shift(&mut next, |time| {
+    shift(&mut next, &[start, end, target], |time| {
         if start <= time && time < end { dest.0.checked_add(time.0 - start.0).map(Time).context("The timeline would be too long.") }
         else if target <= time && time < start { time.0.checked_add(length.0).map(Time).context("The timeline would be too long.") }
         else if end <= time && time < target { time.0.checked_sub(length.0).map(Time).context("There is no room before the first clip.") }
         else { Ok(time) }
     })?;
+    part_transitions(project, &mut next);
     Ok(next)
 }
 
@@ -195,7 +236,8 @@ pub(super) fn lift(project: &Project, id: &str) -> Result<Project> {
     let mut next = project.clone();
     let track = overlay_row(&mut next, start, end)?;
     ops::apply(&mut next, &Op::Move { item: id.into(), start, to_track: Some(track) })?;
-    shift(&mut next, |time| if time >= end { Ok(time - length) } else { Ok(time) })?;
+    shift(&mut next, &[start, end], |time| if time >= end { Ok(time - length) } else { Ok(time) })?;
+    part_transitions(project, &mut next);
     Ok(next)
 }
 
@@ -327,6 +369,49 @@ mod tests {
         let (last, over) = place(&mut p, "m", media, end, 30).unwrap();
         assert!(!over);
         assert_eq!(p.tracks[ops::find(&p, &last.unwrap()).unwrap().0].name, "Video");
+    }
+
+    /// A voice over all clips, and a sound that belongs to the second one.
+    #[test]
+    fn narration_stays_whole_and_the_sound_of_a_clip_goes_with_it() {
+        let mut p = project();
+        let sound = |id: &str, start: i64, end: i64| json!({"id": id, "name": id, "type": "audio", "media": "m", "src_in": 0, "gain": {"volume": 100}, "start": start * S, "end": end * S});
+        for (id, items) in [("voice", vec![sound("told", 0, 10), sound("more", 10, 12)]), ("fx", vec![sound("hit", 5, 6)])] {
+            p.tracks.push(serde_json::from_value(json!({"id": id, "name": id, "kind": "audio", "visible": true, "muted": false, "items": items})).unwrap());
+        }
+        let told = |p: &Project| [at(p, "told"), at(p, "more")];
+        let same = [(0., 10.), (10., 12.)];
+        let without = remove(&p, &["b".into()]).unwrap();
+        assert_eq!(told(&without), same);
+        assert!(ops::find(&without, "hit").is_none() && ops::find(&without, "c2").is_none());
+        let moved = reorder(&p, "a", None).unwrap();
+        assert_eq!((told(&moved), at(&moved, "hit"), at(&moved, "a")), (same, (1., 2.), (8., 12.)));
+        assert_eq!(told(&trim(&p, "a", false, Time(3 * S)).unwrap()), same);
+        assert_eq!(told(&trim(&p, "a", false, Time(6 * S)).unwrap()), same);
+        assert_eq!(told(&lift(&p, "b").unwrap()), same);
+        // A locked voice is no reason to refuse, because nothing happens to it.
+        p.tracks.iter_mut().find(|track| track.id == "voice").unwrap().locked = true;
+        assert_eq!(told(&remove(&p, &["b".into()]).unwrap()), same);
+    }
+
+    #[test]
+    fn a_transition_ends_when_its_two_clips_part() {
+        let mut p = project();
+        let row = p.tracks.iter().position(|track| track.id == "v").unwrap();
+        let fade: plastic_core::model::Transition = serde_json::from_value(json!({"preset": "dissolve"})).unwrap();
+        look_mut(&mut p.tracks[row].items[0]).unwrap().transition_out = Some(fade.clone());
+        look_mut(&mut p.tracks[row].items[1]).unwrap().transition_in = Some(fade.clone());
+        look_mut(&mut p.tracks[row].items[0]).unwrap().transition_in = Some(fade);
+        let edges = |p: &Project, id: &str| {
+            let (row, index) = ops::find(p, id).unwrap();
+            let look = look_mut(&mut p.tracks[row].items[index].clone()).unwrap().clone();
+            (look.transition_in.is_some(), look.transition_out.is_some())
+        };
+        let parted = reorder(&p, "c", Some("b")).unwrap();
+        assert_eq!((edges(&parted, "a"), edges(&parted, "b")), ((true, false), (false, false)), "a fade of its own stays");
+        let along = reorder(&p, "c", Some("a")).unwrap();
+        assert_eq!((edges(&along, "a"), edges(&along, "b")), ((true, true), (true, false)));
+        assert_eq!(edges(&remove(&p, &["b".into()]).unwrap(), "a"), (true, false));
     }
 
     #[test]

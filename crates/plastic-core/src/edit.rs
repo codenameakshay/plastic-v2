@@ -4,15 +4,20 @@ use std::collections::{HashMap, HashSet};
 
 /// Removes the timeline ranges `cuts` from every track and closes the gaps (a ripple delete).
 pub fn ripple_delete(p: &mut Project, cuts: &[(Time, Time)]) {
-    ripple(p, &normalise(cuts), |_, _, _| false);
+    ripple(p, &normalise(cuts), &HashSet::new(), |_, _, _| false);
 }
 
 /// A ripple delete of words that were said. Music under the cut and silent pictures over it play on and end earlier,
 /// because a jump in them is what people notice first. Markers stay with what they mark.
 pub fn cut_speech(p: &mut Project, cuts: &[(Time, Time)]) {
+    cut_around(p, cuts, &HashSet::new());
+}
+
+/// The same, but the clips in `untouched` stay as they are and where they are.
+pub fn cut_around(p: &mut Project, cuts: &[(Time, Time)], untouched: &HashSet<String>) {
     let cuts = normalise(cuts);
     let over = overlays(p);
-    ripple(p, &cuts, |media, track, item| {
+    ripple(p, &cuts, untouched, |media, track, item| {
         (over.contains(&item.id) || plays_on(media, track, item)) && map_norm(&cuts, item.start) < map_norm(&cuts, item.end)
     });
     for marker in &mut p.markers {
@@ -64,6 +69,7 @@ pub fn has_role(names: &[&str], roles: &[&str]) -> bool {
 fn ripple(
     p: &mut Project,
     cuts: &[(Time, Time)],
+    untouched: &HashSet<String>,
     whole: impl Fn(&std::collections::BTreeMap<String, crate::model::Media>, &Track, &Item) -> bool,
 ) {
     let mut used_ids: HashSet<String> = crate::matte::reserved_item_ids(p).map(str::to_owned).collect();
@@ -71,7 +77,7 @@ fn ripple(
     let media = &p.media;
     for track in &mut p.tracks {
         track.items = track.items.iter().flat_map(|item| {
-            if item.bound_matte().is_some() { return vec![item.clone()]; }
+            if item.bound_matte().is_some() || untouched.contains(&item.id) { return vec![item.clone()]; }
             if whole(media, track, item) {
                 let (start, end) = (map_norm(cuts, item.start), map_norm(cuts, item.end));
                 // Its own beginning, for as long as there is room.

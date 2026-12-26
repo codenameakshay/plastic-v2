@@ -63,6 +63,16 @@ struct MagnetTests {
         #expect(front("a") == [0, 4] && front("b") == [4, 10] && front("c") == [10, 14])
     }
 
+    @Test func theFirstClipDoesNotCarryTheNarrationAway() {
+        var next = doc
+        next.tracks.append(Track(json: ["id": "vo", "name": "Voice", "kind": "audio"], items: [
+            Item(["id": "told", "type": "audio", "media": "vo", "start": 0, "end": .int(10 * s)]), Item(["id": "more", "type": "audio", "media": "vo", "start": .int(10 * s), "end": .int(12 * s)]),
+        ]))
+        next.tracks.append(Track(json: ["id": "fx", "name": "FX", "kind": "audio"], items: [Item(["id": "hit", "type": "audio", "media": "vo", "start": .int(5 * s), "end": .int(6 * s)])]))
+        for op in Magnet.move("a", before: nil, in: next) { next.guess(op) }
+        #expect(next.item("told")?.start == 0 && next.item("more")?.start == 10 * s && next.item("hit")?.start == s)
+    }
+
     @Test func aSilentPictureOverTheVideoPlaysOnOverACut() {
         var next = doc
         next.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [Item(["id": "over", "type": "image", "start": .int(3 * s), "end": .int(9 * s)])]), at: 1)
@@ -105,8 +115,7 @@ struct MagnetTests {
         #expect(span("inside_over") == [4, 6], "overlay starting inside the cut moves to cut start and keeps remaining length")
         #expect(span("rev_over") == [2, 4] && span("rev_over~2") == [4, 6], "reversed overlay is split instead of playing on")
         #expect(span("matte") == [8, 12], "bound matte stays out of cut")
-        #expect(span("voice") == [2, 4] && span("voice~2") == [4, 6], "voiceover crossing a cut is split")
-        #expect(span("narration") == [2, 4] && span("narration~2") == [4, 6], "voiceover on Music track is not treated as music")
+        #expect(span("voice") == [2, 10] && span("narration") == [2, 10], "narration that runs on beyond the clip stays whole")
         #expect(span("song") == [0, 4] && span("song2") == [4, 8], "second music clip shifts earlier with the cut")
         #expect(next.markers.first?["at"].int == 5 * s, "marker shifts with the cut")
     }

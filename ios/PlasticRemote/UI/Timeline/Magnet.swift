@@ -67,9 +67,20 @@ nonisolated enum Magnet {
             && isCovered(item, on: row, in: doc)
     }
 
-    private static func shift(_ doc: Doc, _ to: (Int64) -> Int64) -> [JSON] {
+    /// Narration: the voices of a track where one runs over a place that the edit touches. Nothing of it goes away or moves.
+    private static func narration(_ doc: Doc, _ places: [Int64]) -> Set<String> {
+        let slack = Flicks.perSecond / 10
+        return Set(doc.tracks.filter { $0.kind == "audio" }.flatMap { track -> [String] in
+            let voices = track.items.filter { !isMusic($0, on: track, in: doc) }
+            let runs = voices.contains { item in places.contains { item.start + slack < $0 && $0 + slack < item.end } }
+            return runs ? voices.map(\.id) : []
+        })
+    }
+
+    private static func shift(_ doc: Doc, at places: [Int64], _ to: (Int64) -> Int64) -> [JSON] {
+        let narration = narration(doc, places)
         let items: [JSON] = doc.tracks.filter { !$0.locked }.flatMap { track in
-            track.items.filter { !isMusic($0, on: track, in: doc) && !isBoundMatte($0) && to($0.start) != $0.start }
+            track.items.filter { !isMusic($0, on: track, in: doc) && !isBoundMatte($0) && !narration.contains($0.id) && to($0.start) != $0.start }
                 .map { ["op": "move", "item": .string($0.id), "start": .int(max(0, to($0.start)))] }
         }
         let markers: [JSON] = doc.markers.compactMap { marker in
@@ -109,7 +120,7 @@ nonisolated enum Magnet {
         guard let target = before.map({ other in others.first { $0.id == other }?.start }) ?? max(item.end, others.map(\.end).max() ?? 0),
               target < item.start || target > item.end else { return [] }
         let length = item.duration, dest = target < item.start ? target : target - length
-        return shift(doc) { time in
+        return shift(doc, at: [item.start, item.end, target]) { time in
             if item.start <= time, time < item.end { dest + time - item.start }
             else if target <= time, time < item.start { time + length }
             else if item.end <= time, time < target { time - length }
@@ -123,8 +134,9 @@ nonisolated enum Magnet {
         func map(_ t: Int64) -> Int64 { t < from ? t : (t < to ? from : t - span) }
         var usedIds = Set(doc.tracks.flatMap(\.items).map(\.id))
         var ops: [JSON] = []
+        let narration = narration(doc, [from, to])
         for (row, track) in doc.tracks.enumerated() where !track.locked {
-            for item in track.items where item.id != id && !isBoundMatte(item) {
+            for item in track.items where item.id != id && !isBoundMatte(item) && !narration.contains(item.id) {
                 if playsOn(item, on: track, in: doc) || playsOver(item, on: row, in: doc) {
                     let s = map(item.start), e = map(item.end)
                     if s >= e {
@@ -198,6 +210,6 @@ nonisolated enum Magnet {
         let gained = min(start ? item.start - to : to - item.end, most ?? .max)
         guard gained > 0 else { return [] }
         let from = start ? item.start : item.end
-        return shift(doc) { $0 >= from ? $0 + gained : $0 } + [start ? edge("trim_start", item.start) : edge("trim_end", item.end + gained)]
+        return shift(doc, at: [from]) { $0 >= from ? $0 + gained : $0 } + [start ? edge("trim_start", item.start) : edge("trim_end", item.end + gained)]
     }
 }
