@@ -47,7 +47,9 @@ struct LibraryView: View {
     @State private var footage: [URL] = []
     @State private var art: ArtStore
     @State private var uploads = Uploads.shared
+    @State private var delivery = ExportDelivery.shared
     @State private var projects: [ProjectCard] = []
+    @State private var cachedProjectIDs: Set<String> = []
     @State private var shapes: [ProjectShapePreset] = []
     @State private var fpsOptions: [Int64] = []
     @State private var trashCount = 0
@@ -84,6 +86,31 @@ struct LibraryView: View {
         self.link = link
         _files = files
         _art = State(initialValue: ArtStore(link: link))
+        if let macID = link.mac?.publicID {
+            _cachedProjectIDs = State(initialValue: ProjectCache.cachedProjectIDs(macID: macID))
+            if let cached = ProjectCache.loadLibrary(macID: macID) {
+                _projects = State(initialValue: (cached["projects"].array ?? []).map(ProjectCard.init))
+                _elsewhere = State(initialValue: (cached["elsewhere"].array ?? []).map(ProjectCard.init))
+                _shapes = State(initialValue: (cached["shapes"].array ?? []).compactMap(ProjectShapePreset.init))
+                _fpsOptions = State(initialValue: (cached["fps_options"].array ?? []).compactMap(\.int))
+                _trashCount = State(initialValue: Int(cached["trash_count"].int ?? 0))
+                _loaded = State(initialValue: true)
+            }
+        }
+    }
+
+    static func shouldAutoOpen(pathIsEmpty: Bool, waitingID: String?, finishedID: String?) -> Bool {
+        guard pathIsEmpty, let waitingID, !waitingID.isEmpty, waitingID == finishedID else { return false }
+        return true
+    }
+
+    private func canOpenOffline(_ project: ProjectCard) -> Bool {
+        link.phase == .online || cachedProjectIDs.contains(project.id)
+    }
+
+    private func refreshCachedIDs() {
+        if let macID = link.mac?.publicID { cachedProjectIDs = ProjectCache.cachedProjectIDs(macID: macID) }
+        else { cachedProjectIDs = [] }
     }
 
     private var visible: [ProjectCard] {
@@ -103,10 +130,21 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private func row(_ project: ProjectCard) -> some View {
-        NavigationLink(value: OpenedProject(project: project)) {
-            ProjectRow(project: project, poster: project.hasPoster ? art.projectPoster(for: project.id, version: "\(project.json["modified"].int ?? 0)") : nil)
+        let offlineLocked = !canOpenOffline(project)
+        let card = ProjectRow(
+            project: project,
+            poster: project.hasPoster ? art.projectPoster(for: project.id, version: "\(project.json["modified"].int ?? 0)") : nil,
+            offlineLocked: offlineLocked
+        )
+        if offlineLocked {
+            card
+                .opacity(0.55)
+                .accessibilityIdentifier("project.row.\(project.id)")
+                .accessibilityHint("Connect to your Mac to open this project")
+        } else {
+            NavigationLink(value: OpenedProject(project: project)) { card }
+                .accessibilityIdentifier("project.row.\(project.id)")
         }
-        .accessibilityIdentifier("project.row.\(project.id)")
     }
 
     private var list: some View {
@@ -115,13 +153,17 @@ struct LibraryView: View {
             Section {
                 ForEach(visible) { project in
                     row(project)
-                        .contextMenu { projectMenu(project) }
+                        .contextMenu { if link.phase == .online { projectMenu(project) } }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Delete", role: .destructive) { pendingDelete = [project] }
+                            if link.phase == .online {
+                                Button("Delete", role: .destructive) { pendingDelete = [project] }
+                            }
                         }
                         .swipeActions(edge: .leading) {
-                            Button("Rename") { startRename(project) }.tint(Theme.accent)
-                            Button("Duplicate") { Task { await duplicate(project) } }.tint(.indigo)
+                            if link.phase == .online {
+                                Button("Rename") { startRename(project) }.tint(Theme.accent)
+                                Button("Duplicate") { Task { await duplicate(project) } }.tint(.indigo)
+                            }
                         }
                 }
             } header: {
@@ -163,13 +205,13 @@ struct LibraryView: View {
         NavigationStack(path: $path) {
             list.safeAreaInset(edge: .top, spacing: 0) { UploadQueueBar(uploads: uploads, projectID: nil) }
             .overlay {
-                if let trouble = link.trouble, projects.isEmpty {
+                if let trouble = link.trouble, projects.isEmpty && elsewhere.isEmpty {
                     VStack(spacing: 18) {
                         TroubleSteps(trouble: trouble)
                         Button("Try now", systemImage: "arrow.clockwise") { link.retry() }.buttonStyle(.glass).controlSize(.large)
                     }
                     .padding(24)
-                } else if let problem, projects.isEmpty {
+                } else if let problem, projects.isEmpty && elsewhere.isEmpty {
                     ContentUnavailableView("Can't load projects", systemImage: "wifi.exclamationmark", description: Text(problem))
                 } else if !loaded {
                     ProgressView()
@@ -241,12 +283,30 @@ struct LibraryView: View {
                 })
             }
             .onChange(of: showNew || showStart || showRecipes) { _, up in if up { sheetUp = true } }
+            .onChange(of: path.isEmpty) { _, empty in
+                if !empty {
+                    waitingOpen = nil
+                } else {
+                    refreshCachedIDs()
+                }
+            }
+            .onChange(of: delivery.noticeEvent?.seq) { _, _ in
+                guard path.isEmpty, let event = delivery.noticeEvent else { return }
+                notice = event.notice
+            }
+            .onChange(of: uploads.gatherWarning?.id) { _, _ in
+                guard path.isEmpty, let warning = uploads.gatherWarning else { return }
+                notice = Editor.Notice(text: warning.message, isError: true)
+                uploads.dismissGatherWarning()
+            }
             .onChange(of: uploads.lastFinished?.seq) { _, _ in
                 guard let finished = uploads.lastFinished else { return }
                 let id = finished.result["project"].string
                 if let waiting = waitingOpen, id == waiting.id {
                     waitingOpen = nil
-                    open(waiting)
+                    if Self.shouldAutoOpen(pathIsEmpty: path.isEmpty, waitingID: waiting.id, finishedID: id) {
+                        open(waiting)
+                    }
                 }
                 Task {
                     await load()
@@ -297,6 +357,11 @@ struct LibraryView: View {
             }
         }
         .onAppear {
+            refreshCachedIDs()
+            if let warning = uploads.gatherWarning {
+                notice = Editor.Notice(text: warning.message, isError: true)
+                uploads.dismissGatherWarning()
+            }
             Editor.onRefused = { notice = Editor.Notice(text: $0, isError: true) }
             link.listen("library", event: { event in
                 if event["event"].string == "library.changed" { Task { await load() } }
@@ -422,6 +487,10 @@ struct LibraryView: View {
             shapes = (reply["shapes"].array ?? []).compactMap(ProjectShapePreset.init)
             fpsOptions = (reply["fps_options"].array ?? []).compactMap(\.int)
             trashCount = Int(reply["trash_count"].int ?? 0)
+            if let macID = link.mac?.publicID {
+                ProjectCache.saveLibrary(reply, macID: macID)
+                cachedProjectIDs = ProjectCache.cachedProjectIDs(macID: macID)
+            }
             problem = nil
             loaded = true
             if !search.isEmpty { await find() }
@@ -533,6 +602,7 @@ struct LibraryView: View {
 private struct ProjectRow: View {
     let project: ProjectCard
     let poster: UIImage?
+    var offlineLocked = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -567,7 +637,9 @@ private struct ProjectRow: View {
                     Text(project.duration.map(clockText) ?? "–")
                 }
                 .font(.caption).foregroundStyle(Theme.tertiary).labelStyle(.titleAndIcon).lineLimit(1)
-                if !project.readable {
+                if offlineLocked {
+                    Text("Connect to your Mac to open this project").font(.caption).foregroundStyle(Theme.tertiary).lineLimit(1)
+                } else if !project.readable {
                     Text("Your Mac can't read this project").font(.caption).foregroundStyle(Theme.warning).lineLimit(1)
                 } else if let width = project.width, let height = project.height {
                     Text("\(String(width))×\(String(height))" + (project.fps.map { " · \($0) fps" } ?? ""))

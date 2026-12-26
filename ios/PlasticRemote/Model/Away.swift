@@ -167,33 +167,42 @@ final class Away {
     // MARK: Jobs
 
     func attach(link: MacLink) {
+        ExportDelivery.shared.attach(link: link)
         link.listen("away", event: { [weak self] event in
-            if event["event"] == "job.changed" { self?.take(Job(json: event["job"])) }
+            if event["event"] == "job.changed" { self?.take(Job(json: event["job"]), link: link) }
         }, online: { [weak self] in
             Task {
                 // What ended while nobody listened must still notify and must not hold the phone awake.
                 guard let list = try? await link.ask("jobs.list", repeats: true)["jobs"].array else { return }
-                let byID = Dictionary(uniqueKeysWithValues: list.map(Job.init).map { ("job-\($0.id)", $0) })
+                let jobs = list.map(Job.init)
+                let byID = Dictionary(uniqueKeysWithValues: jobs.map { ("job-\($0.id)", $0) })
                 for id in self?.work.keys.filter({ $0.hasPrefix("job-") }) ?? [] {
                     if let job = byID[id] {
-                        if !job.isRunning { self?.take(job) }
+                        if !job.isRunning { self?.take(job, link: link) }
                     } else {
                         self?.over(id)
                     }
                 }
+                await ExportDelivery.shared.syncPending(link: link, jobs: jobs)
             }
         })
     }
 
-    private func take(_ job: Job) {
+    private func take(_ job: Job, link: MacLink? = nil) {
         let id = "job-\(job.id)"
         if job.isRunning { return going(id, Work(title: job.title, detail: job.detail, progress: job.progress)) }
+        let goesToPhotos = ExportDelivery.shared.isPendingPhotos(jobID: job.id)
+        if job.kind == "export" {
+            ExportDelivery.shared.handleJobFinished(job, link: link)
+        }
         // An open ExportStore sends its own richer export notices. When the editor is closed, Away sends them here.
         let handledByExport = job.kind == "export" && job.project.map { exportEditors[$0, default: 0] > 0 } == true
-        guard work[id] != nil, !handledByExport else { return over(id) }
+        guard work[id] != nil || goesToPhotos, !handledByExport else { return over(id) }
         let noticeID = job.kind == "export" ? "export-\(job.id)" : id
+        let fileName = job.result["files"][0]["name"].string
         let notice: (String, String)? = job.isDone
-            ? (job.kind == "export" ? ("Export complete", job.result["files"][0]["name"].string.map { "\($0) is ready to download." } ?? "Open Plastic to see it.")
+            ? (job.kind == "export"
+               ? ("Export complete", goesToPhotos ? "\(fileName ?? "Your video") is on its way to Photos." : fileName.map { "\($0) is ready to download." } ?? "Open Plastic to see it.")
                : ("\(job.title): done", "Open Plastic to see it."))
             : job.isFailed
                 ? (job.kind == "export" ? ("Export failed", job.detail.isEmpty ? "Open Plastic to see what happened." : job.detail)

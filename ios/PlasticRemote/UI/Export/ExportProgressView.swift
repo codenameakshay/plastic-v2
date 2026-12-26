@@ -550,6 +550,17 @@ struct ExportFileActions: View {
                         .foregroundStyle(Theme.waveform)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .accessibilityIdentifier("export.savedToPhotos")
+                } else if store.savingToPhotos.contains(file.id) {
+                    Button {} label: {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Saving to Photos…")
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.prominent)
+                    .disabled(true)
+                    .accessibilityIdentifier("export.savingToPhotos")
                 } else {
                     Button {
                         run { await store.saveToPhotos(file) }

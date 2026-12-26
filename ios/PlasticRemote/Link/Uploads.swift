@@ -98,7 +98,25 @@ final class Uploads: NSObject {
         var done: Int
         let total: Int
     }
+    struct GatherWarning: Equatable, Identifiable {
+        let id = UUID()
+        let projectID: String?
+        let message: String
+    }
+
     private(set) var gathered: [UUID: Gathering] = [:]
+    /// Shown after returning to the app when Photos could not hand over every picked item before suspension.
+    private(set) var gatherWarning: GatherWarning?
+
+    func dismissGatherWarning() { gatherWarning = nil }
+
+    nonisolated static func missingMessage(missing: Int, total: Int) -> String? {
+        guard missing > 0 else { return nil }
+        if total <= 1 || missing == 1 {
+            return "1 item from Photos could not be added before Plastic was paused. Pick it again."
+        }
+        return "\(missing) of \(total) items from Photos could not be added before Plastic was paused. Pick them again."
+    }
 
     /// Incremented every time an upload finishes so SwiftUI views can react with `.onChange`.
     private(set) var lastFinished: FinishedEvent?
@@ -207,7 +225,7 @@ final class Uploads: NSObject {
 
     // MARK: Enqueue
 
-    /// Copies a picked file into private storage and queues a resumable upload.
+    /// Copies (or moves a temp file) into private storage and queues a resumable upload.
     @discardableResult
     func enqueue(
         fileURL: URL,
@@ -219,7 +237,8 @@ final class Uploads: NSObject {
         relinkMediaID: String? = nil,
         batch: String? = nil,
         archive: Bool = false,
-        music: Song? = nil
+        music: Song? = nil,
+        moveIfTemp: Bool = false
     ) throws -> String {
         let localID = "up-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased())"
         let itemDir = folder.appending(path: localID, directoryHint: .isDirectory)
@@ -232,7 +251,16 @@ final class Uploads: NSObject {
         if FileManager.default.fileExists(atPath: dest.path()) {
             try FileManager.default.removeItem(at: dest)
         }
-        try FileManager.default.copyItem(at: fileURL, to: dest)
+        if moveIfTemp {
+            do {
+                try FileManager.default.moveItem(at: fileURL, to: dest)
+            } catch {
+                try FileManager.default.copyItem(at: fileURL, to: dest)
+                try? FileManager.default.removeItem(at: fileURL)
+            }
+        } else {
+            try FileManager.default.copyItem(at: fileURL, to: dest)
+        }
         let values = try dest.resourceValues(forKeys: [.fileSizeKey])
         let size = Int64(values.fileSize ?? 0)
         guard size > 0 else {
@@ -294,26 +322,42 @@ final class Uploads: NSObject {
     }
 
     /// Loads original-quality photos or videos from `PhotosPickerItem`s and queues each one.
+    /// `preloaded` supplies files that were already transferred (for example to read the first video's shape)
+    /// so they are moved directly instead of copied a second time.
     func enqueue(
         photos: [PhotosPickerItem],
         projectID: String? = nil,
         newProject: NewProjectSpec? = nil,
         place: Bool = false,
         atFlicks: Int64? = nil,
-        relinkMediaID: String? = nil
+        relinkMediaID: String? = nil,
+        preloaded: [Int: PickedMediaFile] = [:]
     ) async -> [String] {
         var created: [String] = []
+        var unused = preloaded
+        let bgGuard = GatherBackgroundGuard()
+        bgGuard.begin()
+        defer {
+            bgGuard.end()
+            for file in unused.values { try? FileManager.default.removeItem(at: file.url) }
+        }
         let gathering = UUID()
         gathered[gathering] = Gathering(projectID: projectID, done: 0, total: photos.count)
         defer { gathered[gathering] = nil }
         let batch = photos.count > 1 ? Self.newBatch() : nil
         for (index, photo) in photos.enumerated() {
+            if bgGuard.expired, unused[index] == nil { break }
             gathered[gathering]?.done = index
             do {
-                guard let transferred = try await photo.loadTransferable(type: PickedMediaFile.self) else {
-                    throw MacLink.MacError(errorDescription: "Photos could not hand over this item.")
+                let transferred: PickedMediaFile
+                if let already = unused.removeValue(forKey: index) {
+                    transferred = already
+                } else {
+                    guard let loaded = try await photo.loadTransferable(type: PickedMediaFile.self) else {
+                        throw MacLink.MacError(errorDescription: "Photos could not hand over this item.")
+                    }
+                    transferred = loaded
                 }
-                defer { try? FileManager.default.removeItem(at: transferred.url) }
                 let id = try enqueue(
                     fileURL: transferred.url,
                     suggestedName: transferred.filename ?? "photo-\(index + 1).\(transferred.url.pathExtension)",
@@ -322,7 +366,8 @@ final class Uploads: NSObject {
                     place: place,
                     atFlicks: atFlicks,
                     relinkMediaID: relinkMediaID,
-                    batch: batch
+                    batch: batch,
+                    moveIfTemp: true
                 )
                 created.append(id)
             } catch {
@@ -337,7 +382,34 @@ final class Uploads: NSObject {
                 save()
             }
         }
+        let missing = photos.count - created.count
+        if bgGuard.expired, let message = Self.missingMessage(missing: missing, total: photos.count) {
+            gatherWarning = GatherWarning(projectID: projectID, message: message)
+            Away.shared.say("photos-missing-\(gathering.uuidString)", "Photos import stopped early", message)
+        }
         return created
+    }
+
+    /// Holds an iOS background task assertion while Photos hands over picked items.
+    private final class GatherBackgroundGuard {
+        private(set) var expired = false
+        private var taskID = UIBackgroundTaskIdentifier.invalid
+
+        func begin() {
+            taskID = UIApplication.shared.beginBackgroundTask(withName: "photos-import") { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.expired = true
+                    self?.end()
+                }
+            }
+        }
+
+        func end() {
+            guard taskID != .invalid else { return }
+            let ended = taskID
+            taskID = .invalid
+            UIApplication.shared.endBackgroundTask(ended)
+        }
     }
 
     // MARK: Controls

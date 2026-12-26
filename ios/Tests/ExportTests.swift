@@ -189,3 +189,86 @@ struct AgeTests {
         #expect(!ageText(now - 3 * 86400, now: now).contains("ago"))
     }
 }
+
+struct ExportDeliveryAndOptionsTests {
+    @MainActor @Test func pendingPhotoDeliveryPersistsAndSavesExactlyOnceAcrossRestarts() throws {
+        let suiteName = "plastic-export-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let first = ExportDelivery(defaults: defaults)
+        first.expectPhotos(jobID: "job-1", projectID: "proj-1")
+        #expect(first.pendingPhotoJob(for: "proj-1") == "job-1")
+        #expect(first.isPendingPhotos(jobID: "job-1"))
+
+        // Simulated restart reads the pending job back from disk.
+        let restarted = ExportDelivery(defaults: defaults)
+        #expect(restarted.pendingPhotoJob(for: "proj-1") == "job-1")
+        restarted.markAutoSaved(jobID: "job-1", projectID: "proj-1")
+        #expect(restarted.pendingPhotoJob(for: "proj-1") == nil)
+        #expect(restarted.wasAutoSaved(jobID: "job-1"))
+
+        // Even if the same job is enqueued again after another restart, it stays marked done.
+        let afterSave = ExportDelivery(defaults: defaults)
+        afterSave.expectPhotos(jobID: "job-1", projectID: "proj-1")
+        #expect(afterSave.pendingPhotoJob(for: "proj-1") == nil)
+        #expect(afterSave.wasAutoSaved(jobID: "job-1"))
+
+        afterSave.expectShare(jobID: "job-2", projectID: "proj-1")
+        #expect(afterSave.isPendingShare(jobID: "job-2"))
+        afterSave.discardAll()
+        #expect(!afterSave.isPendingShare(jobID: "job-2"))
+        #expect(!afterSave.wasAutoSaved(jobID: "job-1"))
+    }
+
+    @Test func autoShareOnlyRunsWhenFinishedAndAppIsActive() {
+        let video = ExportFileRecord(["id": "v1", "name": "cut.mp4", "kind": "video", "job": "7"])
+        let ready = ExportOutcome(files: [video], record: video)
+        let failed = ExportOutcome(error: "No space")
+
+        #expect(ExportDelivery.shareAction(jobID: "7", pending: false, alreadyShared: false, isAppActive: true, outcome: ready) == .wait)
+        #expect(ExportDelivery.shareAction(jobID: "7", pending: true, alreadyShared: true, isAppActive: true, outcome: ready) == .clear)
+        #expect(ExportDelivery.shareAction(jobID: "7", pending: true, alreadyShared: false, isAppActive: true, outcome: nil) == .wait)
+        #expect(ExportDelivery.shareAction(jobID: "7", pending: true, alreadyShared: false, isAppActive: true, outcome: failed) == .clear)
+        #expect(ExportDelivery.shareAction(jobID: "7", pending: true, alreadyShared: false, isAppActive: false, outcome: ready) == .clear)
+        #expect(ExportDelivery.shareAction(jobID: "7", pending: true, alreadyShared: false, isAppActive: true, outcome: ready) == .share(video))
+    }
+
+    @Test func moreOptionsOpensOnlyWhenNonDefault() {
+        let catalogue = ExportOptionsCatalogue([
+            "gif": ["defaults": ["size_index": 0, "rate_index": 1, "palette_index": 2, "dither_index": 1]],
+        ])
+        let clean = ExportDraft()
+        #expect(!ExportStore.hasNonDefaultMoreOptions(draft: clean, catalogue: catalogue))
+
+        var audio = clean; audio.destination = "audio"
+        #expect(!ExportStore.hasNonDefaultMoreOptions(draft: audio, catalogue: catalogue))
+        var frame = clean; frame.destination = "frame"
+        #expect(!ExportStore.hasNonDefaultMoreOptions(draft: frame, catalogue: catalogue))
+        var gif = clean; gif.destination = "gif"
+        #expect(!ExportStore.hasNonDefaultMoreOptions(draft: gif, catalogue: catalogue))
+
+        var xml = clean; xml.destination = "fcpxml"
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: xml, catalogue: catalogue))
+        var range = clean; range.rangeMode = "custom"
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: range, catalogue: catalogue))
+        var loud = clean; loud.normalizeLoudness = true
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: loud, catalogue: catalogue))
+        var srt = clean; srt.srtSidecar = true
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: srt, catalogue: catalogue))
+        var noBurn = clean; noBurn.burnCaptions = false
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: noBurn, catalogue: catalogue))
+        var folder = clean; folder.folder = "downloads"
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: folder, catalogue: catalogue))
+        var codec = clean; codec.codecIndex = 1
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: codec, catalogue: catalogue))
+        var bitrate = clean; bitrate.bitrate = 20
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: bitrate, catalogue: catalogue))
+        var mark = clean; mark.watermark = true
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: mark, catalogue: catalogue))
+        var fps = clean; fps.fpsIndex = 2
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: fps, catalogue: catalogue))
+        var gifRate = gif; gifRate.gifRateIndex = 0
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: gifRate, catalogue: catalogue))
+    }
+}

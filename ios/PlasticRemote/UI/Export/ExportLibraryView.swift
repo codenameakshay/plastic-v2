@@ -109,10 +109,15 @@ private struct ExportRow: View {
                 if file.error == nil {
                     if file.canSaveToPhotos {
                         let saved = store.savedToPhotos.contains(file.id)
-                        actionButton(saved ? "Saved to Photos" : "Photos", systemImage: saved ? "checkmark.circle.fill" : "photo.badge.arrow.down", id: "export.file.photos") {
+                        let saving = store.savingToPhotos.contains(file.id)
+                        actionButton(
+                            saved ? "Saved to Photos" : saving ? "Saving…" : "Photos",
+                            systemImage: saved ? "checkmark.circle.fill" : saving ? "arrow.down.circle" : "photo.badge.arrow.down",
+                            id: "export.file.photos"
+                        ) {
                             Task { await store.saveToPhotos(file) }
                         }
-                        .disabled(saved || store.savingToPhotos.contains(file.id))
+                        .disabled(saved || saving)
                     }
                     actionButton("Share", systemImage: "square.and.arrow.up", id: "export.file.share") {
                         Task { if let url = await store.local(file) { onShare(url) } }

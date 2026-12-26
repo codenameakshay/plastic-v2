@@ -233,6 +233,14 @@ private struct EditorScreen: View {
         .onChange(of: editor.jobs.jobs.last { $0.project == editor.id && $0.isDone && MediaWork.shared.requests[$0.id] != nil }?.id) { _, id in
             if panel != .media, let job = editor.jobs.job(id) { editor.notice = Editor.Notice(text: "Done: \(job.title)") }
         }
+        .onChange(of: ExportDelivery.shared.noticeEvent?.seq) { _, _ in
+            if let event = ExportDelivery.shared.noticeEvent { editor.notice = event.notice }
+        }
+        .onChange(of: Uploads.shared.gatherWarning?.id) { _, _ in
+            guard let warning = Uploads.shared.gatherWarning else { return }
+            editor.notice = Editor.Notice(text: warning.message, isError: true)
+            Uploads.shared.dismissGatherWarning()
+        }
         .onDisappear {
             Away.shared.unregisterExportEditor(editor.id)
             viewer.endReverse()
@@ -579,7 +587,7 @@ private struct NoticeLayer: UIViewRepresentable {
             super.didMoveToWindow()
             guard overlay == nil, let scene = window?.windowScene else { return }
             let overlay = Overlay(windowScene: scene)
-            let host = UIHostingController(rootView: NoticeBar(editor: editor, link: link) { [weak overlay] in overlay?.area = $0 })
+            let host = UIHostingController(rootView: NoticeBar(editor: editor, link: link) { [weak overlay] rects in overlay?.areas = rects })
             host.view.backgroundColor = .clear
             overlay.rootViewController = host
             overlay.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
@@ -594,11 +602,14 @@ private struct NoticeLayer: UIViewRepresentable {
     }
 
     final class Overlay: UIWindow {
-        /// Where the messages are. Every other touch goes to the screen below.
-        var area = CGRect.zero
+        /// Where interactive messages sit. Every other touch goes to the screen below.
+        var areas: [CGRect] = []
         /// The keyboard stays with the field below.
         override var canBecomeKey: Bool { false }
-        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { area.contains(point) }
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            if rootViewController?.presentedViewController != nil { return super.point(inside: point, with: event) }
+            return areas.contains { $0.contains(point) }
+        }
     }
 }
 
@@ -606,10 +617,15 @@ private struct NoticeBar: View {
     let editor: Editor
     let link: MacLink
     /// Tells where the messages take touches.
-    let area: (CGRect) -> Void
+    let areas: ([CGRect]) -> Void
+    @State private var showLinkHelp = false
+    @State private var stateArea = CGRect.zero
+    @State private var cardsArea = CGRect.zero
+
+    private var isOffline: Bool { link.phase != .online }
 
     private var state: String? {
-        if link.phase != .online {
+        if isOffline {
             let why = link.trouble.map { "\($0.title)." }
             guard editor.waitingEdits > 0 else { return why ?? "Looking for your Mac…" }
             return "\(why ?? "Offline.") \(editor.waitingEdits == 1 ? "1 edit waits" : "\(editor.waitingEdits) edits wait") here and will be sent when your Mac is back."
@@ -618,25 +634,59 @@ private struct NoticeBar: View {
         return editor.loaded ? editor.problem : nil
     }
 
+    private func reportAreas() {
+        var rects: [CGRect] = []
+        if isOffline, state != nil, stateArea != .zero { rects.append(stateArea) }
+        if (editor.failure != nil || editor.message != nil), cardsArea != .zero { rects.append(cardsArea) }
+        areas(rects)
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             if let state {
-                Text(state).font(.footnote.weight(.medium)).lineLimit(6).padding(.horizontal, 14).padding(.vertical, 9)
-                    .glassEffect(.regular)
-                    .allowsHitTesting(false)
+                if isOffline {
+                    Button { showLinkHelp = true } label: {
+                        HStack(spacing: 6) {
+                            Text(state).font(.footnote.weight(.medium)).lineLimit(6).multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Theme.tertiary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .frame(minHeight: 44)
+                        .glassEffect(.regular)
+                    }
+                    .buttonStyle(.tap)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        stateArea = $0
+                        reportAreas()
+                    }
+                    .accessibilityHint("Shows what is wrong and how to reconnect")
                     .accessibilityIdentifier("notice.state")
+                } else {
+                    Text(state).font(.footnote.weight(.medium)).lineLimit(6).padding(.horizontal, 14).padding(.vertical, 9)
+                        .glassEffect(.regular)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("notice.state")
+                }
             }
             VStack(spacing: 6) {
                 if let failure = editor.failure { FailureCard(editor: editor, notice: failure).id(failure.id) }
                 if let message = editor.message { line(message) }
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area($0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                cardsArea = $0
+                reportAreas()
+            }
         }
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 16)
         // Under the title bar, so Close and Done stay in reach.
         .padding(.top, 50)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onChange(of: state == nil) { _, empty in if empty { stateArea = .zero; reportAreas() } }
+        .onChange(of: isOffline) { _, offline in if !offline { showLinkHelp = false; stateArea = .zero; reportAreas() } }
+        .onChange(of: editor.failure == nil && editor.message == nil) { _, empty in if empty { cardsArea = .zero; reportAreas() } }
+        .sheet(isPresented: $showLinkHelp) { LinkSheet(link: link) }
     }
 
     private func line(_ notice: Editor.Notice) -> some View {
@@ -760,6 +810,7 @@ struct Viewer: View {
     private var stateWords: String? {
         // The banner says why a project does not open, and nothing loads then.
         if !editor.loaded { return editor.problem == nil ? "Loading project…" : nil }
+        if editor.link.phase != .online { return "Preview paused while offline" }
         guard editor.doc.frames > 0 else { return nil }
         if player.isWaiting { return player.macIsBusy ? "Preparing graphics…" : "Buffering…" }
         return (player.still == nil && !player.showsVideo) || player.isDrawing ? "Rendering preview…" : nil
@@ -767,7 +818,11 @@ struct Viewer: View {
 
     private func stateLabel(_ words: String) -> some View {
         HStack(spacing: 8) {
-            ProgressView()
+            if editor.loaded && editor.link.phase != .online {
+                Image(systemName: "wifi.slash").font(.caption.weight(.semibold)).foregroundStyle(Theme.warning)
+            } else {
+                ProgressView()
+            }
             Text(words).font(.caption.weight(.medium))
         }
         .padding(.horizontal, 12)

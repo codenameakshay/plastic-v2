@@ -1,6 +1,105 @@
+import CryptoKit
 import Foundation
 import Observation
 import os
+
+/// Cached project list and recently opened project documents for offline launch and editing.
+nonisolated enum ProjectCache {
+    static let maxDocuments = 20
+    static var defaultRoot: URL { URL.applicationSupportDirectory.appending(path: "plastic-cache", directoryHint: .isDirectory) }
+    static var defaultPosterRoot: URL { URL.cachesDirectory.appending(path: "plastic-art", directoryHint: .isDirectory) }
+
+    static func saveLibrary(_ reply: JSON, macID: String, root: URL = defaultRoot) {
+        let dir = macDir(macID, root: root)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? reply.data.write(to: dir.appending(path: "library.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func loadLibrary(macID: String, root: URL = defaultRoot) -> JSON? {
+        let file = macDir(macID, root: root).appending(path: "library.json")
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSON(data)
+    }
+
+    static func cachedProjectIDs(macID: String, root: URL = defaultRoot) -> Set<String> {
+        let docs = docsDir(macID, root: root)
+        let index = readIndex(docs)
+        return Set(index.keys.filter { FileManager.default.fileExists(atPath: docs.appending(path: docFilename($0)).path(percentEncoded: false)) })
+    }
+
+    static func loadSnapshot(for projectID: String, macID: String, root: URL = defaultRoot) -> Data? {
+        let file = docsDir(macID, root: root).appending(path: docFilename(projectID))
+        return try? Data(contentsOf: file)
+    }
+
+    /// Writes the new document first, updates the recency index, then removes evicted older documents.
+    static func saveSnapshot(
+        _ data: Data,
+        for projectID: String,
+        macID: String,
+        now: TimeInterval = Date.now.timeIntervalSince1970,
+        maxCount: Int = maxDocuments,
+        root: URL = defaultRoot
+    ) {
+        let docs = docsDir(macID, root: root)
+        try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        let target = docs.appending(path: docFilename(projectID))
+        guard (try? data.write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
+        var index = readIndex(docs)
+        index[projectID] = now
+        let sorted = index.sorted { $0.value > $1.value }
+        let kept = Dictionary(uniqueKeysWithValues: sorted.prefix(max(1, maxCount)).map { ($0.key, $0.value) })
+        let evicted = sorted.dropFirst(max(1, maxCount)).map(\.key)
+        writeIndex(kept, to: docs)
+        for id in evicted {
+            try? FileManager.default.removeItem(at: docs.appending(path: docFilename(id)))
+        }
+    }
+
+    static func touchSnapshot(
+        for projectID: String,
+        macID: String,
+        now: TimeInterval = Date.now.timeIntervalSince1970,
+        root: URL = defaultRoot
+    ) {
+        let docs = docsDir(macID, root: root)
+        guard FileManager.default.fileExists(atPath: docs.appending(path: docFilename(projectID)).path(percentEncoded: false)) else { return }
+        var index = readIndex(docs)
+        index[projectID] = now
+        writeIndex(index, to: docs)
+    }
+
+    /// Deletes cached project list, cached documents, and cached poster artwork.
+    static func clear(root: URL = defaultRoot, posterRoot: URL = defaultPosterRoot) {
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: posterRoot)
+    }
+
+    private static func macDir(_ macID: String, root: URL) -> URL {
+        root.appending(path: safeKey(macID), directoryHint: .isDirectory)
+    }
+
+    private static func docsDir(_ macID: String, root: URL) -> URL {
+        macDir(macID, root: root).appending(path: "docs", directoryHint: .isDirectory)
+    }
+
+    private static func docFilename(_ projectID: String) -> String { "\(safeKey(projectID)).json" }
+
+    private static func safeKey(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func readIndex(_ docs: URL) -> [String: TimeInterval] {
+        guard let data = try? Data(contentsOf: docs.appending(path: "index.json")),
+              let decoded = try? JSONDecoder().decode([String: TimeInterval].self, from: data) else { return [:] }
+        return decoded
+    }
+
+    private static func writeIndex(_ index: [String: TimeInterval], to docs: URL) {
+        guard let data = try? JSONEncoder().encode(index) else { return }
+        try? data.write(to: docs.appending(path: "index.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
 
 /// How long things take on this phone. Read with: log show --predicate 'category == "timing"'
 nonisolated enum Timing {
@@ -119,6 +218,10 @@ final class Editor {
     @ObservationIgnored private var handedOver = false
     /// No view shows this editor, so it must only finish sending its outbox and never open a player.
     @ObservationIgnored private var closed = false
+    /// Last snapshot received from the Mac, so live changes can be persisted back to disk on close.
+    @ObservationIgnored private var cachedSnapshot: JSON?
+    @ObservationIgnored private var cachedRevision = ""
+    @ObservationIgnored private var loadedFromCache = false
 
     private struct WeakEditor { weak var value: Editor? }
     /// Projects that are open on screen, so background delivery never duplicates them.
@@ -199,6 +302,68 @@ final class Editor {
 
     // MARK: Keeping up with the Mac
 
+    static let openTimeout: Duration = .seconds(15)
+
+    static func withTimeout<T: Sendable>(
+        _ duration: Duration,
+        message: String,
+        operation: @escaping @MainActor () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(for: duration)
+                throw MacLink.MacError(errorDescription: message)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw CancellationError() }
+            return first
+        }
+    }
+
+    private func loadCachedIfNeeded() async {
+        guard !loaded, let macID = link.mac?.publicID,
+              let data = ProjectCache.loadSnapshot(for: id, macID: macID),
+              let snapshot = try? await Self.parse(data) else { return }
+        guard !loaded, !Task.isCancelled, !closed, !handedOver else { return }
+        truth = Doc(snapshot: snapshot)
+        cachedSnapshot = snapshot
+        cachedRevision = truth.revision
+        loadedFromCache = true
+        loaded = true
+        problem = nil
+        rebuild()
+    }
+
+    private func persistSnapshotIfChanged() {
+        guard loaded, !loadedFromCache, truth.revision != cachedRevision,
+              let macID = link.mac?.publicID, var snapshot = cachedSnapshot else { return }
+        var project = snapshot["project"]
+        project["name"] = .string(truth.name)
+        project["canvas"] = [
+            "width": .number(truth.canvas.width),
+            "height": .number(truth.canvas.height),
+            "fps": .int(truth.canvas.fps),
+        ]
+        project["tracks"] = .array(truth.tracks.map { track in
+            var obj = track.json
+            obj["items"] = .array(track.items.map(\.json))
+            return obj
+        })
+        project["media"] = .object(truth.media)
+        project["markers"] = .array(truth.markers)
+        snapshot["project"] = project
+        snapshot["revision"] = .string(truth.revision)
+        snapshot["can_undo"] = .bool(truth.canUndo)
+        snapshot["can_redo"] = .bool(truth.canRedo)
+        snapshot["frames"] = .int(truth.frames)
+        snapshot["mac_window"] = .null
+        snapshot["dirty_on_mac"] = .bool(false)
+        ProjectCache.saveSnapshot(snapshot.data, for: id, macID: macID)
+        cachedSnapshot = snapshot
+        cachedRevision = truth.revision
+    }
+
     func load() {
         guard !closed, !handedOver else { return }
         loading?.cancel()
@@ -207,25 +372,51 @@ final class Editor {
         loading = Task {
             isLoading = true
             defer { if loadToken == token { isLoading = false } }
+            await loadCachedIfNeeded()
+            if link.phase != .online {
+                // With a cached copy open, stay usable offline and wait for the Mac to return.
+                if !loaded { problem = MacLink.Offline().localizedDescription }
+                return
+            }
             var delay = 0.5
             while !Task.isCancelled, !closed, !handedOver {
                 do {
-                    var snapshot = try await link.ask("project.open", ["project": .string(id)], repeats: true)
-                    guard let web = link.web else { return }
+                    let projectID = id
+                    let macLink = link
+                    var snapshot = try await Self.withTimeout(
+                        Self.openTimeout,
+                        message: "Your Mac took too long to open this project. Make sure it is awake and try again."
+                    ) {
+                        try await macLink.ask("project.open", ["project": .string(projectID)], repeats: false)
+                    }
+                    guard let web = link.web else {
+                        if !loaded { problem = MacLink.Offline().localizedDescription }
+                        return
+                    }
+                    let macID = link.mac?.publicID
                     if loaded, let now = snapshot["revision"].string, now == truth.revision {
                         // After a short drop nothing changed, so a slow network need not carry the project again.
                         truth.read(status: snapshot)
+                        if let macID { ProjectCache.touchSnapshot(for: id, macID: macID) }
                     } else {
-                        snapshot = try await Self.parse(web.data("/v1/projects/\(id)"))
+                        let raw = try await web.data("/v1/projects/\(id)")
+                        try Task.checkCancellation()
+                        snapshot = try await Self.parse(raw)
                         try Task.checkCancellation()
                         truth = Doc(snapshot: snapshot)
+                        cachedSnapshot = snapshot
+                        cachedRevision = truth.revision
+                        if let macID { ProjectCache.saveSnapshot(raw, for: id, macID: macID) }
                     }
                     try Task.checkCancellation()
                     settling.removeAll()
+                    loadedFromCache = false
                     dirtyOnMac = snapshot["dirty_on_mac"].bool ?? false
                     if !snapshot["mac_window"].isNull {
                         macWindow = MacWindowState(snapshot["mac_window"])
                         dirtyOnMac = macWindow.open && macWindow.dirty
+                    } else {
+                        macWindow = MacWindowState()
                     }
                     problem = nil
                     loaded = true
@@ -236,11 +427,16 @@ final class Editor {
                     player.open(frames: truth.frames, canvas: truth.canvas)
                     return
                 } catch is CancellationError {
+                    if !Task.isCancelled, !loaded {
+                        problem = "Opening this project was interrupted. Try again."
+                    }
                     return
                 } catch {
+                    // Stay usable if a cached copy is already on screen while offline.
+                    if loadedFromCache && link.phase != .online { return }
                     problem = error.localizedDescription
                     // An already open project must recover from a transient HTTP failure after resync while online.
-                    guard loaded, link.phase == .online, !(error is MacLink.MacError) else { return }
+                    guard loaded, !loadedFromCache, link.phase == .online, !(error is MacLink.MacError) else { return }
                     try? await Task.sleep(for: .seconds(delay))
                     delay = min(delay * 2, 8)
                 }
@@ -262,6 +458,7 @@ final class Editor {
     }
 
     func close() {
+        persistSnapshotIfChanged()
         closed = true
         if Self.active[id]?.value === self { Self.active[id] = nil }
         loading?.cancel()

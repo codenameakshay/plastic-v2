@@ -28,7 +28,7 @@ Tap the name of the Mac at the top of the project list. The iPhone checks what i
 2. Use the same Wi-Fi, or turn on Tailscale on both.
 3. On the Mac, look in System Settings › Network › Firewall › Options and allow Plastic.
 
-You can go on editing meanwhile. Edits wait on the iPhone, also when you close the app, and go to the Mac when it is back. Undo works on them too.
+You can go on editing meanwhile in projects you opened before. Edits wait on the iPhone, also when you close the app, and go to the Mac when it is back. Undo works on them too.
 
 ## A video from start to end
 
@@ -41,7 +41,7 @@ You can go on editing meanwhile. Edits wait on the iPhone, also when you close t
 ## While you do something else
 
 - Leave the app or lock the iPhone after you start an export, a chat turn or other work on the Mac. iOS shows how far it is, and a notice tells you when it is done or when the chat has a question.
-- A finished video goes to Photos by itself. Switch that off in Export if you do not want it.
+- A finished video goes to Photos by itself, also after you leave the project or restart the app. Switch that off in Export if you do not want it, or turn on **Share when done** to open the share sheet once it finishes while the app is open.
 - To start from a video in Photos or Files, share it and choose Plastic.
 
 ## Away from home

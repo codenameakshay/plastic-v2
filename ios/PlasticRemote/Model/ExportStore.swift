@@ -3,6 +3,342 @@ import Observation
 import Photos
 import UIKit
 
+/// App-wide coordinator for automatic "Save to Photos when done" and "Share when done" deliveries.
+/// Outlives individual open editors so closing a project or restarting the app never drops a finished video.
+@Observable
+final class ExportDelivery {
+    static let shared = ExportDelivery()
+
+    private static let photosPrefix = "export-photos-"
+    private static let doneKey = "export-photos-done"
+    private static let sharePendingKey = "export-share-pending"
+    private static let shareDoneKey = "export-share-done"
+    private static let maxHistory = 200
+
+    struct NoticeEvent: Equatable {
+        let seq: Int
+        let notice: Editor.Notice
+    }
+
+    private(set) var savingToPhotos: Set<String> = []
+    private(set) var savedToPhotos: Set<String> = []
+    private(set) var noticeEvent: NoticeEvent?
+
+    /// Project ID -> export job ID waiting to be saved to Photos automatically.
+    @ObservationIgnored private var pendingPhotos: [String: String] = [:]
+    /// Job IDs already saved to Photos automatically, persisted for exactly-once delivery across restarts.
+    @ObservationIgnored private var autoSavedJobs: [String] = []
+    /// Export job ID -> project ID waiting to be downloaded and opened in the share sheet when done.
+    @ObservationIgnored private var pendingShares: [String: String] = [:]
+    @ObservationIgnored private var autoSharedJobs: [String] = []
+    @ObservationIgnored private var deliveringPhotos: Set<String> = []
+    @ObservationIgnored private var deliveringShares: Set<String> = []
+    @ObservationIgnored private var nextNoticeSeq = 0
+    @ObservationIgnored private weak var link: MacLink?
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        loadPersisted()
+    }
+
+    func attach(link: MacLink) {
+        self.link = link
+    }
+
+    private func loadPersisted() {
+        autoSavedJobs = defaults.stringArray(forKey: Self.doneKey) ?? []
+        autoSharedJobs = defaults.stringArray(forKey: Self.shareDoneKey) ?? []
+        if let savedShares = defaults.dictionary(forKey: Self.sharePendingKey) as? [String: String] {
+            pendingShares = savedShares
+        }
+        // Read legacy and current per-project keys so pending saves survive app upgrades and restarts.
+        for (key, value) in defaults.dictionaryRepresentation()
+        where key.hasPrefix(Self.photosPrefix) && key != Self.doneKey {
+            let projectID = String(key.dropFirst(Self.photosPrefix.count))
+            if let jobID = value as? String, !jobID.isEmpty, !autoSavedJobs.contains(jobID) {
+                pendingPhotos[projectID] = jobID
+            }
+        }
+    }
+
+    func pendingPhotoJob(for projectID: String) -> String? { pendingPhotos[projectID] }
+
+    func isPendingPhotos(jobID: String) -> Bool { pendingPhotos.values.contains(jobID) }
+
+    func isPendingShare(jobID: String) -> Bool { pendingShares[jobID] != nil }
+
+    func expectPhotos(jobID: String, projectID: String) {
+        guard !autoSavedJobs.contains(jobID) else { return }
+        pendingPhotos[projectID] = jobID
+        defaults.set(jobID, forKey: Self.photosPrefix + projectID)
+    }
+
+    func clearPhotos(projectID: String, jobID: String? = nil) {
+        if let jobID, pendingPhotos[projectID] != jobID { return }
+        pendingPhotos.removeValue(forKey: projectID)
+        defaults.removeObject(forKey: Self.photosPrefix + projectID)
+    }
+
+    func expectShare(jobID: String, projectID: String) {
+        guard !autoSharedJobs.contains(jobID) else { return }
+        pendingShares[jobID] = projectID
+        defaults.set(pendingShares, forKey: Self.sharePendingKey)
+    }
+
+    func clearShare(jobID: String) {
+        pendingShares.removeValue(forKey: jobID)
+        defaults.set(pendingShares, forKey: Self.sharePendingKey)
+    }
+
+    func markAutoSaved(jobID: String, projectID: String?) {
+        if !autoSavedJobs.contains(jobID) {
+            autoSavedJobs.append(jobID)
+            if autoSavedJobs.count > Self.maxHistory { autoSavedJobs.removeFirst(autoSavedJobs.count - Self.maxHistory) }
+            defaults.set(autoSavedJobs, forKey: Self.doneKey)
+        }
+        if let projectID { clearPhotos(projectID: projectID, jobID: jobID) }
+        else {
+            for (proj, job) in pendingPhotos where job == jobID { clearPhotos(projectID: proj, jobID: jobID) }
+        }
+    }
+
+    func markAutoShared(jobID: String) {
+        if !autoSharedJobs.contains(jobID) {
+            autoSharedJobs.append(jobID)
+            if autoSharedJobs.count > Self.maxHistory { autoSharedJobs.removeFirst(autoSharedJobs.count - Self.maxHistory) }
+            defaults.set(autoSharedJobs, forKey: Self.shareDoneKey)
+        }
+        clearShare(jobID: jobID)
+    }
+
+    func wasAutoSaved(jobID: String) -> Bool { autoSavedJobs.contains(jobID) }
+
+    func discardAll() {
+        for projectID in Array(pendingPhotos.keys) { defaults.removeObject(forKey: Self.photosPrefix + projectID) }
+        pendingPhotos.removeAll()
+        pendingShares.removeAll()
+        autoSavedJobs.removeAll()
+        autoSharedJobs.removeAll()
+        defaults.removeObject(forKey: Self.doneKey)
+        defaults.removeObject(forKey: Self.sharePendingKey)
+        defaults.removeObject(forKey: Self.shareDoneKey)
+        savingToPhotos.removeAll()
+        savedToPhotos.removeAll()
+    }
+
+    func emitNotice(_ text: String, isError: Bool = false) {
+        nextNoticeSeq &+= 1
+        noticeEvent = NoticeEvent(seq: nextNoticeSeq, notice: Editor.Notice(text: text, isError: isError))
+    }
+
+    nonisolated enum ShareDecision: Equatable {
+        case wait
+        case clear
+        case share(ExportFileRecord)
+    }
+
+    nonisolated static func shareAction(
+        jobID: String,
+        pending: Bool,
+        alreadyShared: Bool,
+        isAppActive: Bool,
+        outcome: ExportOutcome?
+    ) -> ShareDecision {
+        guard pending else { return .wait }
+        guard !alreadyShared else { return .clear }
+        guard let outcome else { return .wait }
+        guard outcome.error == nil, !outcome.cancelled, let file = outcome.files.first else { return .clear }
+        guard isAppActive else { return .clear }
+        return .share(file)
+    }
+
+    func handleJobFinished(_ job: Job, link: MacLink? = nil) {
+        guard job.kind == "export", !job.isRunning else { return }
+        let activeLink = link ?? self.link
+        let projectID = job.project
+        if pendingPhotos.values.contains(job.id) {
+            let outcome = ExportOutcome.of(job.id, job: job, records: [], upToDate: false)
+            deliverPhotoOutcome(jobID: job.id, projectID: projectID, outcome: outcome, link: activeLink)
+        }
+        if pendingShares[job.id] != nil {
+            let outcome = ExportOutcome.of(job.id, job: job, records: [], upToDate: false)
+            deliverShareOutcome(jobID: job.id, outcome: outcome, link: activeLink)
+        }
+    }
+
+    /// Re-checks every pending Photos or Share delivery after a reconnect or app restart.
+    func syncPending(link: MacLink, jobs: [Job]) async {
+        self.link = link
+        let byID = Dictionary(uniqueKeysWithValues: jobs.map { ($0.id, $0) })
+        let photoSnapshot = pendingPhotos
+        for (projectID, jobID) in photoSnapshot {
+            if autoSavedJobs.contains(jobID) { clearPhotos(projectID: projectID, jobID: jobID); continue }
+            let job = byID[jobID]
+            if let job, job.isRunning { continue }
+            var records: [ExportFileRecord] = []
+            var upToDate = false
+            if job == nil {
+                if let reply = try? await link.ask("export.list", ["project": .string(projectID)]) {
+                    records = (reply["exports"].array ?? []).map(ExportFileRecord.init)
+                    upToDate = true
+                }
+            }
+            let outcome = ExportOutcome.of(jobID, job: job, records: records, upToDate: upToDate)
+            deliverPhotoOutcome(jobID: jobID, projectID: projectID, outcome: outcome, link: link)
+        }
+        let shareSnapshot = pendingShares
+        for (jobID, projectID) in shareSnapshot {
+            if autoSharedJobs.contains(jobID) { clearShare(jobID: jobID); continue }
+            let job = byID[jobID]
+            if let job, job.isRunning { continue }
+            var records: [ExportFileRecord] = []
+            var upToDate = false
+            if job == nil {
+                if let reply = try? await link.ask("export.list", ["project": .string(projectID)]) {
+                    records = (reply["exports"].array ?? []).map(ExportFileRecord.init)
+                    upToDate = true
+                }
+            }
+            let outcome = ExportOutcome.of(jobID, job: job, records: records, upToDate: upToDate)
+            deliverShareOutcome(jobID: jobID, outcome: outcome, link: link)
+        }
+    }
+
+    func deliverPhotoOutcome(jobID: String, projectID: String?, outcome: ExportOutcome?, link: MacLink? = nil) {
+        if autoSavedJobs.contains(jobID) {
+            if let projectID { clearPhotos(projectID: projectID, jobID: jobID) }
+            return
+        }
+        guard !deliveringPhotos.contains(jobID), let outcome else { return }
+        guard outcome.error == nil, !outcome.cancelled, let file = outcome.files.first(where: { $0.kind == "video" }) else {
+            if let projectID { clearPhotos(projectID: projectID, jobID: jobID) }
+            return
+        }
+        if savedToPhotos.contains(file.id) {
+            markAutoSaved(jobID: jobID, projectID: projectID)
+            return
+        }
+        guard !savingToPhotos.contains(file.id), let activeLink = link ?? self.link else { return }
+        deliveringPhotos.insert(jobID)
+        let workID = "save-\(jobID)"
+        Away.shared.going(workID, Away.Work(title: "Saving to Photos", detail: file.name))
+        Task {
+            defer {
+                deliveringPhotos.remove(jobID)
+                Away.shared.over(workID)
+            }
+            let result = await saveToPhotos(file, jobID: jobID, projectID: projectID, link: activeLink)
+            if result.saved {
+                markAutoSaved(jobID: jobID, projectID: projectID)
+                emitNotice("Saved “\(file.name)” to Photos.")
+                Away.shared.say("export-\(jobID)", "Saved to Photos", file.name)
+            } else if result.permanent {
+                if let projectID { clearPhotos(projectID: projectID, jobID: jobID) }
+                let reason = result.error ?? "Open Plastic to try again."
+                emitNotice("Could not save to Photos: \(reason)", isError: true)
+                Away.shared.say("export-\(jobID)", "Not saved to Photos", reason)
+            }
+        }
+    }
+
+    private func deliverShareOutcome(jobID: String, outcome: ExportOutcome?, link: MacLink?) {
+        let decision = Self.shareAction(
+            jobID: jobID,
+            pending: pendingShares[jobID] != nil,
+            alreadyShared: autoSharedJobs.contains(jobID),
+            isAppActive: UIApplication.shared.applicationState == .active,
+            outcome: outcome
+        )
+        switch decision {
+        case .wait: return
+        case .clear:
+            markAutoShared(jobID: jobID)
+            return
+        case .share(let file):
+            guard !deliveringShares.contains(jobID), let activeLink = link ?? self.link, let web = activeLink.web else { return }
+            deliveringShares.insert(jobID)
+            Task {
+                defer { deliveringShares.remove(jobID) }
+                do {
+                    let url = try await ExportDownloader.shared.fetch(id: file.id, path: "/v1/exports/\(file.id)", name: file.name, web: web)
+                    markAutoShared(jobID: jobID)
+                    guard UIApplication.shared.applicationState == .active else { return }
+                    Self.presentShareSheet(url: url)
+                } catch is CancellationError {
+                    clearShare(jobID: jobID)
+                } catch {
+                    clearShare(jobID: jobID)
+                    emitNotice("Could not download “\(file.name)” to share. \(error.localizedDescription)", isError: true)
+                }
+            }
+        }
+    }
+
+    struct SaveResult {
+        var saved: Bool
+        var permanent: Bool
+        var error: String?
+    }
+
+    func saveToPhotos(_ file: ExportFileRecord, jobID: String? = nil, projectID: String? = nil, link: MacLink?) async -> SaveResult {
+        guard savingToPhotos.insert(file.id).inserted else {
+            return SaveResult(saved: false, permanent: false, error: nil)
+        }
+        defer { savingToPhotos.remove(file.id) }
+        let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard access == .authorized || access == .limited else {
+            return SaveResult(saved: false, permanent: true, error: "Allow Photos access in Settings to save exports.")
+        }
+        guard let web = link?.web else {
+            return SaveResult(saved: false, permanent: false, error: MacLink.Offline().localizedDescription)
+        }
+        let url: URL
+        do {
+            url = try await ExportDownloader.shared.fetch(id: file.id, path: "/v1/exports/\(file.id)", name: file.name, web: web)
+        } catch is CancellationError {
+            return SaveResult(saved: false, permanent: false, error: nil)
+        } catch {
+            let permanent = link?.phase == .online
+            return SaveResult(saved: false, permanent: permanent, error: error.localizedDescription)
+        }
+        let isVideo = file.kind == "video"
+        do {
+            try await PHPhotoLibrary.shared().performChanges { @Sendable in
+                if isVideo {
+                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+                } else {
+                    PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url)
+                }
+            }
+            savedToPhotos.insert(file.id)
+            if let resolvedJob = jobID ?? file.job {
+                markAutoSaved(jobID: resolvedJob, projectID: projectID)
+            }
+            return SaveResult(saved: true, permanent: false, error: nil)
+        } catch {
+            return SaveResult(saved: false, permanent: true, error: error.localizedDescription)
+        }
+    }
+
+    static func presentShareSheet(url: URL) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let window = activeScene?.windows.first { $0.windowLevel == .normal && $0.isKeyWindow }
+            ?? activeScene?.windows.first { $0.windowLevel == .normal }
+        guard var top = window?.rootViewController else { return }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+        top.present(sheet, animated: true)
+    }
+}
+
 /// The Export sheet of one open project. It lives as long as the editor, so closing the sheet loses nothing.
 @Observable
 final class ExportStore {
@@ -39,9 +375,9 @@ final class ExportStore {
     private(set) var watermarkClean: UIImage?
     private(set) var watermarkMarked: UIImage?
     private(set) var savingFrame = false
-    /// Exports on their way to Photos, and those that are there.
-    private(set) var savingToPhotos: Set<String> = []
-    private(set) var savedToPhotos: Set<String> = []
+    /// Exports on their way to Photos, and those that are there. Shared across the app so background saves stay in sync.
+    var savingToPhotos: Set<String> { ExportDelivery.shared.savingToPhotos }
+    var savedToPhotos: Set<String> { ExportDelivery.shared.savedToPhotos }
     private(set) var statusMessage: String?
     /// The job list and the export list are both from this connection.
     private(set) var upToDate = false
@@ -54,10 +390,47 @@ final class ExportStore {
     var goesToPhotos = UserDefaults.standard.object(forKey: "export-to-photos") as? Bool ?? true {
         didSet { UserDefaults.standard.set(goesToPhotos, forKey: "export-to-photos") }
     }
-    /// The export whose video still has to go to Photos. On disk, so it also happens when the app was closed meanwhile.
+    /// Downloads and opens the share sheet by itself when the export ends while the app is open.
+    var shareWhenDone = UserDefaults.standard.object(forKey: "export-share-when-done") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(shareWhenDone, forKey: "export-share-when-done") }
+    }
+    /// The export whose video still has to go to Photos. Persisted by `ExportDelivery` so it also runs when the project is closed or the app restarts.
     private var forPhotos: String? {
-        get { UserDefaults.standard.string(forKey: "export-photos-\(editor.id)") }
-        set { UserDefaults.standard.set(newValue, forKey: "export-photos-\(editor.id)") }
+        get { ExportDelivery.shared.pendingPhotoJob(for: editor.id) }
+        set {
+            if let newValue { ExportDelivery.shared.expectPhotos(jobID: newValue, projectID: editor.id) }
+            else { ExportDelivery.shared.clearPhotos(projectID: editor.id) }
+        }
+    }
+
+    nonisolated static let primaryDestinations: Set<String> = ["video", "audio", "gif", "frame"]
+
+    /// True when any option tucked behind "More options" differs from its default, so the section stays open.
+    nonisolated static func hasNonDefaultMoreOptions(
+        draft: ExportDraft,
+        catalogue: ExportOptionsCatalogue
+    ) -> Bool {
+        if !primaryDestinations.contains(draft.destination) { return true }
+        if draft.rangeMode != "entire" { return true }
+        if draft.normalizeLoudness { return true }
+        if !draft.burnCaptions || draft.srtSidecar || draft.vttSidecar || draft.subtitleTrack { return true }
+        if draft.folder != "beside" { return true }
+        if draft.customWidth != nil || draft.customHeight != nil || draft.bitrate != nil || draft.watermark { return true }
+        if draft.destination == "gif" {
+            if draft.gifRateIndex != catalogue.gif.defaultRateIndex
+                || draft.gifPaletteIndex != catalogue.gif.defaultPaletteIndex
+                || draft.gifDitherIndex != catalogue.gif.defaultDitherIndex
+                || draft.gifStartFlicks != nil || draft.gifEndFlicks != nil {
+                return true
+            }
+        }
+        if draft.destination == "video" {
+            let active = draft.activePreset(in: catalogue.presets)
+            if active == nil && (draft.formatIndex != 0 || draft.codecIndex != 0 || draft.fpsIndex != 4) {
+                return true
+            }
+        }
+        return false
     }
 
     private var passed: Passed?
@@ -68,9 +441,6 @@ final class ExportStore {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var estimateTask: Task<Void, Never>?
     @ObservationIgnored private var notifiedJobs: Set<String> = []
-    @ObservationIgnored private var delivering: String?
-    /// Permanent failure reason from the last `saveToPhotos`, so `deliver` knows whether to retry later.
-    @ObservationIgnored private var lastSavePermanentFailure = false
 
     init(editor: Editor) {
         self.editor = editor
@@ -186,13 +556,18 @@ final class ExportStore {
         return .save(job, file)
     }
 
-    /// Saves the finished video that waits for it.
+    /// Saves the finished video that waits for it through the app-wide delivery coordinator.
     private func deliver() {
+        guard let job = forPhotos else { return }
+        if ExportDelivery.shared.wasAutoSaved(jobID: job) {
+            forPhotos = nil
+            return
+        }
         let action = Self.deliveryAction(
-            forPhotos: forPhotos,
+            forPhotos: job,
             goesToPhotos: goesToPhotos,
-            delivering: delivering,
-            outcome: forPhotos.flatMap { outcome(of: $0) },
+            delivering: nil,
+            outcome: outcome(of: job),
             savedToPhotos: savedToPhotos,
             savingToPhotos: savingToPhotos
         )
@@ -201,23 +576,8 @@ final class ExportStore {
         case .clear:
             forPhotos = nil
             return
-        case .save(let job, let file):
-            delivering = job
-            let workID = "save-\(job)"
-            Away.shared.going(workID, Away.Work(title: "Saving to Photos", detail: file.name))
-            Task {
-                defer {
-                    if delivering == job { delivering = nil }
-                    Away.shared.over(workID)
-                }
-                if await saveToPhotos(file) {
-                    if forPhotos == job { forPhotos = nil }
-                    Away.shared.say("export-\(job)", "Saved to Photos", file.name)
-                } else if lastSavePermanentFailure {
-                    if forPhotos == job { forPhotos = nil }
-                    Away.shared.say("export-\(job)", "Not saved to Photos", error ?? "Open Plastic to try again.")
-                }
-            }
+        case .save(let job, _):
+            ExportDelivery.shared.deliverPhotoOutcome(jobID: job, projectID: editor.id, outcome: outcome(of: job), link: editor.link)
         }
     }
 
@@ -230,7 +590,12 @@ final class ExportStore {
             // A newer load is under way.
             guard catalogue == nil || revision == editor.doc.revision else { return }
             let fresh = ExportOptionsCatalogue(json)
-            if catalogue == nil { draft.loadSaved(from: json, catalogue: fresh) }
+            if catalogue == nil {
+                draft.loadSaved(from: json, catalogue: fresh)
+                if Self.hasNonDefaultMoreOptions(draft: draft, catalogue: fresh) {
+                    showAdvanced = true
+                }
+            }
             catalogue = fresh
             catalogueRevision = revision
             error = nil
@@ -260,6 +625,7 @@ final class ExportStore {
             let job = Job(json: event["job"])
             guard job.kind == "export", job.project == editor.id, !job.isRunning, notifiedJobs.insert(job.id).inserted else { return }
             notifyIfBackground(job)
+            ExportDelivery.shared.handleJobFinished(job, link: editor.link)
             Task {
                 await refreshExports()
                 deliver()
@@ -458,6 +824,9 @@ final class ExportStore {
         if Task.isCancelled { stop(job.id); return }
         phase = .job(job.id)
         forPhotos = goesToPhotos && draft.destination == "video" ? job.id : nil
+        if shareWhenDone, draft.destination != "frame" {
+            ExportDelivery.shared.expectShare(jobID: job.id, projectID: editor.id)
+        }
         await refreshExports()
         // A short one can be over already.
         deliver()
@@ -544,39 +913,15 @@ final class ExportStore {
 
     @discardableResult
     func saveToPhotos(_ file: ExportFileRecord) async -> Bool {
-        guard savingToPhotos.insert(file.id).inserted else { return false }
-        defer { savingToPhotos.remove(file.id) }
-        lastSavePermanentFailure = false
         statusMessage = nil
         error = nil
-        let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard access == .authorized || access == .limited else {
-            lastSavePermanentFailure = true
-            error = "Allow Photos access in Settings to save exports."
-            return false
-        }
-        guard let url = await local(file) else {
-            lastSavePermanentFailure = error != nil && editor.link.phase == .online
-            return false
-        }
-        let isVideo = file.kind == "video"
-        do {
-            try await PHPhotoLibrary.shared().performChanges { @Sendable in
-                if isVideo {
-                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
-                } else {
-                    PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url)
-                }
-            }
-            savedToPhotos.insert(file.id)
-            if let job = file.job, forPhotos == job { forPhotos = nil }
+        let result = await ExportDelivery.shared.saveToPhotos(file, jobID: file.job, projectID: editor.id, link: editor.link)
+        if result.saved {
             statusMessage = "Saved to Photos."
             return true
-        } catch {
-            lastSavePermanentFailure = true
-            self.error = error.localizedDescription
-            return false
         }
+        if let reason = result.error { error = reason }
+        return false
     }
 
     func exportFrameToPhotos() {

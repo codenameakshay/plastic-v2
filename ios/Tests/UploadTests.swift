@@ -50,4 +50,11 @@ struct UploadTests {
         #expect(ExportDownloader.needsMove(taskURL: upper, targetURL: other))
         #expect(!ExportDownloader.needsMove(taskURL: linkLocal, targetURL: linkLocalTarget))
     }
+
+    @Test func missingPhotosMessageExplainsCountAndNextStep() {
+        #expect(Uploads.missingMessage(missing: 0, total: 5) == nil)
+        #expect(Uploads.missingMessage(missing: 1, total: 1) == "1 item from Photos could not be added before Plastic was paused. Pick it again.")
+        #expect(Uploads.missingMessage(missing: 1, total: 4) == "1 item from Photos could not be added before Plastic was paused. Pick it again.")
+        #expect(Uploads.missingMessage(missing: 3, total: 5) == "3 of 5 items from Photos could not be added before Plastic was paused. Pick them again.")
+    }
 }

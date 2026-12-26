@@ -6,6 +6,7 @@ struct PairView: View {
     let link: MacLink
     @Binding var incoming: PairingCode?
     @State private var scanning = false
+    @State private var scanProblem: String?
     @State private var typed = ""
     @State private var typing = false
     @State private var working = false
@@ -22,21 +23,45 @@ struct PairView: View {
             ScrollView { content.frame(maxWidth: .infinity, minHeight: screen.size.height) }.scrollBounceBehavior(.basedOnSize)
         }
         .background(Theme.page)
-        .sheet(isPresented: $scanning) {
-            Scanner { text in
-                guard let code = PairingCode(text) else { return }
-                scanning = false
-                pair(code)
+        .sheet(isPresented: $scanning, onDismiss: { scanProblem = nil }) {
+            ZStack(alignment: .bottom) {
+                Scanner { text in
+                    guard let code = PairingCode(text) else {
+                        scanProblem = Self.unrecognizedQRMessage
+                        return
+                    }
+                    scanProblem = nil
+                    scanning = false
+                    pair(code)
+                }
+                .ignoresSafeArea()
+                VStack(spacing: 12) {
+                    if let scanProblem {
+                        Label(scanProblem, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                            .foregroundStyle(Theme.warning)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity)
+                            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                            .accessibilityIdentifier("pair.scanProblem")
+                    }
+                    Button("Close") { scanning = false }
+                        .buttonStyle(.glass)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("pair.scanner.close")
+                }
+                .padding(20)
             }
-            .ignoresSafeArea()
         }
         .alert("Pairing link", isPresented: $typing) {
             TextField("plastic://pair…", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Pair") {
-                if let code = PairingCode(typed) { pair(code) } else { problem = "That is not a Plastic pairing link." }
+                if let code = PairingCode(typed) { pair(code) } else { problem = Self.invalidLinkMessage }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Run “plastic remote pair” on your Mac to get a link.") }
+        } message: { Text("In Plastic on your Mac, open Settings › iPhone and copy the pairing link.") }
         .onChange(of: incoming, initial: true) {
             if let code = incoming { incoming = nil; asked = code }
         }
@@ -54,8 +79,13 @@ struct PairView: View {
             VStack(spacing: 10) {
                 Text("Edit on your Mac, from here").font(.title2.weight(.semibold))
                 Text(link.phase == .removed ? "This iPhone was removed on your Mac. Pair it again to continue."
-                     : "In Plastic on your Mac, open Settings and choose iPhone. Then scan the code.")
+                     : "In Plastic on your Mac, open Settings › iPhone. Then scan the code.")
                     .foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                Text("You need Plastic on a Mac with Apple silicon, your Mac awake, and both on the same Wi-Fi for the first time.")
+                    .font(.callout)
+                    .foregroundStyle(Theme.tertiary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("pair.requirements")
             }
             if let trouble {
                 TroubleSteps(trouble: trouble).padding(16).background(Theme.surface, in: .rect(cornerRadius: 18))
@@ -86,10 +116,14 @@ struct PairView: View {
         .frame(maxWidth: 560)
     }
 
+    static let unrecognizedQRMessage = "That QR code isn't from Plastic. In Plastic on your Mac, open Settings › iPhone and scan the code shown there."
+    static let invalidLinkMessage = "That isn't a Plastic pairing link. Copy the link from Settings › iPhone in Plastic on your Mac and try again."
+
     private func scan() {
         Task {
             cameraDenied = await !AVCaptureDevice.requestAccess(for: .video)
             trouble = nil
+            scanProblem = nil
             problem = cameraDenied ? "Plastic may not use the camera. Allow it in Settings, or paste the link." : nil
             scanning = !cameraDenied
         }

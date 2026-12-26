@@ -57,7 +57,7 @@ struct LinkBadge: View {
     }
 }
 
-private struct LinkSheet: View {
+struct LinkSheet: View {
     let link: MacLink
     @Environment(\.dismiss) private var dismiss
 

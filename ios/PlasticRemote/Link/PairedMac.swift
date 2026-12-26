@@ -48,5 +48,6 @@ nonisolated struct PairedMac: Codable, Equatable, Identifiable {
     static func forget() {
         if let mac = saved() { PhoneKey.forget(mac.publicID) }
         UserDefaults.standard.removeObject(forKey: "mac")
+        ProjectCache.clear()
     }
 }

@@ -182,3 +182,73 @@ struct MoveCutTests {
         #expect(TimelineStore.cutToMove("a", in: overlapped, playhead: 90).map { [$0.left.id, $0.right.id] } == ["a", "b"])
     }
 }
+
+struct ProjectCacheTests {
+    private func makeRoots() -> (cache: URL, posters: URL) {
+        let base = FileManager.default.temporaryDirectory.appending(path: "plastic-cache-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        return (base.appending(path: "cache", directoryHint: .isDirectory), base.appending(path: "posters", directoryHint: .isDirectory))
+    }
+
+    @Test func libraryAndSnapshotsPersistAreBoundedTo20AndClearDeletesPosters() throws {
+        let roots = makeRoots()
+        defer { try? FileManager.default.removeItem(at: roots.cache.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: roots.posters, withIntermediateDirectories: true)
+        let poster = roots.posters.appending(path: "proj_a_1")
+        try Data([1, 2, 3]).write(to: poster)
+
+        let list: JSON = ["projects": [["id": "p1", "name": "Demo"]]]
+        ProjectCache.saveLibrary(list, macID: "mac-a", root: roots.cache)
+        #expect(ProjectCache.loadLibrary(macID: "mac-a", root: roots.cache)?["projects"][0]["id"] == "p1")
+        #expect(ProjectCache.loadLibrary(macID: "mac-b", root: roots.cache) == nil)
+
+        for i in 1...25 {
+            ProjectCache.saveSnapshot(Data("{\"i\":\(i)}".utf8), for: "proj/\(i)", macID: "mac-a", now: Double(i), root: roots.cache)
+        }
+        let ids = ProjectCache.cachedProjectIDs(macID: "mac-a", root: roots.cache)
+        #expect(ids.count == ProjectCache.maxDocuments)
+        #expect(!ids.contains("proj/1") && !ids.contains("proj/5"))
+        #expect(ids.contains("proj/6") && ids.contains("proj/25"))
+        #expect(ProjectCache.loadSnapshot(for: "proj/25", macID: "mac-a", root: roots.cache) == Data("{\"i\":25}".utf8))
+
+        // Touching keeps a project ahead of older ones on the next eviction.
+        ProjectCache.touchSnapshot(for: "proj/6", macID: "mac-a", now: 100, root: roots.cache)
+        ProjectCache.saveSnapshot(Data("{\"i\":26}".utf8), for: "proj/26", macID: "mac-a", now: 26, root: roots.cache)
+        let afterTouch = ProjectCache.cachedProjectIDs(macID: "mac-a", root: roots.cache)
+        #expect(afterTouch.contains("proj/6") && !afterTouch.contains("proj/7"))
+
+        ProjectCache.clear(root: roots.cache, posterRoot: roots.posters)
+        #expect(ProjectCache.loadLibrary(macID: "mac-a", root: roots.cache) == nil)
+        #expect(ProjectCache.cachedProjectIDs(macID: "mac-a", root: roots.cache).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: poster.path(percentEncoded: false)))
+    }
+
+    @MainActor @Test func openTimeoutFailsInsteadOfHangingAndAllowsFastAnswers() async throws {
+        let fast = try await Editor.withTimeout(.seconds(2), message: "Too slow") { "ok" }
+        #expect(fast == "ok")
+
+        var caught: String?
+        do {
+            _ = try await Editor.withTimeout(.milliseconds(20), message: "Timed out") {
+                try await Task.sleep(for: .seconds(5))
+                return "never"
+            }
+        } catch {
+            caught = error.localizedDescription
+        }
+        #expect(caught == "Timed out")
+    }
+
+    @MainActor @Test func autoOpenDoesNotPushSecondEditorOverOpenOne() {
+        #expect(LibraryView.shouldAutoOpen(pathIsEmpty: true, waitingID: "p1", finishedID: "p1"))
+        #expect(!LibraryView.shouldAutoOpen(pathIsEmpty: false, waitingID: "p1", finishedID: "p1"))
+        #expect(!LibraryView.shouldAutoOpen(pathIsEmpty: true, waitingID: "p1", finishedID: "p2"))
+        #expect(!LibraryView.shouldAutoOpen(pathIsEmpty: true, waitingID: nil, finishedID: "p1"))
+    }
+
+    @MainActor @Test func pairingMessagesPointToSettingsNotTerminal() {
+        #expect(PairView.unrecognizedQRMessage.contains("Settings › iPhone"))
+        #expect(!PairView.unrecognizedQRMessage.contains("plastic remote"))
+        #expect(PairView.invalidLinkMessage.contains("Settings › iPhone"))
+        #expect(!PairView.invalidLinkMessage.contains("plastic remote"))
+    }
+}

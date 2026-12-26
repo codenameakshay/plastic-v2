@@ -23,24 +23,32 @@ struct ExportFormView: View {
     /// The rate of the file, which the Mac also knows for Auto.
     private var outputFPS: Int64 { Int64(max(store.estimate?.fps ?? catalogue.canvasFPS, 1)) }
 
+    private var primaryDestinations: [ExportDestinationOption] {
+        catalogue.destinations.filter { ExportStore.primaryDestinations.contains($0.id) }
+    }
+    private var otherDestinations: [ExportDestinationOption] {
+        catalogue.destinations.filter { !ExportStore.primaryDestinations.contains($0.id) }
+    }
+    private var hasNonDefaultMore: Bool {
+        ExportStore.hasNonDefaultMoreOptions(draft: draft, catalogue: catalogue)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if store.editor.dirtyOnMac { unsavedSection }
                 destinationSection
                 if isVideo { presetsSection }
-                if isVideo { deliverySection }
-                if destination?.takesRange == true { rangeSection }
-                if isGif { gifSection }
                 if isAudio { audioFormatSection }
-                if isSubtitles { subtitleFormatSection }
-                if isFrame { frameSection }
-                if let destination, destination.copiesMedia || !destination.importSteps.isEmpty { timelineSection(destination) }
-                if isVideo || isAudio { loudnessSection }
-                if isVideo { captionOptionsSection }
-                fileSection
-                if isVideo || isGif { advancedSection }
-                canvasFPSSection
+                if isGif { gifSizeSection }
+                if isFrame { StillFrameDescription(player: store.editor.player, width: catalogue.canvasWidth, height: catalogue.canvasHeight) }
+                if isVideo || isAudio || isGif { deliveryTogglesSection }
+                if let problem = store.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.warning)
+                        .accessibilityIdentifier("export.problem")
+                }
                 if let message = store.statusMessage {
                     Label(message, systemImage: "checkmark.circle.fill")
                         .font(.footnote.weight(.medium))
@@ -49,6 +57,7 @@ struct ExportFormView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.waveform.opacity(0.12), in: .rect(cornerRadius: 12))
                 }
+                moreOptionsSection
             }
             .padding(16)
         }
@@ -60,6 +69,9 @@ struct ExportFormView: View {
                 store.draft.pickedFolder = folder.name
                 store.scheduleEstimate()
             }
+        }
+        .onAppear {
+            if hasNonDefaultMore { store.showAdvanced = true }
         }
         // The name may be taken now by an export that has ended since.
         .task { await store.refreshEstimate() }
@@ -95,9 +107,9 @@ struct ExportFormView: View {
 
     private var destinationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Destination")
+            sectionTitle("What to make")
             chips {
-                ForEach(catalogue.destinations) { dest in
+                ForEach(primaryDestinations) { dest in
                     chip(dest.shortLabel, selected: draft.destination == dest.id, id: "export.dest.\(dest.id)") {
                         timeError = nil
                         store.draft.destination = dest.id
@@ -106,13 +118,79 @@ struct ExportFormView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var deliveryTogglesSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
             if isVideo {
                 Toggle("Save to Photos when done", isOn: Bindable(store).goesToPhotos)
                     .font(.subheadline)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("export.toPhotos")
             }
+            Toggle("Share when done", isOn: Bindable(store).shareWhenDone)
+                .font(.subheadline)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("export.shareWhenDone")
         }
+    }
+
+    // MARK: - More options
+
+    private var moreOptionsSection: some View {
+        DisclosureGroup(isExpanded: Binding(
+            get: { store.showAdvanced },
+            set: { store.showAdvanced = $0 }
+        )) {
+            VStack(alignment: .leading, spacing: 18) {
+                if !otherDestinations.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        sectionTitle("Project files & subtitles")
+                        chips {
+                            ForEach(otherDestinations) { dest in
+                                chip(dest.shortLabel, selected: draft.destination == dest.id, id: "export.dest.\(dest.id)") {
+                                    timeError = nil
+                                    store.draft.destination = dest.id
+                                    store.scheduleEstimate()
+                                }
+                            }
+                        }
+                    }
+                }
+                if isVideo { deliverySection }
+                if destination?.takesRange == true { rangeSection }
+                if isGif { gifMoreSection }
+                if isSubtitles { subtitleFormatSection }
+                if let destination, destination.copiesMedia || !destination.importSteps.isEmpty { timelineSection(destination) }
+                if isVideo || isAudio { loudnessSection }
+                if isVideo { captionOptionsSection }
+                fileSection
+                if isVideo || isGif { advancedFields }
+                canvasFPSSection
+                if destination?.checks == true {
+                    Button {
+                        store.verify()
+                    } label: {
+                        Text(store.checkPassed ? "Verified" : "Check before exporting")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.quiet)
+                    .disabled(store.editor.link.phase != .online)
+                    .accessibilityIdentifier("export.verify")
+                }
+            }
+            .padding(.top, 12)
+        } label: {
+            HStack(spacing: 8) {
+                Text("More options").font(.subheadline.weight(.medium))
+                if hasNonDefaultMore && !store.showAdvanced {
+                    Text("Custom").font(.caption2.weight(.semibold)).foregroundStyle(Theme.accent)
+                }
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("export.moreOptions")
     }
 
     // MARK: - Presets
@@ -266,14 +344,9 @@ struct ExportFormView: View {
 
     // MARK: - GIF
 
-    private var gifSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                sectionTitle("GIF settings")
-                Spacer()
-                Text("Max \(Int(catalogue.gif.maxSeconds))s").font(.caption).foregroundStyle(Theme.tertiary)
-            }
-            if catalogue.durationFlicks > 0 { gifRange }
+    private var gifSizeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("Size")
             chips {
                 ForEach(Array(catalogue.gif.sizes.enumerated()), id: \.offset) { idx, size in
                     chip("\(size)p", selected: draft.gifSizeIndex == idx, id: "export.gif.size.\(idx)") {
@@ -282,6 +355,17 @@ struct ExportFormView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var gifMoreSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                sectionTitle("GIF options")
+                Spacer()
+                Text("Max \(Int(catalogue.gif.maxSeconds))s").font(.caption).foregroundStyle(Theme.tertiary)
+            }
+            if catalogue.durationFlicks > 0 { gifRange }
             Picker("Frame rate", selection: Binding(
                 get: { store.draft.gifRateIndex },
                 set: { store.draft.gifRateIndex = $0; store.scheduleEstimate() }
@@ -382,22 +466,6 @@ struct ExportFormView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("export.subtitles.format")
-        }
-    }
-
-    private var frameSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle("Still frame")
-            StillFrameDescription(player: store.editor.player, width: catalogue.canvasWidth, height: catalogue.canvasHeight)
-            Button {
-                store.exportFrameToPhotos()
-            } label: {
-                Label(store.savingFrame ? "Rendering full-size frame…" : "Export frame to Photos", systemImage: "photo.badge.arrow.down")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.prominent)
-            .disabled(store.savingFrame || store.editor.link.phase != .online)
-            .accessibilityIdentifier("export.frame.photos")
         }
     }
 
@@ -528,12 +596,6 @@ struct ExportFormView: View {
                 .accessibilityIdentifier("export.folder")
             }
             .frame(minHeight: 44)
-            if let problem = store.problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.warning)
-                    .accessibilityIdentifier("export.problem")
-            }
             if let est = store.estimate {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(est.filename).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
@@ -565,58 +627,51 @@ struct ExportFormView: View {
         catalogue.folders.first { $0.id == draft.folder }?.label ?? draft.pickedFolder ?? "Choose"
     }
 
-    // MARK: - Advanced
+    // MARK: - Advanced fields
 
-    private var advancedSection: some View {
-        DisclosureGroup("Advanced", isExpanded: Binding(
-            get: { store.showAdvanced },
-            set: { store.showAdvanced = $0 }
-        )) {
-            VStack(alignment: .leading, spacing: 12) {
-                if isVideo {
-                    advancedPicker("Format", \.formatIndex, catalogue.formats.map { ($0.index, $0.label) }, id: "export.advanced.format") { index in
-                        store.draft.codecIndex = 0
-                        if !holdsSubtitles(catalogue.formats.first { $0.index == index }) { store.draft.subtitleTrack = false }
-                    }
-                    if let format = store.currentFormat, !store.hasOwnCodec {
-                        advancedPicker("Codec", \.codecIndex, format.codecs.map { ($0.index, $0.label) }, id: "export.advanced.codec")
-                    }
-                    advancedPicker("Frame rate", \.fpsIndex, catalogue.rates.map { ($0.index, $0.label) }, id: "export.advanced.fps")
-                    if store.currentCodec?.hasBitrate != false, !store.hasOwnCodec {
-                        advancedPicker("Quality", \.qualityIndex, catalogue.quality.map { ($0.index, $0.label) }, id: "export.advanced.quality") { _ in
-                            store.draft.bitrate = nil
-                        }
-                        ExportNumberField(
-                            label: "Own bitrate, \(catalogue.bitrateMin) to \(catalogue.bitrateMax) Mbps", placeholder: "From quality",
-                            value: draft.bitrate.map(Double.init), id: "export.advanced.bitrate"
-                        ) { mbps in
-                            store.update {
-                                $0.presetID = nil
-                                $0.bitrate = mbps.map { max(0, Int($0)) }
-                            }
-                        }
-                    }
+    private var advancedFields: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if isVideo {
+                advancedPicker("Format", \.formatIndex, catalogue.formats.map { ($0.index, $0.label) }, id: "export.advanced.format") { index in
+                    store.draft.codecIndex = 0
+                    if !holdsSubtitles(catalogue.formats.first { $0.index == index }) { store.draft.subtitleTrack = false }
                 }
-                toggle("Keep Plastic watermark", \.watermark, id: "export.watermark")
-                if store.watermarkClean != nil || store.watermarkMarked != nil {
-                    HStack(spacing: 8) {
-                        if let clean = store.watermarkClean {
-                            watermarkTile("Clean", image: clean)
-                        }
-                        if let marked = store.watermarkMarked {
-                            watermarkTile("With watermark", image: marked)
+                if let format = store.currentFormat, !store.hasOwnCodec {
+                    advancedPicker("Codec", \.codecIndex, format.codecs.map { ($0.index, $0.label) }, id: "export.advanced.codec")
+                }
+                advancedPicker("Frame rate", \.fpsIndex, catalogue.rates.map { ($0.index, $0.label) }, id: "export.advanced.fps")
+                if store.currentCodec?.hasBitrate != false, !store.hasOwnCodec {
+                    advancedPicker("Quality", \.qualityIndex, catalogue.quality.map { ($0.index, $0.label) }, id: "export.advanced.quality") { _ in
+                        store.draft.bitrate = nil
+                    }
+                    ExportNumberField(
+                        label: "Own bitrate, \(catalogue.bitrateMin) to \(catalogue.bitrateMax) Mbps", placeholder: "From quality",
+                        value: draft.bitrate.map(Double.init), id: "export.advanced.bitrate"
+                    ) { mbps in
+                        store.update {
+                            $0.presetID = nil
+                            $0.bitrate = mbps.map { max(0, Int($0)) }
                         }
                     }
                 }
             }
-            .padding(.top, 8)
-            .task(id: "\(store.editor.doc.revision) \(store.editor.player.isPlaying ? -1 : store.editor.player.frame)") {
-                guard !store.editor.player.isPlaying else { return }
-                try? await Task.sleep(for: .milliseconds(300))
-                if !Task.isCancelled { await store.loadWatermarkComparison() }
+            toggle("Keep Plastic watermark", \.watermark, id: "export.watermark")
+            if store.watermarkClean != nil || store.watermarkMarked != nil {
+                HStack(spacing: 8) {
+                    if let clean = store.watermarkClean {
+                        watermarkTile("Clean", image: clean)
+                    }
+                    if let marked = store.watermarkMarked {
+                        watermarkTile("With watermark", image: marked)
+                    }
+                }
             }
         }
-        .accessibilityIdentifier("export.advanced")
+        .task(id: "\(store.editor.doc.revision) \(store.editor.player.isPlaying ? -1 : store.editor.player.frame)") {
+            guard !store.editor.player.isPlaying else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { await store.loadWatermarkComparison() }
+        }
     }
 
     private func advancedPicker(
@@ -685,21 +740,21 @@ struct ExportFormView: View {
 
     // MARK: - Actions
 
-    /// Stays in reach below the form, which is several screens long.
+    /// One big button stays in reach below the form.
     private var actionsSection: some View {
-        HStack(spacing: 10) {
-            if destination?.checks == true {
+        Group {
+            if isFrame {
                 Button {
-                    store.verify()
+                    store.exportFrameToPhotos()
                 } label: {
-                    Text(store.checkPassed ? "Verified" : "Verify")
-                        .frame(minWidth: 72, minHeight: 48)
+                    Label(store.savingFrame ? "Saving frame…" : "Export frame to Photos", systemImage: "photo.badge.arrow.down")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
                 }
-                .buttonStyle(.quiet)
-                .disabled(store.editor.link.phase != .online)
-                .accessibilityIdentifier("export.verify")
-            }
-            if !isFrame {
+                .buttonStyle(.prominent)
+                .disabled(store.savingFrame || store.editor.link.phase != .online)
+                .accessibilityIdentifier("export.frame.photos")
+            } else {
                 ExportStartButton(store: store, title: primaryButtonTitle)
                     .accessibilityIdentifier("export.start")
             }

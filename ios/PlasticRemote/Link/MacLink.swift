@@ -93,7 +93,11 @@ final class MacLink {
         }
         let previousMac = self.mac?.publicID ?? UserDefaults.standard.string(forKey: "last-paired-mac")
         if let old = self.mac, old.publicID != mac.publicID { PhoneKey.forget(old.publicID) }
-        if let previousMac, previousMac != mac.publicID { Editor.discardAll() }
+        if let previousMac, previousMac != mac.publicID {
+            Editor.discardAll()
+            ProjectCache.clear()
+            ExportDelivery.shared.discardAll()
+        }
         UserDefaults.standard.set(mac.publicID, forKey: "last-paired-mac")
         var paired = mac
         paired.lastHost = host
@@ -132,6 +136,7 @@ final class MacLink {
         socket = nil
         fail(Offline())
         PairedMac.forget()
+        ExportDelivery.shared.discardAll()
         mac = nil
         trouble = nil
         phase = .unpaired
@@ -357,10 +362,22 @@ final class MacLink {
         let id = nextID
         nextID += 1
         let body = (["id": .int(id), "method": .string(method), "params": params] as JSON).data
-        return try await withCheckedThrowingContinuation { done in
-            waiting[id] = Waiting(body: body, repeats: repeats, socket: socket, done: done)
-            socket?.send(body)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { done in
+                if Task.isCancelled {
+                    done.resume(throwing: CancellationError())
+                    return
+                }
+                waiting[id] = Waiting(body: body, repeats: repeats, socket: socket, done: done)
+                socket?.send(body)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelRequest(id) }
         }
+    }
+
+    private func cancelRequest(_ id: Int64) {
+        waiting.removeValue(forKey: id)?.done.resume(throwing: CancellationError())
     }
 
     private func fail(_ error: Error) {

@@ -29,6 +29,10 @@ struct NewProjectSheet: View {
     @State private var showFileImporter = false
     @State private var showCamera = false
     @State private var busy = false
+    @State private var stage: String?
+    @State private var createTask: Task<Void, Never>?
+    /// Files already copied from Photos while reading the first video's shape, handed directly to `Uploads`.
+    @State private var preloadedPhotos: [Int: PickedMediaFile] = [:]
     @State private var error: String?
 
     private var selectedShape: ProjectShapePreset? {
@@ -103,9 +107,21 @@ struct NewProjectSheet: View {
                     }
                 }
 
+                if let stage {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(stage).font(.subheadline).foregroundStyle(Theme.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("newProject.stage")
+                    }
+                }
+
                 if let error {
                     Section {
                         Text(error).foregroundStyle(Theme.error).font(.footnote)
+                            .accessibilityIdentifier("newProject.error")
                     }
                 }
             }
@@ -115,12 +131,22 @@ struct NewProjectSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(busy)
+                    Button("Cancel") {
+                        createTask?.cancel()
+                        createTask = nil
+                        cleanPreloaded()
+                        dismiss()
+                    }
+                    .disabled(created != nil && busy)
+                    .accessibilityIdentifier("newProject.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(busy ? "Creating…" : "Create") { Task { await create() } }
-                        .disabled(busy || (mediaCount == 0 && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-                        .accessibilityIdentifier("newProject.create")
+                    Button(busy ? "Creating…" : "Create") {
+                        createTask?.cancel()
+                        createTask = Task { await create() }
+                    }
+                    .disabled(busy || (mediaCount == 0 && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .accessibilityIdentifier("newProject.create")
                 }
             }
             .fileImporter(
@@ -137,8 +163,12 @@ struct NewProjectSheet: View {
             .onDisappear {
                 // The camera covers this sheet, and what was filmed before is still wanted then.
                 guard !showCamera else { return }
+                createTask?.cancel()
+                createTask = nil
+                cleanPreloaded()
                 for file in pickedFiles { Uploads.removeInboxCopy(file) }
             }
+            .onChange(of: pickedPhotos) { _, _ in cleanPreloaded() }
             .onChange(of: mediaCount > 0) { _, hasMedia in
                 // The frame of the footage is nearly always the right one. Another choice stays.
                 if hasMedia, selectedShapeID == "landscape" { selectedShapeID = Self.match }
@@ -153,30 +183,48 @@ struct NewProjectSheet: View {
         }
     }
 
+    private func cleanPreloaded() {
+        for file in preloadedPhotos.values { try? FileManager.default.removeItem(at: file.url) }
+        preloadedPhotos.removeAll()
+    }
+
     private func create() async {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || mediaCount > 0, let shape = selectedShape else { return }
         busy = true
         error = nil
-        defer { busy = false }
+        stage = "Preparing…"
+        defer {
+            busy = false
+            stage = nil
+            createTask = nil
+        }
         do {
             let project = try await made(trimmed, shape)
+            try Task.checkCancellation()
             if mediaCount == 0 {
                 dismiss()
                 onOpen(project)
                 return
             }
+            stage = "Starting upload…"
             let batch = pickedFiles.count > 1 ? Uploads.newBatch() : nil
             while let file = pickedFiles.first {
                 try uploads.enqueue(fileURL: file, projectID: project.id, place: place, batch: batch)
                 pickedFiles.removeFirst()
                 Uploads.removeInboxCopy(file)
             }
+            let photos = pickedPhotos, place = place
+            let handedOver = preloadedPhotos
+            preloadedPhotos.removeAll()
             onWaitingForUpload(project)
             dismiss()
-            // Photos may have to fetch them from iCloud first. The list of uploads shows how far that is.
-            let photos = pickedPhotos, place = place
-            if !photos.isEmpty { Task { await uploads.enqueue(photos: photos, projectID: project.id, place: place) } }
+            // Photos may have to fetch the remaining items from iCloud first. The list of uploads shows how far that is.
+            if !photos.isEmpty {
+                Task { await uploads.enqueue(photos: photos, projectID: project.id, place: place, preloaded: handedOver) }
+            }
+        } catch is CancellationError {
+            return
         } catch {
             self.error = error.localizedDescription
         }
@@ -186,6 +234,8 @@ struct NewProjectSheet: View {
         if let created { return created }
         var format = ClipFormat(width: shape.width, height: shape.height, fps: fps)
         if selectedShapeID == Self.match, let clip = await firstVideo() { format = clip.even }
+        try Task.checkCancellation()
+        stage = "Creating project…"
         let project = ProjectCard(json: try await link.ask("library.create", [
             "name": .string(name),
             "width": .int(format.width),
@@ -197,16 +247,29 @@ struct NewProjectSheet: View {
     }
 
     /// Reads the frame of the first video that was picked. Photos leave the preset as it is: a camera's still is
-    /// far larger than a video frame.
+    /// far larger than a video frame. Any transferred Photos file is kept in `preloadedPhotos` so upload reuses it.
     private func firstVideo() async -> ClipFormat? {
         for file in pickedFiles {
+            guard !Task.isCancelled else { return nil }
             let scoped = file.startAccessingSecurityScopedResource()
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             if let format = await ClipFormat.read(video: file) { return format }
         }
-        for photo in pickedPhotos where photo.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-            guard let file = try? await photo.loadTransferable(type: PickedMediaFile.self) else { continue }
-            defer { try? FileManager.default.removeItem(at: file.url) }
+        for (index, photo) in pickedPhotos.enumerated() where photo.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            guard !Task.isCancelled else { return nil }
+            let file: PickedMediaFile
+            if let existing = preloadedPhotos[index] {
+                file = existing
+            } else {
+                stage = "Getting first video from Photos…"
+                guard let loaded = try? await photo.loadTransferable(type: PickedMediaFile.self) else { continue }
+                if Task.isCancelled {
+                    try? FileManager.default.removeItem(at: loaded.url)
+                    return nil
+                }
+                preloadedPhotos[index] = loaded
+                file = loaded
+            }
             if let format = await ClipFormat.read(video: file.url) { return format }
         }
         return nil
