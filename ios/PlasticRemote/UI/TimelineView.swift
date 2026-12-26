@@ -1086,7 +1086,10 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
             }
             return
         }
-        let ops = pendingOps, guess = closing ?? trialOps, refused = refusedTrack, travelled = travelled
+        let ops = pendingOps, guess = closing ?? trialOps, refused = refusedTrack
+        // The lanes go back to the playhead now, so it goes to the clip that was carried away.
+        var landed: Int64?
+        if travelled, case .move(let lead, _, _) = done { landed = doc.item(lead.id)?.start }
         clearDrag()
         endScrub()
         editor.player.endDraft()
@@ -1110,8 +1113,7 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
             show([])
         }
         if let track = doc.tracks.first(where: { $0.id == refused }) { refuse(track) }
-        // The lanes go back to the playhead now, so it goes to the clip that was carried away.
-        if travelled, case .move(let lead, _, _) = done, let item = editor.doc.item(lead.id) { editor.player.seek(doc.canvas.frameNumber(at: item.start)) }
+        if let landed { editor.player.seek(doc.canvas.frameNumber(at: landed)) }
         cachedElements = nil
         redraw()
     }

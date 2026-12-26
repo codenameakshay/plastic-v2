@@ -158,26 +158,23 @@ pub(super) fn place(project: &mut Project, id: &str, media: plastic_core::model:
     let selected = browser::place_browser_media(project, id, media, at, fps)?;
     let (Some(item_id), Some(main)) = (&selected, main) else { return Ok((selected, false)) };
     let (row, index) = ops::find(project, item_id).context("The clip was not added.")?;
-    let item = &project.tracks[row].items[index];
-    if !is_picture(item) { return Ok((selected, false)); }
-    let (start, end) = (item.start, item.end);
-    let over = project.tracks.iter().any(|track| track.kind == TrackKind::Video && track.visible && track.items.iter()
-        .any(|other| other.id != *item_id && is_picture(other) && !other.hidden && other.start < end && start < other.end));
-    let track = if over { overlay_row(project, start, end)? } else { main };
-    let locked = project.tracks.iter().any(|other| other.id == track && other.locked);
-    if locked { return Ok((selected, false)); }
-    ops::apply(project, &Op::Move { item: item_id.clone(), start, to_track: Some(track) })?;
-    if over {
-        let (row, index) = ops::find(project, item_id).context("The clip was not added.")?;
-        if let Content::Video { audio: Some(gain), .. } = &mut project.tracks[row].items[index].content { gain.muted = Some(true); }
-    }
+    if !is_picture(&project.tracks[row].items[index]) { return Ok((selected, false)); }
+    // The window puts it on the first video track, which can be the one with the titles. Off there, it counts for nothing below.
+    let mut item = project.tracks[row].items.remove(index);
+    let over = project.tracks.iter().any(|track| covers(track, item.start, item.end));
+    let track = if over { overlay_row(project, item.start, item.end)? } else { main };
+    if over && let Content::Video { audio: Some(gain), .. } = &mut item.content { gain.muted = Some(true); }
+    let track = project.tracks.iter_mut().find(|other| other.id == track).context("The track is gone.")?;
+    anyhow::ensure!(!track.locked, "Track \"{}\" is locked. Unlock it first.", track.name);
+    track.items.push(item);
+    track.items.sort_by(|a, b| (a.start, &a.id).cmp(&(b.start, &b.id)));
     Ok((selected, over))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plastic_core::model::{Media, MediaKind};
+    use plastic_core::model::{Media, MediaKind, TextStyle};
 
     const S: i64 = 705_600_000;
 
@@ -192,6 +189,8 @@ mod tests {
             },
             "markers": [{"id": "mk", "at": 9 * S, "name": "third"}],
             "tracks": [
+                {"id": "t", "name": "Titles", "kind": "video", "visible": true, "muted": false, "items": [
+                    {"id": "title", "name": "title", "type": "text", "text": "Hi", "style": TextStyle::default(), "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}}, "start": 4 * S, "end": 5 * S}]},
                 {"id": "cap", "name": "Captions", "kind": "caption", "visible": true, "muted": false, "items": [caption("c1", 0), caption("c2", 4), caption("c3", 8)]},
                 {"id": "v", "name": "Video", "kind": "video", "visible": true, "muted": false, "items": [clip("a", 0), clip("b", 4), clip("c", 8)]},
                 {"id": "mu", "name": "Music", "kind": "audio", "visible": true, "muted": false, "items": [
@@ -211,13 +210,14 @@ mod tests {
         let next = reorder(&p, "c", Some("b")).unwrap();
         assert_eq!([at(&next, "a"), at(&next, "c"), at(&next, "b")], [(0., 4.), (4., 8.), (8., 12.)]);
         assert_eq!([at(&next, "c3"), at(&next, "c2"), at(&next, "song")], [(5., 6.), (9., 10.), (0., 12.)]);
+        assert_eq!(at(&next, "title"), (8., 9.));
         assert_eq!(next.markers[0].at.secs(), 5.0);
         let last = reorder(&p, "a", None).unwrap();
         assert_eq!([at(&last, "b"), at(&last, "c"), at(&last, "a"), at(&last, "c1")], [(0., 4.), (4., 8.), (8., 12.), (9., 10.)]);
         assert_eq!(reorder(&p, "b", Some("c")).unwrap(), p, "it is there already");
         assert_eq!(reorder(&p, "b", Some("b")).unwrap(), p);
         let mut locked = p.clone();
-        locked.tracks[0].locked = true;
+        locked.tracks[1].locked = true;
         assert!(reorder(&locked, "c", Some("b")).unwrap_err().to_string().contains("Captions"));
     }
 
@@ -250,7 +250,7 @@ mod tests {
         let id = id.unwrap();
         assert!(over);
         let row = ops::find(&p, &id).unwrap().0;
-        assert_eq!(p.tracks.iter().map(|track| track.name.as_str()).collect::<Vec<_>>(), ["Captions", "Overlay", "Video", "Music"]);
+        assert_eq!(p.tracks.iter().map(|track| track.name.as_str()).collect::<Vec<_>>(), ["Titles", "Captions", "Overlay", "Video", "Music"]);
         assert_eq!(p.tracks[row].name, "Overlay");
         assert!(matches!(&p.tracks[row].items[0].content, Content::Video { audio: Some(gain), .. } if gain.muted == Some(true)));
         assert!(main_clip(&p, &id).is_err() && main_clip(&p, "b").is_ok());

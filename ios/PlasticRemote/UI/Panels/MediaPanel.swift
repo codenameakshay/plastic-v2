@@ -53,6 +53,8 @@ struct MediaPanel: View {
     @State private var showPhotos = false
     @State private var showFileImporter = false
     @State private var showCamera = false
+    /// Sound files that wait for an answer: music goes under the video and is left out of captions and cuts.
+    @State private var sounds: [URL] = []
     /// Puts new files on the timeline too. It stays as the user left it.
     @AppStorage("media.placeImports") private var placesImports = true
     @AppStorage("media.grid") private var showsGrid = false
@@ -92,12 +94,21 @@ struct MediaPanel: View {
                 addMenu
             }
         }
+        .confirmationDialog(sounds.count == 1 ? "Is this music?" : "Are these songs?", isPresented: Binding(get: { !sounds.isEmpty }, set: { if !$0 { sounds = [] } }), titleVisibility: .visible) {
+            Button("Music, quieter under speech") { upload(sounds, music: .init(volume: 25, underSpeech: true, replace: false)) }
+                .accessibilityIdentifier("media.sound.music")
+            Button("A voice or a sound") { upload(sounds) }
+                .accessibilityIdentifier("media.sound.voice")
+        }
         .background { Color.clear.camera(isPresented: $showCamera) { upload([$0]) } }
         // Not a PhotosPicker in the menu: that one goes away together with the menu.
         .photosPicker(isPresented: $showPhotos, selection: $pickedPhotos, selectionBehavior: .ordered, matching: .any(of: [.videos, .images]), preferredItemEncoding: .current)
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .video, .image, .audio], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): upload(urls)
+            case .success(let urls):
+                let heard = placesImports ? urls.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .audio) == true } : []
+                upload(urls.filter { !heard.contains($0) })
+                sounds = heard
             case .failure(let failure): show(failure)
             }
         }
@@ -485,13 +496,13 @@ struct MediaPanel: View {
         if multiSelect { if ticked.remove(entry.id) == nil { ticked.insert(entry.id) } } else { sheet = .entry(entry) }
     }
 
-    private func upload(_ urls: [URL], names: [String?] = []) {
+    private func upload(_ urls: [URL], names: [String?] = [], music: Uploads.Song? = nil) {
         let batch = urls.count > 1 ? Uploads.newBatch() : nil
         for (index, url) in urls.enumerated() {
             defer { Uploads.removeInboxCopy(url) }
             do {
                 try uploads.enqueue(fileURL: url, suggestedName: names.indices.contains(index) ? names[index] : nil, projectID: editor.id,
-                                    place: placesImports, atFlicks: placesImports ? editor.playhead : nil, batch: batch)
+                                    place: placesImports, atFlicks: placesImports ? editor.playhead : nil, batch: batch, music: music)
             } catch { show(error) }
         }
     }
