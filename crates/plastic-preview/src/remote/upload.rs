@@ -578,28 +578,34 @@ struct Song {
     replace: bool,
 }
 
-/// Removes unlocked music items that extend past `at`, leaving `keep` untouched when given.
-pub(super) fn remove_music_from(project: &mut Project, at: Time, keep: Option<&str>) -> Result<usize> {
-    let old: Vec<String> = project.tracks.iter()
+/// Clears the unlocked music from `at` on, except `keep`. Music that began before plays until `at`.
+pub(super) fn clear_music(project: &mut Project, at: Time, keep: Option<&str>) -> Result<bool> {
+    let old: Vec<(String, bool)> = project.tracks.iter()
         .filter(|track| track.kind == TrackKind::Audio && !track.locked && track.name.to_ascii_lowercase().contains("music"))
         .flat_map(|track| &track.items)
         .filter(|item| item.end > at && keep != Some(item.id.as_str()))
-        .map(|item| item.id.clone())
+        .map(|item| (item.id.clone(), item.start < at))
         .collect();
-    let count = old.len();
-    for item in old {
-        ops::apply(project, &Op::Delete { item })?;
+    for (item, earlier) in &old {
+        let item = item.clone();
+        ops::apply(project, &if *earlier { Op::TrimEnd { item, end: at } } else { Op::Delete { item } })?;
     }
-    Ok(count)
+    Ok(!old.is_empty())
 }
 
 /// Puts a song where `plastic music` puts its own, so transcription and cuts know that it is music. It ends with the video.
 fn place_song(project: &mut Project, id: &str, media: &Media, at: Time, song: &Song) -> Result<Option<String>> {
     let MediaKind::Audio { duration } = media.kind else { anyhow::bail!("Choose a sound file for the music.") };
     anyhow::ensure!(duration > Time::ZERO, "This sound file is empty.");
+    // Whoever has just watched the video has the playhead at its end, and wants the song under it.
+    // How long the video is without its music.
+    let mut silent = project.clone();
+    clear_music(&mut silent, Time::ZERO, None)?;
+    let video = silent.duration();
+    let at = if at >= video { Time::ZERO } else { at };
     let full_end = Time(at.0.checked_add(duration.0).context("Start time is out of range.")?);
     if song.replace {
-        remove_music_from(project, at, None)?;
+        clear_music(project, at, None)?;
     }
     let track = match project.tracks.iter().find(|track| track.kind == TrackKind::Audio && track.name == "Music" && !track.locked) {
         Some(track) => track.id.clone(),
@@ -610,7 +616,6 @@ fn place_song(project: &mut Project, id: &str, media: &Media, at: Time, song: &S
             id
         }
     };
-    let video = project.duration();
     let end = if video > at { full_end.min(video) } else { full_end };
     let mut gain = Gain { volume: song.volume, ..Gain::UNITY };
     // The values of `plastic audio duck`.
@@ -1100,8 +1105,10 @@ mod tests {
         let (row, idx) = ops::find(&empty, &placed).unwrap();
         assert_eq!((empty.tracks[row].items[idx].start, empty.tracks[row].items[idx].end), (Time::ZERO, dur));
 
-        // Huge `at` overflows safely with Err instead of panicking; zero-duration audio fails cleanly.
-        assert!(place_song(&mut empty, &id, &song, Time(i64::MAX - 1), &spec).is_err());
+        // A place after the end means under the video, and a huge one must not overflow. Sound without a length is refused.
+        let late = place_song(&mut empty, &id, &song, Time(i64::MAX - 1), &spec).unwrap().unwrap();
+        let (row, idx) = ops::find(&empty, &late).unwrap();
+        assert_eq!(empty.tracks[row].items[idx].start, Time::ZERO);
         let zero = Media { name: "z.m4a".into(), path: "z.m4a".into(), kind: MediaKind::Audio { duration: Time::ZERO } };
         assert!(place_song(&mut empty, &id, &zero, Time::ZERO, &spec).is_err());
 
@@ -1126,6 +1133,13 @@ mod tests {
         let (r3, i3) = ops::find(&locked, &third).unwrap();
         assert_eq!(locked.tracks[r3].items.len(), 1);
         assert_eq!(locked.tracks[r3].items[i3].end, video);
+
+        // From the middle on, the old song plays until the new one begins.
+        let middle = Time(video.0 / 2);
+        let (id3, _) = add_media(&mut locked, song.clone(), None).unwrap();
+        let fourth = place_song(&mut locked, &id3, &song, middle, &Song { volume: 25, under_speech: false, replace: true }).unwrap().unwrap();
+        let span = |id: &str| ops::find(&locked, id).map(|(r, i)| (locked.tracks[r].items[i].start, locked.tracks[r].items[i].end));
+        assert_eq!((span(&third), span(&fourth)), (Some((Time::ZERO, middle)), Some((middle, video))));
     }
 
     #[test]

@@ -1412,6 +1412,7 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
             let replace = params["replace"] == true;
             let session = remote.session(project_id)?;
             let dir = session.dir.clone();
+            let edited = session.clone();
             jobs::start(remote, "media", &format!("Adding {mood} music"), Some(&session), move |handle| {
                 let mut args: Vec<OsString> = vec![
                     "music".into(), dir.as_os_str().into(), mood.into(),
@@ -1421,10 +1422,14 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
                 if let Some(t) = to { args.push("--to".into()); args.push(t.to_string().into()); }
                 if let Some(b) = bpm { args.push("--bpm".into()); args.push(b.to_string().into()); }
                 let mut added = handle.plastic(&args)?;
-                if replace && let Ok((mut project, rev)) = Project::load_revision(&dir) {
-                    if upload::remove_music_from(&mut project, Time::from_secs_ms(from), added["item"].as_str()).unwrap_or(0) > 0 {
-                        let _ = plastic_core::history::save_with_history_if_revision(&project, &dir, "Replace previous music", Some(&rev));
-                    }
+                if replace {
+                    // The new music is there, so the old one can go. If that fails both play, and the answer says so.
+                    let cleared = handle.edit(&edited, "Replace the music", |current| {
+                        let mut next = current.clone();
+                        upload::clear_music(&mut next, Time::from_secs_ms(from), added["item"].as_str())?;
+                        Ok((next, None))
+                    });
+                    added["replaced"] = json!(cleared.is_ok());
                 }
                 let track = added["track"].as_str().map(OsString::from);
                 if let Some(track) = track.filter(|_| under_speech) {

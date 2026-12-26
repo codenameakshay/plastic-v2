@@ -294,6 +294,7 @@ final class AudioModel {
 
     /// What a finished job did, for jobs that show nothing else.
     nonisolated static func summary(_ result: JSON) -> String? {
+        if result["replaced"].bool == false { return "The new music is there, but the old music could not be removed. Delete it on the timeline." }
         if !result["repair"].isNull {
             if result["part"].bool == true { return "The repaired part is in Media." }
             let clips = result["clips"].int ?? 0

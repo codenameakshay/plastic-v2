@@ -135,6 +135,8 @@ struct NewProjectSheet: View {
             }
             .background { Color.clear.camera(isPresented: $showCamera) { pickedFiles.append($0) } }
             .onDisappear {
+                // The camera covers this sheet, and what was filmed before is still wanted then.
+                guard !showCamera else { return }
                 for file in pickedFiles { Uploads.removeInboxCopy(file) }
             }
             .onChange(of: mediaCount > 0) { _, hasMedia in

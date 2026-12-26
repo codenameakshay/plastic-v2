@@ -25,10 +25,13 @@ struct AudioGenerateView: View {
     @State private var sfxDuration = ""
     @State private var sfxVolume = 80.0
 
+    /// Whoever has just watched the video has the playhead on its last frame, and wants the music under all of it.
+    private var start: Int64 { Flicks.seconds(editor.doc.end - editor.playhead) < 1 ? 0 : editor.playhead }
+
     /// Music from the playhead on. A second song there would play over it.
     private var oldMusic: [String] {
         editor.doc.tracks.filter { $0.kind == "audio" && !$0.locked && $0.name.localizedCaseInsensitiveContains("music") }
-            .flatMap(\.items).filter { $0.end > editor.playhead }.map(\.id)
+            .flatMap(\.items).filter { $0.end > start }.map(\.id)
     }
 
     var body: some View {
@@ -61,7 +64,7 @@ struct AudioGenerateView: View {
                 .accessibilityIdentifier("audio.import")
                 .fileImporter(isPresented: $choosesSound, allowedContentTypes: [.audio]) { result in
                     do {
-                        song = try Uploads.shared.enqueue(fileURL: result.get(), projectID: editor.id, place: true, atFlicks: editor.playhead,
+                        song = try Uploads.shared.enqueue(fileURL: result.get(), projectID: editor.id, place: true, atFlicks: start,
                                                           music: .init(volume: Int64(musicVolume), underSpeech: underSpeech, replace: replacesMusic))
                     } catch { editor.notice = Editor.Notice(text: error.localizedDescription, isError: true) }
                 }
@@ -89,7 +92,7 @@ struct AudioGenerateView: View {
                         .textFieldStyle(.field)
                 }
                 Button("Add music bed") {
-                    let from = Flicks.seconds(editor.playhead)
+                    let from = Flicks.seconds(start)
                     let bpm = Double(musicBpm.trimmingCharacters(in: .whitespaces))
                     model.generateMusic(editor, mood: musicMood, from: from, to: nil, bpm: bpm, volume: Int(musicVolume),
                                         underSpeech: underSpeech, replace: replacesMusic)
