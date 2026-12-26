@@ -60,9 +60,9 @@ nonisolated enum Magnet {
             && isConstantSpeed(item)
     }
 
-    /// A silent picture over the video goes on over a cut, like music under it.
+    /// A title or a silent picture over the video goes on over a cut, like music under it.
     private static func playsOver(_ item: Item, on row: Int, in doc: Doc) -> Bool {
-        doc.tracks[row].kind == "video" && isPicture(item)
+        doc.tracks[row].kind == "video" && item.kind == .text || doc.tracks[row].kind == "video" && isPicture(item)
             && (!item.hasAudio || item.isMuted) && !item.isReversed && isConstantSpeed(item)
             && isCovered(item, on: row, in: doc)
     }

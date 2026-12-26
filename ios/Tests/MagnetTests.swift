@@ -78,6 +78,10 @@ struct MagnetTests {
         next.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [Item(["id": "over", "type": "image", "start": .int(3 * s), "end": .int(9 * s)])]), at: 1)
         for op in Magnet.delete(["b"], in: next) { next.guess(op) }
         #expect(next.item("over").map { [$0.start / s, $0.end / s] } == [3, 5])
+        var titled = doc
+        titled.tracks.insert(Track(json: ["id": "t", "name": "Titles", "kind": "video"], items: [Item(["id": "title", "type": "text", "start": .int(3 * s), "end": .int(9 * s)])]), at: 0)
+        for op in Magnet.delete(["b"], in: titled) { titled.guess(op) }
+        #expect(titled.item("title").map { [$0.start / s, $0.end / s] } == [3, 5] && titled.item("title~2") == nil)
     }
 
     @Test func aClipOverTheVideoIsNotTheMainVideo() {

@@ -334,6 +334,13 @@ mod tests {
         assert_eq!([at(&next, "a"), at(&next, "c"), at(&next, "c3"), at(&next, "song")], [(0., 4.), (4., 8.), (5., 6.), (0., 8.)]);
         assert!(ops::find(&next, "c2").is_none());
 
+        // A title that goes on after the clip gets shorter, and stays one title.
+        let mut long = p.clone();
+        let (row, index) = ops::find(&long, "title").unwrap();
+        (long.tracks[row].items[index].start, long.tracks[row].items[index].end) = (Time(3 * S), Time(9 * S));
+        let next = remove(&long, &["b".into()]).unwrap();
+        assert_eq!((next.tracks[row].items.len(), at(&next, "title")), (1, (3., 5.)));
+
         let end = trim(&p, "a", false, Time(3 * S)).unwrap();
         assert_eq!([at(&end, "a"), at(&end, "b"), at(&end, "c2")], [(0., 3.), (3., 7.), (4., 5.)]);
         let start = trim(&p, "b", true, Time(5 * S)).unwrap();

@@ -7,7 +7,7 @@ pub fn ripple_delete(p: &mut Project, cuts: &[(Time, Time)]) {
     ripple(p, &normalise(cuts), &HashSet::new(), |_, _, _| false);
 }
 
-/// A ripple delete of words that were said. Music under the cut and silent pictures over it play on and end earlier,
+/// A ripple delete of words that were said. Music under the cut, and titles and silent pictures over it, play on and end earlier,
 /// because a jump in them is what people notice first. Markers stay with what they mark.
 pub fn cut_speech(p: &mut Project, cuts: &[(Time, Time)]) {
     cut_around(p, cuts, &HashSet::new());
@@ -25,7 +25,7 @@ pub fn cut_around(p: &mut Project, cuts: &[(Time, Time)], untouched: &HashSet<St
     }
 }
 
-/// Pictures without sound that lie over other pictures.
+/// Titles, and pictures without sound that lie over other pictures.
 fn overlays(p: &Project) -> HashSet<String> {
     let picture = |item: &Item| matches!(item.content, Content::Video { .. } | Content::Image { .. } | Content::Code { .. });
     let silent = |item: &Item| match &item.content {
@@ -35,7 +35,7 @@ fn overlays(p: &Project) -> HashSet<String> {
         _ => false,
     };
     p.tracks.iter().enumerate().filter(|(_, track)| track.kind == TrackKind::Video).flat_map(|(row, track)| {
-        track.items.iter().filter(move |item| picture(item) && silent(item)
+        track.items.iter().filter(move |item| matches!(item.content, Content::Text { .. }) || picture(item) && silent(item)
             && p.tracks[row + 1..].iter().any(|under| under.kind == TrackKind::Video && under.visible
                 && under.items.iter().any(|other| picture(other) && !other.hidden && other.start < item.end && item.start < other.end)))
             .map(|item| item.id.clone())
