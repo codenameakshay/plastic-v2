@@ -388,6 +388,11 @@ final class ExportStore {
 
     func clearStatus() { statusMessage = nil }
 
+    /// The panel closed. A result that was seen makes room for the next export; the file stays in Files.
+    func leave() {
+        if hasResult, forPhotos == nil, savingToPhotos.isEmpty { dismissToForm() }
+    }
+
     func dismissToForm() {
         work?.cancel()
         phase = .form

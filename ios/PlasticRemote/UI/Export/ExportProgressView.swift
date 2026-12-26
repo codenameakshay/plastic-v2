@@ -545,16 +545,21 @@ struct ExportFileActions: View {
     var body: some View {
         VStack(spacing: 8) {
             if file.canSaveToPhotos {
-                let saved = store.savedToPhotos.contains(file.id)
-                Button {
-                    run { await store.saveToPhotos(file) }
-                } label: {
-                    Label(saved ? "Saved to Photos" : "Save to Photos", systemImage: saved ? "checkmark.circle.fill" : "photo.badge.arrow.down")
+                if store.savedToPhotos.contains(file.id) {
+                    Label("Saved to Photos", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.waveform)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .accessibilityIdentifier("export.savedToPhotos")
+                } else {
+                    Button {
+                        run { await store.saveToPhotos(file) }
+                    } label: {
+                        Label("Save to Photos", systemImage: "photo.badge.arrow.down").frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.prominent)
+                    .disabled(busy)
+                    .accessibilityIdentifier("export.action.photos")
                 }
-                .buttonStyle(.prominent)
-                .disabled(busy || saved)
-                .accessibilityIdentifier("export.action.photos")
             }
             HStack(spacing: 8) {
                 Button {
