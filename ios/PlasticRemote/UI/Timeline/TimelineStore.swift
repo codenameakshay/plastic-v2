@@ -273,10 +273,18 @@ final class TimelineStore {
     }
 
     /// Splits the selection, or the clip under the playhead when nothing is selected.
+    /// With nothing chosen the Mac splits the first clip under the playhead that is no caption. The phone shows the same.
+    static func clipToSplit(in doc: Doc, at time: Int64) -> String? {
+        let track = doc.tracks.first { track in track.items.contains { $0.kind != .caption && $0.start < time && time < $0.end } }
+        guard let track, !track.locked else { return nil }
+        return track.items.first { $0.kind != .caption && $0.start < time && time < $0.end }?.id
+    }
+
     func split(_ editor: Editor, items: [String]? = nil) {
         let ids = items ?? targets(editor)
+        let shown = ids.isEmpty ? [Self.clipToSplit(in: editor.doc, at: editor.playhead)].compactMap(\.self) : ids
         run(editor, "edit.timeline.split", ["items": Self.list(ids), "at": .int(editor.playhead)], label: "Split",
-            guess: ids.map { ["op": "split", "item": .string($0), "at": .int(editor.playhead)] })
+            guess: shown.map { ["op": "split", "item": .string($0), "at": .int(editor.playhead)] })
     }
 
     /// The cut at one end of a clip that moves to the playhead: the nearer one, if another clip touches there.

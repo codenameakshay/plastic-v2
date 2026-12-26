@@ -127,4 +127,9 @@ struct MoveCutTests {
         #expect(cut("a", 100) == nil, "it is there already")
         #expect(cut("c", 240) == nil && cut("a", 230) == nil)
     }
+
+    @MainActor @Test func aSplitWithoutASelectionCutsTheClipUnderThePlayhead() {
+        #expect(TimelineStore.clipToSplit(in: doc, at: 150) == "b")
+        #expect(TimelineStore.clipToSplit(in: doc, at: 100) == nil && TimelineStore.clipToSplit(in: doc, at: 220) == nil)
+    }
 }
