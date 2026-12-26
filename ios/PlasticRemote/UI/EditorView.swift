@@ -150,6 +150,13 @@ private struct EditorScreen: View {
         .modifier(FullscreenCover(editor: editor, viewer: viewer, active: panel == nil || beside != nil, onDismiss: releaseModalWide))
         .onChange(of: modalOpen) { _, open in
             if open, modalWide == nil { modalWide = wide }
+            // When the end of a sheet is not reported, the layout must not stay in the old form.
+            if !open {
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    releaseModalWide()
+                }
+            }
         }
         .onAppear {
             Away.shared.registerExportEditor(editor.id)
@@ -160,7 +167,7 @@ private struct EditorScreen: View {
                 editor.take(event)
                 exportStore.take(event)
             }, online: { editor.load() })
-            editor.load()
+            editor.appear()
             if editor.initialChatDraft != nil {
                 panel = .chat
             }

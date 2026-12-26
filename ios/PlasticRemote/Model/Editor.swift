@@ -238,6 +238,13 @@ final class Editor {
 
     @concurrent private nonisolated static func parse(_ data: Data) async throws -> JSON { try JSON(data) }
 
+    /// The screen is there, also again after something covered it.
+    func appear() {
+        closed = false
+        if Self.delivering[id] === self { Self.delivering[id] = nil }
+        load()
+    }
+
     func close() {
         closed = true
         loading?.cancel()
