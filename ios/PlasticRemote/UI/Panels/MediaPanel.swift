@@ -110,7 +110,7 @@ struct MediaPanel: View {
             switch sheet {
             case .entry(let entry):
                 MediaDetailSheet(editor: editor, entry: entry, art: art, uploads: uploads) { Task { await load() } }
-            case .replace(let item): MediaReplaceSheet(editor: editor, item: item)
+            case .replace(let item): replaceSheet(item)
             case .save(let item): ClipSaveSheet(editor: editor, item: item)
             case .stock: MediaStockSheet(editor: editor, capabilities: capabilities)
             case .link: MediaLinkSheet(editor: editor, capabilities: capabilities)
@@ -468,9 +468,7 @@ struct MediaPanel: View {
             }
             if let clip = editor.primary, [.video, .audio, .image].contains(clip.kind) {
                 Section("Selected clip") {
-                    if clip.kind != .image {
-                        Button("Replace clip", systemImage: "arrow.triangle.2.circlepath") { sheet = .replace(clip) }
-                    }
+                    Button("Replace clip", systemImage: "arrow.triangle.2.circlepath") { sheet = .replace(clip) }
                     if clip.kind == .video {
                         Button("Split at shot changes", systemImage: "scissors") { splitScenes(clip) }
                     }
@@ -554,6 +552,18 @@ struct MediaPanel: View {
         case 1: "Remove these missing files and the 1 clip that uses them?"
         case let clips: "Remove these missing files and the \(clips) clips that use them?"
         }
+    }
+
+    private func replaceSheet(_ item: Item) -> some View {
+        NavigationStack {
+            ReplaceClipSheet(itemId: item.id, editor: editor)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { sheet = nil }
+                    }
+                }
+        }
+        .preferredColorScheme(.dark)
     }
 
     private func splitScenes(_ clip: Item) {

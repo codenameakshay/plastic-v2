@@ -65,6 +65,44 @@ const LIMITS: &[Limit] = &[
     limit("duck_release", "Release", "s", 0., 5., 0.4, 0.05),
     limit("pulse", "Pulse amount", "%", 0.01, 2., 0.1, 0.01),
     limit("beat_every", "Every how many beats", "", 1., 64., 1., 1.),
+    limit("volume", "Volume", "%", 0., 200., 100., 1.),
+];
+
+struct CleanupPreset {
+    id: &'static str,
+    label: &'static str,
+    description: &'static str,
+    silence_db: f64,
+    min_silence: f64,
+    pad: f64,
+}
+
+/// Plain clean-up strengths; Normal matches today's `LIMITS` defaults.
+const CLEANUP_PRESETS: &[CleanupPreset] = &[
+    CleanupPreset {
+        id: "gentle",
+        label: "Gentle",
+        description: "Keeps natural breaths and only trims long pauses.",
+        silence_db: -44.,
+        min_silence: 0.6,
+        pad: 0.16,
+    },
+    CleanupPreset {
+        id: "normal",
+        label: "Normal",
+        description: "Balanced pacing for most talking videos.",
+        silence_db: -38.,
+        min_silence: 0.35,
+        pad: 0.1,
+    },
+    CleanupPreset {
+        id: "tight",
+        label: "Tight",
+        description: "Cuts shorter pauses closer to each word.",
+        silence_db: -32.,
+        min_silence: 0.2,
+        pad: 0.06,
+    },
 ];
 
 /// A number from the phone, or its default, inside its range.
@@ -105,6 +143,7 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
         "edit.captions.style_all" => edit_style_all(remote, params),
         "edit.captions.reset" => edit_reset(remote, params),
         "edit.captions.layer" => edit_layer(remote, params),
+        "edit.captions.color" => edit_caption_color(remote, params),
         "edit.captions.text" => edit_caption_text(remote, params),
         "edit.captions.word" => edit_word(remote, params),
         "edit.captions.split" => edit_caption_split(remote, params),
@@ -117,6 +156,7 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
         "transcript.recording" => speech::recording(remote, params),
         "transcript.export" => transcript_export(remote, params),
         "edit.transcript.remove_range" => edit_remove_range(remote, params),
+        "edit.transcript.cut_pauses" => edit_cut_pauses(remote, params),
         "transcript.cleanup_preview" => cleanup_job(remote, params, true),
         "transcript.cleanup_apply" => cleanup_job(remote, params, false),
         "transcript.snap_joins" => snap_joins_job(remote, params),
@@ -348,6 +388,13 @@ fn caption_entry(project: &Project, track_index: usize, item: &Item) -> Option<V
         Some(CaptionPosition::Bottom) => "bottom",
     };
     let words_per_line = style.segments.first().map_or(words.len().max(1), |s| s.words.len().max(1));
+    let background_color = style.overrides.background_color.as_ref().map(|color| {
+        if color.len() == 7 && let Some(opacity) = style.overrides.background_opacity.filter(|a| *a < 1.0) {
+            format!("{color}{:02X}", (opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
+        } else {
+            color.clone()
+        }
+    });
     Some(json!({
         "id": item.id,
         "track": track.id,
@@ -363,6 +410,8 @@ fn caption_entry(project: &Project, track_index: usize, item: &Item) -> Option<V
             "preset": style.preset,
             "position": position,
             "highlight": style.highlight,
+            "text_color": style.overrides.text_color,
+            "background_color": background_color,
             "opacity": style.opacity,
         },
         "words_per_line": words_per_line,
@@ -742,6 +791,10 @@ fn captions_status(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
         "limits": LIMITS.iter().map(|limit| (limit.id.to_owned(), json!({
             "label": limit.label, "unit": limit.unit, "min": limit.min, "max": limit.max, "default": limit.default, "step": limit.step,
         }))).collect::<serde_json::Map<_, _>>(),
+        "cleanup_presets": CLEANUP_PRESETS.iter().map(|p| json!({
+            "id": p.id, "label": p.label, "description": p.description,
+            "silence_db": p.silence_db, "min_silence": p.min_silence, "pad": p.pad,
+        })).collect::<Vec<_>>(),
         "repairs": sound::repairs(),
         "default_fillers": DEFAULT_FILLERS,
         "missing_media": missing_media,
@@ -995,63 +1048,124 @@ fn edit_preset_only(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     })
 }
 
+fn unlocked_caption_ids(project: &Project) -> Vec<(usize, String)> {
+    project
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, track)| !track.locked)
+        .flat_map(|(ti, track)| {
+            track.items.iter().filter_map(move |item| {
+                matches!(item.content, Content::Caption { .. }).then(|| (ti, item.id.clone()))
+            })
+        })
+        .collect()
+}
+
 fn edit_position(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let session = remote.session(control::text(params, "project")?)?;
-    let item_id = control::text(params, "item")?.to_owned();
+    let all = params["all"].as_bool().unwrap_or(false);
+    let item_id = params["item"].as_str().unwrap_or("").to_owned();
+    anyhow::ensure!(all || !item_id.is_empty(), "Select a caption or apply to all.");
     let raw = control::text(params, "position")?.to_owned();
     let op_id = control::text(params, "op")?;
-    session.change(remote, op_id, "Change caption position", |project| {
-        let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
-        anyhow::ensure!(!project.tracks[row].locked, "Unlock the caption track first.");
-        let Content::Caption { style, .. } = &project.tracks[row].items[idx].content else {
-            anyhow::bail!("Select a caption to change its position.");
+    session.change_extra(remote, op_id, "Change caption position", |project| {
+        let current_pos = if !item_id.is_empty() {
+            let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
+            if !all {
+                anyhow::ensure!(!project.tracks[row].locked, "Unlock the caption track first.");
+            }
+            let Content::Caption { style, .. } = &project.tracks[row].items[idx].content else {
+                anyhow::bail!("Select a caption to change its position.");
+            };
+            style.position
+        } else {
+            None
         };
-        let pos = parse_position(&raw, style.position)?;
+        let pos = parse_position(&raw, current_pos)?;
         let value = match pos {
             None => Value::Null,
             Some(CaptionPosition::Top) => json!("top"),
             Some(CaptionPosition::Center) => json!("center"),
             Some(CaptionPosition::Bottom) => json!("bottom"),
         };
-        let op = Op::Patch { item: item_id.clone(), set: json!({"style": {"position": value}}) };
+        let set = json!({"style": {"position": value}});
+        let (op, count) = if all {
+            let targets = unlocked_caption_ids(project);
+            anyhow::ensure!(!targets.is_empty(), "No unlocked captions to update.");
+            let ops = targets.into_iter().map(|(_, id)| Op::Patch { item: id, set: set.clone() }).collect::<Vec<_>>();
+            let count = ops.len();
+            (Op::Batch { ops }, count)
+        } else {
+            (Op::Patch { item: item_id.clone(), set }, 1)
+        };
         let next = prepare_project_edit(project, &op)?;
-        Ok((next.project, next.selected))
+        Ok((next.project, Some(item_id.clone()).filter(|id| !id.is_empty()), json!({"count": count})))
+    })
+}
+
+fn words_per_line_op(item: &Item, count: usize) -> Result<Op> {
+    let Content::Caption { text, words, .. } = &item.content else {
+        anyhow::bail!("Select a caption first.");
+    };
+    let mut working = words.clone();
+    if working.is_empty() {
+        let duration = Time(item.end.0.checked_sub(item.start.0).context("Caption timing overflow.")?);
+        working = panels::evenly_spaced_words(text, duration)?;
+    }
+    let segments = segments_for(&working, count);
+    Ok(Op::Patch {
+        item: item.id.clone(),
+        set: json!({"words": working, "style": {"segments": segments}}),
     })
 }
 
 fn edit_words_per_line(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let session = remote.session(control::text(params, "project")?)?;
-    let item_id = control::text(params, "item")?.to_owned();
+    let all = params["all"].as_bool().unwrap_or(false);
+    let item_id = params["item"].as_str().unwrap_or("").to_owned();
+    anyhow::ensure!(all || !item_id.is_empty(), "Select a caption or apply to all.");
     let explicit = params["count"].as_i64();
     let delta = params["delta"].as_i64();
     let op_id = control::text(params, "op")?;
-    session.change(remote, op_id, "Change words per line", |project| {
-        let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
-        anyhow::ensure!(!project.tracks[row].locked, "Unlock the caption track first.");
-        let item = &project.tracks[row].items[idx];
-        let Content::Caption { text, words, style } = &item.content else {
-            anyhow::bail!("Select a caption first.");
+    session.change_extra(remote, op_id, "Change words per line", |project| {
+        let current = if !item_id.is_empty() {
+            let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
+            if !all {
+                anyhow::ensure!(!project.tracks[row].locked, "Unlock the caption track first.");
+            }
+            let Content::Caption { words, style, .. } = &project.tracks[row].items[idx].content else {
+                anyhow::bail!("Select a caption first.");
+            };
+            style.segments.first().map_or(words.len().max(1), |s| s.words.len().max(1))
+        } else {
+            6
         };
-        let current = style.segments.first().map_or(words.len().max(1), |s| s.words.len().max(1));
         let count = if let Some(n) = explicit {
             validate_words_per_line(n)?
         } else if let Some(d) = delta {
-            (current as i64 + d).clamp(1, 20) as usize
+            (current as i64 + d).clamp(1, MOST_WORDS) as usize
         } else {
             anyhow::bail!("Give count or delta.");
         };
-        let mut working = words.clone();
-        if working.is_empty() {
-            let duration = Time(item.end.0.checked_sub(item.start.0).context("Caption timing overflow.")?);
-            working = panels::evenly_spaced_words(text, duration)?;
-        }
-        let segments = segments_for(&working, count);
-        let op = Op::Patch {
-            item: item_id.clone(),
-            set: json!({"words": working, "style": {"segments": segments}}),
+        let (op, changed) = if all {
+            let mut ops = Vec::new();
+            for track in project.tracks.iter().filter(|t| !t.locked) {
+                for item in &track.items {
+                    if matches!(item.content, Content::Caption { .. }) {
+                        ops.push(words_per_line_op(item, count)?);
+                    }
+                }
+            }
+            anyhow::ensure!(!ops.is_empty(), "No unlocked captions to update.");
+            let changed = ops.len();
+            (Op::Batch { ops }, changed)
+        } else {
+            let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
+            (words_per_line_op(&project.tracks[row].items[idx], count)?, 1)
         };
         let next = prepare_project_edit(project, &op)?;
-        Ok((next.project, next.selected))
+        Ok((next.project, Some(item_id.clone()).filter(|id| !id.is_empty()), json!({"count": changed, "words_per_line": count})))
     })
 }
 
@@ -1107,35 +1221,115 @@ fn edit_style_all(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
 
 fn edit_reset(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let session = remote.session(control::text(params, "project")?)?;
-    let item_id = control::text(params, "item")?.to_owned();
+    let all = params["all"].as_bool().unwrap_or(false);
+    let item_id = params["item"].as_str().unwrap_or("").to_owned();
+    anyhow::ensure!(all || !item_id.is_empty(), "Select a caption or apply to all.");
     let op_id = control::text(params, "op")?;
-    session.change(remote, op_id, "Reset caption style", |project| {
+    session.change_extra(remote, op_id, "Reset caption style", |project| {
+        if all {
+            let mut ops = Vec::new();
+            let mut count = 0usize;
+            for track in project.tracks.iter().filter(|t| !t.locked) {
+                for item in &track.items {
+                    if matches!(item.content, Content::Caption { .. })
+                        && let Some(op) = panels::caption_reset_with_composition(project, item)
+                    {
+                        ops.push(op);
+                        count += 1;
+                    }
+                }
+            }
+            anyhow::ensure!(count > 0, "No unlocked captions to reset.");
+            let next = prepare_project_edit(project, &Op::Batch { ops })?;
+            return Ok((next.project, Some(item_id.clone()).filter(|id| !id.is_empty()), json!({"count": count})));
+        }
         let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
         let item = &project.tracks[row].items[idx];
         let op = panels::caption_reset_with_composition(project, item)
             .context("Unlock the caption track first.")?;
         let next = prepare_project_edit(project, &op)?;
-        Ok((next.project, Some(item_id.clone())))
+        Ok((next.project, Some(item_id.clone()), json!({"count": 1})))
     })
 }
 
 fn edit_layer(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let session = remote.session(control::text(params, "project")?)?;
-    let item_id = control::text(params, "item")?.to_owned();
+    let all = params["all"].as_bool().unwrap_or(false);
+    let item_id = params["item"].as_str().unwrap_or("").to_owned();
+    anyhow::ensure!(all || !item_id.is_empty(), "Select a caption or apply to all.");
     let explicit_behind = params["behind"].as_bool();
     let op_id = control::text(params, "op")?;
-    session.change(remote, op_id, "Change caption depth", |project| {
+    session.change_extra(remote, op_id, "Change caption depth", |project| {
+        let behind = if let Some(b) = explicit_behind {
+            b
+        } else {
+            let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
+            !project.tracks[row].items[idx].behind_subject()
+        };
+        if all {
+            let targets: Vec<String> = project
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| !t.locked)
+                .flat_map(|(row, t)| {
+                    t.items.iter().filter_map(move |item| {
+                        matches!(item.content, Content::Caption { .. })
+                            .then_some(())
+                            .filter(|_| !behind || has_video_below(project, row, item))
+                            .map(|_| item.id.clone())
+                    })
+                })
+                .collect();
+            anyhow::ensure!(!targets.is_empty(), if behind { "No video under any caption." } else { "No unlocked captions to update." });
+            let count = targets.len();
+            let ops = caption_layer::composition_edits(project, &targets, behind);
+            let next = prepare_project_edit(project, &Op::Batch { ops })?;
+            return Ok((next.project, Some(item_id.clone()).filter(|id| !id.is_empty()), json!({"count": count})));
+        }
         let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
         anyhow::ensure!(!project.tracks[row].locked, "Unlock the caption track first.");
         let item = &project.tracks[row].items[idx];
         anyhow::ensure!(matches!(item.content, Content::Caption { .. }), "Select a caption first.");
-        let behind = explicit_behind.unwrap_or(!item.behind_subject());
         if behind && !has_video_below(project, row, item) {
             anyhow::bail!("No video under this caption.");
         }
         let ops = caption_layer::composition_edits(project, std::slice::from_ref(&item_id), behind);
         let next = prepare_project_edit(project, &Op::Batch { ops })?;
-        Ok((next.project, Some(item_id.clone())))
+        Ok((next.project, Some(item_id.clone()), json!({"count": 1})))
+    })
+}
+
+fn edit_caption_color(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
+    let session = remote.session(control::text(params, "project")?)?;
+    let all = params["all"].as_bool().unwrap_or(false);
+    let item_id = params["item"].as_str().unwrap_or("").to_owned();
+    anyhow::ensure!(all || !item_id.is_empty(), "Select a caption or apply to all.");
+    let target = control::text(params, "target")?.to_owned();
+    let path: &[&str] = match target.as_str() {
+        "text" => &["style", "overrides", "text_color"],
+        "spoken" => &["style", "highlight"],
+        "background" => &["style", "overrides", "background_color"],
+        _ => anyhow::bail!("Choose text, spoken or background colour."),
+    };
+    let raw = params["color"].as_str().unwrap_or("").trim().to_owned();
+    let set = u6d_picker::style_color_patch(path, &raw)
+        .context("Choose a valid hex colour (such as #FFFFFF or #00000080).")?;
+    let op_id = control::text(params, "op")?;
+    session.change_extra(remote, op_id, "Change caption colour", |project| {
+        if all {
+            let targets = unlocked_caption_ids(project);
+            anyhow::ensure!(!targets.is_empty(), "No unlocked captions to update.");
+            let count = targets.len();
+            let ops = targets.into_iter().map(|(_, id)| Op::Patch { item: id, set: set.clone() }).collect();
+            let next = prepare_project_edit(project, &Op::Batch { ops })?;
+            return Ok((next.project, Some(item_id.clone()).filter(|id| !id.is_empty()), json!({"count": count})));
+        }
+        let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
+        anyhow::ensure!(!project.tracks[row].locked, "Unlock the caption track first.");
+        anyhow::ensure!(matches!(project.tracks[row].items[idx].content, Content::Caption { .. }), "Select a caption first.");
+        let next = prepare_project_edit(project, &Op::Patch { item: item_id.clone(), set: set.clone() })?;
+        Ok((next.project, Some(item_id.clone()), json!({"count": 1})))
     })
 }
 
@@ -1414,6 +1608,45 @@ fn edit_remove_range(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     })
 }
 
+fn parse_pause_ranges(project: &Project, raw: &Value) -> Result<Vec<(Time, Time)>> {
+    let arr = raw.as_array().context("Choose at least one pause to cut.")?;
+    anyhow::ensure!(!arr.is_empty(), "Choose at least one pause to cut.");
+    anyhow::ensure!(arr.len() <= 5000, "Too many cuts at once. Run Clean-up again with fewer cuts.");
+    let duration = project.duration();
+    let dur_secs = duration.secs();
+    let mut out = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let from = entry["from"].as_f64().context("Each cut needs a start time.")?;
+        let to = entry["to"].as_f64().context("Each cut needs an end time.")?;
+        anyhow::ensure!(from.is_finite() && to.is_finite(), "Cut times must be valid numbers.");
+        anyhow::ensure!(from >= 0.0 && to > from, "Each cut must end after it starts.");
+        // Allow tiny float rounding from seconds conversion in the preview report.
+        anyhow::ensure!(to <= dur_secs + 0.001, "A cut lies outside the project. Preview again.");
+        let start = Time::try_from_secs(from).context("Invalid cut start time.")?;
+        let end = Time::try_from_secs(to).context("Invalid cut end time.")?.min(duration);
+        anyhow::ensure!(end > start, "Each cut must end after it starts.");
+        out.push((start, end));
+    }
+    Ok(out)
+}
+
+fn edit_cut_pauses(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
+    let session = remote.session(control::text(params, "project")?)?;
+    let expected = control::text(params, "revision")?;
+    let op_id = control::text(params, "op")?;
+    let raw_ranges = params["ranges"].clone();
+    session.change_if_revision(remote, op_id, expected, "Cut pauses", |project| {
+        let cuts = parse_pause_ranges(project, &raw_ranges)?;
+        let mut next = project.clone();
+        plastic_core::edit::cut_speech(&mut next, &cuts);
+        anyhow::ensure!(
+            locked_items_unchanged(project, &next),
+            "That cut would change a locked track. Unlock it first."
+        );
+        Ok((next, None))
+    })
+}
+
 /// The filler words, unless they are the usual ones. The command checks what its own words mean before it cuts
 /// them, and does not do that for most words of a list that it is given.
 fn custom_fillers(words: &str) -> Option<String> {
@@ -1437,6 +1670,7 @@ fn cleanup_job(remote: &Arc<Remote>, params: &Value, dry_run: bool) -> Result<Va
         anyhow::ensure!(w.len() <= 500 && !w.starts_with('-'), "Shorten the filler words list.");
     }
     let dir = session.dir.clone();
+    let preview_revision = dry_run.then(|| session.summary()["revision"].as_str().map(str::to_owned)).flatten();
     let title = match (mode.as_str(), dry_run) {
         ("silences", true) => "Finding silences",
         ("silences", false) => "Removing silences",
@@ -1478,7 +1712,12 @@ fn cleanup_job(remote: &Arc<Remote>, params: &Value, dry_run: bool) -> Result<Va
         if dry_run {
             args.push("--dry-run".into());
         }
-        handle.plastic(&args)
+        let mut report = handle.plastic(&args)?;
+        report["mode"] = json!(mode);
+        if let Some(rev) = preview_revision {
+            report["revision"] = json!(rev);
+        }
+        Ok(report)
     })
 }
 
@@ -2183,5 +2422,102 @@ mod tests {
         let huge = "a".repeat(2500);
         assert!(ask(&remote, "edit.captions.find_replace", "op-huge-0001", json!({"find": "Hello", "replace": huge})).is_err());
         assert!(word_edit(&json!({"action": "text", "text": "b".repeat(2500)})).is_err());
+    }
+
+    #[test]
+    fn all_captions_flag_updates_position_words_per_line_colors_and_reset_in_one_undo_step() {
+        let (remote, _scratch) = open_project();
+        // Default (no `all`) touches only the named caption.
+        ask(&remote, "edit.captions.position", "op-pos-one", json!({"item": "c1", "position": "top"})).unwrap();
+        let positions = || remote.session("p").unwrap().project().0.tracks[0].items.iter().map(|i| match &i.content {
+            Content::Caption { style, .. } => style.position, _ => panic!(),
+        }).collect::<Vec<_>>();
+        assert_eq!(positions(), [Some(CaptionPosition::Top), None]);
+
+        // With `all: true`, every unlocked caption changes in one undo step.
+        ask(&remote, "edit.captions.position", "op-pos-all", json!({"item": "c1", "position": "center", "all": true})).unwrap();
+        assert_eq!(positions(), [Some(CaptionPosition::Center), Some(CaptionPosition::Center)]);
+        remote.session("p").unwrap().step(&remote, "op-pos-undo", true, None).unwrap();
+        assert_eq!(positions(), [Some(CaptionPosition::Top), None]);
+
+        // Words per line with `all: true` re-segments every caption and preserves word times.
+        ask(&remote, "edit.captions.words_per_line", "op-wpl-all", json!({"item": "c1", "count": 1, "all": true})).unwrap();
+        {
+            let (project, _) = remote.session("p").unwrap().project();
+            for item in &project.tracks[0].items {
+                let Content::Caption { words, style, .. } = &item.content else { panic!() };
+                assert_eq!(style.segments.len(), 3);
+                assert_eq!(style.segments[1].start, Time::from_millis(600));
+                assert_eq!(style.segments[1].end, Time::from_millis(1200));
+                assert_eq!(words[2].end, Time::from_millis(2000));
+            }
+        }
+        remote.session("p").unwrap().step(&remote, "op-wpl-undo", true, None).unwrap();
+        {
+            let (project, _) = remote.session("p").unwrap().project();
+            for item in &project.tracks[0].items {
+                let Content::Caption { style, .. } = &item.content else { panic!() };
+                assert!(style.segments.is_empty());
+            }
+        }
+
+        // Colours with `all: true` and single-caption default.
+        ask(&remote, "edit.captions.color", "op-col-all", json!({"item": "c1", "target": "text", "color": "#112233", "all": true})).unwrap();
+        ask(&remote, "edit.captions.color", "op-col-bg", json!({"item": "c1", "target": "background", "color": "#00000080", "all": true})).unwrap();
+        ask(&remote, "edit.captions.color", "op-col-spoken", json!({"item": "c1", "target": "spoken", "color": "#FF0000"})).unwrap();
+        {
+            let (project, _) = remote.session("p").unwrap().project();
+            let c1 = match &project.tracks[0].items[0].content { Content::Caption { style, .. } => style, _ => panic!() };
+            let c2 = match &project.tracks[0].items[1].content { Content::Caption { style, .. } => style, _ => panic!() };
+            assert_eq!(c1.overrides.text_color.as_deref(), Some("#112233"));
+            assert_eq!(c2.overrides.text_color.as_deref(), Some("#112233"));
+            assert_eq!(c1.overrides.background_color.as_deref(), Some("#000000"));
+            assert!(c1.overrides.background_opacity.is_some_and(|a| (a - 128. / 255.).abs() < 0.01));
+            assert_eq!(c1.highlight, "#FF0000");
+            assert_eq!(c2.highlight, "#FFFFFF");
+        }
+        assert!(ask(&remote, "edit.captions.color", "op-col-bad", json!({"item": "c1", "target": "text", "color": "not-hex"})).is_err());
+
+        // Reset with `all: true` clears overrides on all unlocked captions in one undo step.
+        ask(&remote, "edit.captions.reset", "op-reset-all", json!({"item": "c1", "all": true})).unwrap();
+        {
+            let (project, _) = remote.session("p").unwrap().project();
+            for item in &project.tracks[0].items {
+                let Content::Caption { style, .. } = &item.content else { panic!() };
+                assert!(style.overrides.text_color.is_none());
+            }
+        }
+        remote.session("p").unwrap().step(&remote, "op-reset-undo", true, None).unwrap();
+        {
+            let (project, _) = remote.session("p").unwrap().project();
+            let c1 = match &project.tracks[0].items[0].content { Content::Caption { style, .. } => style, _ => panic!() };
+            assert_eq!(c1.overrides.text_color.as_deref(), Some("#112233"));
+        }
+    }
+
+    #[test]
+    fn cleanup_presets_match_normal_defaults_and_cut_pauses_checks_revision_and_bounds() {
+        let normal = CLEANUP_PRESETS.iter().find(|p| p.id == "normal").unwrap();
+        assert_eq!(normal.silence_db, LIMITS.iter().find(|l| l.id == "silence_db").unwrap().default);
+        assert_eq!(normal.min_silence, LIMITS.iter().find(|l| l.id == "min_silence").unwrap().default);
+        assert_eq!(normal.pad, LIMITS.iter().find(|l| l.id == "pad").unwrap().default);
+
+        let (remote, _scratch) = open_project();
+        let rev = remote.session("p").unwrap().summary()["revision"].as_str().unwrap().to_owned();
+        // Wrong revision refused.
+        assert!(ask(&remote, "edit.transcript.cut_pauses", "op-cut-badrev", json!({
+            "revision": "stale-rev", "ranges": [{"from": 0.0, "to": 1.0}],
+        })).is_err());
+        // Out-of-bounds range refused.
+        assert!(ask(&remote, "edit.transcript.cut_pauses", "op-cut-oob", json!({
+            "revision": rev, "ranges": [{"from": 0.0, "to": 99.0}],
+        })).is_err());
+        // Valid selected pauses cut in one undo step, retry is idempotent even after revision moved on.
+        let req = json!({"revision": rev, "ranges": [{"from": 0.0, "to": 1.0}, {"from": 2.0, "to": 3.0}]});
+        ask(&remote, "edit.transcript.cut_pauses", "op-cut-ok", req.clone()).unwrap();
+        ask(&remote, "edit.transcript.cut_pauses", "op-cut-ok", req).unwrap();
+        assert_eq!(remote.session("p").unwrap().project().0.duration(), Time::from_millis(3000));
+        remote.session("p").unwrap().step(&remote, "op-cut-undo", true, None).unwrap();
+        assert_eq!(remote.session("p").unwrap().project().0.duration(), Time::from_millis(5000));
     }
 }

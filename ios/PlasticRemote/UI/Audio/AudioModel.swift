@@ -36,6 +36,8 @@ final class AudioModel {
     var repairs: [SoundRepair] = []
     var sources: [SoundSource] = []
 
+    var maxVolume: Double { limits.all["volume"]?.range.upperBound ?? 200 }
+
     var loudnessResult: JSON?
     var silences: JSON?
     var beatsResult: JSON?
@@ -139,6 +141,71 @@ final class AudioModel {
 
     func setTrackSolo(_ editor: Editor, trackID: String, solo: Bool) {
         editor.run("edit.sound.solo_track", ["track": .string(trackID), "solo": .bool(solo)])
+    }
+
+    // MARK: Volume helpers (batched into one undo step on finger lift)
+
+    struct VolumeSnapshot: Equatable, Sendable {
+        let id: String
+        let field: String
+        let volume: Double
+    }
+
+    struct TrackVolumeState: Equatable, Sendable {
+        let snapshot: [VolumeSnapshot]
+        let keyedCount: Int
+        let current: Double
+    }
+
+    nonisolated static func volumeField(for item: Item) -> String {
+        item.kind == .video ? "audio" : "gain"
+    }
+
+    nonisolated static func trackVolumeState(of track: Track) -> TrackVolumeState {
+        let sounding = track.items.filter(\.hasAudio)
+        let plain = sounding.filter { $0.volumeKeyframes.isEmpty }
+        let keyedCount = sounding.count - plain.count
+        let snapshot = plain.map { VolumeSnapshot(id: $0.id, field: volumeField(for: $0), volume: $0.volume) }
+        // Track level tracks the loudest plain clip so scaling preserves ratios without clipping.
+        let current = snapshot.map(\.volume).max() ?? 0
+        return TrackVolumeState(snapshot: snapshot, keyedCount: keyedCount, current: current)
+    }
+
+    nonisolated static func trackVolumeOps(
+        snapshot: [VolumeSnapshot],
+        base: Double,
+        target: Double,
+        maxVolume: Double = 200
+    ) -> [JSON] {
+        let clamped = min(max(0, target), maxVolume)
+        return snapshot.compactMap { entry in
+            let next: Double
+            if base > 0 {
+                next = min(max(0, entry.volume * (clamped / base)), maxVolume)
+            } else {
+                next = clamped
+            }
+            let rounded = Int64(next.rounded())
+            guard rounded != Int64(entry.volume.rounded()) else { return nil }
+            return ["op": "patch", "item": .string(entry.id), "set": [entry.field: ["volume": .int(rounded)]]]
+        }
+    }
+
+    nonisolated static func clipVolumeOp(item: Item, volume: Double, maxVolume: Double = 200) -> JSON {
+        let rounded = Int64(min(max(0, volume), maxVolume).rounded())
+        return ["op": "patch", "item": .string(item.id), "set": [volumeField(for: item): ["volume": .int(rounded)]]]
+    }
+
+    func applyTrackVolume(_ editor: Editor, snapshot: [VolumeSnapshot], base: Double, target: Double) {
+        let ops = Self.trackVolumeOps(snapshot: snapshot, base: base, target: target, maxVolume: maxVolume)
+        guard !ops.isEmpty else { return }
+        editor.apply(ops, "Track volume")
+    }
+
+    func applyClipVolume(_ editor: Editor, item: Item, volume: Double) {
+        let rounded = Int64(min(max(0, volume), maxVolume).rounded())
+        guard rounded != Int64(item.volume.rounded()) else { return }
+        editor.apply([Self.clipVolumeOp(item: item, volume: volume, maxVolume: maxVolume)], "Clip volume")
     }
 
     // MARK: Jobs

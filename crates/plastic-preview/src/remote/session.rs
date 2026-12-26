@@ -235,6 +235,11 @@ impl Session {
         })
     }
 
+    /// Like `change`, but refuses if the project moved past `expected_revision` (retries still return the first answer).
+    pub fn change_if_revision(&self, remote: &Remote, op: &str, expected: &str, label: &str, edit: impl Fn(&Project) -> Result<Next>) -> Result<Value> {
+        self.commit(remote, op, label, |open| { anyhow::ensure!(open.revision == expected, "The project changed since the preview. Run the preview again."); let (next, sel) = edit(&open.project)?; Ok((next, sel, Value::Null)) }, |open, before| { open.remember(before); open.batch = None; })
+    }
+
     /// `seen` is the revision that the phone showed. Another one now means that someone else edited since, and the
     /// newest step may be theirs.
     pub fn step(&self, remote: &Remote, op: &str, back: bool, seen: Option<&str>) -> Result<Value> {

@@ -48,6 +48,8 @@ struct AudioToolsView: View {
                 }
 
                 if primaryHasSound, let item = primaryItem {
+                    ClipVolumeRow(editor: editor, model: model, item: item)
+
                     HStack(spacing: 8) {
                         Button {
                             model.muteClips(editor, items: selectedIDs)
@@ -191,35 +193,14 @@ struct AudioToolsView: View {
                 MicrophoneSyncCard(editor: editor, model: model)
             }
 
-            // Track mixer (mute & solo)
+            // Track mixer (mute, solo & volume)
             if !audioTracks.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text("Tracks")
                         .font(.subheadline.weight(.semibold))
-                    ForEach(audioTracks) { track in
-                        HStack(spacing: 8) {
-                            Image(systemName: track.kind == "audio" ? "waveform" : "film")
-                                .foregroundStyle(Theme.tertiary)
-                            Text(track.name)
-                                .font(.subheadline)
-                                .lineLimit(1)
-                            Spacer()
-                            Button(track.muted ? "Muted" : "Mute") {
-                                model.setTrackMuted(editor, trackID: track.id, muted: !track.muted)
-                            }
-                            .buttonStyle(.quiet)
-                            .tint(track.muted ? Theme.error : nil)
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("audio.track.mute.\(track.id)")
-
-                            Button("Solo") {
-                                model.setTrackSolo(editor, trackID: track.id, solo: !track.solo)
-                            }
-                            .buttonStyle(.quiet)
-                            .tint(track.solo ? Theme.warning : nil)
-                            .frame(minHeight: 44)
-                            .accessibilityIdentifier("audio.track.solo.\(track.id)")
-                        }
+                    ForEach(Array(audioTracks.enumerated()), id: \.element.id) { index, track in
+                        if index > 0 { Divider().overlay(Theme.raised) }
+                        TrackMixerRow(editor: editor, model: model, track: track)
                     }
                 }
                 .padding(14)
@@ -386,5 +367,143 @@ struct AudioToolsView: View {
             if let lra { Text(String(format: "LRA %.1f", lra)).font(.caption.monospacedDigit()) }
         }
         .foregroundStyle(Theme.accent)
+    }
+}
+
+private struct ClipVolumeRow: View {
+    let editor: Editor
+    let model: AudioModel
+    let item: Item
+
+    @State private var value = 100.0
+    @State private var editing = false
+
+    private var locked: Bool { editor.doc.track(of: item.id)?.locked == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Volume")
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondary)
+                Spacer()
+                Text("\(Int(value.rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.text)
+            }
+            .accessibilityHidden(true)
+
+            Slider(value: $value, in: 0...max(1, model.maxVolume), step: 1) { isEditing in
+                editing = isEditing
+                if !isEditing {
+                    editor.player.endDraft()
+                    model.applyClipVolume(editor, item: item, volume: value)
+                }
+            }
+            .frame(minHeight: 44)
+            .disabled(locked)
+            .accessibilityLabel("Clip volume")
+            .accessibilityValue("\(Int(value.rounded())) percent")
+            .accessibilityIdentifier("audio.clip.volume")
+            .onChange(of: value) { _, next in
+                guard editing else { return }
+                editor.player.draft([AudioModel.clipVolumeOp(item: item, volume: next, maxVolume: model.maxVolume)])
+            }
+            .onChange(of: item.volume, initial: true) { _, next in
+                if !editing { value = next }
+            }
+
+            if !item.volumeKeyframes.isEmpty {
+                Text("Volume keys control this clip over time.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.tertiary)
+            }
+        }
+    }
+}
+
+private struct TrackMixerRow: View {
+    let editor: Editor
+    let model: AudioModel
+    let track: Track
+
+    @State private var value = 100.0
+    @State private var editing = false
+    @State private var snapshot: [AudioModel.VolumeSnapshot] = []
+    @State private var startBase = 100.0
+
+    private var state: AudioModel.TrackVolumeState { AudioModel.trackVolumeState(of: track) }
+    private var hasSound: Bool { !state.snapshot.isEmpty || state.keyedCount > 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: track.kind == "audio" ? "waveform" : "film")
+                    .foregroundStyle(Theme.tertiary)
+                Text(track.name)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                Spacer()
+                Button(track.muted ? "Muted" : "Mute") {
+                    model.setTrackMuted(editor, trackID: track.id, muted: !track.muted)
+                }
+                .buttonStyle(.quiet)
+                .tint(track.muted ? Theme.error : nil)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("audio.track.mute.\(track.id)")
+
+                Button("Solo") {
+                    model.setTrackSolo(editor, trackID: track.id, solo: !track.solo)
+                }
+                .buttonStyle(.quiet)
+                .tint(track.solo ? Theme.warning : nil)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("audio.track.solo.\(track.id)")
+            }
+
+            if hasSound {
+                HStack(spacing: 10) {
+                    Slider(value: $value, in: 0...max(1, model.maxVolume), step: 1) { isEditing in
+                        editing = isEditing
+                        if isEditing {
+                            let now = state
+                            snapshot = now.snapshot
+                            startBase = now.current
+                        } else {
+                            editor.player.endDraft()
+                            model.applyTrackVolume(editor, snapshot: snapshot, base: startBase, target: value)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .disabled(track.locked || state.snapshot.isEmpty)
+                    .accessibilityLabel("\(track.name) volume")
+                    .accessibilityValue("\(Int(value.rounded())) percent")
+                    .accessibilityIdentifier("audio.track.volume.\(track.id)")
+                    .onChange(of: value) { _, next in
+                        guard editing, !snapshot.isEmpty else { return }
+                        let ops = AudioModel.trackVolumeOps(snapshot: snapshot, base: startBase, target: next, maxVolume: model.maxVolume)
+                        if !ops.isEmpty { editor.player.draft(ops) }
+                    }
+                    .onChange(of: state.current, initial: true) { _, next in
+                        if !editing { value = next }
+                    }
+
+                    Text("\(Int(value.rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(state.snapshot.isEmpty ? Theme.tertiary : Theme.text)
+                        .frame(width: 44, alignment: .trailing)
+                }
+
+                if state.keyedCount > 0 {
+                    Text(state.snapshot.isEmpty
+                         ? "Volume keys set every clip on this track."
+                         : state.keyedCount == 1
+                         ? "1 clip with volume keys left unchanged."
+                         : "\(state.keyedCount) clips with volume keys left unchanged.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.tertiary)
+                }
+            }
+        }
     }
 }

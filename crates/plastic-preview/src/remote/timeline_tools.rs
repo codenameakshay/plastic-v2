@@ -279,8 +279,7 @@ fn clip_info(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
         && speed.is_some_and(|s| s.ramp.is_none());
     let can_replace = !track.locked
         && item.bound_matte().is_none()
-        && !matches!(&item.content, Content::Video { audio_source: Some(_), .. })
-        && project.media.values().any(|media| w2_replace_clip::range_for(item, &media.kind, Time::ZERO).is_some());
+        && matches!(&item.content, Content::Video { .. } | Content::Image { .. } | Content::Audio { .. });
     let markers_inside = project.markers.iter().filter(|m| {
         let frame = Time::of_frame(1, project.canvas.fps);
         m.at - item.start > frame && item.end - m.at > frame
@@ -485,6 +484,15 @@ fn cut_info(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     })
 }
 
+fn compatible_replacement_kind(item: &plastic_core::model::Item, kind: &MediaKind) -> bool {
+    match (&item.content, kind) {
+        (Content::Video { .. }, MediaKind::Video { .. }) => true,
+        (Content::Image { .. }, MediaKind::Image { .. }) => true,
+        (Content::Audio { .. }, MediaKind::Audio { .. } | MediaKind::Video { has_audio: true, .. }) => true,
+        _ => false,
+    }
+}
+
 fn replace_candidates(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let session = session(remote, params)?;
     let item_id = control::text(params, "item")?;
@@ -493,7 +501,7 @@ fn replace_candidates(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let item = &project.tracks[ti].items[ii];
     let mut assets: Vec<_> = project.media.iter()
         .filter(|(id, asset)| {
-            w2_replace_clip::range_for(item, &asset.kind, Time::ZERO).is_some()
+            compatible_replacement_kind(item, &asset.kind)
                 && project.media_path(&session.dir, id).is_some_and(|path| path.is_file())
         })
         .collect();
@@ -502,14 +510,38 @@ fn replace_candidates(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
         Some(speed) => speed.constant(&item.id).ok().map(|rate| ((item.end - item.start).secs() * f64::from(rate)).max(0.0)),
         None => None,
     };
+    let needed_flicks = needed.and_then(Time::try_from_secs);
+    let kind_label = match &item.content {
+        Content::Video { .. } => "video",
+        Content::Image { .. } => "image",
+        Content::Audio { .. } => "audio",
+        _ => "other",
+    };
+    let has_audio_override = matches!(&item.content, Content::Video { audio_source: Some(_), .. });
     let list: Vec<Value> = assets.into_iter().map(|(id, asset)| {
         let duration = match &asset.kind {
             MediaKind::Video { duration, .. } | MediaKind::Audio { duration } => Some(duration.0),
             MediaKind::Image { .. } | MediaKind::Code { .. } => None,
         };
-        json!({"id": id, "name": asset.name, "duration": duration})
+        let too_short = match (duration, needed_flicks) {
+            (Some(dur), Some(need)) => dur < need.0,
+            _ => false,
+        };
+        json!({
+            "id": id,
+            "name": asset.name,
+            "duration": duration,
+            "needed": needed_flicks.map(|t| t.0),
+            "too_short": too_short,
+        })
     }).collect();
-    Ok(json!({"candidates": list, "needed_secs": needed}))
+    Ok(json!({
+        "candidates": list,
+        "needed_secs": needed,
+        "needed_flicks": needed_flicks.map(|t| t.0),
+        "kind": kind_label,
+        "has_audio_override": has_audio_override,
+    }))
 }
 
 // MARK: Jobs (silence removal, audio cleanup, clip download)
@@ -1157,28 +1189,95 @@ fn volume(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     })
 }
 
+fn apply_replacement(
+    project: &Project,
+    item_id: &str,
+    media_id: &str,
+    start: Time,
+    allow_shorter: bool,
+    use_new_audio: bool,
+) -> Result<Project> {
+    let (row, index) = ops::find(project, item_id).context("Clip not found.")?;
+    let original = &project.tracks[row].items[index];
+    anyhow::ensure!(!project.tracks[row].locked, "Unlock the track before replacing this clip.");
+    anyhow::ensure!(original.bound_matte().is_none(), "This clip is a cutout of another clip. Replace that clip instead.");
+    if !use_new_audio && let Some(refusal) = w2_replace_clip::refusal(project, original) {
+        anyhow::bail!(refusal);
+    }
+    let kind = project.media.get(media_id).map(|m| &m.kind).context("Replacement media not found.")?;
+    anyhow::ensure!(compatible_replacement_kind(original, kind), match &original.content {
+        Content::Video { .. } => "Choose a video file to replace this video clip.",
+        Content::Image { .. } => "Choose a picture to replace this picture clip.",
+        Content::Audio { .. } => "Choose an audio file or a video with sound to replace this sound clip.",
+        _ => "This clip type cannot be replaced.",
+    });
+    let mut next = project.clone();
+    let item = &mut next.tracks[row].items[index];
+    if let Content::Image { media, .. } = &mut item.content {
+        *media = media_id.to_owned();
+        return Ok(next);
+    }
+    let (rate, duration) = match (&item.content, kind) {
+        (Content::Video { speed, .. }, MediaKind::Video { duration, .. })
+        | (Content::Audio { speed, .. }, MediaKind::Audio { duration })
+        | (Content::Audio { speed, .. }, MediaKind::Video { duration, has_audio: true, .. }) => {
+            (speed.constant(&item.id).context("Remove the speed ramp before replacing this clip.")?, *duration)
+        }
+        _ => anyhow::bail!("This media cannot replace the selected clip."),
+    };
+    let (s, e, new_end) = if let Some((s, e)) = w2_replace_clip::range_for(original, kind, start) {
+        (s, e, original.end)
+    } else if allow_shorter && start >= Time::ZERO && start < duration {
+        let avail = Time(duration.0 - start.0);
+        let new_len = Time::try_from_secs(avail.secs() / f64::from(rate))
+            .filter(|t| *t > Time::ZERO)
+            .context("The replacement file is too short.")?;
+        (start, duration, Time(original.start.0 + new_len.0))
+    } else {
+        anyhow::bail!("Not enough source remains after that start point.");
+    };
+    match &mut item.content {
+        Content::Video { media, src_in, speed, audio, audio_source, .. } => {
+            let had_override = audio_source.is_some();
+            if use_new_audio && had_override {
+                *audio_source = None;
+                *audio = matches!(kind, MediaKind::Video { has_audio: true, .. })
+                    .then(|| audio.unwrap_or(plastic_core::model::Gain::UNITY));
+            }
+            if !matches!(kind, MediaKind::Video { has_audio: true, .. }) {
+                *audio = None;
+            }
+            if !use_new_audio && had_override {
+                anyhow::bail!("This clip has detached or processed audio; replace it after relinking the source audio.");
+            }
+            *media = media_id.to_owned();
+            *src_in = s;
+            speed.source_end = Some(e);
+        }
+        Content::Audio { media, src_in, speed, .. } => {
+            *media = media_id.to_owned();
+            *src_in = s;
+            speed.source_end = Some(e);
+        }
+        _ => unreachable!(),
+    }
+    item.end = new_end;
+    Ok(next)
+}
+
 fn replace(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let session = session(remote, params)?;
     let item_id = control::text(params, "item")?;
     let media_id = control::text(params, "media")?;
     let start = time_param(params, "start")?.max(Time::ZERO);
+    let allow_shorter = params["allow_shorter"].as_bool().unwrap_or(false);
+    let use_new_audio = params["use_new_audio"].as_bool().unwrap_or(false);
     let op_id = control::text(params, "op")?;
     let label = params["label"].as_str().unwrap_or("Replace clip");
     session.change(remote, op_id, label, |project| {
-        let (row, index) = ops::find(project, item_id).context("Clip not found.")?;
-        let track = &project.tracks[row];
-        let original = &track.items[index];
-        if let Some(refusal) = w2_replace_clip::refusal(project, original) { anyhow::bail!(refusal); }
-        let kind = project.media.get(media_id).map(|m| &m.kind).context("Replacement media not found.")?;
-        let (s, e) = w2_replace_clip::range_for(original, kind, start)
-            .context("Not enough source remains after that start point.")?;
         anyhow::ensure!(project.media_path(&session.dir, media_id).is_some_and(|p| p.is_file()),
             "Replacement media file is missing.");
-        let mut next = project.clone();
-        anyhow::ensure!(
-            w2_replace_clip::replacement_content(&mut next.tracks[row].items[index].content, media_id.into(), s, e, kind),
-            "This clip has detached or processed audio; replace it after relinking the source audio."
-        );
+        let next = apply_replacement(project, item_id, media_id, start, allow_shorter, use_new_audio)?;
         Ok((next, Some(item_id.to_owned())))
     })
 }
@@ -1728,5 +1827,54 @@ mod tests {
         std::os::unix::fs::symlink(&outside, to.0.join("media")).unwrap();
         let copied = BTreeMap::from([("clip".to_owned(), media("clip", "media/clip.wav"))]);
         assert!(carry_files(&from.0, &copied, &to.0, &sample_project()).is_err());
+    }
+
+    #[test]
+    fn replace_supports_shorter_media_audio_override_and_pictures_while_keeping_old_media() {
+        let mut project = fixture(json!([
+            {"id": "v1", "name": "Video 1", "kind": "video", "visible": true, "muted": false, "items": [
+                {"id": "vid", "name": "Clip", "type": "video", "media": "long", "src_in": 0,
+                 "start": 0, "end": Time::from_millis(5000).0, "audio_source": "cleaned", "audio": {"volume": 80},
+                 "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}}},
+                {"id": "pic", "name": "Photo", "type": "image", "media": "img1",
+                 "start": Time::from_millis(6000).0, "end": Time::from_millis(9000).0,
+                 "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}}}
+            ]}
+        ]), json!({
+            "long": {"type": "video", "name": "Long", "path": "long.mp4", "duration": "10s", "width": 1280, "height": 720, "has_audio": true},
+            "short": {"type": "video", "name": "Short", "path": "short.mp4", "duration": "2s", "width": 1280, "height": 720, "has_audio": true},
+            "cleaned": {"type": "audio", "name": "Cleaned", "path": "cleaned.wav", "duration": "10s"},
+            "img1": {"type": "image", "name": "Img 1", "path": "img1.png", "width": 100, "height": 100},
+            "img2": {"type": "image", "name": "Img 2", "path": "img2.png", "width": 200, "height": 200}
+        }));
+
+        // Default flags keep strict behaviour for older phones.
+        assert!(apply_replacement(&project, "vid", "short", Time::ZERO, false, false).is_err());
+        assert!(apply_replacement(&project, "vid", "short", Time::ZERO, true, false).is_err());
+
+        // Phone flags shorten clip to new media length, use new file's sound, and keep old media in project.
+        let replaced = apply_replacement(&project, "vid", "short", Time::ZERO, true, true).unwrap();
+        let vid = &replaced.tracks[0].items[0];
+        assert_eq!(vid.end, Time::from_millis(2000));
+        match &vid.content {
+            Content::Video { media, audio_source, audio, speed, .. } => {
+                assert_eq!(media, "short");
+                assert!(audio_source.is_none());
+                assert!(audio.is_some());
+                assert_eq!(speed.source_end, Some(Time::from_millis(2000)));
+            }
+            _ => panic!("expected video"),
+        }
+        assert!(replaced.media.contains_key("long"));
+        assert!(replaced.media.contains_key("cleaned"));
+
+        // Pictures can be replaced with pictures, not videos.
+        assert!(apply_replacement(&project, "pic", "short", Time::ZERO, true, true).is_err());
+        project = apply_replacement(&replaced, "pic", "img2", Time::ZERO, true, true).unwrap();
+        match &project.tracks[0].items[1].content {
+            Content::Image { media, .. } => assert_eq!(media, "img2"),
+            _ => panic!("expected image"),
+        }
+        assert!(project.media.contains_key("img1"));
     }
 }

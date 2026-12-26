@@ -109,13 +109,57 @@ struct TranscriptView: View {
                         .buttonStyle(.prominent)
                         .accessibilityIdentifier("transcript.import")
                 }
-            } else if model.filteredCaptions.isEmpty {
+            } else if !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let matches = model.searchMatches
+                if matches.isEmpty {
+                    ContentUnavailableView(
+                        "No matching captions",
+                        systemImage: "magnifyingglass",
+                        description: Text("Try fewer words or check the spelling.")
+                    )
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        Text("\(matches.count) match\(matches.count == 1 ? "" : "es")")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.secondary)
+                        ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
+                            Button {
+                                editor.choose(match.firstCaptionID)
+                                editor.player.pause()
+                                editor.player.seek(editor.frame(at: match.seekTime))
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(timecode(editor.frame(at: match.seekTime), fps: model.fps))
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(Theme.accent)
+                                        if match.captionIDs.count > 1 {
+                                            Text("\(match.captionIDs.count) captions")
+                                                .font(.caption2.weight(.medium))
+                                                .foregroundStyle(Theme.tertiary)
+                                        }
+                                        Spacer()
+                                    }
+                                    Text(match.snippet)
+                                        .font(.body)
+                                        .foregroundStyle(Theme.text)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .background(Theme.surface, in: .rect(cornerRadius: 10))
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.tap)
+                            .accessibilityIdentifier("transcript.match.\(index)")
+                        }
+                    }
+                }
+            } else if model.captions.isEmpty {
                 ContentUnavailableView(
-                    model.search.isEmpty ? "No captions yet" : "No matching captions",
-                    systemImage: model.search.isEmpty ? "captions.bubble" : "magnifyingglass",
-                    description: Text(model.search.isEmpty
-                                      ? "Tap Transcribe to turn speech into timed captions."
-                                      : "Try a shorter phrase.")
+                    "No captions yet",
+                    systemImage: "captions.bubble",
+                    description: Text("Tap Transcribe to turn speech into timed captions.")
                 )
             } else {
                 ScrollViewReader { proxy in

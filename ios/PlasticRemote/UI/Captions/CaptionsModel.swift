@@ -37,6 +37,9 @@ struct CaptionRow: Identifiable, Equatable, Sendable {
     let words: [CaptionWordInfo]
     let preset: String
     var position: String
+    var highlight: String
+    var textColor: String?
+    var backgroundColor: String?
     let wordsPerLine: Int
     var behindSubject: Bool
     let hasVideoBelow: Bool
@@ -55,10 +58,60 @@ struct CaptionRow: Identifiable, Equatable, Sendable {
         words = (json["words"].array ?? []).map(CaptionWordInfo.init)
         preset = json["style"]["preset"].string ?? ""
         position = json["style"]["position"].string ?? "auto"
+        highlight = json["style"]["highlight"].string ?? ""
+        textColor = json["style"]["text_color"].string
+        backgroundColor = json["style"]["background_color"].string
         wordsPerLine = Int(json["words_per_line"].int ?? 6)
         behindSubject = json["behind_subject"].bool ?? false
         hasVideoBelow = json["has_video_below"].bool ?? false
     }
+}
+
+/// A plain clean-up strength provided by the Mac.
+nonisolated struct CleanupPresetInfo: Identifiable, Equatable, Sendable {
+    let id: String
+    let label: String
+    let description: String
+    let silenceDB: Double
+    let minSilence: Double
+    let pad: Double
+
+    static let fallback: [CleanupPresetInfo] = [
+        .init(id: "gentle", label: "Gentle", description: "Keeps natural breaths and only trims long pauses.", silenceDB: -44, minSilence: 0.6, pad: 0.16),
+        .init(id: "normal", label: "Normal", description: "Balanced pacing for most talking videos.", silenceDB: -38, minSilence: 0.35, pad: 0.1),
+        .init(id: "tight", label: "Tight", description: "Cuts shorter pauses closer to each word.", silenceDB: -32, minSilence: 0.2, pad: 0.06),
+    ]
+
+    init(id: String, label: String, description: String, silenceDB: Double, minSilence: Double, pad: Double) {
+        self.id = id
+        self.label = label
+        self.description = description
+        self.silenceDB = silenceDB
+        self.minSilence = minSilence
+        self.pad = pad
+    }
+
+    init?(_ json: JSON) {
+        guard let id = json["id"].string,
+              let silenceDB = json["silence_db"].double,
+              let minSilence = json["min_silence"].double,
+              let pad = json["pad"].double else { return nil }
+        self.id = id
+        label = json["label"].string ?? id.capitalized
+        description = json["description"].string ?? ""
+        self.silenceDB = silenceDB
+        self.minSilence = minSilence
+        self.pad = pad
+    }
+}
+
+/// A phrase match across one or more adjacent captions on the same track.
+nonisolated struct CaptionSearchMatch: Identifiable, Equatable, Sendable {
+    let id: String
+    let firstCaptionID: String
+    let captionIDs: [String]
+    let seekTime: Int64
+    let snippet: String
 }
 
 /// A preset that was just applied. It can be taken back only while it is the newest edit.
@@ -95,6 +148,7 @@ final class CaptionsModel {
     var positions: [(id: String, label: String)] = []
     var languages: [String] = []
     var limits = MacLimits()
+    var cleanupPresets: [CleanupPresetInfo] = CleanupPresetInfo.fallback
     var defaultPreset = ""
     var defaultWordsPerLine = 6
     var maxWordsPerLine = 20
@@ -144,10 +198,107 @@ final class CaptionsModel {
     @ObservationIgnored private var draftTask: Task<Void, Never>?
     @ObservationIgnored private var handledJobID: String?
 
+    var searchMatches: [CaptionSearchMatch] {
+        Self.findMatches(search, in: captions)
+    }
+
     var filteredCaptions: [CaptionRow] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return captions }
-        return captions.filter { $0.text.localizedCaseInsensitiveContains(q) }
+        let matched = Set(searchMatches.flatMap(\.captionIDs))
+        return captions.filter { matched.contains($0.id) }
+    }
+
+    /// Lowercased alphanumeric tokens, stripping apostrophes inside words and treating other punctuation as breaks.
+    nonisolated static func searchTokens(_ text: String) -> [String] {
+        var out: [String] = []
+        var current = ""
+        for scalar in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar) {
+                current.unicodeScalars.append(scalar)
+            } else if scalar == "'" || scalar == "\u{2019}" {
+                continue
+            } else if !current.isEmpty {
+                out.append(current)
+                current.removeAll(keepingCapacity: true)
+            }
+        }
+        if !current.isEmpty { out.append(current) }
+        return out
+    }
+
+    /// Finds `query` across borders of adjacent captions on the same track, ignoring case and punctuation.
+    nonisolated static func findMatches(_ query: String, in captions: [CaptionRow]) -> [CaptionSearchMatch] {
+        let needle = searchTokens(query)
+        guard !needle.isEmpty else { return [] }
+        // Group per track in timeline order so overlapping tracks never concatenate.
+        var byTrack: [String: [CaptionRow]] = [:]
+        var trackOrder: [String] = []
+        for row in captions {
+            if byTrack[row.track] == nil { trackOrder.append(row.track) }
+            byTrack[row.track, default: []].append(row)
+        }
+        var results: [CaptionSearchMatch] = []
+        for track in trackOrder {
+            let rows = (byTrack[track] ?? []).sorted { ($0.start, $0.id) < ($1.start, $1.id) }
+            struct Token {
+                let text: String
+                let captionID: String
+                let captionIndex: Int
+                let start: Int64
+            }
+            var stream: [Token] = []
+            for (ci, row) in rows.enumerated() {
+                if row.words.isEmpty {
+                    for word in searchTokens(row.text) {
+                        stream.append(Token(text: word, captionID: row.id, captionIndex: ci, start: row.start))
+                    }
+                } else {
+                    for w in row.words {
+                        let start = row.start + w.start
+                        for word in searchTokens(w.text) {
+                            stream.append(Token(text: word, captionID: row.id, captionIndex: ci, start: start))
+                        }
+                    }
+                }
+            }
+            guard stream.count >= needle.count else { continue }
+            var i = 0
+            while i <= stream.count - needle.count {
+                let matched: Bool
+                if needle.count == 1 {
+                    matched = stream[i].text.contains(needle[0])
+                } else {
+                    matched = (0..<needle.count).allSatisfy { offset in
+                        let token = stream[i + offset].text
+                        let want = needle[offset]
+                        return offset == needle.count - 1 ? token.hasPrefix(want) : token == want
+                    }
+                }
+                if matched {
+                    let span = stream[i..<(i + needle.count)]
+                    var ids: [String] = []
+                    var indices: [Int] = []
+                    for tok in span where ids.last != tok.captionID {
+                        ids.append(tok.captionID)
+                        indices.append(tok.captionIndex)
+                    }
+                    let first = span.first!
+                    let snippet = indices.map { rows[$0].text }.joined(separator: " ")
+                    results.append(CaptionSearchMatch(
+                        id: "\(first.captionID)-\(first.start)-\(i)",
+                        firstCaptionID: first.captionID,
+                        captionIDs: ids,
+                        seekTime: first.start,
+                        snippet: snippet
+                    ))
+                    i += needle.count
+                } else {
+                    i += 1
+                }
+            }
+        }
+        return results.sorted { ($0.seekTime, $0.id) < ($1.seekTime, $1.id) }
     }
 
     func activeJob(_ editor: Editor) -> Job? {
@@ -203,6 +354,8 @@ final class CaptionsModel {
         defaultFillers = (status["default_fillers"].array ?? []).compactMap(\.string)
         languages = (status["languages"].array ?? []).compactMap(\.string)
         limits.read(status["limits"])
+        let parsedPresets = (status["cleanup_presets"].array ?? []).compactMap(CleanupPresetInfo.init)
+        cleanupPresets = parsedPresets.isEmpty ? CleanupPresetInfo.fallback : parsedPresets
         presets = (status["presets"].array ?? []).compactMap { entry in
             guard let id = entry["id"].string else { return nil }
             return CaptionPresetInfo(
@@ -392,21 +545,41 @@ final class CaptionsModel {
     }
 
     func setPosition(_ editor: Editor, itemID: String, position: String) {
-        change(editor, "edit.captions.position", itemID, ["position": .string(position)]) { $0.position = position }
+        let all = applyToAll
+        change(editor, "edit.captions.position", itemID, ["position": .string(position), "all": .bool(all)], all: all) { $0.position = position }
     }
 
     /// Sends a step and not a number, so quick taps add up.
     func stepWordsPerLine(_ editor: Editor, itemID: String, by delta: Int64) {
-        editor.run("edit.captions.words_per_line", ["item": .string(itemID), "delta": .int(delta)])
+        editor.run("edit.captions.words_per_line", ["item": .string(itemID), "delta": .int(delta), "all": .bool(applyToAll)])
     }
 
     func toggleBehindSubject(_ editor: Editor, itemID: String, behind: Bool) {
-        change(editor, "edit.captions.layer", itemID, ["behind": .bool(behind)]) { $0.behindSubject = behind }
+        let all = applyToAll
+        change(editor, "edit.captions.layer", itemID, ["behind": .bool(behind), "all": .bool(all)], all: all) {
+            if !behind || $0.hasVideoBelow { $0.behindSubject = behind }
+        }
+    }
+
+    func setColor(_ editor: Editor, itemID: String, target: String, hex: String) {
+        let all = applyToAll
+        change(editor, "edit.captions.color", itemID, ["target": .string(target), "color": .string(hex), "all": .bool(all)], all: all) { row in
+            switch target {
+            case "text": row.textColor = hex.isEmpty ? nil : hex
+            case "spoken": if !hex.isEmpty { row.highlight = hex }
+            case "background": row.backgroundColor = hex.isEmpty ? nil : hex
+            default: break
+            }
+        }
     }
 
     /// Shows a tap at once, not when the list comes back. After a refusal the list shows what the Mac has.
-    private func change(_ editor: Editor, _ method: String, _ itemID: String, _ params: JSON, show: (inout CaptionRow) -> Void) {
-        if let row = captions.firstIndex(where: { $0.id == itemID }) { show(&captions[row]) }
+    private func change(_ editor: Editor, _ method: String, _ itemID: String, _ params: JSON, all: Bool = false, show: (inout CaptionRow) -> Void) {
+        if all {
+            for index in captions.indices where !captions[index].locked { show(&captions[index]) }
+        } else if let row = captions.firstIndex(where: { $0.id == itemID }) {
+            show(&captions[row])
+        }
         Task {
             do { try await editor.perform(method, params.merging(["item": .string(itemID)])) }
             catch is MacLink.Offline {} // It waits on disk until the Mac is back.
@@ -424,7 +597,41 @@ final class CaptionsModel {
     }
 
     func resetStyle(_ editor: Editor, itemID: String) {
-        editor.run("edit.captions.reset", ["item": .string(itemID)])
+        editor.run("edit.captions.reset", ["item": .string(itemID), "all": .bool(applyToAll)])
+    }
+
+    // MARK: Hex colour helpers
+
+    nonisolated static func color(fromHex hex: String?) -> Color? {
+        guard let raw = hex?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let cleaned = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+        guard cleaned.count == 6 || cleaned.count == 8, let value = UInt64(cleaned, radix: 16) else { return nil }
+        if cleaned.count == 6 {
+            let r = Double((value >> 16) & 0xFF) / 255
+            let g = Double((value >> 8) & 0xFF) / 255
+            let b = Double(value & 0xFF) / 255
+            return Color(.sRGB, red: r, green: g, blue: b, opacity: 1)
+        } else {
+            let r = Double((value >> 24) & 0xFF) / 255
+            let g = Double((value >> 16) & 0xFF) / 255
+            let b = Double((value >> 8) & 0xFF) / 255
+            let a = Double(value & 0xFF) / 255
+            return Color(.sRGB, red: r, green: g, blue: b, opacity: a)
+        }
+    }
+
+    static func hexString(from color: Color, includeAlpha: Bool) -> String {
+        let ui = UIColor(color)
+        var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let ri = Int((max(0, min(1, r)) * 255).rounded())
+        let gi = Int((max(0, min(1, g)) * 255).rounded())
+        let bi = Int((max(0, min(1, b)) * 255).rounded())
+        let ai = Int((max(0, min(1, a)) * 255).rounded())
+        if includeAlpha && ai < 255 {
+            return String(format: "#%02X%02X%02X%02X", ri, gi, bi, ai)
+        }
+        return String(format: "#%02X%02X%02X", ri, gi, bi)
     }
 
     // MARK: Splitting, joining and removing
@@ -543,6 +750,21 @@ final class CaptionsModel {
 
     // MARK: Clean-up
 
+    var activeCleanupPreset: String? {
+        let db = limits.value("silence_db")
+        let minS = limits.value("min_silence")
+        let pad = limits.value("pad")
+        return cleanupPresets.first {
+            abs($0.silenceDB - db) < 0.01 && abs($0.minSilence - minS) < 0.005 && abs($0.pad - pad) < 0.005
+        }?.id
+    }
+
+    func applyCleanupPreset(_ preset: CleanupPresetInfo) {
+        limits.chosen["silence_db"] = preset.silenceDB
+        limits.chosen["min_silence"] = preset.minSilence
+        limits.chosen["pad"] = preset.pad
+    }
+
     func runCleanup(_ editor: Editor, mode: String, preview: Bool, words: String) {
         cleanup = nil
         startJob(editor, preview ? "transcript.cleanup_preview" : "transcript.cleanup_apply", [
@@ -552,6 +774,24 @@ final class CaptionsModel {
             "pad": limits.json("pad"),
             "words": .string(words),
         ])
+    }
+
+    func cutSelectedPauses(_ editor: Editor, revision: String, cuts: [JSON], excluded: Set<Int>) {
+        let ranges: [JSON] = cuts.enumerated().compactMap { index, cut in
+            guard !excluded.contains(index), let from = cut["from"].double, let to = cut["to"].double, to > from else { return nil }
+            return ["from": .number(from), "to": .number(to)]
+        }
+        guard !ranges.isEmpty else { return }
+        let removed = cuts.enumerated().reduce(0.0) { total, pair in
+            guard !excluded.contains(pair.offset), let from = pair.element["from"].double, let to = pair.element["to"].double, to > from else { return total }
+            return total + (to - from)
+        }
+        editor.run("edit.transcript.cut_pauses", [
+            "revision": .string(revision),
+            "ranges": .array(ranges),
+        ], done: String(format: "Removed %.1f s of pauses. Undo brings them back.", removed)) { [weak self] _ in
+            self?.cleanup = nil
+        }
     }
 
     func runSnapJoins(_ editor: Editor, allowHeal: Bool) {

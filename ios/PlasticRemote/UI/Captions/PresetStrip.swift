@@ -7,18 +7,8 @@ struct PresetStrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Preset")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Picker("Scope", selection: $model.applyToAll) {
-                    Text("This one").tag(false)
-                    Text("All captions").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 190)
-                .accessibilityIdentifier("captions.preset.scope")
-            }
+            Text("Preset")
+                .font(.subheadline.weight(.semibold))
 
             HStack(spacing: 8) {
                 Button {

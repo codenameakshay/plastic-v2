@@ -69,6 +69,8 @@ struct CaptionWordsView: View {
             .padding(14)
             .background(Theme.surface, in: .rect(cornerRadius: 12))
 
+            PresetScopeBar(applyToAll: $model.applyToAll)
+
             PresetStrip(editor: editor, model: model, caption: caption)
 
             // Layout & depth controls
@@ -146,13 +148,17 @@ struct CaptionWordsView: View {
 
                 Divider().overlay(Theme.raised)
 
+                CaptionColoursSection(editor: editor, model: model, caption: caption)
+
+                Divider().overlay(Theme.raised)
+
                 HStack(spacing: 10) {
                     Button {
                         editor.choose(caption.id)
-                        editor.timeline.adjustTab = "caption_general" // The tab with the colours.
+                        editor.timeline.adjustTab = "caption_general"
                         page = .adjust
                     } label: {
-                        Label("Style & Colours", systemImage: "slider.horizontal.3")
+                        Label("More in Adjust", systemImage: "slider.horizontal.3")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.quiet)
@@ -387,6 +393,69 @@ private struct CaptionSplitAtPlayheadButton: View {
         .buttonStyle(.quiet)
         .disabled(caption.locked || editor.playhead <= caption.start || editor.playhead >= caption.end)
         .accessibilityIdentifier("captions.split_playhead")
+    }
+}
+
+private struct PresetScopeBar: View {
+    @Binding var applyToAll: Bool
+
+    var body: some View {
+        HStack {
+            Text("Apply changes to")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.secondary)
+            Spacer()
+            Picker("Scope", selection: $applyToAll) {
+                Text("This one").tag(false)
+                Text("All captions").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 200)
+            .accessibilityIdentifier("captions.preset.scope")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Theme.surface, in: .rect(cornerRadius: 12))
+    }
+}
+
+private struct CaptionColoursSection: View {
+    let editor: Editor
+    let model: CaptionsModel
+    let caption: CaptionRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Style & colours")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.secondary)
+            colorRow("Text colour", hex: caption.textColor, fallback: .white, includeAlpha: false, clearable: true, id: "text")
+            colorRow("Spoken word colour", hex: caption.highlight, fallback: .yellow, includeAlpha: false, clearable: false, id: "spoken")
+            colorRow("Background colour", hex: caption.backgroundColor, fallback: .black.opacity(0.6), includeAlpha: true, clearable: true, id: "background")
+        }
+    }
+
+    private func colorRow(_ title: String, hex: String?, fallback: Color, includeAlpha: Bool, clearable: Bool, id: String) -> some View {
+        HStack(spacing: 10) {
+            ColorPicker(title, selection: Binding(
+                get: { CaptionsModel.color(fromHex: hex) ?? fallback },
+                set: { model.setColor(editor, itemID: caption.id, target: id, hex: CaptionsModel.hexString(from: $0, includeAlpha: includeAlpha)) }
+            ), supportsOpacity: includeAlpha)
+            .font(.subheadline)
+            .frame(minHeight: 44)
+            .disabled(caption.locked)
+            .accessibilityIdentifier("captions.color.\(id)")
+
+            if clearable, hex != nil {
+                Button("Clear") {
+                    model.setColor(editor, itemID: caption.id, target: id, hex: "")
+                }
+                .buttonStyle(.quiet)
+                .frame(minHeight: 44)
+                .disabled(caption.locked)
+                .accessibilityIdentifier("captions.color.\(id).clear")
+            }
+        }
     }
 }
 

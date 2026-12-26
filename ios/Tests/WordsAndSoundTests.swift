@@ -122,3 +122,78 @@ struct JobSummaryTests {
         #expect(CaptionsModel.validPicks(nil, in: [row]) == nil)
     }
 }
+
+struct CaptionSearchAndCleanupTests {
+    private func row(_ id: String, _ track: String, _ startMs: Int64, _ words: [(String, Int64, Int64)]) -> CaptionRow {
+        let text = words.map(\.0).joined(separator: " ")
+        let endMs = words.last?.2 ?? startMs
+        return CaptionRow(json: [
+            "id": .string(id), "track": .string(track), "text": .string(text),
+            "start": .int(startMs * 705_600), "end": .int(endMs * 705_600),
+            "start_frame": .int(0), "end_frame": .int(30),
+            "words": .array(words.map { ["text": .string($0.0), "start": .int(($0.1 - startMs) * 705_600), "end": .int(($0.2 - startMs) * 705_600)] }),
+        ])!
+    }
+
+    @Test func searchMatchesAcrossCaptionsIgnoringCaseAndPunctuation() {
+        let c1 = row("c1", "t1", 0, [("Hello,", 0, 500), ("world!", 500, 1000)])
+        let c2 = row("c2", "t1", 1000, [("Don't", 1000, 1500), ("stop", 1500, 2000)])
+        let matches = CaptionsModel.findMatches("world dont stop", in: [c1, c2])
+        #expect(matches.count == 1)
+        #expect(matches[0].captionIDs == ["c1", "c2"])
+        #expect(matches[0].firstCaptionID == "c1")
+        #expect(matches[0].seekTime == 500 * 705_600)
+
+        // Separate tracks never concatenate across each other.
+        let other = row("c3", "t2", 1000, [("again", 1000, 1500)])
+        #expect(CaptionsModel.findMatches("world again", in: [c1, other]).isEmpty)
+    }
+
+    @Test func cleanupPresetsApplyAndMatchNormalDefaults() {
+        let model = CaptionsModel()
+        model.limits.read([
+            "silence_db": ["label": "dB", "unit": "dB", "min": -70, "max": 0, "default": -38, "step": 1],
+            "min_silence": ["label": "Min", "unit": "s", "min": 0.05, "max": 10, "default": 0.35, "step": 0.05],
+            "pad": ["label": "Pad", "unit": "s", "min": 0, "max": 2, "default": 0.1, "step": 0.02],
+        ])
+        #expect(model.activeCleanupPreset == "normal")
+        let tight = model.cleanupPresets.first { $0.id == "tight" }!
+        model.applyCleanupPreset(tight)
+        #expect(model.activeCleanupPreset == "tight")
+        #expect(model.limits.value("silence_db") == -32)
+    }
+
+    @Test func colorHexParsesRGBAndRGBA() {
+        #expect(CaptionsModel.color(fromHex: "#FFFFFF") != nil)
+        #expect(CaptionsModel.color(fromHex: "#00000080") != nil)
+        #expect(CaptionsModel.color(fromHex: "bad") == nil)
+        #expect(CaptionsModel.color(fromHex: "") == nil)
+    }
+}
+
+struct TrackVolumeAndReplaceTests {
+    @Test func trackVolumePreservesRatiosAndSkipsKeyframedClips() {
+        let v1 = Item(["id": "v1", "type": "video", "audio": ["volume": 100]])
+        let a1 = Item(["id": "a1", "type": "audio", "gain": ["volume": 50]])
+        let keyed = Item(["id": "k1", "type": "audio", "gain": ["volume": 80, "fx": ["volumeKeyframes": [["time": 0, "value": 40]]]]])
+        let track = Track(json: ["id": "t1", "name": "Music", "kind": "audio"], items: [v1, a1, keyed])
+        let state = AudioModel.trackVolumeState(of: track)
+        #expect(state.keyedCount == 1)
+        #expect(state.snapshot.count == 2)
+        #expect(state.current == 100)
+
+        let ops = AudioModel.trackVolumeOps(snapshot: state.snapshot, base: state.current, target: 60)
+        #expect(ops.count == 2)
+        #expect(ops[0]["item"] == "v1" && ops[0]["set"]["audio"]["volume"] == 60)
+        #expect(ops[1]["item"] == "a1" && ops[1]["set"]["gain"]["volume"] == 30)
+
+        // When all plain clips start at 0%, lifting raises all of them together.
+        let zero = AudioModel.trackVolumeOps(snapshot: [.init(id: "z", field: "gain", volume: 0)], base: 0, target: 75)
+        #expect(zero.count == 1 && zero[0]["set"]["gain"]["volume"] == 75)
+    }
+
+    @Test func replaceDurationSummaryExplainsShortFiles() {
+        #expect(ReplaceClipSheet.durationSummary(duration: 2.0, needed: 5.0, tooShort: true) == "Has 0:02.0 · needs 0:05.0 · Clip will shorten")
+        #expect(ReplaceClipSheet.durationSummary(duration: 8.5, needed: 5.0, tooShort: false) == "0:08.5")
+    }
+}
