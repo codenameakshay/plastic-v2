@@ -253,8 +253,7 @@ fn anchor_packed_word(spans: &[PackedSpan], source: &str, sr: f64, word: SpokenW
 
 /// The sound that can hold speech, or all of it when a project has nothing else, for example only a song.
 fn speech_segments(p: &Project) -> Vec<AudioSeg> {
-    let segments = audio_clips_with_solo(&crate::speech_only(p));
-    if segments.is_empty() { audio_clips_with_solo(p) } else { segments }
+    audio_clips_with_solo(&crate::speech_or_all(p))
 }
 
 pub(super) fn transcribe_project(

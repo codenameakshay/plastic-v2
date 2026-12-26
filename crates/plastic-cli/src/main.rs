@@ -2488,6 +2488,12 @@ fn speech_only(p: &Project) -> Project {
     speech
 }
 
+/// The speech, or everything when a project has nothing else, for example only a song.
+fn speech_or_all(p: &Project) -> Project {
+    let speech = speech_only(p);
+    if plastic_core::plan::audio_clips_with_solo(&speech).is_empty() { p.clone() } else { speech }
+}
+
 fn phrase_hits(words: &[ProjectedWord], phrase: &str) -> Result<Vec<serde_json::Value>> {
     let norm = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
     let want: Vec<_> = phrase.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
@@ -6417,6 +6423,35 @@ mod jumpcut_tests {
         assert_eq!(Project::load(&dir).unwrap().duration(), Time::from_millis(200));
         assert!(!dir.join("transcript.json").exists());
         assert!(!dir.join("project.json.tmp").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn jumpcut_finds_pauses_under_music_and_keeps_the_music_whole() {
+        let dir = project_dir();
+        let mut p = audio_project(&dir, "talk.wav", "aevalsrc='0.3*sin(2*PI*220*t)*(lt(t\\,0.2)+gt(t\\,0.8))':s=48000:d=1");
+        let song = audio_project(&dir, "song.wav", "sine=frequency=440:sample_rate=48000:duration=1");
+        let (id, media) = song.media.into_iter().next().unwrap();
+        p.media.insert("song".into(), media);
+        let mut track = song.tracks.into_iter().next().unwrap();
+        (track.id, track.name) = ("music".into(), "Music".into());
+        let item = &mut track.items[0];
+        item.id = "song".into();
+        let plastic_core::model::Content::Audio { media, .. } = &mut item.content else { panic!("{id} is not a sound") };
+        *media = "song".into();
+        p.tracks.push(track);
+        p.markers.push(plastic_core::model::Marker { id: "end".into(), at: Time::from_millis(900), name: "End".into() });
+        p.save(&dir).unwrap();
+
+        let result = run(Cmd::Jumpcut(jumpcut::Options { project: dir.clone(), silence_db: -38.0, min_silence: 0.35, pad: 0.1,
+            retakes: false, fillers: false, words: None, snap_joins: false, allow_heal: false, dry_run: false })).unwrap();
+        let removed = result["removed_seconds"].as_f64().unwrap();
+        assert!((0.35..0.45).contains(&removed), "{result}");
+        let after = Project::load(&dir).unwrap();
+        let music = &after.tracks.iter().find(|track| track.id == "music").unwrap().items;
+        assert_eq!(music.len(), 1, "the music must not jump at the cut");
+        assert_eq!((music[0].start, music[0].end), (Time::ZERO, after.duration()));
+        assert!((after.markers[0].at.secs() - (0.9 - removed)).abs() < 0.001);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

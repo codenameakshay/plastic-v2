@@ -376,12 +376,7 @@ pub fn captions(a: CaptionArgs) -> Result<Value> {
             None
         };
         // An older transcript can hold words that were heard in the music.
-        let speech = crate::speech_only(&p);
-        let words = if plastic_core::plan::audio_clips_with_solo(&speech).is_empty() {
-            crate::resolve_transcript(&p, &a.project, heard)
-        } else {
-            crate::resolve_transcript(&speech, &a.project, heard)
-        };
+        let words = crate::resolve_transcript(&crate::speech_or_all(&p), &a.project, heard);
         (crate::flatten_words(words), generated)
     } else {
         let imported = crate::caption_words(&p);
