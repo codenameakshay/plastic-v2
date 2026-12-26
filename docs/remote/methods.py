@@ -650,6 +650,23 @@ if vid_id:
                verify=lambda d, _: None if find_item(d, vid_id)[1]["src_in"] != video["src_in"] else "src_in unchanged")
     edit_check("timeline", T + "nudge", {"items": [vid_id], "frames": 5},
                verify=lambda d, _: None if find_item(d, vid_id)[1]["start"] == video["start"] + 5 * step else "start unchanged")
+    # The main video in one piece: the lowest video track with pictures, and nothing under it.
+    pictures = ("video", "image", "code")
+    main = next((t["items"] for t in reversed(snapshot()["tracks"]) if t["kind"] == "video" and any(i["type"] in pictures for i in t["items"])), [])
+    main = [i for i in main if i["type"] in pictures]
+    if len(main) > 1:
+        first, second = main[0], main[1]
+        def follows(doc, left, right):
+            a, b = find_item(doc, left)[1], find_item(doc, right)[1]
+            return None if a and b and a["end"] <= b["start"] else f"{right} does not follow {left}"
+        edit_check("timeline", T + "main_move", {"item": second["id"], "before": first["id"]}, verify=lambda d, _: follows(d, second["id"], first["id"]))
+        edit_check("timeline", T + "main_delete", {"items": [first["id"]]},
+                   verify=lambda d, _: None if find_item(d, second["id"])[1]["start"] == second["start"] - (first["end"] - first["start"]) else "the gap stayed")
+        half = (first["end"] - first["start"]) // 2 // step * step
+        edit_check("timeline", T + "main_trim", {"item": first["id"], "edge": "end", "to": first["end"] - half},
+                   verify=lambda d, _: None if find_item(d, second["id"])[1]["start"] == second["start"] - half else "the gap stayed")
+        edit_check("timeline", T + "lift", {"item": first["id"]},
+                   verify=lambda d, _: None if find_item(d, second["id"])[1]["start"] == first["start"] else "what follows did not move under it")
     edit_check("timeline", T + "duplicate", {"items": [vid_id]},
                verify=lambda d, _: None if len(all_items(d)) == len(clips) + 1 else "not duplicated")
     edit_check("timeline", T + "delete", {"items": [vid_id]},
@@ -796,6 +813,10 @@ if len(caps) >= 2:
                verify=lambda d, _: None if find_item(d, c0["id"])[1]["style"]["position"] == "top" else "position unchanged")
     edit_check("captions", C + "words_per_line", {"item": c0["id"], "count": 3},
                verify=lambda d, _: None if find_item(d, c0["id"])[1]["style"].get("segments") else "segments not updated")
+    edit_check("captions", C + "color", {"item": c0["id"], "target": "text", "color": "#112233", "all": True},
+               verify=lambda d, _: None if find_item(d, c1["id"])[1]["style"].get("overrides", {}).get("text_color") == "#112233" else "colour not applied to all")
+    edit_check("captions", "edit.transcript.cut_pauses", {"revision": call("project.open")["revision"], "ranges": [{"from": 0.0, "to": 0.2}]},
+               verify=lambda d, _: None if find_item(d, c1["id"])[1]["start"] < c1["start"] else "nothing was cut")
     pos_edit = call(C + "position", op=next_op(), item=c0["id"], position="top")
     if "error" not in pos_edit and pos_edit.get("changed"):
         edit_check("captions", C + "style_all", {"item": c0["id"]},

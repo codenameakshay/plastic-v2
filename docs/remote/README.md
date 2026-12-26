@@ -33,10 +33,14 @@ You can go on editing meanwhile in projects you opened before. Edits wait on the
 ## A video from start to end
 
 1. **Projects › +**: film a clip, or pick clips from Photos or Files in the order you want them. The project takes the shape of the first video.
-2. **Captions › Transcribe**, then **Cut words**: tap the first and the last word that must go. The rest moves up and the music plays on.
-3. **Titles**: tap one and type.
-4. **Audio › Voice, Music & SFX**: use a song from Files, or let the Mac make one. It gets quieter while someone speaks and ends with the video.
-5. **Export**. The video goes to Photos.
+2. Put the clips in order: hold one and drag it between the others. Trim one with the handles at its ends, or delete it. What follows closes up, and captions and titles stay with their clip. **Close gaps** above the timeline switches that off.
+3. **Captions › Transcribe**, then **Cut words**: tap the first and the last word that must go. **Cleanup** finds pauses, filler words and repeats for you.
+4. **Media › +** at the playhead: a clip or picture added there goes over the video, without its sound, and under the titles. **Overlay** lifts a clip that is already there.
+5. **Titles**: tap one and type.
+6. **Audio › Voice, Music & SFX**: use a song from Files, or let the Mac make one. It gets quieter while someone speaks and ends with the video. Cuts leave it in one piece.
+7. **Export**. The video goes to Photos.
+
+Days later: hold a clip and choose **Replace clip** to swap it for a new one from Photos. **Search transcript** finds a sentence.
 
 ## While you do something else
 

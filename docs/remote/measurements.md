@@ -101,6 +101,11 @@ A whole job, done by hand on 2026-12-26 with five spoken clips of 25 s together:
 | Transcribe again with music in the project | no words from the music; before the fix there were 6 that nobody said |
 | Export | 5 s |
 
+| Hold clip 3 of 7, drag it past the left edge and let go | the lanes scroll along, it lands first with its two captions, nothing overlaps |
+| Remove pauses with music in the project | 6 pauses, 6.1 s found. The search used to listen to the music too, which can hide them |
+| App opened without the Mac, a clip deleted, app closed, Mac back, app opened | the edit arrives without opening the project |
+| A clip replaced by one from Photos | in place within 7 s of the tap |
+
 Filming a clip is not tried: the simulator has no camera.
 
 Not measured: a real iPhone on Wi-Fi or mobile data. On this Mac the firewall still kept phones out, and only its owner can allow Plastic there.
