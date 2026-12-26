@@ -63,6 +63,13 @@ struct MagnetTests {
         #expect(front("a") == [0, 4] && front("b") == [4, 10] && front("c") == [10, 14])
     }
 
+    @Test func aSilentPictureOverTheVideoPlaysOnOverACut() {
+        var next = doc
+        next.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [Item(["id": "over", "type": "image", "start": .int(3 * s), "end": .int(9 * s)])]), at: 1)
+        for op in Magnet.delete(["b"], in: next) { next.guess(op) }
+        #expect(next.item("over").map { [$0.start / s, $0.end / s] } == [3, 5])
+    }
+
     @Test func aClipOverTheVideoIsNotTheMainVideo() {
         var next = doc
         next.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [Item(["id": "over", "type": "image", "start": .int(s), "end": .int(2 * s)])]), at: 1)

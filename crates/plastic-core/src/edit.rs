@@ -7,16 +7,29 @@ pub fn ripple_delete(p: &mut Project, cuts: &[(Time, Time)]) {
     ripple(p, &normalise(cuts), |_, _, _| false);
 }
 
-/// A ripple delete of words that were said. Music under the cut plays on and ends earlier, because a song that jumps
-/// is what a listener hears first. Markers stay with what they mark.
+/// A ripple delete of words that were said. Music under the cut and silent pictures over it play on and end earlier,
+/// because a jump in them is what people notice first. Markers stay with what they mark.
 pub fn cut_speech(p: &mut Project, cuts: &[(Time, Time)]) {
     let cuts = normalise(cuts);
+    let over = overlays(p);
     ripple(p, &cuts, |media, track, item| {
-        plays_on(media, track, item) && map_norm(&cuts, item.start) < map_norm(&cuts, item.end)
+        (over.contains(&item.id) || plays_on(media, track, item)) && map_norm(&cuts, item.start) < map_norm(&cuts, item.end)
     });
     for marker in &mut p.markers {
         marker.at = map_norm(&cuts, marker.at);
     }
+}
+
+/// Pictures without sound that lie over other pictures.
+fn overlays(p: &Project) -> HashSet<String> {
+    let picture = |item: &Item| matches!(item.content, Content::Video { .. } | Content::Image { .. } | Content::Code { .. });
+    let silent = |item: &Item| item.content.sound().is_none_or(|(_, _, gain, speed)| gain.muted == Some(true) && !speed.reverse && speed.constant(&item.id).is_ok());
+    p.tracks.iter().enumerate().filter(|(_, track)| track.kind == TrackKind::Video).flat_map(|(row, track)| {
+        track.items.iter().filter(move |item| picture(item) && silent(item)
+            && p.tracks[row + 1..].iter().any(|under| under.kind == TrackKind::Video
+                && under.items.iter().any(|other| picture(other) && other.start < item.end && item.start < other.end)))
+            .map(|item| item.id.clone())
+    }).collect()
 }
 
 /// A song or a bed under the video, as opposed to a voice or an effect.
@@ -55,7 +68,9 @@ fn ripple(
         track.items = track.items.iter().flat_map(|item| {
             if item.bound_matte().is_some() { return vec![item.clone()]; }
             if whole(media, track, item) {
-                return vec![Item { start: map_norm(cuts, item.start), end: map_norm(cuts, item.end), ..item.clone() }];
+                let (start, end) = (map_norm(cuts, item.start), map_norm(cuts, item.end));
+                // Its own beginning, for as long as there is room.
+                return part(item, &[], 0, item.start, item.start + (end - start), true).map(|part| Item { start, end, ..part }).into_iter().collect();
             }
             let parts = cut_item(item, cuts, &mut used_ids);
             if parts.len() > 1 && matches!(item.content, Content::Video { .. }) {
@@ -228,6 +243,22 @@ mod tests {
 
     fn word(text: &str, start: i64, end: i64) -> Word {
         Word { text: text.into(), start: Time::from_millis(start), end: Time::from_millis(end) }
+    }
+
+    #[test]
+    fn a_silent_picture_over_the_video_plays_on_and_one_with_sound_is_cut() {
+        let ms = Time::from_millis;
+        let clip = |id: &str, start: i64, end: i64, muted: bool| Item { id: id.into(), name: id.into(), start: ms(start), end: ms(end), hidden: false, z_index: 0.0, unsupported: Default::default(),
+            content: Content::Video { media: "m".into(), src_in: ms(1_000), audio: Some(Gain { muted: Some(muted), ..Gain::UNITY }), audio_source: None, look: Look::default(),
+                speed: crate::model::Speed { source_end: Some(ms(1_000 + end - start)), ..Default::default() } } };
+        let mut p = project();
+        let track = |id: &str, items| Track { id: id.into(), name: id.into(), kind: TrackKind::Video, items, ..p.tracks[1].clone() };
+        p.tracks = vec![track("over", vec![clip("silent", 2_000, 6_000, true)]), track("loud", vec![clip("heard", 2_000, 6_000, false)]), track("main", vec![clip("v", 0, 10_000, false)])];
+        cut_speech(&mut p, &[(ms(3_000), ms(4_000))]);
+        assert_eq!(p.tracks.iter().map(|track| track.items.len()).collect::<Vec<_>>(), [1, 2, 2]);
+        let item = &p.tracks[0].items[0];
+        let Content::Video { src_in, speed, .. } = &item.content else { panic!("not a video") };
+        assert_eq!((item.start, item.end, *src_in, speed.source_end), (ms(2_000), ms(5_000), ms(1_000), Some(ms(4_000))));
     }
 
     #[test]

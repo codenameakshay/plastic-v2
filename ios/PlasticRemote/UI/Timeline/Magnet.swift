@@ -21,6 +21,11 @@ nonisolated enum Magnet {
         }
     }
 
+    /// A silent picture over the video goes on over a cut, like music under it.
+    private static func playsOver(_ item: Item, in doc: Doc) -> Bool {
+        isPicture(item) && (!item.hasAudio || item.isMuted) && !item.isReversed && !isMain(item.id, in: doc)
+    }
+
     private static func shift(_ doc: Doc, _ to: (Int64) -> Int64) -> [JSON] {
         doc.tracks.filter { !$0.locked }.flatMap { track in
             track.items.filter { !isMusic($0, on: track) && to($0.start) != $0.start }
@@ -65,7 +70,7 @@ nonisolated enum Magnet {
     private static func cut(_ from: Int64, _ to: Int64, in doc: Doc, keeping id: String? = nil) -> [JSON] {
         let gone = doc.tracks.filter { !$0.locked }.flatMap(\.items).filter { $0.id != id && from <= $0.start && $0.end <= to }.map(\.id)
         let music: [JSON] = doc.tracks.filter { !$0.locked }.flatMap { track in
-            track.items.filter { isMusic($0, on: track) && !gone.contains($0.id) && $0.end > from }
+            track.items.filter { (isMusic($0, on: track) || playsOver($0, in: doc)) && $0.id != id && !gone.contains($0.id) && $0.start < to && $0.end > from }
                 .map { ["op": "trim_end", "item": .string($0.id), "end": .int($0.end - (min(to, $0.end) - from))] }
         }
         let moves = shift(doc) { $0 >= to ? $0 - (to - from) : $0 }.filter { move in move["item"].string.map { !gone.contains($0) } ?? false }

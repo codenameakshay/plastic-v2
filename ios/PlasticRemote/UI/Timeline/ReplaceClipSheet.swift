@@ -257,6 +257,7 @@ struct ReplaceClipSheet: View {
                 "start": .int(Flicks.from(seconds: start)),
                 "allow_shorter": .bool(true),
                 "use_new_audio": .bool(true),
+                "close_gaps": .bool(editor.timeline.closesGaps),
             ])
             editor.notice = Editor.Notice(text: "Clip replaced. The old file stays in your project.")
             dismiss()

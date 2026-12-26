@@ -1212,7 +1212,11 @@ fn apply_replacement(
         _ => "This clip type cannot be replaced.",
     });
     let mut next = project.clone();
+    let names = |id: &str| next.media.get(id).map(|media| media.name.clone());
+    let (old, new) = (original.content.media().and_then(names), names(media_id));
     let item = &mut next.tracks[row].items[index];
+    // A name that the user gave stays.
+    if old.is_some_and(|old| old == item.name) && let Some(new) = new { item.name = new; }
     if let Content::Image { media, .. } = &mut item.content {
         *media = media_id.to_owned();
         return Ok(next);
@@ -1265,6 +1269,18 @@ fn apply_replacement(
     Ok(next)
 }
 
+/// A replacement that is shorter than the clip of the main video was. What follows comes closer.
+fn without_gap(before: &Project, replaced: Project, id: &str) -> Result<Project> {
+    let clip = |project: &Project| ops::find(project, id).map(|(row, index)| project.tracks[row].items[index].clone()).context("Clip not found.");
+    let (old, new) = (clip(before)?, clip(&replaced)?);
+    if new.end >= old.end { return Ok(replaced); }
+    // A clip over the video leaves no gap.
+    let Ok(mut next) = magnet::trim(before, id, false, new.end) else { return Ok(replaced) };
+    let (row, index) = ops::find(&next, id).context("Clip not found.")?;
+    next.tracks[row].items[index] = new;
+    Ok(next)
+}
+
 fn replace(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let session = session(remote, params)?;
     let item_id = control::text(params, "item")?;
@@ -1278,6 +1294,7 @@ fn replace(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
         anyhow::ensure!(project.media_path(&session.dir, media_id).is_some_and(|p| p.is_file()),
             "Replacement media file is missing.");
         let next = apply_replacement(project, item_id, media_id, start, allow_shorter, use_new_audio)?;
+        let next = if params["close_gaps"] == true { without_gap(project, next, item_id)? } else { next };
         Ok((next, Some(item_id.to_owned())))
     })
 }
@@ -1876,5 +1893,19 @@ mod tests {
             _ => panic!("expected image"),
         }
         assert!(project.media.contains_key("img1"));
+        assert_eq!(project.tracks[0].items[1].name, "Photo", "a name that the user gave stays");
+    }
+
+    #[test]
+    fn a_shorter_replacement_leaves_no_gap_and_brings_its_name() {
+        let mut project = sample_project();
+        project.media.insert("short".into(), Media { name: "Short".into(), path: "s.mp4".into(),
+            kind: MediaKind::Video { width: 1280, height: 720, duration: Time::from_millis(1500), has_audio: true } });
+        project.tracks[0].items[0].name = "M".into();
+        let replaced = apply_replacement(&project, "a", "short", Time::ZERO, true, true).unwrap();
+        assert_eq!(replaced.tracks[0].items[1].start, Time::from_millis(4000), "without the switch the gap stays");
+        let next = without_gap(&project, replaced, "a").unwrap();
+        let clips: Vec<_> = next.tracks[0].items.iter().map(|item| (item.name.as_str(), item.start, item.end)).collect();
+        assert_eq!(clips, [("Short", Time::ZERO, Time::from_millis(1500)), ("B", Time::from_millis(1500), Time::from_millis(5500))]);
     }
 }
