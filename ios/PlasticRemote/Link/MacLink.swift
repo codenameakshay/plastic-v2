@@ -235,6 +235,8 @@ final class MacLink {
                 if self.socket === opened { self.socket = nil }
                 if Task.isCancelled { return }
                 phase = .removed
+                // This iPhone may no longer see the projects. Edits that wait stay, for when it is paired again.
+                ProjectCache.clear()
                 fail(Socket.Refused())
                 return
             } catch {
