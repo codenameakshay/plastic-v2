@@ -146,6 +146,13 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     private var pendingOps: [JSON] = []
     private var lastSnap: Int64?
     private var refusedTrack: String?
+    /// What letting go shows, where that differs from what the drag shows.
+    private var closing: [JSON]?
+    /// Moves the lanes while a finger rests at their edge.
+    private var edgeScroll: CADisplayLink?
+    private var finger = CGPoint.zero
+    /// The lanes moved under the finger, away from the playhead.
+    private var travelled = false
 
     // What the Mac says a tool would do.
     private struct Question {
@@ -171,6 +178,7 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     static let collapsedHeader: CGFloat = 46
     static let expandedHeader: CGFloat = 158
     static let handle: CGFloat = 22
+    static let edge: CGFloat = 44
     static let keyLaneHeight: CGFloat = 24
     /// Width of each of the two arrows in the name of a keyframe lane.
     static let laneArrow: CGFloat = 40
@@ -600,7 +608,9 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         if !readOnly, store.tool != .slip, store.tool != .blade {
             if let fade = hitFadeHandle(at: point) { return fade }
             if store.tool == .roll, let (left, right) = hitRollCut(at: point) { return .roll(left: left, right: right) }
-            if let trim = hitTrimHandle(at: point) { return trim }
+            // Zoomed out, the handle covers most of a short neighbour. A finger that rests there means the neighbour.
+            let onNeighbour = held && hit(point).map { $0.0.id != editor.lead && x($0.0.end) - x($0.0.start) < 2 * (Self.handle + 8) } ?? false
+            if !onNeighbour, let trim = hitTrimHandle(at: point) { return trim }
         }
         let clip = hit(point)
         if let (item, row) = clip {
@@ -858,8 +868,40 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         }
     }
 
+    /// While a finger rests at the edge, the lanes go on under it.
+    private func scrollAtEdge(_ point: CGPoint) {
+        finger = point
+        let atEdge = point.x < headerWidth + Self.edge || point.x > bounds.width - Self.edge
+        switch drag {
+        case .move, .trim, .ripple, .marker, .box: break
+        default: return
+        }
+        guard moved, atEdge else { edgeScroll?.invalidate(); edgeScroll = nil; return }
+        guard edgeScroll == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(edgeStep))
+        link.add(to: .main, forMode: .common)
+        edgeScroll = link
+    }
+
+    @objc private func edgeStep(_ link: CADisplayLink) {
+        guard drag != nil else { edgeScroll?.invalidate(); edgeScroll = nil; return }
+        let left = headerWidth + Self.edge - finger.x, right = finger.x - (bounds.width - Self.edge)
+        let push = left > 0 ? -min(left / Self.edge, 1) : max(0, min(right / Self.edge, 1))
+        // Up to one width of the lanes in a second.
+        let next = scroll.contentOffset.x + push * bounds.width * CGFloat(link.targetTimestamp - link.timestamp)
+        let limited = min(max(0, next), max(0, scroll.contentSize.width - bounds.width))
+        guard limited != scroll.contentOffset.x else { return }
+        travelled = true
+        following = true
+        scroll.contentOffset.x = limited
+        scrolledX = limited
+        following = false
+        preview(finger)
+    }
+
     private func preview(_ point: CGPoint) {
         guard let drag else { return }
+        defer { scrollAtEdge(point) }
         if !moved {
             // A finger that rests still shakes a little.
             guard abs(point.x - touchDown.x) >= 4 || abs(point.y - touchDown.y) >= 8 else { return }
@@ -868,12 +910,29 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         let at = time(point.x) - grab, frame = doc.canvas.frame
         art.snapTime = nil
         switch drag {
+        case .move(let lead, let group, let row) where store.closesGaps && group.count == 1 && (trackIndex(atY: point.y) ?? row) == row
+            && Magnet.isMain(lead.id, in: editor.doc):
+            if !editor.selection.contains(lead.id) || editor.lead != lead.id { editor.choose(lead.id) }
+            let before = Magnet.neighbour(of: lead.id, at: time(point.x), in: editor.doc)
+            let ops = Magnet.move(lead.id, before: before, in: editor.doc)
+            if ops != trialOps { click.selectionChanged() }
+            show(ops)
+            pendingOps = ops.isEmpty ? [] : [["_method": "edit.timeline.main_move", "item": .string(lead.id), "before": before.map(JSON.string) ?? .null]]
+            art.ghost = (row, lead.start, lead.end)
+            badge(ops.isEmpty ? "Here" : before.flatMap(editor.doc.item).map { "Before \($0.title)" } ?? "At the end", at: doc.item(lead.id)?.start)
+            redraw()
         case .move(let lead, let group, let row):
             previewMove(lead, group, from: row, to: at, over: trackIndex(atY: point.y) ?? row)
         case .trim(let item, let start):
             let to = settle(at, ignoring: [item.id])
             show([start ? ["op": "trim_start", "item": .string(item.id), "start": .int(to)] : ["op": "trim_end", "item": .string(item.id), "end": .int(to)]])
             pendingOps = trialOps
+            if store.closesGaps, Magnet.isMain(item.id, in: editor.doc) {
+                // The end takes the rest along at once. The start stays under the finger, and the gap closes on release.
+                closing = Magnet.trim(item.id, start: start, to: to, in: editor.doc)
+                if !start { show(closing ?? []) }
+                pendingOps = [["_method": "edit.timeline.main_trim", "item": .string(item.id), "edge": start ? "start" : "end", "to": .int(to)]]
+            }
             guard let now = doc.item(item.id) else { return }
             let edge = start ? now.start : now.end
             art.snapTime = edge == lastSnap ? edge : nil
@@ -1027,7 +1086,7 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
             }
             return
         }
-        let ops = pendingOps, guess = trialOps, refused = refusedTrack
+        let ops = pendingOps, guess = closing ?? trialOps, refused = refusedTrack, travelled = travelled
         clearDrag()
         endScrub()
         editor.player.endDraft()
@@ -1051,6 +1110,8 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
             show([])
         }
         if let track = doc.tracks.first(where: { $0.id == refused }) { refuse(track) }
+        // The lanes go back to the playhead now, so it goes to the clip that was carried away.
+        if travelled, case .move(let lead, _, _) = done, let item = editor.doc.item(lead.id) { editor.player.seek(doc.canvas.frameNumber(at: item.start)) }
         cachedElements = nil
         redraw()
     }
@@ -1065,6 +1126,10 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
 
     private func clearDrag() {
         drag = nil
+        closing = nil
+        travelled = false
+        edgeScroll?.invalidate()
+        edgeScroll = nil
         round += 1
         wanted = nil
         accepted = nil
@@ -1120,6 +1185,16 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
                     UIAccessibilityCustomAction(name: "Move right 1 frame") { [weak self] _ in
                         guard let self else { return false }
                         self.store.nudge(self.editor, items: self.store.targets(self.editor, item.id), by: 1)
+                        return true
+                    },
+                    UIAccessibilityCustomAction(name: "Move before the clip on the left") { [weak self] _ in
+                        guard let self else { return false }
+                        self.store.step(self.editor, item: item.id, later: false)
+                        return true
+                    },
+                    UIAccessibilityCustomAction(name: "Move after the clip on the right") { [weak self] _ in
+                        guard let self else { return false }
+                        self.store.step(self.editor, item: item.id, later: true)
                         return true
                     },
                     UIAccessibilityCustomAction(name: "Trim start later 1 frame") { [weak self] _ in

@@ -20,6 +20,7 @@ mod files;
 mod inspector;
 mod jobs;
 mod library;
+mod magnet;
 mod media;
 mod player;
 mod session;

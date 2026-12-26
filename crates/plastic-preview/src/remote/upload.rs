@@ -564,7 +564,7 @@ pub(super) fn add_media(next: &mut Project, media: Media, at: Option<Time>) -> R
     ops::add_media(next, &id, media.clone())?;
     let fps = next.canvas.fps;
     let placed = match at {
-        Some(at) => browser::place_browser_media(next, &id, media, at, fps)?,
+        Some(at) => magnet::place(next, &id, media, at, fps)?.0,
         None => None,
     };
     Ok((id, placed))

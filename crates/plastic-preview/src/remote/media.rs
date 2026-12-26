@@ -1499,13 +1499,13 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
             let op_id = control::text(params, "op")?;
             let media_id = control::text(params, "media")?.to_owned();
             let session = remote.session(project_id)?;
-            session.change(remote, op_id, "Insert media (iPhone)", move |current| {
+            session.change_extra(remote, op_id, "Insert media (iPhone)", move |current| {
                 let mut next = current.clone();
                 let media = next.media.get(&media_id).cloned().context("That media item is no longer in the project.")?;
                 let at = parse_flicks(&params["at"], next.duration());
                 let fps = next.canvas.fps;
-                let selected = browser::place_browser_media(&mut next, &media_id, media, at, fps)?;
-                Ok((next, selected))
+                let (selected, over) = magnet::place(&mut next, &media_id, media, at, fps)?;
+                Ok((next, selected, if over { json!({"note": "Added over the video, without its sound."}) } else { json!({}) }))
             })
         })(),
         "edit.media.delete" => (|| {

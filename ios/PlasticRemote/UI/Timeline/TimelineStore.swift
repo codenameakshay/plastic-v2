@@ -77,6 +77,10 @@ struct SpeedRampChoice: Identifiable, Equatable {
 /// Shared state for the timeline surface, toolbar, selection tools and sheets.
 @Observable
 final class TimelineStore {
+    /// Whether the main video stays in one piece. It stays as the user left it.
+    var closesGaps = UserDefaults.standard.object(forKey: "timeline.closesGaps") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(closesGaps, forKey: "timeline.closesGaps") }
+    }
     var tool: TimelineTool = .select { didSet { if tool == .hand { looking = true } } }
     var multiSelect = false
     var snapping = true
@@ -275,11 +279,13 @@ final class TimelineStore {
     }
 
     /// Splits the selection, or the clip under the playhead when nothing is selected.
-    /// With nothing chosen the Mac splits the first clip under the playhead that is no caption. The phone shows the same.
+    /// With nothing chosen the Mac splits the main video, or else the first clip under the playhead that is no caption. The phone shows the same.
     static func clipToSplit(in doc: Doc, at time: Int64) -> String? {
-        let track = doc.tracks.first { track in track.items.contains { $0.kind != .caption && $0.start < time && time < $0.end } }
+        func under(_ item: Item) -> Bool { item.kind != .caption && item.start < time && time < item.end }
+        // The video itself, and not a title that happens to lie over it.
+        let track = doc.tracks.last { $0.items.contains { under($0) && Magnet.isPicture($0) } } ?? doc.tracks.first { $0.items.contains(where: under) }
         guard let track, !track.locked else { return nil }
-        return track.items.first { $0.kind != .caption && $0.start < time && time < $0.end }?.id
+        return (track.items.last { under($0) && Magnet.isPicture($0) } ?? track.items.first(where: under))?.id
     }
 
     func split(_ editor: Editor, items: [String]? = nil) {
@@ -321,6 +327,7 @@ final class TimelineStore {
     func trimToPlayhead(_ editor: Editor, item: String? = nil, start: Bool) {
         guard let item = item ?? editor.lead, let clip = editor.doc.item(item) else { return need(editor) }
         let at = editor.playhead, inside = clip.start < at && at < clip.end
+        if inside, closesGaps, Magnet.isMain(item, in: editor.doc) { return trim(editor, item: item, start: start, to: at) }
         let op: JSON = start ? ["op": "trim_start", "item": .string(item), "start": .int(at)] : ["op": "trim_end", "item": .string(item), "end": .int(at)]
         run(editor, "edit.timeline.trim_playhead", ["item": .string(item), "edge": start ? "start" : "end", "at": .int(at)],
             label: start ? "Trim start" : "Trim end", guess: inside ? [op] : [])
@@ -331,8 +338,33 @@ final class TimelineStore {
         let ids = items ?? targets(editor)
         if ids.isEmpty, let gap = gap(in: editor.doc) { return close(gap, editor) }
         guard !ids.isEmpty else { return need(editor) }
+        if closesGaps, ids.allSatisfy({ Magnet.isMain($0, in: editor.doc) }) {
+            return run(editor, "edit.timeline.main_delete", ["items": Self.list(ids)], label: "Delete", guess: Magnet.delete(ids, in: editor.doc))
+        }
         let open = ids.filter { editor.doc.track(of: $0)?.locked == false }
         run(editor, "edit.timeline.delete", ["items": Self.list(ids)], label: "Delete", guess: open.map { ["op": "delete", "item": .string($0)] })
+    }
+
+    // MARK: The main video in one piece
+
+    func trim(_ editor: Editor, item: String, start: Bool, to: Int64) {
+        run(editor, "edit.timeline.main_trim", ["item": .string(item), "edge": start ? "start" : "end", "to": .int(to)],
+            label: "Trim", guess: Magnet.trim(item, start: start, to: to, in: editor.doc))
+    }
+
+    func move(_ editor: Editor, item: String, before: String?) {
+        run(editor, "edit.timeline.main_move", ["item": .string(item), "before": before.map(JSON.string) ?? .null],
+            label: "Move", guess: Magnet.move(item, before: before, in: editor.doc))
+    }
+
+    /// Without a drag, for a thumb and for VoiceOver.
+    func step(_ editor: Editor, item: String, later: Bool) {
+        let place = Magnet.step(item, later: later, in: editor.doc)
+        if place.possible { move(editor, item: item, before: place.before) }
+    }
+
+    func lift(_ editor: Editor, item: String) {
+        run(editor, "edit.timeline.lift", ["item": .string(item)], label: "Move above the video")
     }
 
     func rippleDelete(_ editor: Editor, items: [String]? = nil) {

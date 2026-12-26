@@ -48,6 +48,9 @@ struct SelectionTools: View {
                 .disabled(readOnly || isOutside(item))
         }
         if let lead = editor.lead, !editor.selection.isEmpty {
+            if editor.selection.count == 1, Magnet.isMain(lead, in: editor.doc) {
+                ToolButton("Overlay", "square.stack") { store.lift(editor, item: lead) }.disabled(readOnly)
+            }
             ToolButton("More", "ellipsis.circle") { store.activeSheet = .clipActions(lead) }
             ToolButton("Copy", "doc.on.doc") { store.copySelection(editor) }
             ToolButton("Duplicate", "plus.square.on.square") { store.duplicateSelection(editor) }.disabled(readOnly)
@@ -56,7 +59,8 @@ struct SelectionTools: View {
                 let mutes = sounds.contains { !$0.isMuted }
                 ToolButton(mutes ? "Mute" : "Unmute", mutes ? "speaker.slash" : "speaker.wave.2") { store.mute(editor) }.disabled(readOnly)
             }
-            ToolButton("Ripple", "trash.slash") { store.rippleDelete(editor) }.disabled(readOnly)
+            // With "Close gaps" on, Delete does that.
+            if !store.closesGaps { ToolButton("Close up", "trash.slash") { store.rippleDelete(editor) }.disabled(readOnly) }
         }
     }
 

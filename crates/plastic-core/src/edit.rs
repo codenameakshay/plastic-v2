@@ -19,14 +19,20 @@ pub fn cut_speech(p: &mut Project, cuts: &[(Time, Time)]) {
     }
 }
 
-/// Music that can lose time at its end. Volume and filter keys belong to moments of the timeline, so a clip with keys is cut.
-fn plays_on(media_lib: &std::collections::BTreeMap<String, crate::model::Media>, track: &Track, item: &Item) -> bool {
-    let Content::Audio { media, gain, speed, .. } = &item.content else { return false };
+/// A song or a bed under the video, as opposed to a voice or an effect.
+pub fn is_music(media_lib: &std::collections::BTreeMap<String, crate::model::Media>, track: &Track, item: &Item) -> bool {
+    let Content::Audio { media, .. } = &item.content else { return false };
     let media_name = media_lib.get(media).map_or("", |m| m.name.as_str());
     track.kind == TrackKind::Audio
         && has_role(&[&track.id, &track.name], &["music", "bgm", "bed"])
         && !has_role(&[&item.name, media, media_name], &["voice", "voiceover", "dialogue", "dialog", "narration", "speech", "sfx"])
         && !item.unsupported.contains_key("voiceoverText")
+}
+
+/// Music that can lose time at its end. Volume and filter keys belong to moments of the timeline, so a clip with keys is cut.
+fn plays_on(media: &std::collections::BTreeMap<String, crate::model::Media>, track: &Track, item: &Item) -> bool {
+    let Content::Audio { gain, speed, .. } = &item.content else { return false };
+    is_music(media, track, item)
         && gain.fx.volume_keyframes.is_none() && gain.fx.low_pass_keyframes.is_none()
         && !speed.reverse && speed.source_end.is_none() && speed.constant(&item.id).is_ok()
 }

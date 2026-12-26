@@ -76,6 +76,14 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
         "edit.timeline.trim_playhead" => trim_playhead(remote, params),
         "edit.timeline.delete" => delete_clips(remote, params),
         "edit.timeline.ripple_delete" => ripple_delete(remote, params),
+        "edit.timeline.main_delete" => main_edit(remote, params, "Delete", |project, params| magnet::remove(project, &ids_param(params))),
+        "edit.timeline.main_trim" => main_edit(remote, params, "Trim", |project, params| {
+            let start = match control::text(params, "edge")? { "start" => true, "end" => false, _ => anyhow::bail!("edge must be \"start\" or \"end\".") };
+            magnet::trim(project, control::text(params, "item")?, start, time_param(params, "to")?)
+        }),
+        "edit.timeline.main_move" => main_edit(remote, params, "Move", |project, params|
+            magnet::reorder(project, control::text(params, "item")?, params["before"].as_str().filter(|id| !id.is_empty()))),
+        "edit.timeline.lift" => main_edit(remote, params, "Move above the video", |project, params| magnet::lift(project, control::text(params, "item")?)),
         "edit.timeline.close_gap" => close_gap(remote, params),
         "edit.timeline.cut" => cut(remote, params),
         "edit.timeline.paste" => paste(remote, params),
@@ -620,9 +628,10 @@ fn split(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let label = params["label"].as_str().unwrap_or("Split");
     session.change_extra(remote, op_id, label, |project| {
         let op = if ids.is_empty() {
-            let first = project.tracks.iter()
-                .flat_map(|t| t.items.iter().map(move |item| (t, item)))
-                .find(|(_, item)| !matches!(item.content, Content::Caption { .. }) && item.start < at && at < item.end)
+            let under = |(_, item): &(&plastic_core::model::Track, &plastic_core::model::Item)| !matches!(item.content, Content::Caption { .. }) && item.start < at && at < item.end;
+            let clips = || project.tracks.iter().flat_map(|t| t.items.iter().map(move |item| (t, item)));
+            // The video itself, and not a title that happens to lie over it.
+            let first = clips().filter(under).filter(|(_, item)| magnet::is_picture(item)).last().or_else(|| clips().find(under))
                 .context("Nothing to split. Put the playhead inside a clip.")?;
             anyhow::ensure!(!first.0.locked, "Track \"{}\" is locked. Unlock it first.", first.0.name);
             Op::Split { item: first.1.id.clone(), at }
@@ -710,6 +719,16 @@ fn ripple_delete(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
         let op = Op::RippleDelete { ranges };
         locked_message(project, &op)?;
         Ok(op)
+    })
+}
+
+/// An edit of the main video with "Close gaps" on. The clip stays selected when it is still there.
+fn main_edit(remote: &Arc<Remote>, params: &Value, label: &str, edit: impl Fn(&Project, &Value) -> Result<Project>) -> Result<Value> {
+    let session = session(remote, params)?;
+    session.change(remote, control::text(params, "op")?, params["label"].as_str().unwrap_or(label), |project| {
+        let next = edit(project, params)?;
+        let item = params["item"].as_str().filter(|id| ops::find(&next, id).is_some()).map(str::to_owned);
+        Ok((next, item))
     })
 }
 
@@ -1184,7 +1203,9 @@ fn track_add(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let label = params["label"].as_str().unwrap_or("Add track");
     session.change_extra(remote, op_id, label, |project| {
         let id = next_track_id(project);
-        let op = Op::AddTrack { id: id.clone(), name: name.clone(), kind, index: usize::MAX };
+        // A new video track is for what goes over the video. At the bottom, nothing on it would show.
+        let index = if kind == TrackKind::Video { magnet::overlay_index(project) } else { usize::MAX };
+        let op = Op::AddTrack { id: id.clone(), name: name.clone(), kind, index };
         let state = prepare_project_edit(project, &op)?;
         Ok((state.project, state.selected, json!({"track": id})))
     })
