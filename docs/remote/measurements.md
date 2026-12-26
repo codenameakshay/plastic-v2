@@ -108,4 +108,4 @@ On 2026-12-26, simulator app against the service on this Mac:
 
 ## Every method, through the real service
 
-`methods.py` calls all 275 methods that the app uses (it reads their names from the Swift code), checks what each one did, and undoes it. On 2026-12-26: 218 worked. 4 had nothing to work on in the test footage: no face, no second shot, no detail to follow, no matching sound. 53 were skipped, each with its reason in the report: 9 are in `sweep.py`, and the rest need a Mac window, a chat turn, an outside service, a large download or a permission that is off by default.
+`methods.py` goes through every method that the app uses (it reads their names from the Swift code), checks what each one did, and undoes it. On 2026-12-26 that made 275 checks: 218 worked. 4 had nothing to work on in the test footage: no face, no second shot, no detail to follow, no matching sound. 53 were skipped, each with its reason in the report: 9 are in `sweep.py`, and the rest need a Mac window, a chat turn, an outside service, a large download or a permission that is off by default.
