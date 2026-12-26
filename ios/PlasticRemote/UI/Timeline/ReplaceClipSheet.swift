@@ -97,7 +97,7 @@ struct ReplaceClipSheet: View {
                 if waiting != nil {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Uploading… this clip will be replaced as soon as it arrives.")
+                        Text("Uploading… this clip will be replaced as soon as it arrives. Keep this page open.")
                             .font(.caption)
                             .foregroundStyle(Theme.secondary)
                     }
@@ -224,9 +224,18 @@ struct ReplaceClipSheet: View {
             guard let result = uploads.lastFinished?.result,
                   let waiting,
                   result["id"].string == waiting,
-                  let media = result["media_id"].string else { return }
+                  let media = result["media_id"].string else {
+                // Another file is there now. It can be the one that failed here and was sent again.
+                Task { await load() }
+                return
+            }
             self.waiting = nil
             Task { await replace(with: media, start: 0) }
+        }
+        .onChange(of: uploads.items.first { $0.id == waiting }?.state) { _, state in
+            guard waiting != nil, let stopped = Self.stopped(state) else { return }
+            waiting = nil
+            problem = stopped
         }
     }
 
@@ -267,6 +276,15 @@ struct ReplaceClipSheet: View {
         } catch {
             problem = error.localizedDescription
             await load()
+        }
+    }
+
+    /// Why the upload will not replace the clip any more, or nil while it still can.
+    nonisolated static func stopped(_ state: Uploads.State?) -> String? {
+        switch state {
+        case nil: "The upload was cancelled, so the clip stays as it is."
+        case .failed: "That file did not reach your Mac. Choose it again, or try another one."
+        default: nil
         }
     }
 

@@ -85,22 +85,6 @@ struct ExportOutcomeTests {
         #expect(ExportOutcome.of("9", job: nil, records: records, upToDate: true)?.error != nil)
     }
 
-    @Test func photoDeliverySkipsWhenOffOrAlreadySavedAndNeverDoubles() {
-        let video = ExportFileRecord(["id": "v1", "name": "cut.mp4", "kind": "video", "job": "7"])
-        let srt = ExportFileRecord(["id": "s1", "name": "cut.srt", "kind": "subtitles", "job": "7"])
-        let ready = ExportOutcome(files: [srt, video], record: video)
-        let failed = ExportOutcome(error: "No space")
-        let cancelled = ExportOutcome(cancelled: true)
-
-        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: false, delivering: nil, outcome: ready, savedToPhotos: [], savingToPhotos: []) == .clear)
-        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: "7", outcome: ready, savedToPhotos: [], savingToPhotos: []) == .wait)
-        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: ready, savedToPhotos: ["v1"], savingToPhotos: []) == .clear)
-        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: ready, savedToPhotos: [], savingToPhotos: ["v1"]) == .wait)
-        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: failed, savedToPhotos: [], savingToPhotos: []) == .clear)
-        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: cancelled, savedToPhotos: [], savingToPhotos: []) == .clear)
-        #expect(ExportStore.deliveryAction(forPhotos: "7", goesToPhotos: true, delivering: nil, outcome: ready, savedToPhotos: [], savingToPhotos: []) == .save("7", video))
-    }
-
     @Test func awayProgressClampsAndIgnoresNonFiniteValues() {
         #expect(Away.nextProgress(current: 100, work: [Away.Work(title: "Export", progress: .nan)]) > 100)
         #expect(Away.nextProgress(current: 100, work: [Away.Work(title: "Export", progress: 2.5)]) == 980)
@@ -198,20 +182,20 @@ struct ExportDeliveryAndOptionsTests {
 
         let first = ExportDelivery(defaults: defaults)
         first.expectPhotos(jobID: "job-1", projectID: "proj-1")
-        #expect(first.pendingPhotoJob(for: "proj-1") == "job-1")
+        #expect(first.pendingPhotoJobs(for: "proj-1") == ["job-1"])
         #expect(first.isPendingPhotos(jobID: "job-1"))
 
         // Simulated restart reads the pending job back from disk.
         let restarted = ExportDelivery(defaults: defaults)
-        #expect(restarted.pendingPhotoJob(for: "proj-1") == "job-1")
-        restarted.markAutoSaved(jobID: "job-1", projectID: "proj-1")
-        #expect(restarted.pendingPhotoJob(for: "proj-1") == nil)
+        #expect(restarted.pendingPhotoJobs(for: "proj-1") == ["job-1"])
+        restarted.markAutoSaved(jobID: "job-1")
+        #expect(restarted.pendingPhotoJobs(for: "proj-1").isEmpty)
         #expect(restarted.wasAutoSaved(jobID: "job-1"))
 
         // Even if the same job is enqueued again after another restart, it stays marked done.
         let afterSave = ExportDelivery(defaults: defaults)
         afterSave.expectPhotos(jobID: "job-1", projectID: "proj-1")
-        #expect(afterSave.pendingPhotoJob(for: "proj-1") == nil)
+        #expect(afterSave.pendingPhotoJobs(for: "proj-1").isEmpty)
         #expect(afterSave.wasAutoSaved(jobID: "job-1"))
 
         afterSave.expectShare(jobID: "job-2", projectID: "proj-1")
@@ -219,6 +203,35 @@ struct ExportDeliveryAndOptionsTests {
         afterSave.discardAll()
         #expect(!afterSave.isPendingShare(jobID: "job-2"))
         #expect(!afterSave.wasAutoSaved(jobID: "job-1"))
+    }
+
+    @MainActor @Test func twoExportsOfOneProjectBothGoToPhotosAndAnOlderVersionsJobIsKept() throws {
+        let suiteName = "plastic-export-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set("job-old", forKey: "export-photos-proj-1")
+        let delivery = ExportDelivery(defaults: defaults)
+        delivery.expectPhotos(jobID: "job-1", projectID: "proj-1")
+        delivery.expectPhotos(jobID: "job-2", projectID: "proj-1")
+        #expect(delivery.pendingPhotoJobs(for: "proj-1") == ["job-1", "job-2", "job-old"])
+        delivery.markAutoSaved(jobID: "job-2")
+        #expect(ExportDelivery(defaults: defaults).pendingPhotoJobs(for: "proj-1") == ["job-1", "job-old"])
+        // One that failed is over, and one that nobody knows about yet waits.
+        delivery.deliverPhotoOutcome(jobID: "job-1", outcome: ExportOutcome(error: "No space"))
+        delivery.deliverPhotoOutcome(jobID: "job-old", outcome: nil)
+        #expect(delivery.pendingPhotoJobs(for: "proj-1") == ["job-old"])
+        // Photos takes no WebM. Without this the phone fetches all of it first.
+        let webm = ExportFileRecord(["id": "w", "name": "cut.webm", "kind": "video", "can_save_to_photos": false])
+        delivery.deliverPhotoOutcome(jobID: "job-old", outcome: ExportOutcome(files: [webm], record: webm))
+        #expect(delivery.pendingPhotoJobs(for: "proj-1").isEmpty && delivery.noticeEvent?.notice.isError == true)
+    }
+
+    @Test func theShareSheetNeverOpensOverSomethingElse() {
+        #expect(!ExportDelivery.mayOpenShare(sheets: 0, watching: false, typing: false), "the timeline")
+        #expect(ExportDelivery.mayOpenShare(sheets: 1, watching: true, typing: false), "the Export panel itself")
+        #expect(!ExportDelivery.mayOpenShare(sheets: 1, watching: false, typing: false), "another panel")
+        #expect(!ExportDelivery.mayOpenShare(sheets: 2, watching: true, typing: false), "a sheet over the Export panel")
+        #expect(!ExportDelivery.mayOpenShare(sheets: 1, watching: true, typing: true))
     }
 
     @Test func autoShareOnlyRunsWhenFinishedAndAppIsActive() {
@@ -268,6 +281,14 @@ struct ExportDeliveryAndOptionsTests {
         #expect(ExportStore.hasNonDefaultMoreOptions(draft: mark, catalogue: catalogue))
         var fps = clean; fps.fpsIndex = 2
         #expect(ExportStore.hasNonDefaultMoreOptions(draft: fps, catalogue: catalogue))
+        for path in [\ExportDraft.sizeIndex, \.aspectIndex, \.qualityIndex] {
+            var changed = clean; changed[keyPath: path] = 2
+            #expect(ExportStore.hasNonDefaultMoreOptions(draft: changed, catalogue: catalogue))
+        }
+        var named = clean; named.name = "Holiday"
+        #expect(ExportStore.hasNonDefaultMoreOptions(draft: named, catalogue: catalogue))
+        named.name = catalogue.defaultName
+        #expect(!ExportStore.hasNonDefaultMoreOptions(draft: named, catalogue: catalogue))
         var gifRate = gif; gifRate.gifRateIndex = 0
         #expect(ExportStore.hasNonDefaultMoreOptions(draft: gifRate, catalogue: catalogue))
     }

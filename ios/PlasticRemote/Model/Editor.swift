@@ -2,17 +2,35 @@ import CryptoKit
 import Foundation
 import Observation
 import os
+import UIKit
 
 /// Cached project list and recently opened project documents for offline launch and editing.
 nonisolated enum ProjectCache {
     static let maxDocuments = 20
     static var defaultRoot: URL { URL.applicationSupportDirectory.appending(path: "plastic-cache", directoryHint: .isDirectory) }
     static var defaultPosterRoot: URL { URL.cachesDirectory.appending(path: "plastic-art", directoryHint: .isDirectory) }
+    /// A large project takes long to write, so that happens off the main thread, in the order it was asked for.
+    private static let queue = DispatchQueue(label: "plastic-cache", qos: .userInitiated)
+    static func later(_ work: @escaping @Sendable () -> Void) { queue.async(execute: work) }
+    /// Reads and parses a copy, after what is still being written.
+    @concurrent static func snapshot(for projectID: String, macID: String, root: URL = defaultRoot) async -> JSON? {
+        guard let data = queue.sync(execute: { loadSnapshot(for: projectID, macID: macID, root: root) }),
+              let snapshot = try? JSON(data), snapshot["project"].object != nil else { return nil }
+        return snapshot
+    }
 
     static func saveLibrary(_ reply: JSON, macID: String, root: URL = defaultRoot) {
         let dir = macDir(macID, root: root)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? reply.data.write(to: dir.appending(path: "library.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        // A project's ID comes from its folder. A new one in the folder of a deleted one must not open as the old one.
+        let docs = docsDir(macID, root: root)
+        let there = Set(((reply["projects"].array ?? []) + (reply["elsewhere"].array ?? [])).compactMap { $0["id"].string })
+        let index = readIndex(docs)
+        let kept = index.filter { there.contains($0.key) }
+        guard kept.count < index.count else { return }
+        writeIndex(kept, to: docs)
+        for id in index.keys where kept[id] == nil { try? FileManager.default.removeItem(at: docs.appending(path: docFilename(id))) }
     }
 
     static func loadLibrary(macID: String, root: URL = defaultRoot) -> JSON? {
@@ -49,10 +67,11 @@ nonisolated enum ProjectCache {
         index[projectID] = now
         let sorted = index.sorted { $0.value > $1.value }
         let kept = Dictionary(uniqueKeysWithValues: sorted.prefix(max(1, maxCount)).map { ($0.key, $0.value) })
-        let evicted = sorted.dropFirst(max(1, maxCount)).map(\.key)
         writeIndex(kept, to: docs)
-        for id in evicted {
-            try? FileManager.default.removeItem(at: docs.appending(path: docFilename(id)))
+        // By what is there and not by the index, which can be damaged. What it forgot would stay for good.
+        let wanted = Set(kept.keys.map(docFilename) + ["index.json"])
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: docs.path(percentEncoded: false))) ?? [] where !wanted.contains(name) {
+            try? FileManager.default.removeItem(at: docs.appending(path: name))
         }
     }
 
@@ -71,8 +90,11 @@ nonisolated enum ProjectCache {
 
     /// Deletes cached project list, cached documents, and cached poster artwork.
     static func clear(root: URL = defaultRoot, posterRoot: URL = defaultPosterRoot) {
-        try? FileManager.default.removeItem(at: root)
-        try? FileManager.default.removeItem(at: posterRoot)
+        // After the writes under way, or one of them would bring a copy back.
+        queue.sync {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: posterRoot)
+        }
     }
 
     private static func macDir(_ macID: String, root: URL) -> URL {
@@ -221,7 +243,11 @@ final class Editor {
     /// Last snapshot received from the Mac, so live changes can be persisted back to disk on close.
     @ObservationIgnored private var cachedSnapshot: JSON?
     @ObservationIgnored private var cachedRevision = ""
-    @ObservationIgnored private var loadedFromCache = false
+    /// The Mac that this project is on. After pairing with another one, nothing may be written under that one's name.
+    @ObservationIgnored private var cachedMac: String?
+    private var loadedFromCache = false
+    /// The Mac itself sent this project, so what it says about its window is known too.
+    var isCurrent: Bool { loaded && !loadedFromCache }
 
     private struct WeakEditor { weak var value: Editor? }
     /// Projects that are open on screen, so background delivery never duplicates them.
@@ -303,6 +329,13 @@ final class Editor {
     // MARK: Keeping up with the Mac
 
     static let openTimeout: Duration = .seconds(15)
+    struct TooSlow: LocalizedError { var errorDescription: String? }
+
+    /// Whether loading goes on by itself. A project on screen must not stay old after one bad moment, but a refusal
+    /// from the Mac would only come again.
+    nonisolated static func keepsLoading(loaded: Bool, online: Bool, after error: Error) -> Bool {
+        loaded && online && !(error is MacLink.MacError)
+    }
 
     static func withTimeout<T: Sendable>(
         _ duration: Duration,
@@ -313,7 +346,7 @@ final class Editor {
             group.addTask { try await operation() }
             group.addTask {
                 try await Task.sleep(for: duration)
-                throw MacLink.MacError(errorDescription: message)
+                throw TooSlow(errorDescription: message)
             }
             defer { group.cancelAll() }
             guard let first = try await group.next() else { throw CancellationError() }
@@ -323,28 +356,48 @@ final class Editor {
 
     private func loadCachedIfNeeded() async {
         guard !loaded, let macID = link.mac?.publicID,
-              let data = ProjectCache.loadSnapshot(for: id, macID: macID),
-              let snapshot = try? await Self.parse(data) else { return }
-        guard !loaded, !Task.isCancelled, !closed, !handedOver else { return }
+              let snapshot = await ProjectCache.snapshot(for: id, macID: macID) else { return }
+        guard !loaded, !Task.isCancelled, !closed, !handedOver, link.mac?.publicID == macID else { return }
         truth = Doc(snapshot: snapshot)
         cachedSnapshot = snapshot
         cachedRevision = truth.revision
+        cachedMac = macID
         loadedFromCache = true
         loaded = true
         problem = nil
         rebuild()
     }
 
-    private func persistSnapshotIfChanged() {
-        guard loaded, !loadedFromCache, truth.revision != cachedRevision,
-              let macID = link.mac?.publicID, var snapshot = cachedSnapshot else { return }
+    /// Keeps the project as it is now for a start without the Mac. Also when the app goes to the background, because
+    /// iOS can end it there without a word.
+    func keepCopy() {
+        guard loaded, !loadedFromCache, !handedOver, truth.revision != cachedRevision,
+              let macID = cachedMac, link.mac?.publicID == macID, let snapshot = cachedSnapshot else { return }
+        cachedRevision = truth.revision
+        let time = UIApplication.shared.beginBackgroundTask(withName: "project-copy")
+        ProjectCache.later { [id, truth] in
+            ProjectCache.saveSnapshot(Self.snapshot(of: truth, over: snapshot).data, for: id, macID: macID)
+            Task { @MainActor in UIApplication.shared.endBackgroundTask(time) }
+        }
+    }
+
+    /// The last waiting edits went out while no screen showed the project, so the copy does not have them yet.
+    private func renewCopy() async {
+        guard let macID = link.mac?.publicID, let raw = try? await link.web?.data("/v1/projects/\(id)"),
+              closed, !handedOver, link.mac?.publicID == macID else { return }
+        ProjectCache.later { [id] in ProjectCache.saveSnapshot(raw, for: id, macID: macID) }
+    }
+
+    /// The project as the Mac would send it. `snapshot` has the fields that the phone does not know.
+    nonisolated static func snapshot(of truth: Doc, over snapshot: JSON) -> JSON {
+        var snapshot = snapshot
         var project = snapshot["project"]
         project["name"] = .string(truth.name)
-        project["canvas"] = [
+        project["canvas"] = project["canvas"].merging([
             "width": .number(truth.canvas.width),
             "height": .number(truth.canvas.height),
             "fps": .int(truth.canvas.fps),
-        ]
+        ])
         project["tracks"] = .array(truth.tracks.map { track in
             var obj = track.json
             obj["items"] = .array(track.items.map(\.json))
@@ -359,9 +412,7 @@ final class Editor {
         snapshot["frames"] = .int(truth.frames)
         snapshot["mac_window"] = .null
         snapshot["dirty_on_mac"] = .bool(false)
-        ProjectCache.saveSnapshot(snapshot.data, for: id, macID: macID)
-        cachedSnapshot = snapshot
-        cachedRevision = truth.revision
+        return snapshot
     }
 
     func load() {
@@ -378,6 +429,8 @@ final class Editor {
                 if !loaded { problem = MacLink.Offline().localizedDescription }
                 return
             }
+            // A new try, so the reason why the last one failed is over.
+            if !loaded { problem = nil }
             var delay = 0.5
             while !Task.isCancelled, !closed, !handedOver {
                 do {
@@ -387,7 +440,7 @@ final class Editor {
                         Self.openTimeout,
                         message: "Your Mac took too long to open this project. Make sure it is awake and try again."
                     ) {
-                        try await macLink.ask("project.open", ["project": .string(projectID)], repeats: false)
+                        try await macLink.ask("project.open", ["project": .string(projectID)], stops: true)
                     }
                     guard let web = link.web else {
                         if !loaded { problem = MacLink.Offline().localizedDescription }
@@ -397,7 +450,7 @@ final class Editor {
                     if loaded, let now = snapshot["revision"].string, now == truth.revision {
                         // After a short drop nothing changed, so a slow network need not carry the project again.
                         truth.read(status: snapshot)
-                        if let macID { ProjectCache.touchSnapshot(for: id, macID: macID) }
+                        if let macID { ProjectCache.later { ProjectCache.touchSnapshot(for: projectID, macID: macID) } }
                     } else {
                         let raw = try await web.data("/v1/projects/\(id)")
                         try Task.checkCancellation()
@@ -406,7 +459,11 @@ final class Editor {
                         truth = Doc(snapshot: snapshot)
                         cachedSnapshot = snapshot
                         cachedRevision = truth.revision
-                        if let macID { ProjectCache.saveSnapshot(raw, for: id, macID: macID) }
+                        // The phone may have forgotten this Mac while the project was on its way.
+                        if let macID, link.mac?.publicID == macID {
+                            cachedMac = macID
+                            ProjectCache.later { ProjectCache.saveSnapshot(raw, for: projectID, macID: macID) }
+                        }
                     }
                     try Task.checkCancellation()
                     settling.removeAll()
@@ -435,8 +492,7 @@ final class Editor {
                     // Stay usable if a cached copy is already on screen while offline.
                     if loadedFromCache && link.phase != .online { return }
                     problem = error.localizedDescription
-                    // An already open project must recover from a transient HTTP failure after resync while online.
-                    guard loaded, !loadedFromCache, link.phase == .online, !(error is MacLink.MacError) else { return }
+                    guard Self.keepsLoading(loaded: loaded, online: link.phase == .online, after: error) else { return }
                     try? await Task.sleep(for: .seconds(delay))
                     delay = min(delay * 2, 8)
                 }
@@ -458,7 +514,7 @@ final class Editor {
     }
 
     func close() {
-        persistSnapshotIfChanged()
+        keepCopy()
         closed = true
         if Self.active[id]?.value === self { Self.active[id] = nil }
         loading?.cancel()
@@ -657,7 +713,10 @@ final class Editor {
         Task {
             defer {
                 pumping = false
-                if pending.isEmpty, Self.delivering[id] === self { Self.delivering[id] = nil }
+                if pending.isEmpty, Self.delivering[id] === self {
+                    Self.delivering[id] = nil
+                    Task { await renewCopy() }
+                }
             }
             while !handedOver, let edit = pending.first {
                 let before = truth

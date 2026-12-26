@@ -401,7 +401,7 @@ private struct ClipVolumeRow: View {
                 }
             }
             .frame(minHeight: 44)
-            .disabled(locked)
+            .disabled(locked || !item.volumeKeyframes.isEmpty)
             .accessibilityLabel("Clip volume")
             .accessibilityValue("\(Int(value.rounded())) percent")
             .accessibilityIdentifier("audio.clip.volume")
@@ -482,7 +482,7 @@ private struct TrackMixerRow: View {
                     .onChange(of: value) { _, next in
                         guard editing, !snapshot.isEmpty else { return }
                         let ops = AudioModel.trackVolumeOps(snapshot: snapshot, base: startBase, target: next, maxVolume: model.maxVolume)
-                        if !ops.isEmpty { editor.player.draft(ops) }
+                        editor.player.draft(ops)
                     }
                     .onChange(of: state.current, initial: true) { _, next in
                         if !editing { value = next }

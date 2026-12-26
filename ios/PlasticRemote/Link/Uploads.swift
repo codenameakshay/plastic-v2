@@ -251,15 +251,9 @@ final class Uploads: NSObject {
         if FileManager.default.fileExists(atPath: dest.path()) {
             try FileManager.default.removeItem(at: dest)
         }
-        if moveIfTemp {
-            do {
-                try FileManager.default.moveItem(at: fileURL, to: dest)
-            } catch {
-                try FileManager.default.copyItem(at: fileURL, to: dest)
-                try? FileManager.default.removeItem(at: fileURL)
-            }
-        } else {
-            try FileManager.default.copyItem(at: fileURL, to: dest)
+        do { try Self.bring(fileURL, to: dest, move: moveIfTemp) } catch {
+            try? FileManager.default.removeItem(at: itemDir)
+            throw error
         }
         let values = try dest.resourceValues(forKeys: [.fileSizeKey])
         let size = Int64(values.fileSize ?? 0)
@@ -300,6 +294,13 @@ final class Uploads: NSObject {
         Self.log.info("queued \(localID, privacy: .public) \(size) bytes")
         Task { await drive(localID) }
         return localID
+    }
+
+    /// Moves or copies a file into the queue. A file that cannot be moved is copied, and one that cannot be copied stays.
+    nonisolated static func bring(_ file: URL, to dest: URL, move: Bool) throws {
+        if move, (try? FileManager.default.moveItem(at: file, to: dest)) != nil { return }
+        try FileManager.default.copyItem(at: file, to: dest)
+        if move { try? FileManager.default.removeItem(at: file) }
     }
 
     /// iOS can hand over a copy in an Inbox folder of this app, which nobody else removes. Any other file is the user's.
@@ -346,8 +347,10 @@ final class Uploads: NSObject {
         defer { gathered[gathering] = nil }
         let batch = photos.count > 1 ? Self.newBatch() : nil
         for (index, photo) in photos.enumerated() {
-            if bgGuard.expired, unused[index] == nil { break }
+            // What Photos handed over before still goes.
+            if bgGuard.expired, unused[index] == nil { continue }
             gathered[gathering]?.done = index
+            var picked: URL?
             do {
                 let transferred: PickedMediaFile
                 if let already = unused.removeValue(forKey: index) {
@@ -358,6 +361,7 @@ final class Uploads: NSObject {
                     }
                     transferred = loaded
                 }
+                picked = transferred.url
                 let id = try enqueue(
                     fileURL: transferred.url,
                     suggestedName: transferred.filename ?? "photo-\(index + 1).\(transferred.url.pathExtension)",
@@ -371,6 +375,8 @@ final class Uploads: NSObject {
                 )
                 created.append(id)
             } catch {
+                // It is still in Photos, and a copy that nobody knows of would fill the phone.
+                if let picked { try? FileManager.default.removeItem(at: picked) }
                 let failID = "fail-\(UUID().uuidString.prefix(8))"
                 items.append(Item(
                     id: failID, name: "Media \(index + 1)", localFile: "", size: 0,

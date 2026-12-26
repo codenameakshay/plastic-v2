@@ -125,6 +125,8 @@ struct NewProjectSheet: View {
                     }
                 }
             }
+            // Other files now would not be the ones that are being copied.
+            .disabled(busy)
             .scrollContentBackground(.hidden)
             .background(Theme.page)
             .navigationTitle("New project")
@@ -236,12 +238,19 @@ struct NewProjectSheet: View {
         if selectedShapeID == Self.match, let clip = await firstVideo() { format = clip.even }
         try Task.checkCancellation()
         stage = "Creating project…"
-        let project = ProjectCard(json: try await link.ask("library.create", [
+        let wish: JSON = [
             "name": .string(name),
             "width": .int(format.width),
             "height": .int(format.height),
             "fps": .int(format.rate(in: fpsOptions)),
-        ]))
+        ]
+        let link = link
+        let project = ProjectCard(json: try await link.ask("library.create", wish))
+        // Cancel does not stop the Mac. What it still made goes to its Trash.
+        if Task.isCancelled {
+            Task { try? await link.ask("library.delete", ["projects": [.string(project.id)]]) }
+            throw CancellationError()
+        }
         created = project
         return project
     }

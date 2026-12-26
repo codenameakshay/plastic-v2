@@ -50,7 +50,11 @@ private struct ExportPages: View {
         .background(Theme.page)
         // Runs again after a reconnect, an edit and the end of an export, so nothing here is older than the project.
         .task(id: store.syncKey) { await store.sync() }
-        .onDisappear { store.leave() }
+        .onAppear { ExportDelivery.shared.watched = store.editor.id }
+        .onDisappear {
+            ExportDelivery.shared.watched = nil
+            store.leave()
+        }
     }
 
     @ViewBuilder

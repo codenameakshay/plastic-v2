@@ -352,19 +352,21 @@ final class MacLink {
 
     /// Asks the Mac something. With `repeats`, the question survives a lost connection and is sent again.
     /// Use it only for questions that are safe to ask twice.
-    func ask(_ method: String, _ params: JSON = [:], repeats: Bool = false) async throws -> JSON {
+    /// With `stops`, a cancelled task stops waiting for the answer. The Mac does the work all the same, so without it
+    /// the caller still hears what the Mac made and can take that back.
+    func ask(_ method: String, _ params: JSON = [:], repeats: Bool = false, stops: Bool = false) async throws -> JSON {
         guard phase != .unpaired, phase != .removed else { throw Offline() }
         if socket == nil || phase != .online, !repeats { throw Offline() }
-        return try await ask(method, params, repeats: repeats, on: phase == .online ? socket : nil)
+        return try await ask(method, params, repeats: repeats, stops: stops, on: phase == .online ? socket : nil)
     }
 
-    private func ask(_ method: String, _ params: JSON, repeats: Bool, on socket: Socket?) async throws -> JSON {
+    private func ask(_ method: String, _ params: JSON, repeats: Bool, stops: Bool = false, on socket: Socket?) async throws -> JSON {
         let id = nextID
         nextID += 1
         let body = (["id": .int(id), "method": .string(method), "params": params] as JSON).data
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { done in
-                if Task.isCancelled {
+                if stops, Task.isCancelled {
                     done.resume(throwing: CancellationError())
                     return
                 }
@@ -372,7 +374,7 @@ final class MacLink {
                 socket?.send(body)
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.cancelRequest(id) }
+            if stops { Task { @MainActor [weak self] in self?.cancelRequest(id) } }
         }
     }
 

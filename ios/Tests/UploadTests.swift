@@ -57,4 +57,22 @@ struct UploadTests {
         #expect(Uploads.missingMessage(missing: 1, total: 4) == "1 item from Photos could not be added before Plastic was paused. Pick it again.")
         #expect(Uploads.missingMessage(missing: 3, total: 5) == "3 of 5 items from Photos could not be added before Plastic was paused. Pick them again.")
     }
+
+    @Test func aFileIsMovedOrCopiedAndStaysWhenNeitherWorks() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "bring-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "a.mov"), dest = folder.appending(path: "b.mov")
+        try Data([1]).write(to: file)
+        #expect(throws: (any Error).self) { try Uploads.bring(file, to: folder.appending(path: "none/b.mov"), move: true) }
+        #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        try Uploads.bring(file, to: dest, move: true)
+        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        #expect(try Data(contentsOf: dest) == Data([1]))
+    }
+
+    @Test func aReplacementThatFailedOrWasCancelledFreesTheSheet() {
+        #expect(ReplaceClipSheet.stopped(nil) != nil && ReplaceClipSheet.stopped(.failed) != nil)
+        for state in [Uploads.State.preparing, .uploading, .finishing, .paused, .done] { #expect(ReplaceClipSheet.stopped(state) == nil) }
+    }
 }

@@ -241,6 +241,7 @@ private struct EditorScreen: View {
             editor.notice = Editor.Notice(text: warning.message, isError: true)
             Uploads.shared.dismissGatherWarning()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in editor.keepCopy() }
         .onDisappear {
             Away.shared.unregisterExportEditor(editor.id)
             viewer.endReverse()
@@ -264,8 +265,8 @@ private struct ViewerReactions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: editor.loaded) { _, loaded in
-                if loaded {
+            .onChange(of: editor.isCurrent) { _, current in
+                if current {
                     viewer.loadInfo(editor)
                     viewer.reloadBoxes(editor, force: true)
                 }
@@ -587,7 +588,8 @@ private struct NoticeLayer: UIViewRepresentable {
             super.didMoveToWindow()
             guard overlay == nil, let scene = window?.windowScene else { return }
             let overlay = Overlay(windowScene: scene)
-            let host = UIHostingController(rootView: NoticeBar(editor: editor, link: link) { [weak overlay] rects in overlay?.areas = rects })
+            let host = UIHostingController(rootView: NoticeBar(editor: editor, link: link, areas: { [weak overlay] rects in overlay?.areas = rects },
+                                                                       helpClosed: { [weak self] in self?.window?.makeKey() }))
             host.view.backgroundColor = .clear
             overlay.rootViewController = host
             overlay.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
@@ -604,8 +606,8 @@ private struct NoticeLayer: UIViewRepresentable {
     final class Overlay: UIWindow {
         /// Where interactive messages sit. Every other touch goes to the screen below.
         var areas: [CGRect] = []
-        /// The keyboard stays with the field below.
-        override var canBecomeKey: Bool { false }
+        /// The keyboard stays with the field below, except for the address field of the connection help.
+        override var canBecomeKey: Bool { rootViewController?.presentedViewController != nil }
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             if rootViewController?.presentedViewController != nil { return super.point(inside: point, with: event) }
             return areas.contains { $0.contains(point) }
@@ -618,6 +620,7 @@ private struct NoticeBar: View {
     let link: MacLink
     /// Tells where the messages take touches.
     let areas: ([CGRect]) -> Void
+    let helpClosed: () -> Void
     @State private var showLinkHelp = false
     @State private var stateArea = CGRect.zero
     @State private var cardsArea = CGRect.zero
@@ -686,7 +689,7 @@ private struct NoticeBar: View {
         .onChange(of: state == nil) { _, empty in if empty { stateArea = .zero; reportAreas() } }
         .onChange(of: isOffline) { _, offline in if !offline { showLinkHelp = false; stateArea = .zero; reportAreas() } }
         .onChange(of: editor.failure == nil && editor.message == nil) { _, empty in if empty { cardsArea = .zero; reportAreas() } }
-        .sheet(isPresented: $showLinkHelp) { LinkSheet(link: link) }
+        .sheet(isPresented: $showLinkHelp, onDismiss: helpClosed) { LinkSheet(link: link) }
     }
 
     private func line(_ notice: Editor.Notice) -> some View {

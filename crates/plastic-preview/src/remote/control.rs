@@ -173,8 +173,13 @@ fn call(remote: &Arc<Remote>, opened: &Mutex<Option<String>>, method: &str, para
             "addresses": plastic_remote::address::reachable(&plastic_remote::settings::Settings::read(&remote.state)?.addresses), "port": remote.port,
         })),
         "project.open" => {
-            let session = remote.session(text(params, "project")?)?;
-            *lock(opened) = Some(session.id.clone());
+            let id = text(params, "project")?;
+            // Before the project loads. A slow one that the phone has left again must not replace the one opened after it.
+            *lock(opened) = Some(id.to_owned());
+            let session = remote.session(id).inspect_err(|_| {
+                let mut current = lock(opened);
+                if current.as_deref() == Some(id) { *current = None; }
+            })?;
             session.poll(remote);
             let mut body = session.summary();
             body["id"] = json!(session.id);
@@ -251,6 +256,36 @@ mod tests {
         assert_eq!(resync, json!({"event": "resync", "op": "op-big-0001"}));
         let plain: Value = serde_json::from_str(&resync_body(None)).unwrap();
         assert_eq!(plain, json!({"event": "resync"}));
+    }
+
+    #[test]
+    fn a_slow_open_does_not_replace_the_project_opened_after_it() {
+        let scratch = crate::PreviewCache::new(true).unwrap();
+        let remote = Arc::new(Remote {
+            state: scratch.path.clone(), port: 0, sessions: Default::default(), events: broadcast::channel(8).0,
+            jobs: Default::default(), phones: Default::default(), chat: Default::default(),
+        });
+        let dir = scratch.path.join("a.plastic");
+        let mut project = crate::tests::project();
+        for track in &mut project.tracks { track.items.clear(); }
+        project.save_new(&dir).unwrap();
+        lock(&remote.sessions).insert("proj-a".into(), Arc::new(session::Session::open("proj-a", &dir).unwrap()));
+        let opened = Mutex::new(None);
+        std::thread::scope(|scope| {
+            // The first project hangs here, as a large one does on a slow disk.
+            let held = lock(&remote.sessions);
+            let slow = scope.spawn(|| call(&remote, &opened, "project.open", &json!({"project": "proj-a"})));
+            let mut tries = 0;
+            while lock(&opened).as_deref() != Some("proj-a") {
+                tries += 1;
+                assert!(tries < 500, "the phone's project is known only after it has loaded");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            *lock(&opened) = Some("proj-b".into());
+            drop(held);
+            slow.join().unwrap().unwrap();
+        });
+        assert_eq!(*lock(&opened), Some("proj-b".to_owned()));
     }
 
     #[test]

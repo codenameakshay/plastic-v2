@@ -213,8 +213,9 @@ struct CleanupView: View {
         let cuts = result["cuts"].array ?? []
         let retakes = result["retake_choices"].array ?? []
         let kept = (result["kept"].array ?? []) + (result["kept_context"].array ?? [])
-        let canPickPauses = !applied && resultMode == "silences" && !cuts.isEmpty
         let previewRevision = result["revision"].string
+        // An older Mac can only cut all of them.
+        let canPickPauses = !applied && resultMode == "silences" && !cuts.isEmpty && previewRevision != nil
         let stale = previewRevision.map { $0 != editor.doc.revision } ?? false
         let chosenCount = cuts.indices.filter { !excludedCuts.contains($0) }.count
         let chosenSeconds = cuts.enumerated().reduce(0.0) { total, pair in
@@ -258,7 +259,8 @@ struct CleanupView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.prominent)
-                    .disabled(running || stale || chosenCount == 0)
+                    // A second tap would only be refused, because the first one changes the project.
+                    .disabled(running || stale || chosenCount == 0 || editor.waitingEdits > 0)
                     .accessibilityIdentifier("cleanup.cut_selected")
                 }
             } else {

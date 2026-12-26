@@ -61,6 +61,15 @@ impl Jobs {
     }
 }
 
+/// A process ID comes back after a restart. Without the start time a new job could have the name of an old one: its
+/// edit would count as made already, and a phone would take its video for one that is in Photos.
+fn job_id(process: u32, started: u64, number: u64) -> String { format!("{process}-{started:x}-{number}") }
+
+fn service_start() -> u64 {
+    static START: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *START.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_millis() as u64))
+}
+
 /// Starts `work` on its own thread and returns the job at once.
 pub(super) fn start(
     remote: &Arc<Remote>, kind: &str, title: &str, session: Option<&session::Session>,
@@ -69,7 +78,7 @@ pub(super) fn start(
     anyhow::ensure!(lock(&remote.jobs.list).iter().filter(|(report, _)| report.state == State::Running).count() < MOST,
         "Your Mac already runs {MOST} jobs. Wait for one to finish.");
     let number = remote.jobs.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let id = format!("{}-{number}", std::process::id());
+    let id = job_id(std::process::id(), service_start(), number);
     let cancel = Cancel::new();
     let report = Report {
         id: id.clone(), title: title.into(), kind: kind.into(), project: session.map(|session| session.id.clone()),
@@ -213,6 +222,14 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn a_job_after_a_restart_never_has_the_name_of_an_old_one() {
+    let (old, new) = (job_id(612, 1_766_000_000_000, 0), job_id(612, 1_766_000_900_000, 0));
+    assert_ne!(old, new);
+    assert!(session::valid_op_id(&format!("job-{}", job_id(u32::MAX, u64::MAX, u64::MAX))));
 }
 
 #[cfg(test)]

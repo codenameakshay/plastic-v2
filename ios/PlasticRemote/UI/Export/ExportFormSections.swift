@@ -42,7 +42,7 @@ struct ExportFormView: View {
                 if isAudio { audioFormatSection }
                 if isGif { gifSizeSection }
                 if isFrame { StillFrameDescription(player: store.editor.player, width: catalogue.canvasWidth, height: catalogue.canvasHeight) }
-                if isVideo || isAudio || isGif { deliveryTogglesSection }
+                if !isFrame { deliveryTogglesSection }
                 if let problem = store.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)

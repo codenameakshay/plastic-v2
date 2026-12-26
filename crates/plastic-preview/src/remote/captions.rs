@@ -473,13 +473,26 @@ fn segments_for(words: &[Word], per_line: usize) -> Vec<CaptionSegment> {
         return Vec::new();
     }
     let count = per_line.clamp(1, 20);
-    words
-        .chunks(count)
-        .map(|chunk| CaptionSegment {
-            text: chunk.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "),
-            start: chunk[0].start,
-            end: chunk[chunk.len() - 1].end,
-            words: chunk.to_vec(),
+    // Speech recognition can give a word no length. A line of only such words would never show, so it joins the next
+    // line, and the last one joins the line before it.
+    let lasts = |line: &[Word]| line[line.len() - 1].end > line[0].start;
+    let mut lines: Vec<Vec<Word>> = Vec::new();
+    for chunk in words.chunks(count) {
+        match lines.last_mut() {
+            Some(line) if !lasts(line) => line.extend_from_slice(chunk),
+            _ => lines.push(chunk.to_vec()),
+        }
+    }
+    if lines.len() > 1 && let Some(line) = lines.pop_if(|line| !lasts(line)) {
+        lines.last_mut().expect("the line before").extend(line);
+    }
+    lines
+        .into_iter()
+        .map(|line| CaptionSegment {
+            text: line.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "),
+            start: line[0].start,
+            end: line[line.len() - 1].end,
+            words: line,
         })
         .collect()
 }
@@ -1227,20 +1240,19 @@ fn edit_reset(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let op_id = control::text(params, "op")?;
     session.change_extra(remote, op_id, "Reset caption style", |project| {
         if all {
-            let mut ops = Vec::new();
-            let mut count = 0usize;
-            for track in project.tracks.iter().filter(|t| !t.locked) {
-                for item in &track.items {
-                    if matches!(item.content, Content::Caption { .. })
-                        && let Some(op) = panels::caption_reset_with_composition(project, item)
-                    {
-                        ops.push(op);
-                        count += 1;
-                    }
-                }
+            // All at once: one by one, each would see the others still behind the subject and leave the cutout of the video on.
+            let (mut behind, mut front, mut resets) = (Vec::new(), Vec::new(), Vec::new());
+            for item in project.tracks.iter().filter(|track| !track.locked).flat_map(|track| &track.items) {
+                let Content::Caption { style, .. } = &item.content else { continue };
+                if panels::caption_presets::subject_preset(&style.preset) { &mut behind } else { &mut front }.push(item.id.clone());
+                resets.extend(panels::caption_reset(item));
             }
+            let count = resets.len();
             anyhow::ensure!(count > 0, "No unlocked captions to reset.");
-            let next = prepare_project_edit(project, &Op::Batch { ops })?;
+            let layered = prepare_project_edit(project, &Op::Batch { ops: caption_layer::composition_edits(project, &behind, true) })?.project;
+            let mut ops = caption_layer::composition_edits(&layered, &front, false);
+            ops.extend(resets);
+            let next = prepare_project_edit(&layered, &Op::Batch { ops })?;
             return Ok((next.project, Some(item_id.clone()).filter(|id| !id.is_empty()), json!({"count": count})));
         }
         let (row, idx) = ops::find(project, &item_id).context("That caption is no longer on the timeline.")?;
@@ -1619,11 +1631,14 @@ fn parse_pause_ranges(project: &Project, raw: &Value) -> Result<Vec<(Time, Time)
         let from = entry["from"].as_f64().context("Each cut needs a start time.")?;
         let to = entry["to"].as_f64().context("Each cut needs an end time.")?;
         anyhow::ensure!(from.is_finite() && to.is_finite(), "Cut times must be valid numbers.");
-        anyhow::ensure!(from >= 0.0 && to > from, "Each cut must end after it starts.");
-        // Allow tiny float rounding from seconds conversion in the preview report.
-        anyhow::ensure!(to <= dur_secs + 0.001, "A cut lies outside the project. Preview again.");
-        let start = Time::try_from_secs(from).context("Invalid cut start time.")?;
-        let end = Time::try_from_secs(to).context("Invalid cut end time.")?.min(duration);
+        anyhow::ensure!(to > from, "Each cut must end after it starts.");
+        // The preview listens to a mix of the sound. A pause at its beginning can start just before zero, and one at its
+        // end can stop just after the last clip.
+        const SLACK: f64 = 0.1;
+        anyhow::ensure!(from >= -SLACK && to <= dur_secs + SLACK, "A cut lies outside the project. Preview again.");
+        // Rounded as the command rounds them, so all pauses selected cut the same as "Cut now".
+        let start = Time::from_secs_ms(from.max(0.0));
+        let end = Time::from_secs_ms(to).min(duration);
         anyhow::ensure!(end > start, "Each cut must end after it starts.");
         out.push((start, end));
     }
@@ -2220,12 +2235,18 @@ mod tests {
     }
 
     /// A service with one saved project of two captions, as a phone would open it.
-    fn open_project() -> (Arc<Remote>, PreviewCache) {
+    fn two_captions() -> Project {
         let mut project = sample_project();
         let mut second = project.tracks[0].items[0].clone();
         second.id = "c2".into();
         (second.start, second.end) = (Time::from_millis(3000), Time::from_millis(5000));
         project.tracks[0].items.push(second);
+        project
+    }
+
+    fn open_project() -> (Arc<Remote>, PreviewCache) { open(two_captions()) }
+
+    fn open(project: Project) -> (Arc<Remote>, PreviewCache) {
         let scratch = PreviewCache::new(true).unwrap();
         let dir = scratch.path.join("test.plastic");
         project.save_new(&dir).unwrap();
@@ -2496,6 +2517,41 @@ mod tests {
     }
 
     #[test]
+    fn resetting_all_captions_also_turns_off_the_cutout_that_they_shared() {
+        let mut project = two_captions();
+        project.media = serde_json::from_value(json!({"m": {"type": "video", "name": "M", "path": "m.mp4", "duration": "10s",
+            "width": 64, "height": 64, "has_audio": false}})).unwrap();
+        project.tracks.push(serde_json::from_value(json!({"id": "v", "name": "Video", "kind": "video", "visible": true, "muted": false,
+            "items": [{"id": "clip", "name": "clip", "type": "video", "media": "m", "src_in": 0, "start": 0, "end": Time::from_millis(5000).0,
+                "audio": null, "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}}}]})).unwrap());
+        // A locked track keeps what it has.
+        let mut locked = project.tracks[0].clone();
+        (locked.id, locked.locked) = ("locked".into(), true);
+        for item in &mut locked.items { item.id = format!("{}-locked", item.id); }
+        project.tracks.insert(0, locked.clone());
+        let (remote, _scratch) = open(project);
+        let cutout = || match &remote.session("p").unwrap().project().0.tracks[2].items[0].content {
+            Content::Video { look, .. } => look.source_mattes.as_ref().is_some_and(|mattes| mattes.subject_occlusion.is_some()),
+            _ => panic!("expected the video"),
+        };
+        ask(&remote, "edit.captions.layer", "op-layer-all", json!({"behind": true, "all": true})).unwrap();
+        assert!(cutout());
+        ask(&remote, "edit.captions.reset", "op-reset-cut", json!({"all": true})).unwrap();
+        assert!(!cutout(), "no caption is behind the subject now");
+        assert_eq!(remote.session("p").unwrap().project().0.tracks[0], locked);
+        remote.session("p").unwrap().step(&remote, "op-reset-back", true, None).unwrap();
+        assert!(cutout());
+    }
+
+    #[test]
+    fn a_word_without_a_length_still_shows() {
+        let word = |text: &str, start, end| Word { text: text.into(), start: Time::from_millis(start), end: Time::from_millis(end) };
+        let lines = |words: &[Word]| segments_for(words, 1).into_iter().map(|line| (line.text, line.start < line.end)).collect::<Vec<_>>();
+        assert_eq!(lines(&[word("a", 0, 500), word("b", 500, 500), word("c", 500, 900)]), [("a".to_owned(), true), ("b c".to_owned(), true)]);
+        assert_eq!(lines(&[word("a", 0, 500), word("b", 500, 500)]), [("a b".to_owned(), true)]);
+    }
+
+    #[test]
     fn cleanup_presets_match_normal_defaults_and_cut_pauses_checks_revision_and_bounds() {
         let normal = CLEANUP_PRESETS.iter().find(|p| p.id == "normal").unwrap();
         assert_eq!(normal.silence_db, LIMITS.iter().find(|l| l.id == "silence_db").unwrap().default);
@@ -2512,6 +2568,9 @@ mod tests {
         assert!(ask(&remote, "edit.transcript.cut_pauses", "op-cut-oob", json!({
             "revision": rev, "ranges": [{"from": 0.0, "to": 99.0}],
         })).is_err());
+        // A pause at either end of the mix can reach a little past the project.
+        let edges = parse_pause_ranges(&remote.session("p").unwrap().project().0, &json!([{"from": -0.0013, "to": 0.5}, {"from": 4.5, "to": 5.02}])).unwrap();
+        assert_eq!(edges, [(Time::ZERO, Time::from_millis(500)), (Time::from_millis(4500), Time::from_millis(5000))]);
         // Valid selected pauses cut in one undo step, retry is idempotent even after revision moved on.
         let req = json!({"revision": rev, "ranges": [{"from": 0.0, "to": 1.0}, {"from": 2.0, "to": 3.0}]});
         ask(&remote, "edit.transcript.cut_pauses", "op-cut-ok", req.clone()).unwrap();

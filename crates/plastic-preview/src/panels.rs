@@ -798,7 +798,7 @@ pub(crate) fn audio_fade_edit(item: &Item, incoming: bool, easing: Easing) -> Op
     })
 }
 
-fn caption_reset(item: &Item) -> Option<Op> {
+pub(crate) fn caption_reset(item: &Item) -> Option<Op> {
     if !matches!(item.content, Content::Caption { .. }) {
         return None;
     }

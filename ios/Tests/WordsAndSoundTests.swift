@@ -149,6 +149,28 @@ struct CaptionSearchAndCleanupTests {
         #expect(CaptionsModel.findMatches("world again", in: [c1, other]).isEmpty)
     }
 
+    @Test func searchFindsSignsAndScriptsWithoutSpaces() {
+        let chinese = row("c1", "t1", 0, [("你好", 0, 500), ("世界", 500, 1000)])
+        let arabic = row("c2", "t1", 1000, [("مَرحبا", 1000, 1500), ("بالعالم؟", 1500, 2000)])
+        let next = row("c3", "t1", 2000, [("再见", 2000, 2500), ("🎉", 2500, 3000)])
+        func ids(_ query: String) -> [[String]] { CaptionsModel.findMatches(query, in: [chinese, arabic, next]).map(\.captionIDs) }
+        #expect(ids("你好世界") == [["c1"]] && ids("好世") == [["c1"]])
+        #expect(ids("مرحبا بالعالم") == [["c2"]])
+        #expect(ids("؟") == [["c2"]] && ids("🎉") == [["c3"]])
+        #expect(ids("?").isEmpty && ids("  ").isEmpty)
+    }
+
+    @Test func searchFollowsNewCaptionsAndANewQuery() {
+        let model = CaptionsModel()
+        model.captions = [row("c1", "t1", 0, [("Hello", 0, 500)])]
+        model.search = "hello"
+        #expect(model.searchMatches.count == 1)
+        model.search = "again"
+        #expect(model.searchMatches.isEmpty)
+        model.captions.append(row("c2", "t1", 500, [("again", 500, 900)]))
+        #expect(model.searchMatches.map(\.firstCaptionID) == ["c2"])
+    }
+
     @Test func cleanupPresetsApplyAndMatchNormalDefaults() {
         let model = CaptionsModel()
         model.limits.read([

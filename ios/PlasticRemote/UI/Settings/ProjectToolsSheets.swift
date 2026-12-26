@@ -22,9 +22,9 @@ struct EditorStatusBanner: View {
         }
         .task(id: "\(editor.loaded) \(editor.macWindow.open)") { await lookForDraft() }
         // From the desk to the sofa: what was not saved there would be missing here, and edits on both sides would clash.
-        .onChange(of: editor.loaded, initial: true) { _, loaded in
+        .onChange(of: editor.isCurrent, initial: true) { _, current in
             let window = editor.macWindow
-            asksToSave = loaded && window.open && window.dirty && !window.readOnly && sheet == nil
+            asksToSave = current && window.open && window.dirty && !window.readOnly && sheet == nil
         }
         .alert("Save your edits on the Mac first?", isPresented: $asksToSave) {
             Button("Save on Mac") { Task { await editor.saveOnMac() } }

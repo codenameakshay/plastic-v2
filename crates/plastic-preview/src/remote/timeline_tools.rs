@@ -1234,7 +1234,7 @@ fn apply_replacement(
     } else if allow_shorter && start >= Time::ZERO && start < duration {
         let avail = Time(duration.0 - start.0);
         let new_len = Time::try_from_secs(avail.secs() / f64::from(rate))
-            .filter(|t| *t > Time::ZERO)
+            .filter(|t| *t >= Time::of_frame(1, project.canvas.fps))
             .context("The replacement file is too short.")?;
         (start, duration, Time(original.start.0 + new_len.0))
     } else {
@@ -1868,6 +1868,9 @@ mod tests {
         // Default flags keep strict behaviour for older phones.
         assert!(apply_replacement(&project, "vid", "short", Time::ZERO, false, false).is_err());
         assert!(apply_replacement(&project, "vid", "short", Time::ZERO, true, false).is_err());
+
+        // Less than a frame would leave a clip that nobody can see or tap.
+        assert!(apply_replacement(&project, "vid", "short", Time::from_millis(1990), true, true).is_err());
 
         // Phone flags shorten clip to new media length, use new file's sound, and keep old media in project.
         let replaced = apply_replacement(&project, "vid", "short", Time::ZERO, true, true).unwrap();

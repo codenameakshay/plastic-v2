@@ -222,6 +222,52 @@ struct ProjectCacheTests {
         #expect(!FileManager.default.fileExists(atPath: poster.path(percentEncoded: false)))
     }
 
+    @Test func aProjectThatIsGoneFromTheMacAndWhatADamagedIndexForgotAreDeleted() async throws {
+        let root = makeRoots().cache
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        for id in ["kept", "gone"] { ProjectCache.saveSnapshot(Data(#"{"project":{"name":"P"}}"#.utf8), for: id, macID: "m", root: root) }
+        ProjectCache.saveLibrary(["projects": [["id": "kept"]]], macID: "m", root: root)
+        #expect(ProjectCache.loadSnapshot(for: "gone", macID: "m", root: root) == nil)
+        #expect(ProjectCache.cachedProjectIDs(macID: "m", root: root) == ["kept"])
+
+        let docs = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }.first { $0.lastPathComponent == "docs" })
+        try Data("{".utf8).write(to: docs.appending(path: "index.json"))
+        ProjectCache.saveSnapshot(Data("{}".utf8), for: "new", macID: "m", root: root)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: docs.path(percentEncoded: false)).count == 2, "the new one and the index")
+        // Half a file, or JSON that is no project, does not open as an empty one.
+        #expect(await ProjectCache.snapshot(for: "new", macID: "m", root: root) == nil)
+        ProjectCache.saveSnapshot(Data(#"{"project":{"na"#.utf8), for: "new", macID: "m", root: root)
+        #expect(await ProjectCache.snapshot(for: "new", macID: "m", root: root) == nil)
+    }
+
+    @Test func forgettingTheMacWaitsForWhatIsStillBeingWritten() {
+        let roots = makeRoots()
+        ProjectCache.later {
+            Thread.sleep(forTimeInterval: 0.05)
+            ProjectCache.saveSnapshot(Data("{}".utf8), for: "p", macID: "m", root: roots.cache)
+        }
+        ProjectCache.clear(root: roots.cache, posterRoot: roots.posters)
+        #expect(!FileManager.default.fileExists(atPath: roots.cache.path(percentEncoded: false)))
+    }
+
+    @Test func theCopyHasTheEditsMadeSinceAndKeepsWhatThePhoneDoesNotKnow() {
+        let old: JSON = ["revision": "a", "frames": 30, "project": ["name": "P", "future": 7, "canvas": ["width": 64, "height": 64, "fps": 30, "sample_rate": 48000], "tracks": []]]
+        var now = Doc(snapshot: old)
+        let taken = now.take(["base": "a", "revision": "b", "frames": 60, "name": "Q"])
+        #expect(taken)
+        let copy = Editor.snapshot(of: now, over: old)
+        #expect(Doc(snapshot: copy) == now)
+        #expect(copy["project"]["future"] == 7 && copy["project"]["canvas"]["sample_rate"] == 48000)
+    }
+
+    @Test func aProjectOnScreenKeepsLoadingAfterANetworkErrorAndNotAfterARefusal() {
+        let slow = Editor.TooSlow(errorDescription: "Slow"), refused = MacLink.MacError(errorDescription: "Gone")
+        #expect(Editor.keepsLoading(loaded: true, online: true, after: slow))
+        #expect(Editor.keepsLoading(loaded: true, online: true, after: URLError(.timedOut)))
+        #expect(!Editor.keepsLoading(loaded: true, online: true, after: refused))
+        #expect(!Editor.keepsLoading(loaded: false, online: true, after: slow) && !Editor.keepsLoading(loaded: true, online: false, after: slow))
+    }
+
     @MainActor @Test func openTimeoutFailsInsteadOfHangingAndAllowsFastAnswers() async throws {
         let fast = try await Editor.withTimeout(.seconds(2), message: "Too slow") { "ok" }
         #expect(fast == "ok")

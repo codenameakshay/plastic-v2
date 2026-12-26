@@ -198,8 +198,19 @@ final class CaptionsModel {
     @ObservationIgnored private var draftTask: Task<Void, Never>?
     @ObservationIgnored private var handledJobID: String?
 
+    /// The screen asks at every frame while the video plays, and a long transcript has thousands of words.
+    @ObservationIgnored private var streams: (rows: [CaptionRow], tracks: [SearchTrack])?
+    @ObservationIgnored private var found: (query: String, rows: [CaptionRow], matches: [CaptionSearchMatch])?
+
     var searchMatches: [CaptionSearchMatch] {
-        Self.findMatches(search, in: captions)
+        let (query, rows) = (search, captions)
+        // Two copies of one array compare at once.
+        if let found, found.query == query, found.rows == rows { return found.matches }
+        let tracks = if let streams, streams.rows == rows { streams.tracks } else { Self.searchTracks(rows) }
+        streams = (rows, tracks)
+        let matches = Self.findMatches(query, in: tracks)
+        found = (query, rows, matches)
+        return matches
     }
 
     var filteredCaptions: [CaptionRow] {
@@ -209,12 +220,25 @@ final class CaptionsModel {
         return captions.filter { matched.contains($0.id) }
     }
 
+    /// Scripts that put no space between words, so every sign counts as one.
+    private nonisolated static func isUnspaced(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x3040...0x30FF, 0x31F0...0x31FF,
+             0x3400...0x9FFF, 0xF900...0xFAFF, 0x20000...0x3FFFF: true
+        default: false
+        }
+    }
+
     /// Lowercased alphanumeric tokens, stripping apostrophes inside words and treating other punctuation as breaks.
     nonisolated static func searchTokens(_ text: String) -> [String] {
         var out: [String] = []
         var current = ""
         for scalar in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).unicodeScalars {
-            if CharacterSet.alphanumerics.contains(scalar) {
+            if isUnspaced(scalar) {
+                if !current.isEmpty { out.append(current) }
+                current.removeAll(keepingCapacity: true)
+                if CharacterSet.alphanumerics.contains(scalar) { out.append(String(scalar)) }
+            } else if CharacterSet.alphanumerics.contains(scalar) {
                 current.unicodeScalars.append(scalar)
             } else if scalar == "'" || scalar == "\u{2019}" {
                 continue
@@ -227,10 +251,19 @@ final class CaptionsModel {
         return out
     }
 
-    /// Finds `query` across borders of adjacent captions on the same track, ignoring case and punctuation.
-    nonisolated static func findMatches(_ query: String, in captions: [CaptionRow]) -> [CaptionSearchMatch] {
-        let needle = searchTokens(query)
-        guard !needle.isEmpty else { return [] }
+    nonisolated struct SearchToken: Sendable {
+        let text: String
+        let captionID: String
+        let captionIndex: Int
+        let start: Int64
+    }
+    /// The captions of one track in order, and every word in them.
+    nonisolated struct SearchTrack: Sendable {
+        var rows: [CaptionRow]
+        var stream: [SearchToken] = []
+    }
+
+    nonisolated static func searchTracks(_ captions: [CaptionRow]) -> [SearchTrack] {
         // Group per track in timeline order so overlapping tracks never concatenate.
         var byTrack: [String: [CaptionRow]] = [:]
         var trackOrder: [String] = []
@@ -238,29 +271,45 @@ final class CaptionsModel {
             if byTrack[row.track] == nil { trackOrder.append(row.track) }
             byTrack[row.track, default: []].append(row)
         }
-        var results: [CaptionSearchMatch] = []
-        for track in trackOrder {
+        return trackOrder.map { track in
             let rows = (byTrack[track] ?? []).sorted { ($0.start, $0.id) < ($1.start, $1.id) }
-            struct Token {
-                let text: String
-                let captionID: String
-                let captionIndex: Int
-                let start: Int64
-            }
-            var stream: [Token] = []
+            var stream: [SearchToken] = []
             for (ci, row) in rows.enumerated() {
                 if row.words.isEmpty {
                     for word in searchTokens(row.text) {
-                        stream.append(Token(text: word, captionID: row.id, captionIndex: ci, start: row.start))
+                        stream.append(SearchToken(text: word, captionID: row.id, captionIndex: ci, start: row.start))
                     }
                 } else {
                     for w in row.words {
                         let start = row.start + w.start
                         for word in searchTokens(w.text) {
-                            stream.append(Token(text: word, captionID: row.id, captionIndex: ci, start: start))
+                            stream.append(SearchToken(text: word, captionID: row.id, captionIndex: ci, start: start))
                         }
                     }
                 }
+            }
+            return SearchTrack(rows: rows, stream: stream)
+        }
+    }
+
+    nonisolated static func findMatches(_ query: String, in captions: [CaptionRow]) -> [CaptionSearchMatch] {
+        findMatches(query, in: searchTracks(captions))
+    }
+
+    /// Finds `query` across borders of adjacent captions on the same track, ignoring case and punctuation.
+    nonisolated static func findMatches(_ query: String, in tracks: [SearchTrack]) -> [CaptionSearchMatch] {
+        let needle = searchTokens(query)
+        var results: [CaptionSearchMatch] = []
+        for track in tracks {
+            let (rows, stream) = (track.rows, track.stream)
+            // Only signs, such as "?" or an emoji. Words ignore those, so look at the text itself.
+            guard !needle.isEmpty else {
+                let sign = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !sign.isEmpty else { return [] }
+                results += rows.filter { $0.text.contains(sign) }.map {
+                    CaptionSearchMatch(id: $0.id, firstCaptionID: $0.id, captionIDs: [$0.id], seekTime: $0.start, snippet: $0.text)
+                }
+                continue
             }
             guard stream.count >= needle.count else { continue }
             var i = 0

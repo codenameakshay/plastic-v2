@@ -488,7 +488,7 @@ struct LibraryView: View {
             fpsOptions = (reply["fps_options"].array ?? []).compactMap(\.int)
             trashCount = Int(reply["trash_count"].int ?? 0)
             if let macID = link.mac?.publicID {
-                ProjectCache.saveLibrary(reply, macID: macID)
+                ProjectCache.later { ProjectCache.saveLibrary(reply, macID: macID) }
                 cachedProjectIDs = ProjectCache.cachedProjectIDs(macID: macID)
             }
             problem = nil

@@ -197,14 +197,17 @@ final class AudioModel {
     }
 
     func applyTrackVolume(_ editor: Editor, snapshot: [VolumeSnapshot], base: Double, target: Double) {
-        let ops = Self.trackVolumeOps(snapshot: snapshot, base: base, target: target, maxVolume: maxVolume)
-        guard !ops.isEmpty else { return }
+        // A clip that was deleted while the slider moved must not make the Mac refuse all of them.
+        let there = snapshot.filter { editor.doc.item($0.id) != nil }
+        let ops = Self.trackVolumeOps(snapshot: there, base: base, target: target, maxVolume: maxVolume)
+        // Back where it was: nothing to save, but the player still has the last try.
+        guard !ops.isEmpty else { return editor.player.draft([]) }
         editor.apply(ops, "Track volume")
     }
 
     func applyClipVolume(_ editor: Editor, item: Item, volume: Double) {
         let rounded = Int64(min(max(0, volume), maxVolume).rounded())
-        guard rounded != Int64(item.volume.rounded()) else { return }
+        guard rounded != Int64(item.volume.rounded()) else { return editor.player.draft([]) }
         editor.apply([Self.clipVolumeOp(item: item, volume: volume, maxVolume: maxVolume)], "Clip volume")
     }
 
