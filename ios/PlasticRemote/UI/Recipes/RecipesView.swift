@@ -107,7 +107,7 @@ struct RecipesView: View {
                                     } label: {
                                         RecipeCard(recipe: recipe)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.tap)
                                     .accessibilityIdentifier("recipes.card.\(recipe.id)")
                                 }
                             }

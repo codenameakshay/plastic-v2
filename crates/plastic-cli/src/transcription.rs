@@ -251,11 +251,17 @@ fn anchor_packed_word(spans: &[PackedSpan], source: &str, sr: f64, word: SpokenW
     })
 }
 
+/// The sound that can hold speech, or all of it when a project has nothing else, for example only a song.
+fn speech_segments(p: &Project) -> Vec<AudioSeg> {
+    let segments = audio_clips_with_solo(&crate::speech_only(p));
+    if segments.is_empty() { audio_clips_with_solo(p) } else { segments }
+}
+
 pub(super) fn transcribe_project(
     p: &Project, dir: &Path, language: &str,
     decode: impl FnMut(&Path, &str) -> Result<(Vec<SpokenWord>, String)>,
 ) -> Result<(Vec<Heard>, String)> {
-    transcribe_segments(p, dir, language, audio_clips_with_solo(p), decode)
+    transcribe_segments(p, dir, language, speech_segments(p), decode)
 }
 
 pub(super) fn fill_missing_sources(
@@ -273,7 +279,7 @@ pub(super) fn fill_missing_sources(
         .flat_map(|w| w.media.iter().chain(&w.aligned))
         .filter_map(|id| canonical(id))
         .collect();
-    let missing = audio_clips_with_solo(p).into_iter()
+    let missing = speech_segments(p).into_iter()
         .filter(|seg| canonical(&seg.media).is_none_or(|id| !known.contains(id)))
         .collect::<Vec<_>>();
     if missing.is_empty() {
@@ -386,6 +392,31 @@ mod tests {
         assert_eq!(source(0.95, 1.05), Some((0.95, 1.1)));
         assert_eq!(source(1.2, 1.3), Some((1.4, 1.5)));
         assert_eq!(source(1.3, 1.4), Some((2.05, 2.15)));
+    }
+
+    #[test]
+    fn music_is_not_transcribed_beside_speech() {
+        let end = Time::from_millis(1000);
+        let track = |id: &str, name: &str| serde_json::json!({"id": id, "name": name, "kind": "audio", "visible": true, "muted": false,
+            "items": [{"id": id, "name": id, "type": "audio", "media": id, "src_in": 0, "gain": plastic_core::model::Gain::UNITY, "start": 0, "end": end}]});
+        let mut p: Project = serde_json::from_value(serde_json::json!({
+            "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": 48000},
+            "media": {
+                "talk": {"name": "talk.wav", "type": "audio", "path": "talk.wav", "duration": end},
+                "song": {"name": "song.wav", "type": "audio", "path": "song.wav", "duration": end},
+            },
+            "tracks": [track("talk", "Audio"), track("song", "Music")],
+        })).unwrap();
+        let heard = |p: &Project| speech_segments(p).into_iter().map(|seg| seg.media).collect::<Vec<_>>();
+        assert_eq!(heard(&p), ["talk"]);
+
+        // A song that comes later does not make the recognizer listen again.
+        let word = Heard { text: "hi".into(), start: 0.1, end: 0.3, media: Some("talk".into()), src: Some((0.1, 0.3)), aligned: vec![] };
+        let changed = fill_missing_sources(&p, Path::new("/nonexistent"), "en", &mut vec![word], |_, _| panic!("nothing new was said"));
+        assert!(!changed.unwrap());
+
+        p.tracks.remove(0);
+        assert_eq!(heard(&p), ["song"], "a song on its own is still heard");
     }
 
     #[test]

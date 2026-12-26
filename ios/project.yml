@@ -53,10 +53,10 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).work.*"]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: Scans the pairing code on your Mac.
-        NSMicrophoneUsageDescription: Records voice-over narration to add to your project.
+        NSCameraUsageDescription: Scans the pairing code on your Mac and films clips for your projects.
+        NSMicrophoneUsageDescription: Records voice-over and the sound of the clips you film.
         NSLocalNetworkUsageDescription: Finds and connects to Plastic on your Mac.
-        NSPhotoLibraryAddUsageDescription: Saves finished exports to Photos.
+        NSPhotoLibraryAddUsageDescription: Saves finished exports and the clips you film to Photos.
         # Plastic checks your Mac's own certificate by its fingerprint, which is stricter than the public
         # certificate check this setting turns off. Every connection is still TLS 1.3.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true }

@@ -32,7 +32,7 @@ struct LayoutCatalog: View {
                     ContentUnavailableView {
                         Label("No presets match", systemImage: "crop")
                     } actions: {
-                        Button("Clear search") { search = "" }.buttonStyle(.bordered)
+                        Button("Clear search") { search = "" }.buttonStyle(.quiet)
                     }
                 }
             }
@@ -44,7 +44,7 @@ struct LayoutCatalog: View {
     private func tile(_ id: String, _ label: String, detail: String) -> some View {
         PresetTile(label: label, detail: detail, sample: viewer?.sampleStore(for: editor.link).layoutSample(project: editor.id, preset: id),
                    identifier: "media.layout.\(id)") {
-            editor.applyPreset("edit.media.layout_apply", ["preset": .string(id)], done: "Applied \(label).") {
+            editor.applyPreset("edit.media.layout_apply", ["preset": .string(id)], done: "Applied \(label).") { _ in
                 // The slots of a layout are in Canvas. Dynamic Zoom has none.
                 if id != "dynamic-zoom" { editor.timeline.open(.layout, tab: "slots") }
             }

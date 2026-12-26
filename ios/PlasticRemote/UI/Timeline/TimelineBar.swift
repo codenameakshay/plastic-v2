@@ -253,7 +253,7 @@ struct TimelineBar: View {
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
         .accessibilityIdentifier(id)

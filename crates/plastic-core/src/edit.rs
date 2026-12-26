@@ -1,16 +1,49 @@
-use crate::model::{Content, Gain, Item, Project, Word};
+use crate::model::{Content, Gain, Item, Project, Track, TrackKind, Word};
 use crate::time::Time;
 use std::collections::{HashMap, HashSet};
 
 /// Removes the timeline ranges `cuts` from every track and closes the gaps (a ripple delete).
 pub fn ripple_delete(p: &mut Project, cuts: &[(Time, Time)]) {
+    ripple(p, &normalise(cuts), |_, _| false);
+}
+
+/// A ripple delete of words that were said. Music under the cut plays on and ends earlier, because a song that jumps
+/// is what a listener hears first. Markers stay with what they mark.
+pub fn cut_speech(p: &mut Project, cuts: &[(Time, Time)]) {
     let cuts = normalise(cuts);
+    ripple(p, &cuts, |track, item| plays_on(track, item) && cuts.iter().any(|&(a, b)| item.start < a && b < item.end));
+    for marker in &mut p.markers {
+        marker.at = map_norm(&cuts, marker.at);
+    }
+}
+
+/// Music that can lose time at its end. Volume and filter keys belong to moments of the timeline, so a clip with keys is cut.
+fn plays_on(track: &Track, item: &Item) -> bool {
+    let Content::Audio { media, gain, speed, .. } = &item.content else { return false };
+    track.kind == TrackKind::Audio
+        && has_role(&[&track.id, &track.name], &["music", "bgm", "bed"])
+        && !has_role(&[&item.name, media], &["voice", "voiceover", "dialogue", "dialog", "narration", "speech", "sfx"])
+        && !item.unsupported.contains_key("voiceoverText")
+        && gain.fx.volume_keyframes.is_none() && gain.fx.low_pass_keyframes.is_none()
+        && !speed.reverse && speed.source_end.is_none() && speed.constant(&item.id).is_ok()
+}
+
+/// Whether one word of a name is a role, for example the track "Background music".
+pub fn has_role(names: &[&str], roles: &[&str]) -> bool {
+    names.iter().flat_map(|name| name.split(|c: char| !c.is_alphanumeric()))
+        .any(|word| roles.iter().any(|role| word.eq_ignore_ascii_case(role)))
+}
+
+fn ripple(p: &mut Project, cuts: &[(Time, Time)], whole: impl Fn(&Track, &Item) -> bool) {
     let mut used_ids: HashSet<String> = crate::matte::reserved_item_ids(p).map(str::to_owned).collect();
     let mut fragments = HashMap::new();
     for track in &mut p.tracks {
         track.items = track.items.iter().flat_map(|item| {
             if item.bound_matte().is_some() { return vec![item.clone()]; }
-            let parts = cut_item(item, &cuts, &mut used_ids);
+            if whole(track, item) {
+                return vec![Item { start: map_norm(cuts, item.start), end: map_norm(cuts, item.end), ..item.clone() }];
+            }
+            let parts = cut_item(item, cuts, &mut used_ids);
             if parts.len() > 1 && matches!(item.content, Content::Video { .. }) {
                 fragments.insert(item.id.clone(), parts.iter().skip(1).map(|part| part.id.clone()).collect());
             }
@@ -85,6 +118,10 @@ fn cut_item(item: &Item, cuts: &[(Time, Time)], used_ids: &mut HashSet<String>) 
 }
 
 fn part(item: &Item, cuts: &[(Time, Time)], k: usize, a: Time, b: Time, last: bool) -> Option<Item> {
+    if a == item.start && b == item.end {
+        // Only its place changes. Building it again could lose what the parts below do not know.
+        return Some(Item { start: map_norm(cuts, a), end: map_norm(cuts, b), ..item.clone() });
+    }
     let first = k == 0;
     let d = a - item.start;
     let len = b - a;
@@ -127,7 +164,8 @@ fn part(item: &Item, cuts: &[(Time, Time)], k: usize, a: Time, b: Time, last: bo
         Content::Caption { style, words, .. } => {
             let kept: Vec<Word> = words
                 .iter()
-                .filter(|w| w.start < w.end && w.start < d + len && w.end > d)
+                // Speech recognition can give a word no length. It is still said, and it belongs where it is.
+                .filter(|w| if w.start == w.end { w.start >= d && w.start < d + len } else { w.start < d + len && w.end > d })
                 .map(|w| Word {
                     text: w.text.clone(),
                     start: (w.start - d).max(Time::ZERO).min(len),
@@ -172,6 +210,57 @@ mod tests {
 
     fn word(text: &str, start: i64, end: i64) -> Word {
         Word { text: text.into(), start: Time::from_millis(start), end: Time::from_millis(end) }
+    }
+
+    #[test]
+    fn music_plays_on_under_a_speech_cut() {
+        let mut p = project();
+        let (at, voice) = p.tracks.iter().enumerate().find_map(|(at, track)| track.items.iter()
+            .find(|item| matches!(item.content, Content::Audio { .. })).map(|item| (at, item.clone()))).unwrap();
+        let ms = Time::from_millis;
+        let mut song = Item { id: "song".into(), name: "calm".into(), start: ms(0), end: ms(20_000), ..voice.clone() };
+        if let Content::Audio { media, src_in, .. } = &mut song.content { (*media, *src_in) = ("calm".into(), ms(500)); }
+        let mut keyed = Item { id: "keyed".into(), ..song.clone() };
+        if let Content::Audio { gain, .. } = &mut keyed.content {
+            let key = |time, value| crate::model::Keyframe { time, value, ease: None };
+            gain.fx.volume_keyframes = crate::fx::Keys::new(&[key(ms(0), 100.), key(ms(9_000), 20.)]).ok();
+        }
+        let mut music = Track { id: "m".into(), name: "Background music".into(), items: vec![song.clone(), keyed], ..p.tracks[at].clone() };
+        music.kind = TrackKind::Audio;
+        p.tracks.push(music);
+        p.markers = [2_000, 8_000].map(|at| crate::model::Marker { id: at.to_string(), at: ms(at), name: String::new() }).into();
+        let cuts = [(ms(3_000), ms(5_000)), (ms(6_000), ms(7_000))];
+
+        let mut speech = p.clone();
+        cut_speech(&mut speech, &cuts);
+        let items = &speech.tracks.last().unwrap().items;
+        assert_eq!(items.iter().filter(|item| item.id.starts_with("song")).collect::<Vec<_>>(), [&Item { end: ms(17_000), ..song }]);
+        assert_eq!(items.iter().filter(|item| item.id.starts_with("keyed")).count(), 3, "keys belong to moments, so this one is cut");
+        assert_eq!(speech.markers.iter().map(|marker| marker.at).collect::<Vec<_>>(), [ms(2_000), ms(5_000)]);
+
+        ripple_delete(&mut p, &cuts);
+        assert_eq!(p.tracks.last().unwrap().items.iter().filter(|item| item.id.starts_with("song")).count(), 3, "a plain ripple delete keeps its meaning");
+        assert_eq!(p.tracks[at].items, speech.tracks[at].items);
+    }
+
+    #[test]
+    fn a_cut_keeps_words_without_length_and_leaves_other_captions_alone() {
+        let mut p = project();
+        let track = p.tracks.iter().position(|track| track.items.iter().any(|item| matches!(item.content, Content::Caption { .. }))).unwrap();
+        let mut item = p.tracks[track].items[0].clone();
+        let Content::Caption { style, .. } = &item.content else { panic!("expected a caption") };
+        let words = vec![word("the", 0, 400), word("desk", 400, 400), word("that", 400, 800)];
+        item.content = Content::Caption { text: "the desk that".into(), style: style.clone(), words };
+        (item.start, item.end) = (Time::from_millis(2000), Time::from_millis(2800));
+        let mut later = item.clone();
+        later.id = "later".into();
+        (later.start, later.end) = (Time::from_millis(4000), Time::from_millis(4800));
+        p.tracks[track].items = vec![item, later.clone()];
+        ripple_delete(&mut p, &[(Time::from_millis(2600), Time::from_millis(3000))]);
+        let text = |item: &Item| match &item.content { Content::Caption { text, .. } => text.clone(), _ => String::new() };
+        assert_eq!(text(&p.tracks[track].items[0]), "the desk that");
+        let moved = &p.tracks[track].items[1];
+        assert_eq!((moved.start, &moved.content), (Time::from_millis(3600), &later.content));
     }
 
     fn project() -> Project {
@@ -328,18 +417,18 @@ mod tests {
     }
 
     #[test]
-    fn drops_zero_length_caption_words() {
+    fn keeps_a_caption_word_without_length() {
         let mut p = project();
         if let Content::Caption { words, .. } = &mut p.tracks[2].items[0].content {
-            words.push(word("empty", 700, 700));
+            words.push(word("quick", 700, 700));
         }
 
         ripple_delete(&mut p, &[(Time::from_millis(3_000), Time::from_millis(5_000))]);
 
         match &p.tracks[2].items[0].content {
             Content::Caption { text, words, .. } => {
-                assert_eq!(text, "one two");
-                assert_eq!(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), vec!["one", "two"]);
+                assert_eq!(text, "one two quick");
+                assert_eq!(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), vec!["one", "two", "quick"]);
             }
             other => panic!("expected caption, got {other:?}"),
         }

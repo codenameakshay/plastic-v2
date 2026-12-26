@@ -27,7 +27,7 @@ struct PresetStrip: View {
                     Image(systemName: "chevron.left")
                         .frame(width: 44, height: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .accessibilityLabel("Previous preset")
                 .accessibilityIdentifier("captions.preset.prev")
 
@@ -42,7 +42,7 @@ struct PresetStrip: View {
                     Image(systemName: "chevron.right")
                         .frame(width: 44, height: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .accessibilityLabel("Next preset")
                 .accessibilityIdentifier("captions.preset.next")
             }
@@ -124,7 +124,7 @@ struct PresetStrip: View {
                     .frame(width: 128)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .disabled(caption.locked)
         .onAppear { model.loadPresetImage(preset, link: editor.link) }
         .accessibilityLabel("\(preset.label)\(preset.isSubject ? ", behind subject" : "")")

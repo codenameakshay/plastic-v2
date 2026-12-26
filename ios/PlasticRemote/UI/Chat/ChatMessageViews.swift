@@ -124,7 +124,7 @@ struct ChatMessageRowView: View {
                 }
                 if !row.mediaError, let restore = row.restorePrompt, store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button("Restore request") { store.restoreRequest(restore) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("chat.error.restore")
                 }
@@ -172,7 +172,7 @@ struct ChatMessageRowView: View {
             if row.undoState == "available" && store.isIdle && store.background == nil && !store.windowBusy {
                 Button(row.editCount > 1 ? "Undo all" : "Undo") { store.undo(row: row.index) }
                     .font(.caption.weight(.semibold))
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("chat.edits.undo.\(row.index)")
             }
@@ -203,7 +203,7 @@ struct ChatMessageRowView: View {
                 .foregroundStyle(copied ? Theme.waveform : Theme.tertiary)
                 .frame(minWidth: 44, minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityIdentifier("chat.copy.\(row.index)")
     }
 }
@@ -248,7 +248,7 @@ struct ChatToolRunView: View {
                 .frame(minHeight: 44)
                 .background(Theme.surface, in: .rect(cornerRadius: 10))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .accessibilityIdentifier("chat.toolRun.\(startIndex)")
 
             if expanded {
@@ -330,7 +330,7 @@ struct ChatFileCard: View {
             .frame(maxWidth: 280, minHeight: 44, alignment: .leading)
             .background(Theme.raised, in: .rect(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .disabled(!file.available || file.token == nil)
         .task(id: file.token) {
             guard file.kind == .image, file.available else { return }

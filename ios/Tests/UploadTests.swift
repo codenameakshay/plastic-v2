@@ -11,6 +11,16 @@ struct UploadTests {
         #expect(!Uploads.isInboxCopy(URL(filePath: "/apps/plastic/Documents/cut.plasticproj"), home: home))
     }
 
+    @MainActor @Test func aFilmedClipGetsANameAndIsOursToRemove() throws {
+        let raw = URL.temporaryDirectory.appending(path: "trim.\(UUID().uuidString).MOV")
+        try Data([1]).write(to: raw)
+        let file = try #require(Camera.file([.mediaURL: raw], now: Date(timeIntervalSince1970: 0)))
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        #expect(file.lastPathComponent.wholeMatch(of: /Clip (1970-01-01|1969-12-31) \d\d\.\d\d\.00\.mov/) != nil)
+        #expect(Uploads.isInboxCopy(file))
+        #expect(!FileManager.default.fileExists(atPath: raw.path()))
+    }
+
     /// The queue on disk may be from the version before project files.
     @MainActor @Test func anOlderQueueStillLoads() throws {
         let old = #"{"id":"up-1","name":"a.mov","localFile":"source.mov","size":9,"place":true,"partsTotal":1,"receivedParts":[],"state":"paused"}"#

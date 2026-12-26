@@ -19,11 +19,11 @@ struct TimelinePanel: View {
             Section("Playback & marks") {
                 HStack(spacing: 10) {
                     Button("In") { editor.player.setMarkIn() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                     Button("Out") { editor.player.setMarkOut() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                     Button("Clear") { editor.player.clearMarks() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .disabled(editor.player.range == nil)
                     Spacer()
                     Toggle("Loop", isOn: Binding(
@@ -40,7 +40,7 @@ struct TimelinePanel: View {
                     Button("+1f") { editor.player.seek(editor.player.frame + 1) }
                     Button("+5s") { editor.player.seek(editor.player.frame + editor.doc.canvas.fps * 5) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 HStack {
                     Text("Preview speed")
                     Spacer()

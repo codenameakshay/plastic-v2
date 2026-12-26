@@ -51,7 +51,7 @@ private struct WheelCell: View {
                 .foregroundStyle(Theme.secondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(.rect)
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .disabled(disabled)
                 .accessibilityLabel("Reset \(label)")
                 .accessibilityIdentifier("inspector.\(id).reset")
@@ -214,7 +214,7 @@ struct CurvesView: View {
         Button { nudge(dx, dy) } label: {
             Image(systemName: symbol).frame(width: 44, height: 44).background(Theme.page, in: .rect(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .disabled(disabled)
         .accessibilityLabel("Move point \(target + 1) \(name)")
         .accessibilityIdentifier("inspector.curve.\(name)")
@@ -241,7 +241,7 @@ struct CurvesView: View {
                                 .frame(minHeight: 44)
                                 .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .accessibilityAddTraits(active ? .isSelected : [])
                         .accessibilityIdentifier("inspector.curve.\(id)")
                     }
@@ -295,7 +295,7 @@ struct CurvesView: View {
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityHint("Chooses the next point")
                     .accessibilityIdentifier("inspector.curve.next")
                     Spacer(minLength: 0)
@@ -327,7 +327,7 @@ struct CurvesView: View {
                 .accessibilityIdentifier("inspector.curve.clear")
             }
             .font(.caption)
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
         }
     }
 }
@@ -361,7 +361,7 @@ struct TransitionView: View {
         Button { model.sendNow(editor, control: controlId, value: ["action": "cycle", "delta": .int(delta)], name: self.name) } label: {
             Image(systemName: symbol).frame(width: 44, height: 44).background(Theme.page, in: .rect(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .disabled(disabled)
         .accessibilityLabel(name)
         .accessibilityIdentifier("inspector.\(controlId).\(symbol)")
@@ -398,7 +398,7 @@ struct TransitionView: View {
                         .frame(width: 44, height: 44)
                         .background(dir == id ? Theme.accent : Theme.page, in: .rect(cornerRadius: 8))
                         .foregroundStyle(dir == id ? Theme.ink : Theme.text)
-                        .buttonStyle(.plain).disabled(disabled)
+                        .buttonStyle(.tap).disabled(disabled)
                         .accessibilityLabel("From the \(id)")
                         .accessibilityIdentifier("inspector.\(controlId).\(id)")
                     }
@@ -426,7 +426,7 @@ struct TransitionView: View {
                     Button("Use on all \(cut["count"].int ?? 0) cuts") {
                         model.sendNow(editor, control: controlId, value: ["action": "apply_all"], name: "Use transition on all cuts")
                     }
-                    .buttonStyle(.bordered).disabled(disabled)
+                    .buttonStyle(.quiet).disabled(disabled)
                 }
             }
             DisclosureGroup("Browse transitions", isExpanded: $showGrid) {
@@ -445,7 +445,7 @@ struct TransitionView: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(active ? Theme.accent : Theme.page, in: .rect(cornerRadius: 8))
                                 .foregroundStyle(active ? Theme.ink : Theme.text)
-                                .buttonStyle(.plain)
+                                .buttonStyle(.tap)
                                 .disabled(disabled)
                                 .accessibilityAddTraits(active ? .isSelected : [])
                             }
@@ -513,7 +513,7 @@ struct SpeedView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(active ? Theme.accent : Theme.page, in: .rect(cornerRadius: 8))
             .foregroundStyle(active ? Theme.ink : Theme.text)
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .disabled(control["disabled"].bool ?? false)
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier("inspector.speed.\(item["id"].string ?? "")")
@@ -559,7 +559,7 @@ struct SpeedView: View {
                 }
             }
             .font(.caption)
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             if control["show_interpolation"].bool == true {
                 InspectorChoiceRow(editor: editor, model: model, control: [
                     "id": "speed_interpolation", "kind": "choice", "label": "Interpolate",
@@ -573,7 +573,7 @@ struct SpeedView: View {
                 model.sendNow(editor, control: "speed_freeze", value: hold["value"], name: "Freeze frame")
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             .disabled(disabled || !inside)
             .accessibilityIdentifier("inspector.speed.freeze")
         }
@@ -604,7 +604,7 @@ struct MotionPresetsView: View {
                     .padding(.horizontal, 10)
                     .background(Theme.page, in: .rect(cornerRadius: 10))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .disabled(disabled)
             }
         }
@@ -644,7 +644,7 @@ struct TitleAnimationView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(active ? Theme.accent : Theme.page, in: .rect(cornerRadius: 8))
                         .foregroundStyle(active ? Theme.ink : Theme.text)
-                        .buttonStyle(.plain).disabled(disabled)
+                        .buttonStyle(.tap).disabled(disabled)
                     }
                 }
             }
@@ -756,7 +756,7 @@ struct KeyframesView: View {
                 Spacer()
                 jump("Next key", "forward.end", to: control["next"].int)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             if control["has_clipboard"].bool == true {
                 // The keys go back to the property that they came from, so one button for all rows names it.
                 let copied = control["clipboard_property"].string ?? model.data?["copy_state"]["clipboard_property"].string
@@ -765,7 +765,7 @@ struct KeyframesView: View {
                     model.sendNow(editor, control: "key_paste", value: true, name: copied.map { "Paste \($0) keys" } ?? "Paste keys")
                 }
                 .font(.caption)
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(minHeight: 44)
                 .disabled(disabled)
                 .accessibilityIdentifier("inspector.key.paste")
@@ -791,7 +791,7 @@ struct KeyframesView: View {
                                 .frame(minHeight: 44)
                                 .contentShape(.rect)
                         }
-                        .buttonStyle(.plain).disabled(disabled)
+                        .buttonStyle(.tap).disabled(disabled)
                         .accessibilityLabel("Add \(label) keyframe")
                         .accessibilityIdentifier("inspector.key.add.\(propId)")
 
@@ -858,7 +858,7 @@ struct KeyframesView: View {
                                         .frame(minHeight: 44)
                                         .background(Theme.page, in: .rect(cornerRadius: 8))
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.tap)
                                     .disabled(disabled)
                                 }
                             }
@@ -1112,7 +1112,7 @@ struct CodeSourceView: View {
             }
             HStack {
                 Button("Revert") { model.drafts[key] = nil; error = nil }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .disabled(draft == nil || saving)
                     .accessibilityIdentifier("inspector.\(id).revert")
                 Spacer()
@@ -1181,7 +1181,7 @@ struct TemplateParamsView: View {
                             .padding(6)
                             .background(Theme.page, in: .rect(cornerRadius: 8))
                         HStack {
-                            Button("Cancel") { model.drafts[key] = nil; problems[name] = nil }.buttonStyle(.bordered)
+                            Button("Cancel") { model.drafts[key] = nil; problems[name] = nil }.buttonStyle(.quiet)
                                 .accessibilityIdentifier("inspector.template.\(name).cancel")
                             Spacer()
                             Button("Apply") { apply(name, draft.text, base: draft.base, draft: key) }
@@ -1203,7 +1203,7 @@ struct TemplateParamsView: View {
                             .background(Theme.page, in: .rect(cornerRadius: 8))
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .disabled(disabled)
                         .accessibilityHint("Edit")
                         .accessibilityIdentifier("inspector.template.\(name)")
@@ -1240,13 +1240,13 @@ struct GraphicAssetsView: View {
                     HStack(spacing: 8) {
                         Button("in −") {
                             model.sendNow(editor, control: "graphic_asset_action", value: ["name": .string(aname), "action": 0], name: "\(aname) start")
-                        }.buttonStyle(.bordered).frame(minHeight: 44).disabled(disabled)
+                        }.buttonStyle(.quiet).frame(minHeight: 44).disabled(disabled)
                         Button("in +") {
                             model.sendNow(editor, control: "graphic_asset_action", value: ["name": .string(aname), "action": 1], name: "\(aname) start")
-                        }.buttonStyle(.bordered).frame(minHeight: 44).disabled(disabled)
+                        }.buttonStyle(.quiet).frame(minHeight: 44).disabled(disabled)
                         Button(looping ? "Loop: On" : "Loop: Off") {
                             model.sendNow(editor, control: "graphic_asset_action", value: ["name": .string(aname), "action": 2], name: "\(aname) loop")
-                        }.buttonStyle(.bordered).frame(minHeight: 44).disabled(disabled)
+                        }.buttonStyle(.quiet).frame(minHeight: 44).disabled(disabled)
                         Spacer()
                         Button(role: .destructive) {
                             model.sendNow(editor, control: "graphic_asset_remove", value: ["name": .string(aname)], name: "Remove \(aname)")

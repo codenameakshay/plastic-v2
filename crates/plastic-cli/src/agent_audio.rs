@@ -375,7 +375,10 @@ pub fn captions(a: CaptionArgs) -> Result<Value> {
         } else {
             None
         };
-        (crate::flatten_words(crate::resolve_transcript(&p, &a.project, heard)), generated)
+        // An older transcript can hold words that were heard in the music.
+        let mut words = crate::resolve_speech_transcript(&p, &a.project, heard.clone());
+        if words.is_empty() { words = crate::resolve_transcript(&p, &a.project, heard); }
+        (crate::flatten_words(words), generated)
     } else {
         let imported = crate::caption_words(&p);
         if imported.is_empty() {
@@ -836,6 +839,30 @@ mod tests {
         assert_eq!(calls.get(), 2);
         assert_eq!(result["cached"], false);
         assert_eq!(result["words"], json!([{"text": "Relinked", "start": 2.1, "end": 2.3}]));
+    }
+
+    #[test]
+    fn captions_leave_out_words_that_an_older_transcript_heard_in_the_music() {
+        let dir = crate::TempDir::new().unwrap();
+        let end = plastic_core::time::Time::from_millis(2000);
+        let track = |id: &str, name: &str| json!({"id": id, "name": name, "kind": "audio", "visible": true, "muted": false,
+            "items": [{"id": id, "name": id, "type": "audio", "media": id, "src_in": 0, "gain": plastic_core::model::Gain::UNITY, "start": 0, "end": end}]});
+        let p: Project = serde_json::from_value(json!({
+            "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": 48000},
+            "media": {
+                "talk": {"name": "talk.wav", "type": "audio", "path": "talk.wav", "duration": end},
+                "song": {"name": "song.wav", "type": "audio", "path": "song.wav", "duration": end},
+            },
+            "tracks": [track("talk", "Audio"), track("song", "Music")],
+        })).unwrap();
+        p.save(&dir.0).unwrap();
+        let word = |text: &str, media: &str, start: f64| plastic_core::transcript::Heard {
+            text: text.into(), start, end: start + 0.3, media: Some(media.into()), src: Some((start, start + 0.3)), aligned: vec![] };
+        let heard = [word("Hello", "talk", 0.2), word("Translation", "song", 0.4), word("there.", "talk", 0.55)];
+        fs::write(dir.0.join("transcript.json"), serde_json::to_vec(&heard).unwrap()).unwrap();
+        let args = CaptionArgs { project: dir.0.clone(), words: 6, preset: "classic".into(), language: "en".into(), name: None, apply: false };
+        let source = captions(args).unwrap()["source"].as_str().unwrap().to_owned();
+        assert!(source.contains("Hello there.") && !source.contains("Translation"), "{source}");
     }
 
     #[test]

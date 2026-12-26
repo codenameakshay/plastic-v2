@@ -493,7 +493,7 @@ struct SettingsView: View {
                     if !agent.installed {
                         if brewAvailable {
                             Button("Install \(agent.label)…") { installing = agent }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.quiet)
                                 .frame(minHeight: 44)
                                 .accessibilityIdentifier("settings.agent.install.\(agent.id)")
                         } else {

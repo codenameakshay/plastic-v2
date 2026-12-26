@@ -15,7 +15,9 @@ use axum::{
     response::IntoResponse,
     routing::{get, post, put},
 };
-use plastic_core::model::{Media, MediaKind};
+use plastic_core::fx::Duck;
+use plastic_core::model::{Content, Gain, Item, Media, MediaKind, TrackKind};
+use plastic_core::ops::Op;
 use plastic_core::time::Time;
 use plastic_media::cancel::Cancel;
 use plastic_media::probe::{self, ProbeKind};
@@ -63,6 +65,9 @@ struct UploadMeta {
     /// Files that the user chose together.
     #[serde(default)]
     batch: Option<String>,
+    /// The file is a song for under the video.
+    #[serde(default)]
+    music: Option<Song>,
     /// A `.plasticproj` file that becomes a project of the library.
     #[serde(default)]
     archive: bool,
@@ -284,6 +289,8 @@ fn create_upload(state: &Path, body: &Value, free_bytes: Option<u64>) -> Result<
         relink_media.is_none() || matches!(target, UploadTarget::Project { .. }),
         "Choose an existing project to relink media."
     );
+    let music: Option<Song> = body.get("music").map(|music| serde_json::from_value(music.clone())).transpose().context("Invalid music settings.")?;
+    anyhow::ensure!(music.as_ref().is_none_or(|music| music.volume <= 200), "Volume must be between 0 and 200.");
     let place = body["place"].as_bool().unwrap_or(false) && relink_media.is_none();
     let at = body["at"].as_i64().filter(|&t| t >= 0);
     let batch = body["batch"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
@@ -328,6 +335,7 @@ fn create_upload(state: &Path, body: &Value, free_bytes: Option<u64>) -> Result<
         at,
         relink_media,
         batch,
+        music,
         archive,
         created_at: now,
         updated_at: now,
@@ -557,6 +565,36 @@ pub(super) fn add_media(next: &mut Project, media: Media, at: Option<Time>) -> R
     Ok((id, placed))
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct Song {
+    volume: u16,
+    under_speech: bool,
+}
+
+/// Puts a song where `plastic music` puts its own, so transcription and cuts know that it is music. It ends with the video.
+fn place_song(project: &mut Project, id: &str, media: &Media, at: Time, song: &Song) -> Result<Option<String>> {
+    let MediaKind::Audio { duration } = media.kind else { anyhow::bail!("Choose a sound file for the music.") };
+    let track = match project.tracks.iter().find(|track| track.kind == TrackKind::Audio && track.name == "Music" && !track.locked) {
+        Some(track) => track.id.clone(),
+        None => {
+            let id = std::iter::once("music".to_owned()).chain((2..).map(|n| format!("music-{n}")))
+                .find(|id| project.tracks.iter().all(|track| &track.id != id)).expect("free track id");
+            ops::apply(project, &Op::AddTrack { id: id.clone(), name: "Music".into(), kind: TrackKind::Audio, index: usize::MAX })?;
+            id
+        }
+    };
+    let video = project.duration();
+    let end = if video > at { (at + duration).min(video) } else { at + duration };
+    let mut gain = Gain { volume: song.volume, ..Gain::UNITY };
+    // The values of `plastic audio duck`.
+    gain.fx.duck = song.under_speech.then_some(Duck { amount_db: -12.0, threshold_db: -35.0, attack: 0.15, release: 0.4 });
+    let item = Item {
+        id: String::new(), name: media.name.clone(), start: at, end, hidden: false, z_index: 0.0, unsupported: Default::default(),
+        content: Content::Audio { media: id.into(), src_in: Time::ZERO, gain, speed: Default::default() },
+    };
+    ops::apply(project, &Op::Insert { track, item: Box::new(item) })
+}
+
 /// Files of one batch go on the timeline one after another.
 fn next_place(project: &Project, placed: &[String], at: Option<Time>) -> Time {
     placed.iter().filter_map(|id| ops::find(project, id)).map(|(row, index)| project.tracks[row].items[index].end).max()
@@ -699,7 +737,8 @@ fn finish_upload(remote: &Arc<Remote>, id: &str, sha256: &str) -> Result<Value> 
         }
         let mut next = current.clone();
         let at = meta.place.then(|| next_place(current, &placed_before, meta.at.map(Time)));
-        let (media_id, selected) = add_media(&mut next, media.clone(), at)?;
+        let (media_id, mut selected) = add_media(&mut next, media.clone(), at.filter(|_| meta.music.is_none()))?;
+        if let (Some(song), Some(at)) = (&meta.music, at) { selected = place_song(&mut next, &media_id, &media, at, song)?; }
         Ok((next, selected.clone(), json!({ "media_id": media_id, "item_id": selected })))
     })?;
     // An edit that was already saved keeps its own copy of the file. This one is then not used.
@@ -837,6 +876,7 @@ mod tests {
             at: None,
             relink_media: None,
             batch: None,
+            music: None,
             archive: false,
             created_at: now_secs(),
             updated_at: now_secs(),
@@ -959,6 +999,24 @@ mod tests {
         assert_eq!(project.tracks[0].items[1].start, at);
         // After an undo of the first file, the next one goes to the playhead again.
         assert_eq!(next_place(&project, &["gone".into()], Some(playhead)), playhead);
+    }
+
+    #[test]
+    fn a_song_goes_under_the_video_as_music() {
+        let mut project = crate::tests::project();
+        let video = project.duration();
+        assert!(video > Time::ZERO);
+        let song = Media { name: "song.m4a".into(), path: "song.m4a".into(), kind: MediaKind::Audio { duration: video + Time::from_millis(60_000) } };
+        let (id, none) = add_media(&mut project, song.clone(), None).unwrap();
+        assert_eq!(none, None);
+        let item = place_song(&mut project, &id, &song, Time::ZERO, &Song { volume: 25, under_speech: true }).unwrap().unwrap();
+        let (row, index) = ops::find(&project, &item).unwrap();
+        let item = &project.tracks[row].items[index];
+        assert_eq!((project.tracks[row].name.as_str(), item.start, item.end), ("Music", Time::ZERO, video));
+        let Content::Audio { gain, .. } = &item.content else { panic!("not a sound") };
+        assert_eq!((gain.volume, gain.fx.duck.is_some()), (25, true));
+        let still = Media { name: "a.png".into(), path: "a.png".into(), kind: MediaKind::Image { width: 4, height: 4 } };
+        assert!(place_song(&mut project, &id, &still, Time::ZERO, &Song { volume: 25, under_speech: false }).is_err());
     }
 
     #[test]

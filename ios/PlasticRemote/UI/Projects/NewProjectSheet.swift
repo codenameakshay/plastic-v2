@@ -27,6 +27,7 @@ struct NewProjectSheet: View {
     @State private var created: ProjectCard?
     @State private var pickedFiles: [URL] = []
     @State private var showFileImporter = false
+    @State private var showCamera = false
     @State private var busy = false
     @State private var error: String?
 
@@ -87,6 +88,12 @@ struct NewProjectSheet: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("newProject.pickFiles")
 
+                    if Camera.available {
+                        Button { showCamera = true } label: { Label("Film a clip", systemImage: "camera") }
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("newProject.film")
+                    }
+
                     if mediaCount > 0 {
                         Toggle("Place on the timeline", isOn: $place)
                             .accessibilityIdentifier("newProject.place")
@@ -122,9 +129,11 @@ struct NewProjectSheet: View {
                 allowsMultipleSelection: true
             ) { result in
                 if case .success(let urls) = result {
-                    pickedFiles = urls
+                    // A clip that was filmed or shared here is not in Files, so choosing there leaves it.
+                    pickedFiles = pickedFiles.filter { Uploads.isInboxCopy($0) } + urls
                 }
             }
+            .camera(isPresented: $showCamera) { pickedFiles.append($0) }
             .onChange(of: mediaCount > 0) { _, hasMedia in
                 // The frame of the footage is nearly always the right one. Another choice stays.
                 if hasMedia, selectedShapeID == "landscape" { selectedShapeID = Self.match }

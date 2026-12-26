@@ -55,6 +55,8 @@ final class Uploads: NSObject {
         var stage: String?
         /// A portable project, which the Mac opens as a project of its own. Nil in a queue from an older version.
         var archive: Bool?
+        /// The file is a song for under the video.
+        var music: Song?
 
         var progress: Double {
             if state == .done { return 1 }
@@ -77,6 +79,11 @@ final class Uploads: NSObject {
             case .done: "Added"
             }
         }
+    }
+
+    struct Song: Codable, Equatable {
+        var volume: Int64
+        var underSpeech: Bool
     }
 
     static func newBatch() -> String { String(UUID().uuidString.lowercased().filter { $0 != "-" }.prefix(12)) }
@@ -209,7 +216,8 @@ final class Uploads: NSObject {
         atFlicks: Int64? = nil,
         relinkMediaID: String? = nil,
         batch: String? = nil,
-        archive: Bool = false
+        archive: Bool = false,
+        music: Song? = nil
     ) throws -> String {
         let localID = "up-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased())"
         let itemDir = folder.appending(path: localID, directoryHint: .isDirectory)
@@ -249,7 +257,8 @@ final class Uploads: NSObject {
             createdMediaID: nil,
             createdProjectID: nil,
             batch: batch,
-            archive: archive
+            archive: archive,
+            music: music
         )
         items.append(item)
         // Not in the list on disk means gone with the app, so the caller must keep its original.
@@ -481,6 +490,7 @@ final class Uploads: NSObject {
         if let at = item.atFlicks { body["at"] = .int(at) }
         if let relink = item.relinkMediaID { body["relink_media"] = .string(relink) }
         if item.archive == true { body["archive"] = true }
+        if let music = item.music { body["music"] = ["volume": .int(music.volume), "under_speech": .bool(music.underSpeech)] }
         if let batch = item.batch { body["batch"] = .string(batch) }
         let session = web.session()
         defer { session.finishTasksAndInvalidate() }

@@ -190,6 +190,19 @@ private struct EditorScreen: View {
             let last = editor.jobs.jobs.last { $0.kind == "export" && $0.project == editor.id }
             exportEnded = idle && panel != .export ? last.flatMap { $0.isDone || $0.isFailed ? $0 : nil } : nil
         }
+        .task(id: editor.timeline.wantedText) {
+            guard let id = editor.timeline.wantedText else { return }
+            defer { if !Task.isCancelled { editor.timeline.wantedText = nil } }
+            panel = nil
+            // The Mac needs a moment to say where the title is, and it must be on screen to be typed in.
+            if let item = editor.doc.item(id), editor.playhead < item.start || editor.playhead >= item.end { editor.player.seek(editor.frame(at: item.start)) }
+            for _ in 0..<30 {
+                if let box = viewer.box(for: id), box.isText { return viewer.beginInlineEdit(box: box, editor: editor) }
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
+                viewer.reloadBoxes(editor, force: true)
+            }
+        }
         .onChange(of: editor.timeline.wantedPanel) { _, wanted in
             guard let wanted else { return }
             panel = wanted
@@ -664,7 +677,7 @@ private struct FailureCard: View {
                 .accessibilityIdentifier("timeline.unlock")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .padding(.leading, 14)
         .contentShape(.rect)
         .onTapGesture { editor.dismiss(notice) }
@@ -886,7 +899,7 @@ struct Viewer: View {
                 }
                 .font(.caption)
                 .frame(minHeight: 44)
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 if err.staleModel != nil {
                     Button("Re-stabilize") { viewer.restabilize(editor) }
                         .font(.caption.weight(.semibold))
@@ -902,7 +915,7 @@ struct Viewer: View {
                             .disabled(editor.macWindow.readOnly)
                             .font(.caption)
                             .frame(minHeight: 44)
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                     }
                 }
             }
@@ -1066,7 +1079,7 @@ struct Transport: View {
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .accessibilityLabel("Go to timecode")
                 .accessibilityValue(timecode(player.frame, fps: editor.doc.canvas.fps))
                 .accessibilityIdentifier("time.now")

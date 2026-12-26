@@ -639,6 +639,7 @@ pub(super) fn routes() -> Router<Arc<Remote>> {
         .route("/v1/projects/{id}/frame", get(get_frame))
         .route("/v1/projects/{id}/scope", get(get_scope))
         .route("/v1/projects/{id}/samples/title/{preset}", get(get_title_sample))
+        .route("/v1/fonts/sample/{family}", get(get_font_sample))
         .route("/v1/projects/{id}/samples/transition/{preset}", get(get_transition_sample))
         .route("/v1/projects/{id}/samples/look/{look}", get(get_look_sample))
         .route("/v1/projects/{id}/samples/effect/{kind}", get(get_effect_sample))
@@ -861,6 +862,26 @@ async fn get_title_sample(
             Err(e) => http_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
         }
     }).await.unwrap_or_else(|_| http_err(StatusCode::INTERNAL_SERVER_ERROR, "Could not render title sample."))
+}
+
+/// The name of a font, written in it. The phone does not have the Mac's fonts, so it cannot draw them itself.
+fn font_sample(family: &str) -> Result<Vec<u8>> {
+    anyhow::ensure!(inspector::list_fonts().iter().any(|font| font == family), "Your Mac does not have that font.");
+    let (width, height) = (960, 96);
+    let style = TextStyle { font_family: family.into(), font_size: 480., align: TextAlign::Left, ..TextStyle::default() };
+    let raster = TextPainter::new().paint(family, &style, width, height, TextPaintOptions {
+        chars: None, box_radius: 0.0, blur: 0.0, border_progress: None, letters: None,
+    });
+    let picture = image::RgbaImage::from_raw(raster.width, raster.height, raster.rgba.to_vec()).context("draw the font")?;
+    encode_png(&picture, raster.width, raster.height)
+}
+
+async fn get_font_sample(AxumPath(family): AxumPath<String>) -> axum::response::Response {
+    match tokio::task::spawn_blocking(move || font_sample(&family)).await {
+        Ok(Ok(bytes)) => png_cached(bytes),
+        Ok(Err(error)) => http_err(StatusCode::NOT_FOUND, &format!("{error:#}")),
+        Err(_) => http_err(StatusCode::INTERNAL_SERVER_ERROR, "Could not draw the font."),
+    }
 }
 
 fn transition_colors(id: &str) -> (u32, u32) {
@@ -1447,6 +1468,15 @@ fn run_source(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_sample_is_drawn_in_that_font_and_only_for_fonts_of_this_mac() {
+        let (serif, sans) = (font_sample("Playfair Display").unwrap(), font_sample("Inter").unwrap());
+        let ink = |png: &[u8]| image::load_from_memory(png).unwrap().to_rgba8().pixels().filter(|pixel| pixel[3] > 128).count();
+        assert!(ink(&serif) > 200 && ink(&sans) > 200);
+        assert_ne!(serif, sans);
+        assert!(font_sample("No such font").is_err() && font_sample("../../etc/passwd").is_err());
+    }
 
     #[test]
     fn validates_canvas_sides_and_crops() {

@@ -69,7 +69,7 @@ struct ChatAttachmentStrip: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             // A file on its way can't be opened yet.
             .allowsHitTesting(file != nil)
             .accessibilityHint(file == nil ? "" : "Opens it")

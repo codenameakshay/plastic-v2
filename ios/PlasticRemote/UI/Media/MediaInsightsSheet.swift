@@ -49,7 +49,7 @@ struct MediaInsightsSheet: View {
                     ContentUnavailableView {
                         Label("No moments found", systemImage: "text.magnifyingglass")
                     } actions: {
-                        Button("Analyze again") { Task { await analyze(again: true) } }.buttonStyle(.bordered)
+                        Button("Analyze again") { Task { await analyze(again: true) } }.buttonStyle(.quiet)
                             .accessibilityIdentifier("insights.analyze")
                     }
                 }
@@ -98,7 +98,7 @@ struct MediaInsightsSheet: View {
             Text(answer["whisper_setup"].string ?? "").font(.footnote).foregroundStyle(Theme.secondary).textSelection(.enabled)
             HStack {
                 Button("Download model (\(formatBytes(answer["whisper_model_size"].int ?? 0)))") { Task { await downloadModel() } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("insights.model")
                 Button("Copy steps") { UIPasteboard.general.string = answer["whisper_setup"].string }.buttonStyle(.borderless)
             }

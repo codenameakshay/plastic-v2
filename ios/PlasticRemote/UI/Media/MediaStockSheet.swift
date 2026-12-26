@@ -134,7 +134,7 @@ struct MediaStockSheet: View {
             .contextMenu { Button("Copy credit", systemImage: "doc.on.doc") { UIPasteboard.general.string = item.credit } }
             Spacer(minLength: 0)
             Button("Add") { Task { await add(item) } }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(minHeight: 44)
                 .accessibilityLabel("Add \(item.title) at the playhead")
                 .accessibilityIdentifier("stock.add")

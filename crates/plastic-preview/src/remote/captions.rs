@@ -1396,10 +1396,16 @@ fn edit_remove_range(remote: &Arc<Remote>, params: &Value) -> Result<Value> {
     let op_id = control::text(params, "op")?;
     session.change(remote, op_id, "Remove transcript range", |project| {
         let caption = |id: &str| ops::find(project, id).map(|(row, index)| &project.tracks[row].items[index]);
-        anyhow::ensure!(caption(first).is_some_and(|item| item.start.0 == start) && caption(last).is_some_and(|item| item.end.0 == end),
+        // A cut starts and ends with a caption or with one of its words.
+        let has_edge = |id: &str, time: i64, at_end: bool| caption(id).is_some_and(|item| {
+            let words = if let Content::Caption { words, .. } = &item.content { words.as_slice() } else { &[] };
+            let edge = if at_end { item.end.0 } else { item.start.0 };
+            time == edge || words.iter().any(|word| time == item.start.0 + if at_end { word.end.0 } else { word.start.0 })
+        });
+        anyhow::ensure!(has_edge(first, start, false) && has_edge(last, end, true),
             "The captions moved in the meantime. Select the range again.");
         let mut next = project.clone();
-        plastic_core::edit::ripple_delete(&mut next, &[(Time(start), Time(end))]);
+        plastic_core::edit::cut_speech(&mut next, &[(Time(start), Time(end))]);
         anyhow::ensure!(
             locked_items_unchanged(project, &next),
             "That cut would change a locked track. Unlock it first."
@@ -2062,6 +2068,28 @@ mod tests {
         let (project, _) = remote.session("p").unwrap().project();
         assert_eq!(project.tracks[0].items.iter().map(|item| (item.id.as_str(), item.start)).collect::<Vec<_>>(), [("c2", Time::from_millis(1000))]);
     }
+
+    #[test]
+    fn a_cut_can_start_and_end_with_a_word() {
+        let (remote, _scratch) = open_project();
+        let words = |remote: &Arc<Remote>| remote.session("p").unwrap().project().0.tracks[0].items.iter().map(|item| match &item.content {
+            Content::Caption { words, .. } => words.iter().map(|word| word.text.clone()).collect::<Vec<_>>().join(" "), _ => String::new(),
+        }).collect::<Vec<_>>();
+        let (project, _) = remote.session("p").unwrap().project();
+        let Content::Caption { words: before, .. } = &project.tracks[0].items[0].content else { panic!("expected a caption") };
+        let (word, start) = (before[1].clone(), project.tracks[0].items[0].start);
+        let range = json!({"first": "c1", "last": "c1", "start": (start + word.start).0, "end": (start + word.end).0});
+        let mut inside = range.clone();
+        inside["start"] = json!((start + word.start).0 + 1);
+        assert!(ask(&remote, "edit.transcript.remove_range", "op-word-cut-0", inside).is_err(), "not where a word starts");
+        ask(&remote, "edit.transcript.remove_range", "op-word-cut-1", range).unwrap();
+        let after = words(&remote).join(" ");
+        assert!(!after.starts_with(&words_of(before)), "{after}");
+        let left: usize = after.split(' ').filter(|text| *text == word.text).count();
+        assert_eq!(left, 1, "only the second caption still says it: {after}");
+    }
+
+    fn words_of(words: &[plastic_core::model::Word]) -> String { words.iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ") }
 
     #[test]
     fn find_replace_respects_case_and_whole_word() {

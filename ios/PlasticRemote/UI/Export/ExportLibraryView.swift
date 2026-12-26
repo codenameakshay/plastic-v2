@@ -178,7 +178,7 @@ private struct ExportRow: View {
             }
             .frame(minWidth: 44, minHeight: 44)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.quiet)
         .controlSize(.small)
         .accessibilityIdentifier(id)
     }

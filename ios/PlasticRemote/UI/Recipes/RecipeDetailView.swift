@@ -150,7 +150,7 @@ struct RecipeDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .disabled(isStarting || projects.isEmpty)
                     .accessibilityIdentifier("recipe.startExisting")
                 }

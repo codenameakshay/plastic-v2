@@ -73,7 +73,7 @@ struct UploadQueueBar: View {
                             .accessibilityIdentifier("upload.cancel.\(item.id)")
                     }
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .padding(.leading, 12)
                     .padding(.vertical, 4)
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
@@ -110,7 +110,7 @@ struct UploadQueueBar: View {
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityIdentifier("upload.summary")
     }
 }

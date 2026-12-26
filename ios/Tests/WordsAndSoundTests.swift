@@ -88,3 +88,20 @@ struct JobSummaryTests {
         #expect(!player.isSilent)
     }
 }
+
+@MainActor struct TranscriptCutTests {
+    private func pick(_ start: Int64, _ end: Int64) -> CaptionsModel.Pick { .init(caption: "c\(start / 100)", start: start, end: end) }
+
+    @Test func twoTapsMarkACutInEitherOrderAndAThirdStartsAgain() {
+        let early = pick(110, 120), late = pick(340, 360)
+        for taps in [[early, late], [late, early]] {
+            let picks = taps.reduce([]) { CaptionsModel.adding($1, to: $0) }
+            let span = CaptionsModel.span(of: picks)
+            #expect(span?.first == early && span?.last == late)
+        }
+        let again = [early, late, early].reduce([]) { CaptionsModel.adding($1, to: $0) }
+        #expect(again == [early])
+        #expect(CaptionsModel.adding(early, to: [early]) == [early], "the same word twice is that word alone")
+        #expect(CaptionsModel.span(of: []) == nil)
+    }
+}

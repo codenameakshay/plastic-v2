@@ -24,6 +24,12 @@ final class SampleArt {
         return cached(key: "title:\(preset)", path: "/v1/projects/\(project)/samples/title/\(encoded)", disk: true)
     }
 
+    func fontSample(_ family: String) -> UIImage? {
+        // A slash would end the path early.
+        let encoded = family.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? family
+        return cached(key: "font:\(family)", path: "/v1/fonts/sample/\(encoded)", disk: true)
+    }
+
     func transitionSample(project: String, preset: String) -> UIImage? {
         let encoded = preset.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? preset
         return cached(key: "trans:\(preset)", path: "/v1/projects/\(project)/samples/transition/\(encoded)", disk: true)

@@ -445,11 +445,37 @@ final class CaptionsModel {
     }
 
     /// Cuts from the first to the last caption. The Mac refuses when either has moved since it was shown.
-    func removeRange(_ editor: Editor, from first: CaptionRow, to last: CaptionRow) {
+    /// A word, or a whole line, that was tapped to mark one end of a cut.
+    struct Pick: Equatable {
+        let caption: String
+        let start: Int64
+        let end: Int64
+    }
+    /// Nil when nothing is being chosen, empty before the first tap.
+    var picks: [Pick]?
+
+    /// What will be cut: everything from the earlier pick to the end of the later one.
+    static func span(of picks: [Pick]) -> (first: Pick, last: Pick)? {
+        guard let first = picks.min(by: { $0.start < $1.start }), let last = picks.max(by: { $0.end < $1.end }) else { return nil }
+        return (first, last)
+    }
+
+    /// The first tap marks one end, the second the other. A third starts again.
+    static func adding(_ pick: Pick, to picks: [Pick]) -> [Pick] {
+        picks.count == 1 && picks[0] != pick ? picks + [pick] : [pick]
+    }
+
+    func pick(_ pick: Pick) { picks = Self.adding(pick, to: picks ?? []) }
+
+    func cutPicks(_ editor: Editor) {
+        guard let span = Self.span(of: picks ?? []) else { return }
         saveText(editor)
+        let seconds = Flicks.seconds(span.last.end - span.first.start)
         editor.run("edit.transcript.remove_range", [
-            "first": .string(first.id), "last": .string(last.id), "start": .int(first.start), "end": .int(last.end),
-        ])
+            "first": .string(span.first.caption), "last": .string(span.last.caption), "start": .int(span.first.start), "end": .int(span.last.end),
+        ], done: String(format: "Cut %.1f s. Undo brings it back.", seconds))
+        editor.player.seek(editor.frame(at: span.first.start))
+        picks = nil
     }
 
     // MARK: Find and replace

@@ -79,7 +79,7 @@ private struct ChatScreen: View {
                     if let id = store.windowConversation, id != store.conversationID {
                         Button("Show") { Task { if !(await store.openConversation(id)) { store.notice = store.historyError } } }
                             .disabled(store.hasDraft)
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("chat.window.show")
                     }
@@ -88,7 +88,7 @@ private struct ChatScreen: View {
             if let background = store.background {
                 activityBar(store.backgroundStatus, title: background.label) {
                     Button("Reopen") { store.reopenBackground() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("chat.background.reopen")
                 }
@@ -230,7 +230,7 @@ private struct ChatScreen: View {
                 if let status, status.isTurn, !status.isStopping {
                     Button("Stop") { store.stop() }
                         .foregroundStyle(Theme.error)
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("chat.stop")
                 }
@@ -354,7 +354,7 @@ private struct ChatScreen: View {
                 .padding(.top, 48)
         } else {
             Button("Try again") { Task { await store.loadState() } }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.top, 48)
                 .accessibilityIdentifier("chat.reload")
@@ -391,7 +391,7 @@ private struct ChatScreen: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .background(Theme.surface, in: .rect(cornerRadius: 12))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityIdentifier("chat.example.\(example.id)")
                 }
             }
@@ -425,7 +425,7 @@ private struct ChatScreen: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("chat.agent.settings")
                 Button("Retry") { store.retry() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("chat.agent.retry")
                 if store.repair != nil {
@@ -490,7 +490,7 @@ private struct ChatScreen: View {
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .accessibilityLabel("Chat settings, \(model)")
                 .accessibilityIdentifier("chat.model")
             }

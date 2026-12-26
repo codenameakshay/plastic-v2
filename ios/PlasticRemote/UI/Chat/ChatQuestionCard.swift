@@ -107,7 +107,7 @@ struct ChatQuestionCard: View {
                             .strokeBorder(isSelected ? Theme.accent : Color.clear, lineWidth: 1)
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .accessibilityIdentifier("chat.question.\(prompt.index).option.\(option.index)")
             }
 
@@ -146,7 +146,7 @@ struct ChatQuestionCard: View {
                             .padding(.horizontal, 12)
                             .background(Theme.surface, in: .rect(cornerRadius: 10))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityIdentifier("chat.question.\(prompt.index).otherButton")
                 }
             }

@@ -272,7 +272,7 @@ struct CropToolbarView: View {
                         .padding(.horizontal, 10)
                         .frame(minHeight: 44)
                         .background(viewer.cropAspect == choice.id ? Theme.accent : Theme.raised, in: Capsule())
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .accessibilityIdentifier("viewer.crop.\(choice.id)")
                     }
                 }

@@ -404,7 +404,7 @@ struct SpeedFreezeSheet: View {
                             rate = preset
                             applyRate(preset)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .font(.caption)
                     }
                 }
@@ -624,7 +624,7 @@ struct TransitionsSheet: View {
                                         .frame(maxWidth: .infinity, minHeight: 44)
                                         .background(Theme.surface, in: .rect(cornerRadius: 8))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.tap)
                             }
                         }
                         .padding(.vertical, 4)

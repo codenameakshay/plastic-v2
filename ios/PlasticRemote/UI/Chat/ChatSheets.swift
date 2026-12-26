@@ -266,7 +266,7 @@ struct ChatAgentsSheet: View {
                         if !agent.installed, store.installJob(agent)?.isRunning != true {
                             if store.brewAvailable {
                                 Button("Install \(agent.label)…") { confirmInstall = agent }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(.quiet)
                                     .frame(minHeight: 44)
                                     .accessibilityIdentifier("chat.agents.install.\(agent.id)")
                             } else {

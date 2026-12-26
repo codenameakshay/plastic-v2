@@ -7,9 +7,7 @@ struct TranscriptView: View {
     @Bindable var model: CaptionsModel
     @Binding var page: CaptionsPage?
 
-    @State private var selectingRange = false
-    @State private var rangeStartID: String?
-    @State private var rangeEndID: String?
+    private var selectingRange: Bool { model.picks != nil }
     @State private var showTranscribeSheet = false
     @State private var subtitles: SubtitleRequest?
     @State private var relinking: String?
@@ -21,13 +19,6 @@ struct TranscriptView: View {
     private var activeCaptionID: String? {
         let now = editor.playhead
         return model.captions.first(where: { $0.start <= now && now < $0.end })?.id
-    }
-
-    /// The captions at both ends of the selection.
-    private var selectedSpan: (first: CaptionRow, last: CaptionRow)? {
-        let ends = model.captions.filter { $0.id == rangeStartID || $0.id == rangeEndID }
-        guard let first = ends.min(by: { $0.start < $1.start }), let last = ends.max(by: { $0.end < $1.end }) else { return nil }
-        return (first, last)
     }
 
     var body: some View {
@@ -46,7 +37,7 @@ struct TranscriptView: View {
                             model.search = ""
                         }
                         .labelStyle(.iconOnly)
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .foregroundStyle(Theme.tertiary)
                         .accessibilityIdentifier("transcript.search.clear")
                     }
@@ -91,47 +82,20 @@ struct TranscriptView: View {
 
             // Controls bar
             HStack(spacing: 8) {
-                Button {
-                    showTranscribeSheet = true
-                } label: {
-                    Label(model.captions.isEmpty ? "Transcribe" : "Re-transcribe", systemImage: "waveform.badge.magnifyingglass")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.prominent)
-                .disabled(!model.hasAudioMedia)
-                .accessibilityIdentifier("transcript.transcribe")
-
-                Button {
-                    selectingRange.toggle()
-                    if !selectingRange { rangeStartID = nil; rangeEndID = nil }
-                } label: {
-                    Label(selectingRange ? "Done" : "Select", systemImage: "text.cursor")
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.captions.isEmpty)
-                .accessibilityIdentifier("transcript.select_range")
-            }
-
-            if selectingRange, let span = selectedSpan {
-                HStack {
-                    Text(String(format: "Selected %.2fs – %.2fs", Flicks.seconds(span.first.start), Flicks.seconds(span.last.end)))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Theme.secondary)
-                    Spacer()
-                    Button("Cut range", role: .destructive) {
-                        model.removeRange(editor, from: span.first, to: span.last)
-                        selectingRange = false
-                        rangeStartID = nil
-                        rangeEndID = nil
+                // The next thing to do is the filled one: first the words, then the cut.
+                if model.captions.isEmpty {
+                    transcribeButton("Transcribe").buttonStyle(.prominent)
+                } else {
+                    transcribeButton("Transcribe again").buttonStyle(.quiet)
+                    let cut = Button {
+                        model.picks = selectingRange ? nil : []
+                    } label: {
+                        Label(selectingRange ? "Done" : "Cut words", systemImage: selectingRange ? "checkmark" : "scissors")
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.prominent)
-                    .tint(Theme.error)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("transcript.cut_range")
+                    .accessibilityIdentifier("transcript.select_range")
+                    if selectingRange { cut.buttonStyle(.quiet) } else { cut.buttonStyle(.prominent) }
                 }
-                .padding(10)
-                .background(Theme.surface, in: .rect(cornerRadius: 10))
             }
 
             // Empty / list state
@@ -193,11 +157,19 @@ struct TranscriptView: View {
         SubtitleButtons { subtitles = SubtitleRequest(format: $0, source: source) }
     }
 
+    private func transcribeButton(_ title: String) -> some View {
+        Button {
+            showTranscribeSheet = true
+        } label: {
+            Label(title, systemImage: "waveform.badge.magnifyingglass").frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .disabled(!model.hasAudioMedia)
+        .accessibilityIdentifier("transcript.transcribe")
+    }
+
     private func transcriptRow(_ caption: CaptionRow, isActive: Bool) -> some View {
-        let inRange: Bool = {
-            guard let span = selectedSpan else { return false }
-            return caption.start >= span.first.start && caption.end <= span.last.end
-        }()
+        let span = CaptionsModel.span(of: model.picks ?? [])
+        let inRange = span.map { caption.start >= $0.first.start && caption.end <= $0.last.end } ?? false
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(timecode(caption.startFrame, fps: model.fps))
@@ -237,9 +209,10 @@ struct TranscriptView: View {
                     .font(.body)
                     .foregroundStyle(Theme.text)
             } else {
-                FlowWords(words: caption.words, captionStart: caption.start, playhead: editor.playhead) { word in
+                FlowWords(words: caption.words, captionStart: caption.start, playhead: editor.playhead,
+                          marked: span.map { $0.first.start..<$0.last.end }) { word in
                     if selectingRange {
-                        selectForRange(caption.id)
+                        model.pick(.init(caption: caption.id, start: caption.start + word.start, end: caption.start + word.end))
                     } else {
                         editor.choose(caption.id)
                         editor.player.pause()
@@ -258,7 +231,7 @@ struct TranscriptView: View {
         .contentShape(.rect)
         .onTapGesture {
             if selectingRange {
-                selectForRange(caption.id)
+                model.pick(.init(caption: caption.id, start: caption.start, end: caption.end))
             } else {
                 editor.choose(caption.id)
                 editor.player.pause()
@@ -267,18 +240,6 @@ struct TranscriptView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transcript.row.\(caption.id)")
-    }
-
-    private func selectForRange(_ id: String) {
-        if rangeStartID == nil {
-            rangeStartID = id
-            rangeEndID = id
-        } else if rangeEndID == rangeStartID && id != rangeStartID {
-            rangeEndID = id
-        } else {
-            rangeStartID = id
-            rangeEndID = id
-        }
     }
 
     private var modelMissingCard: some View {
@@ -333,14 +294,14 @@ struct TranscriptView: View {
                             Button("From Photos", systemImage: "photo.on.rectangle") { relinking = media.id; showRelinkPhotos = true }
                             Button("From Files", systemImage: "folder") { relinking = media.id; showRelinkFiles = true }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("transcript.relink.\(media.id)")
                     }
                 }
             } else {
                 Button("Try again") { showTranscribeSheet = true }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("transcript.retry")
             }
@@ -357,6 +318,38 @@ struct TranscriptView: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: .rect(cornerRadius: 12))
+    }
+}
+
+/// Stays under the list while words are chosen for a cut.
+struct CutBar: View {
+    let editor: Editor
+    let model: CaptionsModel
+
+    var body: some View {
+        if let picks = model.picks {
+            HStack(spacing: 10) {
+                if let span = CaptionsModel.span(of: picks) {
+                    Text(String(format: "%.1f s", Flicks.seconds(span.last.end - span.first.start))).font(.subheadline.weight(.semibold).monospacedDigit())
+                    Text(picks.count == 1 ? "Tap the last word" : "").font(.caption).foregroundStyle(Theme.secondary)
+                    Spacer(minLength: 0)
+                    Button { model.cutPicks(editor) } label: { Label("Cut", systemImage: "scissors").fixedSize() }
+                        .buttonStyle(.prominent)
+                        .tint(Theme.error)
+                        .disabled(editor.macWindow.readOnly)
+                        .accessibilityIdentifier("transcript.cut_range")
+                } else {
+                    Text("Tap the first word to cut, then the last one.").font(.subheadline)
+                    Spacer(minLength: 0)
+                }
+                Button("Cancel") { model.picks = nil }.buttonStyle(.quiet).accessibilityIdentifier("transcript.cut_cancel")
+            }
+            .frame(minHeight: 48)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Theme.raised)
+            .accessibilityElement(children: .contain)
+        }
     }
 }
 
@@ -522,23 +515,30 @@ private struct FlowWords: View {
     let words: [CaptionWordInfo]
     let captionStart: Int64
     let playhead: Int64
+    /// What a cut would take.
+    var marked: Range<Int64>?
     let onTap: (CaptionWordInfo) -> Void
 
     var body: some View {
         WordWrapLayout(spacing: 4, lineSpacing: 4) {
             ForEach(Array(words.enumerated()), id: \.offset) { _, word in
                 let active = playhead >= captionStart + word.start && playhead < captionStart + word.end
+                let goes = marked.map { $0.lowerBound <= captionStart + word.start && captionStart + word.end <= $0.upperBound } ?? false
                 Button {
                     onTap(word)
                 } label: {
                     Text(word.text)
                         .font(.body)
-                        .foregroundStyle(active ? Theme.ink : Theme.text)
-                        .padding(.horizontal, active ? 4 : 1)
+                        .strikethrough(goes)
+                        .foregroundStyle(goes ? Theme.text : active ? Theme.ink : Theme.text)
+                        .padding(.horizontal, active || goes ? 4 : 1)
                         .padding(.vertical, 1)
-                        .background(active ? Theme.accent : .clear, in: .rect(cornerRadius: 4))
+                        .background(goes ? Theme.error.opacity(0.45) : active ? Theme.accent : .clear, in: .rect(cornerRadius: 4))
+                        // Words are short, and a finger is not.
+                        .contentShape(.rect.inset(by: -4))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
+                .accessibilityAddTraits(goes ? .isSelected : [])
             }
         }
     }

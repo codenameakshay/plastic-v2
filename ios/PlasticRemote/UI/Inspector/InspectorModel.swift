@@ -234,9 +234,10 @@ final class InspectorModel {
         UIImage(data: data)?.preparingForDisplay()
     }
 
-    func loadFonts(_ editor: Editor) {
-        guard fonts.isEmpty, !fontsLoading else { return }
-        fontsLoading = true
+    /// `again` looks for fonts that were installed since.
+    func loadFonts(_ editor: Editor, again: Bool = false) {
+        guard fonts.isEmpty || again, !fontsLoading else { return }
+        fontsLoading = fonts.isEmpty
         fontsError = nil
         Task {
             do {

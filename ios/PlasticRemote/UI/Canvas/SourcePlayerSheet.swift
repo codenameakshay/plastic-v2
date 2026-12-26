@@ -564,11 +564,11 @@ private struct SourcePlayer: View {
     private var markButtons: some View {
         HStack(spacing: 10) {
             Button("Mark In") { setMark(end: false) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("source.markIn")
             Button("Mark Out") { setMark(end: true) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("source.markOut")
             if marks != SourceMarks() {
@@ -589,11 +589,11 @@ private struct SourcePlayer: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("source.insert")
                 Button("Overwrite") { edit("overwrite") }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("source.overwrite")
                 Button("Append") { edit("append") }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("source.append")
             }

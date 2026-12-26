@@ -41,7 +41,7 @@ enum Panel: String, Identifiable, CaseIterable {
     /// Panels that change the picture open at half height, so the picture stays in view.
     var detents: Set<PresentationDetent> {
         switch self {
-        case .chat, .export, .media, .commands, .captions: [.large, .medium]
+        case .chat, .export, .media, .commands, .captions, .text, .effects, .audio: [.large, .medium]
         default: [.medium, .large, .height(260)]
         }
     }
@@ -86,6 +86,8 @@ struct ToolStrip: View {
                 }
                 .padding(.horizontal, 12)
             }
+            // Other tools start at their beginning, not where the last ones were scrolled to.
+            .id(editor.selection.isEmpty)
             Divider().overlay(Theme.raised).padding(.vertical, 12)
             // Always in reach: every action can be found here by name.
             ToolButton("Find", Panel.commands.symbol) { panel = .commands }
@@ -116,7 +118,7 @@ struct ToolButton: View {
             .frame(minWidth: 60, minHeight: 52)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityShowsLargeContentViewer { Label(name, systemImage: symbol) }
         .accessibilityIdentifier("tool.\(name.lowercased())")
     }

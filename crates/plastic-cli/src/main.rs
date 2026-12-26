@@ -2453,17 +2453,18 @@ fn resolve_transcript(p: &Project, project: &Path, mut heard: Vec<Heard>) -> Vec
 
 /// Projects transcript words onto clips that may hold speech, matching `verify`'s retake/fragment checks.
 fn resolve_speech_transcript(p: &Project, project: &Path, heard: Vec<Heard>) -> Vec<ProjectedWord> {
+    resolve_transcript(&speech_only(p), project, heard)
+}
+
+/// The project with its music and effects hidden. The recognizer hears words in them, which nobody said.
+fn speech_only(p: &Project) -> Project {
     let mut speech = p.clone();
-    for ti in 0..speech.tracks.len() {
-        for ii in 0..speech.tracks[ti].items.len() {
-            let hide = speech.tracks[ti].items[ii].content.sound()
-                .is_some_and(|(media, ..)| !joins::item_may_hold_speech(p, ti, &p.tracks[ti].items[ii], media));
-            if hide {
-                speech.tracks[ti].items[ii].hidden = true;
-            }
+    for (ti, track) in speech.tracks.iter_mut().enumerate() {
+        for item in &mut track.items {
+            item.hidden |= item.content.sound().is_some_and(|(media, ..)| !joins::item_may_hold_speech(p, ti, item, media));
         }
     }
-    resolve_transcript(&speech, project, heard)
+    speech
 }
 
 fn phrase_hits(words: &[ProjectedWord], phrase: &str) -> Result<Vec<serde_json::Value>> {

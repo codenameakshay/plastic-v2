@@ -129,7 +129,7 @@ struct InspectorPanel: View {
                 }
                 .background(Theme.surface, in: .rect(cornerRadius: 12))
                 Button("Add media", systemImage: "photo.on.rectangle") { showMedia = true }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("inspector.addMedia")
                 runningJobs
@@ -189,7 +189,7 @@ struct InspectorPanel: View {
 
     private func link(_ title: String, _ symbol: String, _ identifier: String, action: @escaping () -> Void) -> some View {
         Button(title, systemImage: symbol, action: action)
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .accessibilityIdentifier(identifier)
     }
@@ -288,7 +288,7 @@ struct InspectorPanel: View {
                             .frame(minHeight: 36)
                             .background(active ? Theme.accent : Theme.surface, in: .capsule)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("inspector.tab.\(id)")
                     .accessibilityAddTraits(active ? .isSelected : [])

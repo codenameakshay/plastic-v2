@@ -149,7 +149,7 @@ private struct ReplacePlayer: View {
                 }
                 .accessibilityIdentifier("replace.play_part")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             .frame(minHeight: 44)
 
             Text(session.currentSeconds > latest + 0.001

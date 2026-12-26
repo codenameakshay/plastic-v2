@@ -15,13 +15,98 @@ struct AudioGenerateView: View {
     @State private var musicMood = "calm"
     @State private var musicBpm = ""
     @State private var musicVolume = 25.0
+    @AppStorage("music.underSpeech") private var underSpeech = true
+    @AppStorage("music.replaces") private var replacesMusic = true
+    @State private var choosesSound = false
+    /// The upload that brings the song.
+    @State private var song: String?
 
     @State private var sfxKind = "whoosh"
     @State private var sfxDuration = ""
     @State private var sfxVolume = 80.0
 
+    /// Music from the playhead on. A second song there would play over it.
+    private var oldMusic: [String] {
+        editor.doc.tracks.filter { $0.kind == "audio" && !$0.locked && $0.name.localizedCaseInsensitiveContains("music") }
+            .flatMap(\.items).filter { $0.end > editor.playhead }.map(\.id)
+    }
+
+    private func clearMusic() {
+        if replacesMusic, !oldMusic.isEmpty { editor.timeline.delete(editor, items: oldMusic) }
+    }
+
     var body: some View {
         VStack(spacing: 14) {
+            UploadQueueBar(uploads: .shared, projectID: editor.id)
+                .onChange(of: Uploads.shared.lastFinished?.seq) { _, _ in
+                    guard let song, Uploads.shared.lastFinished?.result["id"].string == song else { return }
+                    self.song = nil
+                    editor.notice = Editor.Notice(text: "Music added.")
+                }
+
+            // Music: a song of the user, or one that the Mac makes
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Music")
+                    .font(.subheadline.weight(.semibold))
+                sliderRow("Volume", "\(Int(musicVolume))%", $musicVolume, 5...100, 5)
+                Toggle("Quieter while someone speaks", isOn: $underSpeech)
+                    .font(.subheadline)
+                    .accessibilityIdentifier("audio.music.under_speech")
+                if !oldMusic.isEmpty {
+                    Toggle("Replace the music that is there", isOn: $replacesMusic)
+                        .font(.subheadline)
+                        .accessibilityIdentifier("audio.music.replace")
+                }
+                Button { choosesSound = true } label: {
+                    Label("Use a song from Files", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.prominent)
+                .disabled(editor.macWindow.readOnly)
+                .accessibilityIdentifier("audio.import")
+                .fileImporter(isPresented: $choosesSound, allowedContentTypes: [.audio]) { result in
+                    do {
+                        song = try Uploads.shared.enqueue(fileURL: result.get(), projectID: editor.id, place: true, atFlicks: editor.playhead,
+                                                          music: .init(volume: Int64(musicVolume), underSpeech: underSpeech))
+                        clearMusic()
+                    } catch { editor.notice = Editor.Notice(text: error.localizedDescription, isError: true) }
+                }
+                Divider()
+                Text("Or let your Mac make one")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                Picker("Mood", selection: $musicMood) {
+                    ForEach(model.musicMoods, id: \.self) { mood in
+                        Text(mood.capitalized).tag(mood)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("audio.music.mood")
+
+                HStack {
+                    Text("Tempo (BPM, optional)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                    Spacer()
+                    TextField("Auto", text: $musicBpm)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 80)
+                        .textFieldStyle(.field)
+                }
+                Button("Add music bed") {
+                    let from = Flicks.seconds(editor.playhead)
+                    let bpm = Double(musicBpm.trimmingCharacters(in: .whitespaces))
+                    clearMusic()
+                    model.generateMusic(editor, mood: musicMood, from: from, to: nil, bpm: bpm, volume: Int(musicVolume), underSpeech: underSpeech)
+                }
+                .buttonStyle(.prominent)
+                .disabled(model.musicMoods.isEmpty)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityIdentifier("audio.music.generate")
+            }
+            .padding(14)
+            .background(Theme.surface, in: .rect(cornerRadius: 12))
+
             // Generate Voice
             VStack(alignment: .leading, spacing: 10) {
                 Text("Generate narration")
@@ -97,43 +182,6 @@ struct AudioGenerateView: View {
             .padding(14)
             .background(Theme.surface, in: .rect(cornerRadius: 12))
 
-            // Generate Music
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Generate music bed")
-                    .font(.subheadline.weight(.semibold))
-                Picker("Mood", selection: $musicMood) {
-                    ForEach(model.musicMoods, id: \.self) { mood in
-                        Text(mood.capitalized).tag(mood)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("audio.music.mood")
-
-                HStack {
-                    Text("Tempo (BPM, optional)")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                    Spacer()
-                    TextField("Auto", text: $musicBpm)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 80)
-                        .textFieldStyle(.roundedBorder)
-                }
-                sliderRow("Volume", "\(Int(musicVolume))%", $musicVolume, 5...100, 5)
-                Button("Add music bed") {
-                    let from = Flicks.seconds(editor.playhead)
-                    let bpm = Double(musicBpm.trimmingCharacters(in: .whitespaces))
-                    model.generateMusic(editor, mood: musicMood, from: from, to: nil, bpm: bpm, volume: Int(musicVolume))
-                }
-                .buttonStyle(.prominent)
-                .disabled(model.musicMoods.isEmpty)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .accessibilityIdentifier("audio.music.generate")
-            }
-            .padding(14)
-            .background(Theme.surface, in: .rect(cornerRadius: 12))
-
             // Generate SFX
             VStack(alignment: .leading, spacing: 10) {
                 Text("Generate sound effect")
@@ -143,7 +191,7 @@ struct AudioGenerateView: View {
                         Button(kind.capitalized) {
                             sfxKind = kind
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .tint(sfxKind == kind ? Theme.accent : nil)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .accessibilityIdentifier("audio.sfx.\(kind)")
@@ -158,7 +206,7 @@ struct AudioGenerateView: View {
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 80)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.field)
                 }
                 sliderRow("Volume", "\(Int(sfxVolume))%", $sfxVolume, 5...200, 5)
                 Button {

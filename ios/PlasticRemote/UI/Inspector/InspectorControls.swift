@@ -74,7 +74,7 @@ struct InspectorNumberRow: View {
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.tap)
                 .disabled(disabled)
                 .accessibilityLabel("\(label), \(displayText)")
                 .accessibilityHint("Type a value")
@@ -141,7 +141,7 @@ struct InspectorNumberRow: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .disabled(disabled)
         .accessibilityLabel(name)
         .accessibilityIdentifier("inspector.\(id).\(symbol)")
@@ -232,7 +232,7 @@ struct InspectorChoiceRow: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(active ? Theme.accent : Theme.page, in: .rect(cornerRadius: 8))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .disabled(disabled)
                         .accessibilityIdentifier("inspector.\(id).\(optId)")
                         .accessibilityAddTraits(active ? .isSelected : [])
@@ -295,7 +295,7 @@ struct InspectorActionRow: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Theme.page, in: .rect(cornerRadius: 10))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .disabled(disabled)
             .accessibilityIdentifier("inspector.\(id)")
             InspectorNote(control: control)
@@ -354,7 +354,7 @@ struct InspectorMultilineRow: View {
             if let draft = model.drafts[key], !disabled {
                 HStack {
                     Button("Cancel") { model.drafts[key] = nil; problem = nil }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .accessibilityIdentifier("inspector.\(id).cancel")
                     Spacer()
                     Button("Apply") {
@@ -396,7 +396,7 @@ struct InspectorColorRow: View {
             }
             .frame(minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .disabled(disabled)
         .accessibilityIdentifier("inspector.\(id)")
         .sheet(isPresented: $open) {
@@ -447,7 +447,7 @@ struct InspectorColorSheet: View {
                                     Text(name).font(.caption2).foregroundStyle(Theme.secondary)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.tap)
                             .accessibilityLabel(name)
                             .accessibilityIdentifier("colour.swatch.\(name.lowercased())")
                         }
@@ -498,13 +498,13 @@ struct InspectorColorSheet: View {
                             Label("Sample from preview", systemImage: "eyedropper")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                     }
 
                     if allowClear {
                         Button("Reset to default", role: .destructive) { apply("") }
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                     }
                 }
                 .padding(16)
@@ -597,7 +597,7 @@ struct InspectorFontRow: View {
             }
             .frame(minHeight: 44)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .disabled(disabled)
         .accessibilityIdentifier("inspector.title_font")
         .sheet(isPresented: $open) {
@@ -612,6 +612,8 @@ struct InspectorFontSheet: View {
     let current: String
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var addsFonts = false
+    @Environment(ViewerModel.self) private var viewer: ViewerModel?
 
     private var filtered: [String] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -634,8 +636,16 @@ struct InspectorFontSheet: View {
                             dismiss()
                         } label: {
                             HStack {
-                                Text(family).font(.custom(family, size: 17))
-                                Spacer()
+                                VStack(alignment: .leading, spacing: 3) {
+                                    // The Mac draws it. The iPhone has few of the Mac's fonts and would show its own instead.
+                                    if let sample = viewer?.sampleStore(for: editor.link).fontSample(family) {
+                                        Image(uiImage: sample).renderingMode(.template).resizable().scaledToFit()
+                                            .frame(maxWidth: .infinity, maxHeight: 26, alignment: .leading)
+                                            .accessibilityHidden(true)
+                                    }
+                                    Text(family).font(.caption).foregroundStyle(Theme.secondary)
+                                }
+                                Spacer(minLength: 8)
                                 if family == current {
                                     Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                                 }
@@ -651,7 +661,11 @@ struct InspectorFontSheet: View {
             .searchable(text: $query, prompt: "Search fonts")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("More fonts", systemImage: "plus") { addsFonts = true }.accessibilityIdentifier("fonts.more")
+                }
             }
+            .sheet(isPresented: $addsFonts, onDismiss: { model.loadFonts(editor, again: true) }) { FontsSheet(link: editor.link) }
         }
     }
 }
@@ -693,7 +707,7 @@ struct InspectorAnchorGrid: View {
                                 }
                                 .frame(width: 44, height: 44)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.tap)
                             .disabled(disabled)
                             .accessibilityLabel(labels.indices.contains(index) ? labels[index] : "Anchor")
                             .accessibilityIdentifier("inspector.anchor.\(index)")

@@ -2,7 +2,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Photos and Files, for a screen that puts what it imports straight to use.
+/// Photos, Files and the camera, for a screen that puts what it imports straight to use.
 struct ImportButtons: View {
     let editor: Editor
     /// Also puts each file on the timeline.
@@ -15,6 +15,7 @@ struct ImportButtons: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showFiles = false
+    @State private var showCamera = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -26,8 +27,13 @@ struct ImportButtons: View {
                 .accessibilityIdentifier("import.files")
                 .fileImporter(isPresented: $showFiles, allowedContentTypes: single ? [.movie, .video, .image] : [.movie, .video, .image, .audio],
                               allowsMultipleSelection: !single) { take($0) }
+            if Camera.available {
+                Button("Film", systemImage: "camera") { showCamera = true }
+                    .accessibilityIdentifier("import.camera")
+                    .camera(isPresented: $showCamera) { take(.success([$0])) }
+            }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.quiet)
         .controlSize(.large)
         .disabled(editor.macWindow.readOnly)
         .onChange(of: photos) { _, picked in
@@ -43,6 +49,7 @@ struct ImportButtons: View {
             // Files chosen together follow each other and are one undo step.
             let batch = files.count > 1 ? Uploads.newBatch() : nil
             started(try files.map { try Uploads.shared.enqueue(fileURL: $0, projectID: editor.id, place: place, batch: batch) })
+            for file in files where Uploads.isInboxCopy(file) { try? FileManager.default.removeItem(at: file) }
         } catch {
             editor.notice = Editor.Notice(text: error.localizedDescription, isError: true)
         }

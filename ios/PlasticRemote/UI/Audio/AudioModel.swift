@@ -255,9 +255,10 @@ final class AudioModel {
         start(editor, "media.generate_voice", params)
     }
 
-    func generateMusic(_ editor: Editor, mood: String, from: Double, to: Double?, bpm: Double?, volume: Int) {
+    func generateMusic(_ editor: Editor, mood: String, from: Double, to: Double?, bpm: Double?, volume: Int, underSpeech: Bool) {
         var params: JSON = [
             "mood": .string(mood),
+            "under_speech": .bool(underSpeech),
             "from": .number(from),
             "volume": .int(Int64(volume)),
         ]
@@ -286,6 +287,7 @@ final class AudioModel {
         if result["preview"].bool == true { silences = result }
         if !result["bpm"].isNull || !result["beats"].isNull { beatsResult = result }
         if !result["sync"].isNull { sync = result["sync"] }
+        editor.notice = Editor.Notice(text: Self.summary(result) ?? "Done: \(job.title).")
         reload(editor)
     }
 

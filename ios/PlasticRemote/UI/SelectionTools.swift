@@ -32,6 +32,9 @@ struct SelectionTools: View {
                 panel = .captions
             }
         }
+        if let item = editor.primary, item.kind == .text {
+            ToolButton("Text", "character.cursor.ibeam") { store.wantedText = item.id }.disabled(readOnly)
+        }
         // With nothing selected it shows the whole project.
         ToolButton(Panel.inspector.title, Panel.inspector.symbol) { panel = .inspector }
         if let item = editor.primary, item.kind == .video || item.kind == .audio {

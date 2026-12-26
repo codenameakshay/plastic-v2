@@ -66,12 +66,67 @@ struct ProminentButtonStyle: PrimitiveButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        // iOS fills a prominent button that is off with black, which looks like a hole on our dark cards.
         if enabled { Button(configuration).buttonStyle(.borderedProminent).foregroundStyle(Theme.ink) }
-        else { Button(configuration).buttonStyle(.bordered).foregroundStyle(Theme.tertiary) }
+        else { OffButton(configuration: configuration) }
     }
 }
 
 extension PrimitiveButtonStyle where Self == ProminentButtonStyle {
     static var prominent: ProminentButtonStyle { .init() }
+}
+
+/// The other button.
+struct QuietButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        if enabled { Button(configuration).buttonStyle(.bordered) } else { OffButton(configuration: configuration) }
+    }
+}
+
+extension PrimitiveButtonStyle where Self == QuietButtonStyle {
+    static var quiet: QuietButtonStyle { .init() }
+}
+
+/// A button that looks like its label. Unlike `.plain`, the empty space between a name and its value can be tapped too.
+struct TapButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(.rect)
+            .opacity(!enabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == TapButtonStyle {
+    static var tap: TapButtonStyle { .init() }
+}
+
+/// A button that is off. iOS fills it with black on the darkest background, which looks like a hole.
+private struct OffButton: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+
+    var body: some View {
+        Button(configuration)
+            .buttonStyle(.tap)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundStyle(Theme.tertiary.opacity(0.7))
+            .background(Theme.raised.opacity(0.6), in: .capsule)
+    }
+}
+
+/// A field to type in, in the colours of the app. The one of iOS is black in the dark.
+struct FieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Theme.raised, in: .rect(cornerRadius: 8))
+    }
+}
+
+extension TextFieldStyle where Self == FieldStyle {
+    static var field: FieldStyle { .init() }
 }

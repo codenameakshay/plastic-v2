@@ -45,7 +45,7 @@ struct ExportCheckingView: View {
             ExportSummaryView(facts: store.estimate?.summary ?? [])
             Spacer()
             Button("Cancel") { store.dismissToForm() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("export.verify.cancel")
         }
@@ -81,7 +81,7 @@ struct ExportWarningsView: View {
                             Spacer(minLength: 0)
                             if warning.frame != nil || warning.item != nil {
                                 Button("Jump") { store.jumpToWarning(warning) }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(.quiet)
                                     .frame(minHeight: 44)
                                     .accessibilityIdentifier("export.warning.jump")
                             }
@@ -105,11 +105,11 @@ struct ExportWarningsView: View {
                 .accessibilityIdentifier("export.anyway")
                 HStack(spacing: 10) {
                     Button("Check again") { store.verify() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .accessibilityIdentifier("export.verify.again")
                     Button("Cancel", role: .cancel) { store.dismissToForm() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .accessibilityIdentifier("export.warnings.cancel")
                 }
@@ -153,7 +153,7 @@ struct ExportMissingView: View {
                     ForEach(missing) { row($0) }
                     if !missing.isEmpty {
                         Button("Find on your Mac", systemImage: "magnifyingglass") { showFind = true }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .accessibilityIdentifier("export.relink.search")
                     }
@@ -165,7 +165,7 @@ struct ExportMissingView: View {
                 ExportStartButton(store: store, title: "Retry export")
                     .accessibilityIdentifier("export.retry")
                 Button("Back") { store.dismissToForm() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("export.missing.back")
             }
@@ -229,7 +229,7 @@ struct ExportMissingView: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("export.relink.files")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
             }
         }
         .padding(12)
@@ -307,7 +307,7 @@ struct ExportRunningView: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .accessibilityIdentifier("export.progress.background")
                 Button(cancelling ? "Cancelling…" : "Cancel export", role: .destructive) { confirmCancel = true }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .disabled(cancelling)
                     .accessibilityIdentifier("export.progress.cancel")
@@ -376,7 +376,7 @@ struct ExportOutcomeView: View {
                         Button("Share", systemImage: "square.and.arrow.up") {
                             Task { if let url = await store.local(extra) { shareURL = url } }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("export.sidecar.share")
                     }
@@ -406,7 +406,7 @@ struct ExportOutcomeView: View {
                 }
                 HStack(spacing: 10) {
                     Button(outcome.error == nil ? "Export another" : "Change settings") { store.dismissToForm() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .accessibilityIdentifier("export.another")
                     Button("Done") {
@@ -568,7 +568,7 @@ struct ExportFileActions: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .disabled(busy)
                 .accessibilityIdentifier("export.action.share")
 
@@ -578,7 +578,7 @@ struct ExportFileActions: View {
                     Label("Save to Files", systemImage: "folder")
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .disabled(busy)
                 .accessibilityIdentifier("export.action.files")
             }

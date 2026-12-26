@@ -356,7 +356,7 @@ struct VoiceRecorderCard: View {
                         Label(recorder.isPlayingPreview ? "Stop" : "Play", systemImage: recorder.isPlayingPreview ? "stop.fill" : "play.fill")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("audio.record.play")
 
                     Button {

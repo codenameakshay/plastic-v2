@@ -1408,6 +1408,7 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
             let bpm = params["bpm"].as_f64();
             if let Some(b) = bpm { anyhow::ensure!(b.is_finite() && (40.0..=220.0).contains(&b), "Tempo must be between 40 and 220 BPM."); }
             let volume = params["volume"].as_u64().unwrap_or(25).min(200);
+            let under_speech = params["under_speech"] == true;
             let session = remote.session(project_id)?;
             let dir = session.dir.clone();
             jobs::start(remote, "media", &format!("Adding {mood} music"), Some(&session), move |handle| {
@@ -1418,7 +1419,15 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
                 ];
                 if let Some(t) = to { args.push("--to".into()); args.push(t.to_string().into()); }
                 if let Some(b) = bpm { args.push("--bpm".into()); args.push(b.to_string().into()); }
-                handle.plastic(&args)
+                let mut added = handle.plastic(&args)?;
+                let track = added["track"].as_str().map(OsString::from);
+                if let Some(track) = track.filter(|_| under_speech) {
+                    handle.progress(None, "Making room for speech…");
+                    // If that fails, the music itself is there, and that was the wish.
+                    let quieter = handle.plastic(&["audio".into(), "duck".into(), dir.as_os_str().into(), "--music".into(), track]);
+                    added["under_speech"] = json!(quieter.is_ok());
+                }
+                Ok(added)
             })
         })(),
         "media.download_clip" => (|| {

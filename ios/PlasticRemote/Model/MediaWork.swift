@@ -147,10 +147,10 @@ extension Editor {
     }
 
     /// Applies a preset and says what the Mac did with it, such as where a layer went.
-    func applyPreset(_ method: String, _ params: JSON, done: String, then: (() -> Void)? = nil) {
+    func applyPreset(_ method: String, _ params: JSON, done: String, then: ((JSON) -> Void)? = nil) {
         run(method, params.merging(["at": .int(playhead)])) { [weak self] answer in
             self?.notice = Notice(text: answer["note"].string ?? done)
-            then?()
+            then?(answer)
         }
     }
 }

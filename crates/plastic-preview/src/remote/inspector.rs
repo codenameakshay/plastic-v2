@@ -109,7 +109,7 @@ fn title_animation_groups_json() -> Vec<Value> {
 }
 
 /// Installed macOS font families (via CoreText, no window needed) plus Inter and bundled caption fonts.
-fn list_fonts() -> Vec<String> {
+pub(super) fn list_fonts() -> Vec<String> {
     let mut set: BTreeSet<String> = BTreeSet::new();
     for family in mac_font_families() {
         set.insert(family);

@@ -5,7 +5,11 @@ import SwiftUI
 struct EffectsPanel: View {
     let editor: Editor
     @State private var search = ""
-    @State private var category: EffectCatalog.Category = .all
+    /// Kept beside the editor, so it survives turning the iPhone.
+    private var category: EffectCatalog.Category {
+        get { editor.timeline.panelPlace["effects.category"].flatMap(EffectCatalog.Category.init) ?? .all }
+        nonmutating set { editor.timeline.panelPlace["effects.category"] = newValue.rawValue }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,7 +26,7 @@ struct EffectsPanel: View {
                                 .frame(minHeight: 44)
                                 .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .accessibilityAddTraits(category == item ? .isSelected : [])
                         .accessibilityIdentifier("effects.filter.\(item.rawValue)")
                     }
@@ -97,7 +101,7 @@ struct EffectCatalog: View {
                 if gradeLayer {
                     Section {
                         Button("Add color grade layer", systemImage: "slider.horizontal.3") {
-                            editor.applyPreset("edit.media.grade_layer", [:], done: "Added a color grade layer.") {
+                            editor.applyPreset("edit.media.grade_layer", [:], done: "Added a color grade layer.") { _ in
                                 editor.timeline.open(.inspector, tab: "colour")
                             }
                         }
@@ -138,7 +142,7 @@ struct EffectCatalog: View {
                     ContentUnavailableView {
                         Label(category == .transitions ? "No transitions match" : "No effects match", systemImage: "camera.filters")
                     } actions: {
-                        Button("Clear search") { search = "" }.buttonStyle(.bordered)
+                        Button("Clear search") { search = "" }.buttonStyle(.quiet)
                     }
                 }
             }

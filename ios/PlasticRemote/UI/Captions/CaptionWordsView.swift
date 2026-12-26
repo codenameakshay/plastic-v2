@@ -50,7 +50,7 @@ struct CaptionWordsView: View {
                             Label("Merge with next", systemImage: "arrow.triangle.merge")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .disabled(caption.locked || next.locked)
                         .accessibilityIdentifier("captions.merge_next")
                     }
@@ -61,7 +61,7 @@ struct CaptionWordsView: View {
                         Label("Delete", systemImage: "trash")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .disabled(caption.locked)
                     .accessibilityIdentifier("captions.delete")
                 }
@@ -137,7 +137,7 @@ struct CaptionWordsView: View {
                         Spacer()
                         if matte["state"].string == "failed" {
                             Button("Retry", action: retryMatte)
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.quiet)
                                 .frame(minHeight: 44)
                                 .accessibilityIdentifier("captions.matte.retry")
                         }
@@ -155,7 +155,7 @@ struct CaptionWordsView: View {
                         Label("Style & Colours", systemImage: "slider.horizontal.3")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("captions.open_inspector")
 
                     Button {
@@ -164,7 +164,7 @@ struct CaptionWordsView: View {
                         Label("Apply to all", systemImage: "doc.on.doc")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .disabled(caption.locked)
                     .accessibilityIdentifier("captions.style_all")
                 }
@@ -176,7 +176,7 @@ struct CaptionWordsView: View {
                         Label("Find & replace", systemImage: "magnifyingglass")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("captions.find_replace_toggle")
 
                     Button(role: .destructive) {
@@ -185,7 +185,7 @@ struct CaptionWordsView: View {
                         Label("Reset style", systemImage: "arrow.counterclockwise")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .disabled(caption.locked)
                     .accessibilityIdentifier("captions.reset_style")
                 }
@@ -235,7 +235,7 @@ struct CaptionWordsView: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .accessibilityHint("Goes to this word")
 
             Button("Edit \(word.text)", systemImage: "pencil") {
@@ -245,7 +245,7 @@ struct CaptionWordsView: View {
                 editingWord = edit
             }
             .labelStyle(.iconOnly)
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .frame(width: 44, height: 44)
             .contentShape(.rect)
             .disabled(caption.locked)
@@ -290,13 +290,13 @@ struct CaptionWordsView: View {
             Text("Find & replace in all captions")
                 .font(.subheadline.weight(.semibold))
             TextField("Find", text: $model.findText)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.field)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onChange(of: model.findText) { _, _ in model.previewFindReplace(editor) }
                 .accessibilityIdentifier("captions.find.input")
             TextField("Replace with", text: $model.replaceText)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.field)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("captions.replace.input")
@@ -363,7 +363,7 @@ struct CaptionTextField: View {
                         focused = false
                         model.cancelText(editor)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("captions.text_cancel")
                 }
                 .frame(minHeight: 44)
@@ -384,7 +384,7 @@ private struct CaptionSplitAtPlayheadButton: View {
             Label("Split at playhead", systemImage: "square.split.2x1")
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.quiet)
         .disabled(caption.locked || editor.playhead <= caption.start || editor.playhead >= caption.end)
         .accessibilityIdentifier("captions.split_playhead")
     }

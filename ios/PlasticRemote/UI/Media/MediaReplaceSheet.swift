@@ -155,7 +155,7 @@ private struct ReplacementPlayer: View {
                         .disabled(session.currentSeconds > latest + 0.05)
                         .accessibilityIdentifier("replace.setIn")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(minHeight: 44)
                 if session.currentSeconds > latest + 0.05 {
                     Text("Not enough of the file is left after this point.").font(.caption).foregroundStyle(Theme.warning)

@@ -123,7 +123,7 @@ private struct BannerCard: View {
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .accessibilityHint(isOpen ? "Shows less" : "Shows all of it")
             Button(actionTitle, action: action)
                 .font(.caption.weight(.semibold))
@@ -512,7 +512,7 @@ struct HistorySheet: View {
                         }
                         Spacer()
                         Button("Restore") { pendingRestore = rev }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .controlSize(.small)
                             .frame(minHeight: 44)
                             .disabled(editor.macWindow.readOnly)
@@ -796,12 +796,12 @@ struct ProxiesSheet: View {
                             Spacer()
                             if row.status == "ready" {
                                 Button("Remove", role: .destructive) { Task { await remove(row.id) } }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(.quiet)
                                     .frame(minHeight: 44)
                                     .disabled(activeJob?.isRunning == true)
                             } else if row.status != "missing" {
                                 Button("Build") { Task { await build(media: [row.id]) } }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(.quiet)
                                     .frame(minHeight: 44)
                                     .disabled(activeJob?.isRunning == true)
                             }

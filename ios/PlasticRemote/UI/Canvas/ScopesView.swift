@@ -37,7 +37,7 @@ struct ScopesView: View {
                     .contentShape(.rect)
                     .accessibilityIdentifier("scopes.close")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .padding(.leading, 10)
 
             ZStack {

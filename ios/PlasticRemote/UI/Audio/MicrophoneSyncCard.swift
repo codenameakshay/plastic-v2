@@ -36,7 +36,7 @@ struct MicrophoneSyncCard: View {
                         .foregroundStyle(Theme.warning)
                     Spacer()
                     Button("Add") { editor.run("edit.media.insert", ["media": .string(missing.id), "at": .int(editor.playhead)], done: "Added \(missing.name).") }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .frame(minHeight: 44)
                         .accessibilityLabel("Add \(missing.name) at the playhead")
                         .accessibilityIdentifier("audio.sync.add")
@@ -47,7 +47,7 @@ struct MicrophoneSyncCard: View {
                 Button { model.syncMicrophone(editor, camera: camera, microphone: microphone, apply: false) } label: {
                     Text("Compare").frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .disabled(!ready || running)
                 .accessibilityIdentifier("audio.sync.compare")
                 Button { model.syncMicrophone(editor, camera: camera, microphone: microphone, apply: true) } label: {
@@ -67,7 +67,7 @@ struct MicrophoneSyncCard: View {
                     Button { model.muteClips(editor, items: cameraClips) } label: {
                         Text("Mute the camera's sound").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("audio.sync.mute_camera")
                 }
             }

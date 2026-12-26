@@ -94,6 +94,7 @@ struct CaptionsPanel: View {
                         .padding(.horizontal, 14)
                         .padding(.bottom, 20)
                     }
+                    if tab == .transcript { CutBar(editor: editor, model: model) }
                 }
             }
         }
@@ -110,7 +111,10 @@ struct CaptionsPanel: View {
             model.saveText(editor)
             model.cancel()
         }
-        .onChange(of: tab) { _, _ in model.saveText(editor) }
+        .onChange(of: tab) { _, _ in
+            model.saveText(editor)
+            model.picks = nil
+        }
         .onChange(of: editor.doc.revision) { _, _ in model.reload(editor) }
         .onChange(of: model.activeJob(editor)) { _, job in
             if let job { model.handleJobUpdate(editor, job: job) }

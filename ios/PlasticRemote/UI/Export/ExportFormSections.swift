@@ -83,7 +83,7 @@ struct ExportFormView: View {
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Save on Mac") { Task { await store.editor.saveOnMac() } }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("export.saveOnMac")
         }
@@ -332,7 +332,7 @@ struct ExportFormView: View {
                 timeField("Start", now: from, text: $gifStartText, id: "export.gif.start") { await applyGif(from, to) }
                 timeField("End", now: to, text: $gifEndText, id: "export.gif.end") { await applyGif(from, to) }
                 Button("Apply") { Task { await applyGif(from, to) } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .frame(minHeight: 44)
                     .disabled(gifStartText.isEmpty && gifEndText.isEmpty)
                     .accessibilityIdentifier("export.gif.apply")
@@ -497,7 +497,7 @@ struct ExportFormView: View {
                 ))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.field)
                 .accessibilityIdentifier("export.filename")
             }
             HStack {
@@ -695,7 +695,7 @@ struct ExportFormView: View {
                     Text(store.checkPassed ? "Verified" : "Verify")
                         .frame(minWidth: 72, minHeight: 48)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .disabled(store.editor.link.phase != .online)
                 .accessibilityIdentifier("export.verify")
             }
@@ -741,7 +741,7 @@ struct ExportFormView: View {
                 .frame(minHeight: 44)
                 .background(selected ? Theme.accent : Theme.raised, in: .rect(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tap)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(id)
     }
@@ -752,7 +752,7 @@ struct ExportFormView: View {
             Text(label).font(.caption2).foregroundStyle(Theme.tertiary)
             TextField(exportTime(now), text: text)
                 .font(.subheadline.monospacedDigit())
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.field)
                 .keyboardType(.numbersAndPunctuation)
                 .submitLabel(.done)
                 .onSubmit { Task { await submit() } }
@@ -809,7 +809,7 @@ private struct ExportNumberField: View {
             Text(label).font(.caption2).foregroundStyle(Theme.tertiary)
             TextField(placeholder, text: $text)
                 .font(.subheadline.monospacedDigit())
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.field)
                 .keyboardType(.numbersAndPunctuation)
                 .submitLabel(.done)
                 .focused($editing)

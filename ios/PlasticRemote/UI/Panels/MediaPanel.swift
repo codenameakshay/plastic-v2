@@ -36,7 +36,11 @@ struct MediaPanel: View {
     @State private var art: ArtStore
     @State private var uploads = Uploads.shared
     @State private var work = MediaWork.shared
-    @State private var section: MediaSection = .all
+    /// Kept beside the editor, so it survives turning the iPhone.
+    private var section: MediaSection {
+        get { editor.timeline.panelPlace["media.section"].flatMap(MediaSection.init) ?? .all }
+        nonmutating set { editor.timeline.panelPlace["media.section"] = newValue.rawValue }
+    }
     @State private var search = ""
     @State private var entries: [MediaEntry] = []
     @State private var capabilities = MediaCapabilities()
@@ -48,6 +52,7 @@ struct MediaPanel: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showFileImporter = false
+    @State private var showCamera = false
     /// Puts new files on the timeline too. It stays as the user left it.
     @AppStorage("media.placeImports") private var placesImports = true
     @AppStorage("media.grid") private var showsGrid = false
@@ -87,6 +92,7 @@ struct MediaPanel: View {
                 addMenu
             }
         }
+        .camera(isPresented: $showCamera) { upload([$0]) }
         // Not a PhotosPicker in the menu: that one goes away together with the menu.
         .photosPicker(isPresented: $showPhotos, selection: $pickedPhotos, selectionBehavior: .ordered, matching: .any(of: [.videos, .images]), preferredItemEncoding: .current)
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .video, .image, .audio], allowsMultipleSelection: true) { result in
@@ -163,7 +169,7 @@ struct MediaPanel: View {
                             .frame(minHeight: 44)
                             .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityAddTraits(section == choice ? .isSelected : [])
                     .accessibilityIdentifier("media.filter.\(choice.rawValue)")
                 }
@@ -272,9 +278,9 @@ struct MediaPanel: View {
                 } actions: {
                     if search.isEmpty {
                         Button("Import from Photos") { showPhotos = true }.buttonStyle(.prominent)
-                        Button("Choose files") { showFileImporter = true }.buttonStyle(.bordered)
+                        Button("Choose files") { showFileImporter = true }.buttonStyle(.quiet)
                     } else {
-                        Button("Clear search") { search = "" }.buttonStyle(.bordered)
+                        Button("Clear search") { search = "" }.buttonStyle(.quiet)
                     }
                 }
             }
@@ -438,6 +444,7 @@ struct MediaPanel: View {
             Section {
                 Button("Import from Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
                 Button("Import from Files", systemImage: "folder") { showFileImporter = true }
+                if Camera.available { Button("Film a clip", systemImage: "camera") { showCamera = true } }
                 Button("Choose on your Mac", systemImage: "desktopcomputer") { sheet = .mac }
                 Toggle("Add imports at the playhead", systemImage: "timeline.selection", isOn: $placesImports)
             }
@@ -486,6 +493,7 @@ struct MediaPanel: View {
             do {
                 try uploads.enqueue(fileURL: url, suggestedName: names.indices.contains(index) ? names[index] : nil, projectID: editor.id,
                                     place: placesImports, atFlicks: placesImports ? editor.playhead : nil, batch: batch)
+                if Uploads.isInboxCopy(url) { try? FileManager.default.removeItem(at: url) }
             } catch { show(error) }
         }
     }

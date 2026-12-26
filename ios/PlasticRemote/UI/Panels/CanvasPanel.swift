@@ -93,7 +93,7 @@ struct CanvasPanel: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .background(active ? Theme.accent : Theme.raised, in: Capsule())
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tap)
                         .accessibilityIdentifier("canvas.aspect.\(preset.label)")
                     }
                 }
@@ -104,12 +104,12 @@ struct CanvasPanel: View {
             HStack(spacing: 10) {
                 TextField("Width", text: $customWidth)
                     .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.field)
                     .accessibilityIdentifier("canvas.width")
                 Text("×").foregroundStyle(Theme.tertiary)
                 TextField("Height", text: $customHeight)
                     .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.field)
                     .accessibilityIdentifier("canvas.height")
                 Button("Set") { applyCustomSize() }
                     .buttonStyle(.prominent)
@@ -282,7 +282,7 @@ struct CanvasPanel: View {
                 }
                 .frame(minHeight: 52)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .listRowBackground(Theme.surface)
             .accessibilityIdentifier("canvas.layout.dynamicZoom")
             .swipeActions { Button("Preview", systemImage: "eye") { showPreview("dynamic-zoom", "Dynamic Zoom") }.tint(Theme.accent) }
@@ -304,7 +304,7 @@ struct CanvasPanel: View {
                         .padding(6)
                         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tap)
                     .accessibilityIdentifier("canvas.layout.\(id)")
                     .overlay(alignment: .topTrailing) {
                         Button("Preview \(label)", systemImage: "eye") { showPreview(id, label) }
@@ -313,7 +313,7 @@ struct CanvasPanel: View {
                             .foregroundStyle(Theme.text)
                             .frame(width: 44, height: 44)
                             .contentShape(.rect)
-                            .buttonStyle(.plain)
+                            .buttonStyle(.tap)
                             .shadow(color: .black, radius: 2)
                             .accessibilityIdentifier("canvas.layout.\(id).preview")
                     }
@@ -436,7 +436,7 @@ struct CanvasPanel: View {
             HStack(spacing: 4) {
                 TextField(title, text: text)
                     .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.field)
                     .onSubmit(onCommit)
                 Button("OK", action: onCommit)
                     .font(.caption.weight(.semibold))

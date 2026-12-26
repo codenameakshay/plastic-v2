@@ -19,6 +19,12 @@ struct AudioToolsView: View {
     private var running: Bool { model.activeJob(editor)?.isRunning == true }
     /// Silence is searched in the selected clips only, so a list for other clips would lead astray.
     private var silenceKey: String { selectedIDs.joined(separator: ",") + editor.doc.revision }
+    /// Tracks that can hold music, the likeliest first.
+    private var musicTracks: [Track] {
+        let sounds = editor.doc.tracks.filter { $0.items.contains(where: \.hasAudio) }
+        return sounds.filter { $0.kind == "audio" && $0.name.localizedCaseInsensitiveContains("music") }
+            + sounds.filter { $0.kind == "audio" && !$0.name.localizedCaseInsensitiveContains("music") } + sounds.filter { $0.kind != "audio" }
+    }
     private var audioTracks: [Track] {
         editor.doc.tracks.filter { $0.kind == "audio" || $0.kind == "video" }
     }
@@ -49,7 +55,7 @@ struct AudioToolsView: View {
                             Label("Mute / Unmute", systemImage: "speaker.slash")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .accessibilityIdentifier("audio.mute_clips")
 
                         if item.kind == .video {
@@ -59,7 +65,7 @@ struct AudioToolsView: View {
                                 Label("Detach", systemImage: "rectangle.split.2x1")
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .accessibilityIdentifier("audio.detach")
                         }
                     }
@@ -70,7 +76,7 @@ struct AudioToolsView: View {
                         Label("Volume, EQ & effects", systemImage: "slider.horizontal.3")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("audio.open_inspector")
 
                     Button {
@@ -80,7 +86,7 @@ struct AudioToolsView: View {
                         Label("Volume over time", systemImage: "diamond")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("audio.open_automation")
 
                     Divider().overlay(Theme.raised)
@@ -103,14 +109,14 @@ struct AudioToolsView: View {
                             Button("Remove music") {
                                 model.runClipJob(editor, method: "sound.remove_music", itemID: item.id)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .accessibilityIdentifier("audio.remove_music")
 
                             Button("Split vocals") {
                                 model.runClipJob(editor, method: "sound.split_vocals", itemID: item.id)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .accessibilityIdentifier("audio.split_vocals")
                         }
@@ -123,7 +129,7 @@ struct AudioToolsView: View {
                             Button("Install voice separation") {
                                 model.installSeparation(editor)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .disabled(running)
                             .accessibilityIdentifier("audio.install_separation")
@@ -141,7 +147,7 @@ struct AudioToolsView: View {
                     } label: {
                         Text("Compress voice").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .disabled(running)
                     .accessibilityIdentifier("audio.compress")
 
@@ -156,7 +162,7 @@ struct AudioToolsView: View {
                         Button { model.removeSilences(editor, items: selectedIDs, preview: true) } label: {
                             Text("Preview").frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .accessibilityIdentifier("audio.silences.preview")
                         Button { model.removeSilences(editor, items: selectedIDs, preview: false) } label: {
                             Text("Remove").frame(maxWidth: .infinity, minHeight: 44)
@@ -201,7 +207,7 @@ struct AudioToolsView: View {
                             Button(track.muted ? "Muted" : "Mute") {
                                 model.setTrackMuted(editor, trackID: track.id, muted: !track.muted)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .tint(track.muted ? Theme.error : nil)
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("audio.track.mute.\(track.id)")
@@ -209,7 +215,7 @@ struct AudioToolsView: View {
                             Button("Solo") {
                                 model.setTrackSolo(editor, trackID: track.id, solo: !track.solo)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .tint(track.solo ? Theme.warning : nil)
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("audio.track.solo.\(track.id)")
@@ -238,7 +244,7 @@ struct AudioToolsView: View {
                     } label: {
                         Text("Measure").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("audio.loudness.measure")
                     Button { model.normalizeMix(editor) } label: {
                         Text("Normalize").frame(maxWidth: .infinity, minHeight: 44)
@@ -255,30 +261,33 @@ struct AudioToolsView: View {
             .background(Theme.surface, in: .rect(cornerRadius: 12))
 
             // Duck music track
-            if !audioTracks.isEmpty {
+            if !musicTracks.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Duck under speech")
+                    Text("Quieter music under speech")
                         .font(.subheadline.weight(.semibold))
                     Picker("Music track", selection: $duckTrackID) {
-                        ForEach(audioTracks) { track in
+                        ForEach(musicTracks) { track in
                             Text(track.name).tag(track.id)
                         }
                     }
                     .pickerStyle(.menu)
                     LimitSlider(limits: $model.limits, name: "duck_amount")
-                    LimitSlider(limits: $model.limits, name: "duck_threshold")
-                    LimitSlider(limits: $model.limits, name: "duck_attack")
-                    LimitSlider(limits: $model.limits, name: "duck_release")
+                    DisclosureGroup("Fine-tune") {
+                        LimitSlider(limits: $model.limits, name: "duck_threshold")
+                        LimitSlider(limits: $model.limits, name: "duck_attack")
+                        LimitSlider(limits: $model.limits, name: "duck_release")
+                    }
+                    .font(.subheadline)
                     HStack(spacing: 8) {
                         Button { model.duckTrack(editor, trackID: duckTrackID, off: false) } label: {
-                            Text("Apply ducking").frame(maxWidth: .infinity, minHeight: 44)
+                            Text("Make it quieter").frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.prominent)
                         .accessibilityIdentifier("audio.duck.apply")
                         Button { model.duckTrack(editor, trackID: duckTrackID, off: true) } label: {
                             Text("Remove").frame(minHeight: 44)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .accessibilityIdentifier("audio.duck.off")
                     }
                     .disabled(duckTrackID.isEmpty || running)
@@ -329,7 +338,7 @@ struct AudioToolsView: View {
                 .background(Theme.surface, in: .rect(cornerRadius: 12))
             }
         }
-        .onChange(of: audioTracks.map(\.id), initial: true) { _, ids in
+        .onChange(of: musicTracks.map(\.id), initial: true) { _, ids in
             if !ids.contains(duckTrackID) { duckTrackID = ids.first ?? "" }
         }
         .onChange(of: model.sources, initial: true) { _, sources in
@@ -350,7 +359,7 @@ struct AudioToolsView: View {
                 } label: {
                     Text(repair.label).frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .disabled(running || (repair.needsSeparation && !model.separationReady) || (repairPart && !repair.part))
                 .accessibilityIdentifier("audio.repair.\(repair.id)")
             }

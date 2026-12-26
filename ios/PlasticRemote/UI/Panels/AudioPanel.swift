@@ -63,7 +63,7 @@ struct AudioPanel: View {
                     .padding(.vertical, 10)
                     .accessibilityIdentifier("audio.tab")
 
-                    if let job = model.activeJob(editor), job.isRunning || job.isFailed || job.isDone {
+                    if let job = model.activeJob(editor), job.isRunning || job.isFailed {
                         JobRow(job: job, store: editor.jobs)
                             .padding(12)
                             .background(Theme.surface, in: .rect(cornerRadius: 12))

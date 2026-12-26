@@ -34,7 +34,7 @@ struct TitleCatalog: View {
                     ContentUnavailableView {
                         Label("No styles match", systemImage: "textformat")
                     } actions: {
-                        Button("Clear search") { search = "" }.buttonStyle(.bordered)
+                        Button("Clear search") { search = "" }.buttonStyle(.quiet)
                     }
                     .padding(.top, 40)
                 } else {
@@ -44,7 +44,10 @@ struct TitleCatalog: View {
                             PresetTile(label: name, detail: title["family"].string,
                                        sample: viewer?.sampleStore(for: editor.link).titleSample(project: editor.id, preset: name),
                                        identifier: "titles.preset.\(name)") {
-                                editor.applyPreset("edit.media.title_add", ["preset": .string(name)], done: "Added \(name).")
+                                editor.applyPreset("edit.media.title_add", ["preset": .string(name)], done: "Added \(name).") { answer in
+                                    // A new title says "Title", so the next thing to do is always to type.
+                                    editor.timeline.wantedText = answer["selected"].string
+                                }
                             } preview: {
                                 preview = PresetChoice(kind: "title", id: name, label: name)
                             }

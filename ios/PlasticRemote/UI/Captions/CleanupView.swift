@@ -30,7 +30,7 @@ struct CleanupView: View {
                             .foregroundStyle(Theme.secondary)
                         TextField("Filler words", text: Binding(get: { fillers }, set: { fillerWords = $0 }), axis: .vertical)
                             .lineLimit(2...4)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.field)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                             .accessibilityIdentifier("cleanup.fillers.input")
@@ -59,7 +59,7 @@ struct CleanupView: View {
                     Button { run(preview: true) } label: {
                         Text("Preview cuts").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
                     .accessibilityIdentifier("cleanup.preview")
 
                     Button { run(preview: false) } label: {
@@ -89,7 +89,7 @@ struct CleanupView: View {
                 } label: {
                     Text("Snap joins").frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .disabled(running)
                 .accessibilityIdentifier("cleanup.snap_joins")
             }
@@ -169,7 +169,7 @@ struct CutList: View {
                 .frame(minHeight: tappable ? 44 : 24)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.tap)
             .disabled(!tappable)
         }
         if cuts.count > 20, !showAll {
