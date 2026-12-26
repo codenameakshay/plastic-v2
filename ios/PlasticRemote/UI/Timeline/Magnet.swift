@@ -9,28 +9,78 @@ nonisolated enum Magnet {
     static func isMain(_ id: String, in doc: Doc) -> Bool {
         guard let place = doc.place(of: id), doc.tracks[place.track].kind == "video", !doc.tracks[place.track].locked else { return false }
         let item = doc.tracks[place.track].items[place.item]
-        return isPicture(item) && !doc.tracks[(place.track + 1)...].contains { track in
+        return isPicture(item) && !isCovered(item, on: place.track, in: doc)
+    }
+
+    /// True when lifting this clip onto an overlay track will actually place it over what follows it.
+    static func canLift(_ id: String, in doc: Doc) -> Bool {
+        guard isMain(id, in: doc), let place = doc.place(of: id) else { return false }
+        let track = doc.tracks[place.track], item = track.items[place.item]
+        guard track.visible else { return false }
+        return track.items.contains { $0.id != id && isPicture($0) && !$0.hidden && $0.start >= item.end && $0.start < item.end + item.duration }
+    }
+
+    private static func isCovered(_ item: Item, on row: Int, in doc: Doc) -> Bool {
+        doc.tracks[(row + 1)...].contains { track in
             track.kind == "video" && track.visible
                 && track.items.contains { isPicture($0) && !$0.hidden && $0.start < item.end && item.start < $0.end }
         }
     }
 
-    private static func isMusic(_ item: Item, on track: Track) -> Bool {
-        track.kind == "audio" && ["music", "bgm", "bed"].contains { word in
-            (track.name + " " + track.id).lowercased().split { !$0.isLetter && !$0.isNumber }.contains { $0 == word }
+    private static func hasRole(_ names: [String], _ roles: [String]) -> Bool {
+        names.contains { name in
+            name.lowercased().split { !$0.isLetter && !$0.isNumber }.contains { word in
+                roles.contains(String(word))
+            }
         }
+    }
+
+    private static func isBoundMatte(_ item: Item) -> Bool {
+        !item.json[path: ["look", "matte_binding"]].isNull && !item.json[path: ["look", "matte"]].isNull
+    }
+
+    private static func isConstantSpeed(_ item: Item) -> Bool {
+        item.json[path: ["speed", "ramp"]].isNull
+    }
+
+    private static func isMusic(_ item: Item, on track: Track, in doc: Doc) -> Bool {
+        guard item.kind == .audio, track.kind == "audio" else { return false }
+        let mediaId = item.media ?? ""
+        let mediaName = doc.media[mediaId]?["name"].string ?? ""
+        return hasRole([track.id, track.name], ["music", "bgm", "bed"])
+            && !hasRole([item.json["name"].string ?? "", mediaId, mediaName], ["voice", "voiceover", "dialogue", "dialog", "narration", "speech", "sfx"])
+            && item.json[path: ["unsupported", "voiceoverText"]].isNull
+    }
+
+    private static func playsOn(_ item: Item, on track: Track, in doc: Doc) -> Bool {
+        isMusic(item, on: track, in: doc)
+            && item.volumeKeyframes.isEmpty
+            && item.json[path: ["gain", "fx", "lowPassKeyframes"]].isNull
+            && !item.isReversed
+            && isConstantSpeed(item)
     }
 
     /// A silent picture over the video goes on over a cut, like music under it.
-    private static func playsOver(_ item: Item, in doc: Doc) -> Bool {
-        isPicture(item) && (!item.hasAudio || item.isMuted) && !item.isReversed && !isMain(item.id, in: doc)
+    private static func playsOver(_ item: Item, on row: Int, in doc: Doc) -> Bool {
+        doc.tracks[row].kind == "video" && isPicture(item)
+            && (!item.hasAudio || item.isMuted) && !item.isReversed && isConstantSpeed(item)
+            && isCovered(item, on: row, in: doc)
     }
 
     private static func shift(_ doc: Doc, _ to: (Int64) -> Int64) -> [JSON] {
-        doc.tracks.filter { !$0.locked }.flatMap { track in
-            track.items.filter { !isMusic($0, on: track) && to($0.start) != $0.start }
-                .map { ["op": "move", "item": .string($0.id), "start": .int(to($0.start))] }
+        let items: [JSON] = doc.tracks.filter { !$0.locked }.flatMap { track in
+            track.items.filter { !isMusic($0, on: track, in: doc) && !isBoundMatte($0) && to($0.start) != $0.start }
+                .map { ["op": "move", "item": .string($0.id), "start": .int(max(0, to($0.start)))] }
         }
+        let markers: [JSON] = doc.markers.compactMap { marker in
+            guard let at = marker["at"].int else { return nil }
+            let next = max(0, to(at))
+            guard next != at else { return nil }
+            var updated = marker
+            updated["at"] = .int(next)
+            return ["op": "marker", "marker": updated]
+        }
+        return items + markers
     }
 
     /// The other clips of the main video on the same track, in order.
@@ -68,19 +118,66 @@ nonisolated enum Magnet {
     }
 
     private static func cut(_ from: Int64, _ to: Int64, in doc: Doc, keeping id: String? = nil) -> [JSON] {
-        let gone = doc.tracks.filter { !$0.locked }.flatMap(\.items).filter { $0.id != id && from <= $0.start && $0.end <= to }.map(\.id)
-        let music: [JSON] = doc.tracks.filter { !$0.locked }.flatMap { track in
-            track.items.filter { (isMusic($0, on: track) || playsOver($0, in: doc)) && $0.id != id && !gone.contains($0.id) && $0.start < to && $0.end > from }
-                .map { ["op": "trim_end", "item": .string($0.id), "end": .int($0.end - (min(to, $0.end) - from))] }
+        guard from < to else { return [] }
+        let span = to - from
+        func map(_ t: Int64) -> Int64 { t < from ? t : (t < to ? from : t - span) }
+        var usedIds = Set(doc.tracks.flatMap(\.items).map(\.id))
+        var ops: [JSON] = []
+        for (row, track) in doc.tracks.enumerated() where !track.locked {
+            for item in track.items where item.id != id && !isBoundMatte(item) {
+                if playsOn(item, on: track, in: doc) || playsOver(item, on: row, in: doc) {
+                    let s = map(item.start), e = map(item.end)
+                    if s >= e {
+                        ops.append(["op": "delete", "item": .string(item.id)])
+                    } else {
+                        let newLen = e - s
+                        if newLen < item.duration {
+                            ops.append(["op": "trim_end", "item": .string(item.id), "end": .int(item.start + newLen)])
+                        }
+                        if s != item.start {
+                            ops.append(["op": "move", "item": .string(item.id), "start": .int(s)])
+                        }
+                    }
+                } else if from <= item.start, item.end <= to {
+                    ops.append(["op": "delete", "item": .string(item.id)])
+                } else if item.start >= to {
+                    ops.append(["op": "move", "item": .string(item.id), "start": .int(item.start - span)])
+                } else if item.end <= from {
+                    continue
+                } else if item.start < from, item.end <= to {
+                    ops.append(["op": "trim_end", "item": .string(item.id), "end": .int(from)])
+                } else if item.start >= from, item.end > to {
+                    ops.append(["op": "trim_start", "item": .string(item.id), "start": .int(to)])
+                    ops.append(["op": "move", "item": .string(item.id), "start": .int(from)])
+                } else if item.start < from, item.end > to {
+                    let rightId = (2...).lazy.map { "\(item.id)~\($0)" }.first { usedIds.insert($0).inserted } ?? "\(item.id)~2"
+                    ops.append(["op": "split", "item": .string(item.id), "at": .int(to)])
+                    ops.append(["op": "trim_end", "item": .string(item.id), "end": .int(from)])
+                    ops.append(["op": "move", "item": .string(rightId), "start": .int(from)])
+                }
+            }
         }
-        let moves = shift(doc) { $0 >= to ? $0 - (to - from) : $0 }.filter { move in move["item"].string.map { !gone.contains($0) } ?? false }
-        return gone.map { ["op": "delete", "item": .string($0)] } + music + moves
+        for marker in doc.markers {
+            guard let at = marker["at"].int else { continue }
+            let next = map(at)
+            guard next != at else { continue }
+            var updated = marker
+            updated["at"] = .int(next)
+            ops.append(["op": "marker", "marker": updated])
+        }
+        return ops
     }
 
     static func delete(_ ids: [String], in doc: Doc) -> [JSON] {
+        let sorted = ids.compactMap(doc.item).filter { $0.end > $0.start }.map { ($0.start, $0.end) }.sorted { $0.0 < $1.0 }
+        var merged: [(Int64, Int64)] = []
+        for range in sorted {
+            if let last = merged.last, range.0 <= last.1 { merged[merged.count - 1].1 = max(last.1, range.1) }
+            else { merged.append(range) }
+        }
         var next = doc, ops: [JSON] = []
-        for item in ids.compactMap(doc.item).sorted(by: { $0.start > $1.start }) {
-            let step = cut(item.start, item.end, in: next)
+        for (from, to) in merged.reversed() {
+            let step = cut(from, to, in: next)
             for op in step { next.guess(op) }
             ops += step
         }
@@ -92,6 +189,7 @@ nonisolated enum Magnet {
         let edge: (String, Int64) -> JSON = { ["op": .string($0), "item": .string(id), ($0 == "trim_start" ? "start" : "end"): .int($1)] }
         if start ? to > item.start : to < item.end {
             let at = start ? min(to, item.end - doc.canvas.frame) : max(to, item.start + doc.canvas.frame)
+            guard start ? at > item.start : at < item.end else { return [] }
             return start
                 ? [edge("trim_start", at), ["op": "move", "item": .string(id), "start": .int(item.start)]] + cut(item.start, at, in: doc, keeping: id)
                 : [edge("trim_end", at)] + cut(at, item.end, in: doc, keeping: id)

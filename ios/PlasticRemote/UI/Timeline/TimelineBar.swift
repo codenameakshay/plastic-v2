@@ -169,9 +169,11 @@ struct TimelineBar: View {
                     UISelectionFeedbackGenerator().selectionChanged()
                 }
 
-                chip("Close gaps", systemImage: "link", active: store.closesGaps, id: "timeline.close_gaps") {
-                    store.closesGaps.toggle()
-                    UISelectionFeedbackGenerator().selectionChanged()
+                if !store.loadedMeta || store.macClosesGaps {
+                    chip("Close gaps", systemImage: "link", active: store.closesGaps, id: "timeline.close_gaps") {
+                        store.closesGaps.toggle()
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
                 }
 
                 chip("In", systemImage: "arrow.right.to.line", active: player.markIn != nil, id: "timeline.mark_in") { mark { player.setMarkIn() } }

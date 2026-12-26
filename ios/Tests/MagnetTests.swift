@@ -75,4 +75,64 @@ struct MagnetTests {
         next.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [Item(["id": "over", "type": "image", "start": .int(s), "end": .int(2 * s)])]), at: 1)
         #expect(!Magnet.isMain("over", in: next) && Magnet.isMain("a", in: next) && !Magnet.isMain("song", in: next))
     }
+
+    @Test func cutParityForMusicVoiceoverTitlesOverlaysMarkersAndBoundMattes() {
+        var next = doc
+        next.markers = [["id": "m1", "name": "mid", "at": .int(9 * s)]]
+        next.tracks.insert(Track(json: ["id": "t", "name": "Titles", "kind": "video"], items: [
+            Item(["id": "title", "type": "text", "text": "Hi", "start": .int(2 * s), "end": .int(6 * s)]),
+        ]), at: 0)
+        next.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [
+            Item(["id": "inside_over", "type": "image", "start": .int(6 * s), "end": .int(10 * s)]),
+            Item(["id": "rev_over", "type": "video", "media": "m", "src_in": 0, "start": .int(2 * s), "end": .int(10 * s), "speed": ["rate": 1, "reverse": true]]),
+        ]), at: 1)
+        next.tracks.insert(Track(json: ["id": "cutout", "name": "Cutout", "kind": "video"], items: [
+            Item(["id": "matte", "type": "video", "media": "m", "src_in": 0, "start": .int(8 * s), "end": .int(12 * s),
+                  "look": ["matte": ["media": "m"], "matte_binding": ["clip": "c", "from": 0, "to": .int(4 * s)]]]),
+        ]), at: 1)
+        next.tracks.append(Track(json: ["id": "vo", "name": "Voice", "kind": "audio"], items: [
+            Item(["id": "voice", "type": "audio", "media": "vo", "src_in": 0, "start": .int(2 * s), "end": .int(10 * s)]),
+        ]))
+        // Add a second music clip starting after the cut, and a voice clip placed on the Music track.
+        let musicRow = next.tracks.firstIndex { $0.id == "mu" }!
+        next.tracks[musicRow].items[0].end = 8 * s
+        next.tracks[musicRow].items.append(Item(["id": "song2", "name": "song2", "type": "audio", "media": "song", "start": .int(8 * s), "end": .int(12 * s)]))
+        next.tracks[musicRow].items.append(Item(["id": "narration", "name": "Voiceover", "type": "audio", "media": "vo", "src_in": 0, "start": .int(2 * s), "end": .int(10 * s)]))
+
+        for op in Magnet.delete(["b"], in: next) { next.guess(op) }
+        func span(_ id: String) -> [Int64]? { next.item(id).map { [$0.start / s, $0.end / s] } }
+        #expect(span("title") == [2, 4], "title ending inside the cut is trimmed")
+        #expect(span("inside_over") == [4, 6], "overlay starting inside the cut moves to cut start and keeps remaining length")
+        #expect(span("rev_over") == [2, 4] && span("rev_over~2") == [4, 6], "reversed overlay is split instead of playing on")
+        #expect(span("matte") == [8, 12], "bound matte stays out of cut")
+        #expect(span("voice") == [2, 4] && span("voice~2") == [4, 6], "voiceover crossing a cut is split")
+        #expect(span("narration") == [2, 4] && span("narration~2") == [4, 6], "voiceover on Music track is not treated as music")
+        #expect(span("song") == [0, 4] && span("song2") == [4, 8], "second music clip shifts earlier with the cut")
+        #expect(next.markers.first?["at"].int == 5 * s, "marker shifts with the cut")
+    }
+
+    @Test func overlappingDeletesMarkersOnMoveCanLiftAndOlderMacMeta() {
+        var next = doc
+        next.markers = [["id": "m1", "name": "third", "at": .int(9 * s)]]
+        for op in Magnet.move("c", before: "b", in: next) { next.guess(op) }
+        #expect(next.markers.first?["at"].int == 5 * s, "marker moves with its clip on reorder")
+
+        // Overlapping clips deleted together merge their ranges instead of double-cutting.
+        var overlap = doc
+        overlap.tracks[1].items[0].end = 5 * s
+        overlap.tracks[1].items[1].start = 3 * s
+        for op in Magnet.delete(["a", "b"], in: overlap) { overlap.guess(op) }
+        #expect(overlap.item("c").map { [$0.start / s, $0.end / s] } == [0, 4])
+
+        // Only clips with another clip following them can be lifted over what follows.
+        #expect(Magnet.canLift("a", in: doc) && Magnet.canLift("b", in: doc) && !Magnet.canLift("c", in: doc))
+
+        // Older Mac omits close_gaps from timeline.meta; newer Mac includes it.
+        let store = TimelineStore()
+        store.closesGaps = true
+        store.applyMeta([:])
+        #expect(!store.macClosesGaps && !store.canCloseGaps)
+        store.applyMeta(["close_gaps": true])
+        #expect(store.macClosesGaps && store.canCloseGaps)
+    }
 }

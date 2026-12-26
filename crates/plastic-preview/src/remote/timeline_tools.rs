@@ -244,6 +244,7 @@ fn meta() -> Value {
         "freeze": {"min": MIN_FREEZE_SECS, "max": MAX_FREEZE_SECS},
         "max_volume": MAX_VOLUME,
         "easings": ["linear", "ease-in", "ease-out", "ease-in-out", "hold"],
+        "close_gaps": true,
         "clipboard": clipboard_status(),
     })
 }
@@ -1273,9 +1274,8 @@ fn apply_replacement(
 fn without_gap(before: &Project, replaced: Project, id: &str) -> Result<Project> {
     let clip = |project: &Project| ops::find(project, id).map(|(row, index)| project.tracks[row].items[index].clone()).context("Clip not found.");
     let (old, new) = (clip(before)?, clip(&replaced)?);
-    if new.end >= old.end { return Ok(replaced); }
-    // A clip over the video leaves no gap.
-    let Ok(mut next) = magnet::trim(before, id, false, new.end) else { return Ok(replaced) };
+    if new.end >= old.end || !magnet::is_main(before, id) { return Ok(replaced); }
+    let mut next = magnet::trim(before, id, false, new.end)?;
     let (row, index) = ops::find(&next, id).context("Clip not found.")?;
     next.tracks[row].items[index] = new;
     Ok(next)
@@ -1594,6 +1594,7 @@ mod tests {
         assert_eq!(m["labels"].as_array().unwrap().len(), pro_timeline::LABELS.len());
         assert_eq!(m["title_presets"].as_array().unwrap().len(), browser::TITLES.len());
         assert!(m["transition_groups"].as_array().unwrap().len() >= 4);
+        assert_eq!(m["close_gaps"], json!(true));
     }
 
     #[test]
@@ -1907,8 +1908,18 @@ mod tests {
         project.tracks[0].items[0].name = "M".into();
         let replaced = apply_replacement(&project, "a", "short", Time::ZERO, true, true).unwrap();
         assert_eq!(replaced.tracks[0].items[1].start, Time::from_millis(4000), "without the switch the gap stays");
-        let next = without_gap(&project, replaced, "a").unwrap();
+        let next = without_gap(&project, replaced.clone(), "a").unwrap();
         let clips: Vec<_> = next.tracks[0].items.iter().map(|item| (item.name.as_str(), item.start, item.end)).collect();
         assert_eq!(clips, [("Short", Time::ZERO, Time::from_millis(1500)), ("B", Time::from_millis(1500), Time::from_millis(5500))]);
+
+        // Locked secondary track is surfaced instead of silently leaving a gap.
+        let mut locked = project.clone();
+        locked.tracks.push(serde_json::from_value(json!({
+            "id": "cap", "name": "Captions", "kind": "caption", "visible": true, "muted": false, "locked": true,
+            "items": [{"id": "c", "name": "c", "type": "caption", "text": "hi", "style": {"preset": "classic", "highlight": ""}, "words": [],
+                "start": Time::from_millis(4000).0, "end": Time::from_millis(5000).0}]
+        })).unwrap());
+        let replaced_locked = apply_replacement(&locked, "a", "short", Time::ZERO, true, true).unwrap();
+        assert!(without_gap(&locked, replaced_locked, "a").unwrap_err().to_string().contains("\"Captions\""));
     }
 }

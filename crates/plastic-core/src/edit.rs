@@ -23,11 +23,16 @@ pub fn cut_speech(p: &mut Project, cuts: &[(Time, Time)]) {
 /// Pictures without sound that lie over other pictures.
 fn overlays(p: &Project) -> HashSet<String> {
     let picture = |item: &Item| matches!(item.content, Content::Video { .. } | Content::Image { .. } | Content::Code { .. });
-    let silent = |item: &Item| item.content.sound().is_none_or(|(_, _, gain, speed)| gain.muted == Some(true) && !speed.reverse && speed.constant(&item.id).is_ok());
+    let silent = |item: &Item| match &item.content {
+        Content::Video { audio, speed, .. } => audio.as_ref().is_none_or(|gain| gain.muted == Some(true))
+            && !speed.reverse && speed.constant(&item.id).is_ok(),
+        Content::Image { .. } | Content::Code { .. } => true,
+        _ => false,
+    };
     p.tracks.iter().enumerate().filter(|(_, track)| track.kind == TrackKind::Video).flat_map(|(row, track)| {
         track.items.iter().filter(move |item| picture(item) && silent(item)
-            && p.tracks[row + 1..].iter().any(|under| under.kind == TrackKind::Video
-                && under.items.iter().any(|other| picture(other) && other.start < item.end && item.start < other.end)))
+            && p.tracks[row + 1..].iter().any(|under| under.kind == TrackKind::Video && under.visible
+                && under.items.iter().any(|other| picture(other) && !other.hidden && other.start < item.end && item.start < other.end)))
             .map(|item| item.id.clone())
     }).collect()
 }
@@ -47,7 +52,7 @@ fn plays_on(media: &std::collections::BTreeMap<String, crate::model::Media>, tra
     let Content::Audio { gain, speed, .. } = &item.content else { return false };
     is_music(media, track, item)
         && gain.fx.volume_keyframes.is_none() && gain.fx.low_pass_keyframes.is_none()
-        && !speed.reverse && speed.source_end.is_none() && speed.constant(&item.id).is_ok()
+        && !speed.reverse && speed.constant(&item.id).is_ok()
 }
 
 /// Whether one word of a name is a role, for example the track "Background music".
@@ -259,6 +264,52 @@ mod tests {
         let item = &p.tracks[0].items[0];
         let Content::Video { src_in, speed, .. } = &item.content else { panic!("not a video") };
         assert_eq!((item.start, item.end, *src_in, speed.source_end), (ms(2_000), ms(5_000), ms(1_000), Some(ms(4_000))));
+    }
+
+    #[test]
+    fn silent_reversed_or_over_hidden_video_is_cut_and_trimmed_music_plays_on() {
+        let ms = Time::from_millis;
+        let video = |id: &str, start: i64, end: i64, reverse: bool, hidden: bool| Item {
+            id: id.into(), name: id.into(), start: ms(start), end: ms(end), hidden, z_index: 0.0, unsupported: Default::default(),
+            content: Content::Video { media: "m".into(), src_in: ms(1_000), audio: None, audio_source: None, look: Look::default(),
+                speed: crate::model::Speed { reverse, source_end: Some(ms(1_000 + end - start)), ..Default::default() } },
+        };
+        let mut p = project();
+        let base = p.tracks[0].clone();
+        let track = |id: &str, visible: bool, items| Track { id: id.into(), name: id.into(), kind: TrackKind::Video, visible, items, ..base.clone() };
+        // Reversed silent video (audio: None) over visible video must be cut, not treated as a play-on overlay.
+        p.tracks = vec![
+            track("rev", true, vec![video("r", 2_000, 6_000, true, false)]),
+            track("main", true, vec![video("v", 0, 10_000, false, false)]),
+        ];
+        cut_speech(&mut p, &[(ms(3_000), ms(4_000))]);
+        assert_eq!(p.tracks[0].items.len(), 2, "reversed silent video must be cut");
+
+        // Silent video above a hidden clip or hidden track is the main video, so trimming its start must advance src_in.
+        let mut hidden_under = project();
+        hidden_under.tracks = vec![
+            track("top", true, vec![video("a", 0, 6_000, false, false)]),
+            track("hidden-track", false, vec![video("h1", 0, 6_000, false, false)]),
+            track("hidden-item", true, vec![video("h2", 0, 6_000, false, true)]),
+        ];
+        cut_speech(&mut hidden_under, &[(ms(0), ms(2_000))]);
+        let Content::Video { src_in, speed, .. } = &hidden_under.tracks[0].items[0].content else { panic!() };
+        assert_eq!((*src_in, speed.source_end), (ms(3_000), Some(ms(7_000))), "start cut must trim start, not end");
+
+        // Trimmed music (with explicit source_end) still plays on over a speech cut and updates source_end.
+        let mut music_proj = project();
+        let mut song = music_proj.tracks[1].items[0].clone();
+        song.id = "song".into();
+        if let Content::Audio { speed, .. } = &mut song.content {
+            speed.source_end = Some(ms(15_000));
+        }
+        music_proj.tracks[1].name = "Music".into();
+        music_proj.tracks[1].items = vec![song];
+        cut_speech(&mut music_proj, &[(ms(3_000), ms(5_000))]);
+        assert_eq!(music_proj.tracks[1].items.len(), 1);
+        let Content::Audio { src_in, speed, .. } = &music_proj.tracks[1].items[0].content else { panic!() };
+        assert_eq!((music_proj.tracks[1].items[0].start, music_proj.tracks[1].items[0].end, *src_in, speed.source_end),
+            (ms(0), ms(8_000), ms(5_000), Some(ms(13_000))));
     }
 
     #[test]

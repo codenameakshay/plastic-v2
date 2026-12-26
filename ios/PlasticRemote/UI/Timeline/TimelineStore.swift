@@ -81,6 +81,9 @@ final class TimelineStore {
     var closesGaps = UserDefaults.standard.object(forKey: "timeline.closesGaps") as? Bool ?? true {
         didSet { UserDefaults.standard.set(closesGaps, forKey: "timeline.closesGaps") }
     }
+    /// Whether this Mac supports the "Close gaps" methods. Older Macs omit it from `timeline.meta`.
+    private(set) var macClosesGaps = true
+    var canCloseGaps: Bool { closesGaps && macClosesGaps }
     var tool: TimelineTool = .select { didSet { if tool == .hand { looking = true } } }
     var multiSelect = false
     var snapping = true
@@ -207,7 +210,8 @@ final class TimelineStore {
         }
     }
 
-    private func applyMeta(_ reply: JSON) {
+    func applyMeta(_ reply: JSON) {
+        macClosesGaps = reply["close_gaps"].bool ?? false
         labels = (reply["labels"].array ?? []).compactMap { entry in
             guard let id = entry["id"].string, let hexString = entry["hex"].string else { return nil }
             let clean = hexString.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
@@ -324,13 +328,37 @@ final class TimelineStore {
         run(editor, "edit.timeline.roll", ["left": .string(left.id), "right": .string(right.id), "to": .int(editor.playhead)], label: "Move cut")
     }
 
+    /// Runs a "Close gaps" method, falling back to plain timeline edits when talking to an older Mac.
+    private func runMain(_ editor: Editor, _ method: String, _ params: JSON, label: String, guess: [JSON], fallback: @escaping () -> Void) {
+        var payload = params
+        payload["label"] = .string(label)
+        Task {
+            do {
+                let answer = try await editor.perform(method, payload, guess: guess)
+                if let text = answer["note"].string { editor.notice = Editor.Notice(text: text) }
+            } catch {
+                if error.localizedDescription.contains("does not know \"\(method)\"") {
+                    macClosesGaps = false
+                    if let failure = editor.failure, failure.text == error.localizedDescription { editor.dismiss(failure) }
+                    fallback()
+                }
+            }
+        }
+    }
+
     func trimToPlayhead(_ editor: Editor, item: String? = nil, start: Bool) {
         guard let item = item ?? editor.lead, let clip = editor.doc.item(item) else { return need(editor) }
         let at = editor.playhead, inside = clip.start < at && at < clip.end
-        if inside, closesGaps, Magnet.isMain(item, in: editor.doc) { return trim(editor, item: item, start: start, to: at) }
-        let op: JSON = start ? ["op": "trim_start", "item": .string(item), "start": .int(at)] : ["op": "trim_end", "item": .string(item), "end": .int(at)]
-        run(editor, "edit.timeline.trim_playhead", ["item": .string(item), "edge": start ? "start" : "end", "at": .int(at)],
-            label: start ? "Trim start" : "Trim end", guess: inside ? [op] : [])
+        let plain: () -> Void = {
+            let op: JSON = start ? ["op": "trim_start", "item": .string(item), "start": .int(at)] : ["op": "trim_end", "item": .string(item), "end": .int(at)]
+            self.run(editor, "edit.timeline.trim_playhead", ["item": .string(item), "edge": start ? "start" : "end", "at": .int(at)],
+                     label: start ? "Trim start" : "Trim end", guess: inside ? [op] : [])
+        }
+        if inside, canCloseGaps, Magnet.isMain(item, in: editor.doc) {
+            return runMain(editor, "edit.timeline.main_trim", ["item": .string(item), "edge": start ? "start" : "end", "to": .int(at)],
+                           label: "Trim", guess: Magnet.trim(item, start: start, to: at, in: editor.doc), fallback: plain)
+        }
+        plain()
     }
 
     /// Deletes clips, or the selected gap when no clip is chosen. The selection follows by itself, and undo brings it back.
@@ -338,23 +366,37 @@ final class TimelineStore {
         let ids = items ?? targets(editor)
         if ids.isEmpty, let gap = gap(in: editor.doc) { return close(gap, editor) }
         guard !ids.isEmpty else { return need(editor) }
-        if closesGaps, ids.allSatisfy({ Magnet.isMain($0, in: editor.doc) }) {
-            return run(editor, "edit.timeline.main_delete", ["items": Self.list(ids)], label: "Delete", guess: Magnet.delete(ids, in: editor.doc))
+        let plain: () -> Void = {
+            let open = ids.filter { editor.doc.track(of: $0)?.locked == false }
+            self.run(editor, "edit.timeline.delete", ["items": Self.list(ids)], label: "Delete", guess: open.map { ["op": "delete", "item": .string($0)] })
         }
-        let open = ids.filter { editor.doc.track(of: $0)?.locked == false }
-        run(editor, "edit.timeline.delete", ["items": Self.list(ids)], label: "Delete", guess: open.map { ["op": "delete", "item": .string($0)] })
+        if canCloseGaps, ids.allSatisfy({ Magnet.isMain($0, in: editor.doc) }) {
+            return runMain(editor, "edit.timeline.main_delete", ["items": Self.list(ids)], label: "Delete",
+                           guess: Magnet.delete(ids, in: editor.doc), fallback: plain)
+        }
+        plain()
     }
 
     // MARK: The main video in one piece
 
     func trim(_ editor: Editor, item: String, start: Bool, to: Int64) {
-        run(editor, "edit.timeline.main_trim", ["item": .string(item), "edge": start ? "start" : "end", "to": .int(to)],
-            label: "Trim", guess: Magnet.trim(item, start: start, to: to, in: editor.doc))
+        let clamped = max(0, to)
+        let plain: () -> Void = {
+            let op: JSON = start ? ["op": "trim_start", "item": .string(item), "start": .int(clamped)] : ["op": "trim_end", "item": .string(item), "end": .int(clamped)]
+            editor.apply([op], "Trim")
+        }
+        runMain(editor, "edit.timeline.main_trim", ["item": .string(item), "edge": start ? "start" : "end", "to": .int(to)],
+                label: "Trim", guess: Magnet.trim(item, start: start, to: to, in: editor.doc), fallback: plain)
     }
 
     func move(_ editor: Editor, item: String, before: String?) {
-        run(editor, "edit.timeline.main_move", ["item": .string(item), "before": before.map(JSON.string) ?? .null],
-            label: "Move", guess: Magnet.move(item, before: before, in: editor.doc))
+        let guess = Magnet.move(item, before: before, in: editor.doc)
+        let movedStart = guess.first { $0["op"].string == "move" && $0["item"].string == item }?["start"].int
+        let plain: () -> Void = {
+            if let movedStart { editor.apply([["op": "move", "item": .string(item), "start": .int(movedStart)]], "Move") }
+        }
+        runMain(editor, "edit.timeline.main_move", ["item": .string(item), "before": before.map(JSON.string) ?? .null],
+                label: "Move", guess: guess, fallback: plain)
     }
 
     /// Without a drag, for a thumb and for VoiceOver.

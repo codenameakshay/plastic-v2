@@ -132,7 +132,7 @@ struct ClipActionsSheet: View {
                                 dismiss()
                             }
                         }
-                        if store.closesGaps, Magnet.isMain(itemId, in: editor.doc) {
+                        if store.canCloseGaps, Magnet.isMain(itemId, in: editor.doc) {
                             Button("Move earlier", systemImage: "arrow.left.to.line.compact") { store.step(editor, item: itemId, later: false) }
                                 .disabled(!Magnet.step(itemId, later: false, in: editor.doc).possible)
                                 .accessibilityIdentifier("clip.earlier")

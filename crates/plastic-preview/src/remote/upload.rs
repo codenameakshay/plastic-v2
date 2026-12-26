@@ -772,7 +772,7 @@ fn finish_upload(remote: &Arc<Remote>, id: &str, sha256: &str) -> Result<Value> 
             return Ok((next, None, json!({ "media_id": target_id, "item_id": Value::Null })));
         }
         let mut next = current.clone();
-        let at = meta.place.then(|| if meta.music.is_some() {
+        let at = meta.place.then(|| if meta.music.is_some() && placed_before.is_empty() {
             meta.at.map(Time).unwrap_or(Time::ZERO)
         } else {
             next_place(current, &placed_before, meta.at.map(Time))

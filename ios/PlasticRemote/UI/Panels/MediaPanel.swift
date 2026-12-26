@@ -55,6 +55,7 @@ struct MediaPanel: View {
     @State private var showCamera = false
     /// Sound files that wait for an answer: music goes under the video and is left out of captions and cuts.
     @State private var sounds: [URL] = []
+    @State private var askMusic = false
     /// Puts new files on the timeline too. It stays as the user left it.
     @AppStorage("media.placeImports") private var placesImports = true
     @AppStorage("media.grid") private var showsGrid = false
@@ -94,11 +95,24 @@ struct MediaPanel: View {
                 addMenu
             }
         }
-        .confirmationDialog(sounds.count == 1 ? "Is this music?" : "Are these songs?", isPresented: Binding(get: { !sounds.isEmpty }, set: { if !$0 { sounds = [] } }), titleVisibility: .visible) {
-            Button("Music, quieter under speech") { upload(sounds, music: .init(volume: 25, underSpeech: true, replace: false)) }
-                .accessibilityIdentifier("media.sound.music")
-            Button("A voice or a sound") { upload(sounds) }
-                .accessibilityIdentifier("media.sound.voice")
+        .confirmationDialog(sounds.count == 1 ? "Is this music?" : "Are these songs?", isPresented: $askMusic, titleVisibility: .visible) {
+            Button("Music, quieter under speech") {
+                let files = sounds
+                sounds = []
+                upload(files, music: .init(volume: 25, underSpeech: true, replace: false))
+            }
+            .accessibilityIdentifier("media.sound.music")
+            Button("A voice or a sound") {
+                let files = sounds
+                sounds = []
+                upload(files)
+            }
+            .accessibilityIdentifier("media.sound.voice")
+            Button("Cancel", role: .cancel) {
+                let files = sounds
+                sounds = []
+                for url in files { Uploads.removeInboxCopy(url) }
+            }
         }
         .background { Color.clear.camera(isPresented: $showCamera) { upload([$0]) } }
         // Not a PhotosPicker in the menu: that one goes away together with the menu.
@@ -109,6 +123,7 @@ struct MediaPanel: View {
                 let heard = placesImports ? urls.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .audio) == true } : []
                 upload(urls.filter { !heard.contains($0) })
                 sounds = heard
+                askMusic = !heard.isEmpty
             case .failure(let failure): show(failure)
             }
         }

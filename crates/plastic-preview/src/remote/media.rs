@@ -1504,8 +1504,14 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
                 let media = next.media.get(&media_id).cloned().context("That media item is no longer in the project.")?;
                 let at = parse_flicks(&params["at"], next.duration());
                 let fps = next.canvas.fps;
+                let has_audio = matches!(media.kind, MediaKind::Video { has_audio: true, .. });
                 let (selected, over) = magnet::place(&mut next, &media_id, media, at, fps)?;
-                Ok((next, selected, if over { json!({"note": "Added over the video, without its sound."}) } else { json!({}) }))
+                let note = if over {
+                    Some(if has_audio { "Added over the video, without its sound." } else { "Added over the video." })
+                } else {
+                    None
+                };
+                Ok((next, selected, note.map_or_else(|| json!({}), |note| json!({"note": note}))))
             })
         })(),
         "edit.media.delete" => (|| {
@@ -1761,5 +1767,37 @@ mod tests {
             "project": "p", "prompt": "a cat", "reference_media": "-evil",
         })).unwrap().unwrap_err();
         assert!(err.to_string().contains("Invalid reference media"));
+    }
+
+    #[test]
+    fn insert_over_video_mentions_muted_sound_only_for_audible_video() {
+        let scratch = crate::PreviewCache::new(true).unwrap();
+        let dir = scratch.path.join("insert-note.plastic");
+        let mut project = film();
+        project.media.insert("still".into(), Media {
+            name: "Photo.png".into(), path: "photo.png".into(), kind: MediaKind::Image { width: 100, height: 100 },
+        });
+        project.media.insert("talk".into(), Media {
+            name: "Talk.mov".into(), path: "talk.mov".into(), kind: MediaKind::Video {
+                duration: Time::from_millis(2000), width: 1920, height: 1080, has_audio: true,
+            },
+        });
+        project.save_new(&dir).unwrap();
+        let remote = Arc::new(Remote {
+            state: scratch.path.clone(), port: 0, sessions: Default::default(), events: broadcast::channel(16).0,
+            jobs: Default::default(), phones: Default::default(), chat: Default::default(),
+        });
+        let session = Arc::new(session::Session::open("p", &dir).unwrap());
+        lock(&remote.sessions).insert("p".into(), session);
+
+        let still_res = call(&remote, "edit.media.insert", &json!({
+            "project": "p", "op": "op-insert-still-1", "media": "still", "at": 0,
+        })).unwrap().unwrap();
+        assert_eq!(still_res["note"], json!("Added over the video."));
+
+        let talk_res = call(&remote, "edit.media.insert", &json!({
+            "project": "p", "op": "op-insert-talk-1", "media": "talk", "at": 0,
+        })).unwrap().unwrap();
+        assert_eq!(talk_res["note"], json!("Added over the video, without its sound."));
     }
 }
