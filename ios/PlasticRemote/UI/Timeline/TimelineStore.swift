@@ -290,10 +290,20 @@ final class TimelineStore {
     /// The cut at one end of a clip that moves to the playhead: the nearer one, if another clip touches there.
     static func cutToMove(_ item: String, in doc: Doc, playhead: Int64) -> (left: Item, right: Item)? {
         guard let place = doc.place(of: item) else { return nil }
-        let items = doc.tracks[place.track].items.sorted { $0.start < $1.start }
-        return zip(items, items.dropFirst())
-            .filter { ($0.id == item || $1.id == item) && $0.end == $1.start && playhead > $0.start && playhead < $1.end && playhead != $0.end }
-            .min { abs($0.0.end - playhead) < abs($1.0.end - playhead) }
+        let items = doc.tracks[place.track].items
+        let clip = items[place.item]
+        guard clip.end > clip.start else { return nil }
+        var pairs: [(left: Item, right: Item)] = []
+        for other in items where other.id != clip.id && other.end > other.start {
+            if other.end == clip.start { pairs.append((other, clip)) }
+            if clip.end == other.start { pairs.append((clip, other)) }
+        }
+        return pairs
+            .filter { playhead > $0.left.start && playhead < $0.right.end && playhead != $0.left.end }
+            .min {
+                let da = abs($0.left.end - playhead), db = abs($1.left.end - playhead)
+                return da != db ? da < db : ($0.left.start, $0.left.id, $0.right.id) < ($1.left.start, $1.left.id, $1.right.id)
+            }
     }
 
     /// One clip gets longer by what the other loses, so nothing after them moves.

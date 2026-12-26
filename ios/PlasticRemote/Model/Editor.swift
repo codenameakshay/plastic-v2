@@ -109,6 +109,7 @@ final class Editor {
     @ObservationIgnored private var waiters: [String: CheckedContinuation<JSON, Error>] = [:]
     @ObservationIgnored private var pumping = false
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var closing: Task<Void, Never>?
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private var loadToken = 0
     @ObservationIgnored private var resyncs = 0
@@ -119,22 +120,27 @@ final class Editor {
     /// No view shows this editor, so it must only finish sending its outbox and never open a player.
     @ObservationIgnored private var closed = false
 
+    private struct WeakEditor { weak var value: Editor? }
+    /// Projects that are open on screen, so background delivery never duplicates them.
+    private static var active: [String: WeakEditor] = [:]
     /// Projects that are not open but still have edits for the Mac.
-    private static var delivering: [String: Editor] = [:]
+    private(set) static var delivering: [String: Editor] = [:]
     /// Says that such an edit was refused, when no editor is there to say it.
     static var onRefused: ((String) -> Void)?
 
     static func open(_ id: String, link: MacLink) -> Editor {
         delivering.removeValue(forKey: id)?.handedOver = true
+        active[id]?.value?.handedOver = true
         return Editor(id: id, link: link)
     }
 
     /// Sends the edits that an earlier run of the app could not, also when nobody opens their project again.
     static func deliver(link: MacLink) {
+        active = active.filter { $0.value.value != nil }
         let files = (try? FileManager.default.contentsOfDirectory(atPath: URL.applicationSupportDirectory.path(percentEncoded: false))) ?? []
         for file in files where file.hasPrefix("edits-") && file.hasSuffix(".json") {
             let id = String(file.dropFirst(6).dropLast(5))
-            if delivering[id] != nil { continue }
+            if delivering[id] != nil || active[id]?.value != nil { continue }
             let editor = Editor(id: id, link: link, background: true)
             if editor.waitingEdits > 0 { delivering[id] = editor }
         }
@@ -152,7 +158,12 @@ final class Editor {
             editor.handedOver = true
             editor.closed = true
         }
+        for entry in active.values {
+            entry.value?.handedOver = true
+            entry.value?.closed = true
+        }
         delivering.removeAll()
+        active.removeAll()
         let files = (try? FileManager.default.contentsOfDirectory(atPath: URL.applicationSupportDirectory.path(percentEncoded: false))) ?? []
         for file in files where file.hasPrefix("edits-") && file.hasSuffix(".json") {
             try? FileManager.default.removeItem(at: URL.applicationSupportDirectory.appending(path: file))
@@ -166,6 +177,7 @@ final class Editor {
         jobs = JobStore(link: link)
         art = ClipArt(project: id, link: link)
         player = Player(project: id, link: link)
+        if !background { Self.active[id] = WeakEditor(value: self) }
         pending = (try? JSONDecoder().decode([Pending].self, from: Data(contentsOf: file))) ?? []
         if !pending.isEmpty { pump() }
         jobs.ended = { [weak self] job in
@@ -240,23 +252,35 @@ final class Editor {
 
     /// The screen is there, also again after something covered it.
     func appear() {
+        guard !handedOver else { return }
+        closing?.cancel()
+        closing = nil
         closed = false
         if Self.delivering[id] === self { Self.delivering[id] = nil }
+        Self.active[id] = WeakEditor(value: self)
         load()
     }
 
     func close() {
         closed = true
+        if Self.active[id]?.value === self { Self.active[id] = nil }
         loading?.cancel()
         loading = nil
         isLoading = false
         player.close()
         art.close()
-        if !pending.isEmpty {
-            Self.delivering[id]?.handedOver = true
+        if !handedOver, !pending.isEmpty {
+            if Self.delivering[id] !== self { Self.delivering[id]?.handedOver = true }
             Self.delivering[id] = self
         }
-        Task { try? await link.ask("project.close", ["project": .string(id)]) }
+        closing?.cancel()
+        closing = nil
+        if !handedOver {
+            closing = Task {
+                guard closed, !handedOver else { return }
+                try? await link.ask("project.close", ["project": .string(id)])
+            }
+        }
     }
 
     func take(_ event: JSON) {

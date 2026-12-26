@@ -33,9 +33,8 @@ private struct EditorScreen: View {
     @State private var exportEnded: Job?
     /// Freezes whether a panel sits beside the picture while a modal or full screen is open above it.
     @State private var modalWide: Bool?
-    @State private var turned = ContinuousClock.now - .seconds(60)
-    /// The panel that went away last, and where the user was in it.
-    @State private var closed: (panel: Panel, place: [String: String], at: ContinuousClock.Instant)?
+    /// Tracks live `beside` across `.sheet` binding closures so turning the iPhone never dismisses the open panel.
+    @State private var sheetGuard = PanelSheetGuard()
     @Environment(\.verticalSizeClass) private var height
 
     /// An iPhone on its side: the picture is on the left, and the timeline or a panel is beside it.
@@ -51,6 +50,7 @@ private struct EditorScreen: View {
     }
 
     var body: some View {
+        let sheetShift = sheetGuard.update(beside: beside)
         VStack(spacing: 0) {
             EditorStatusBanner(editor: editor) { open(.macWindow) }
             uploadLine
@@ -135,7 +135,10 @@ private struct EditorScreen: View {
             case .settings: SettingsView(link: link)
             }
         }
-        .sheet(item: Binding(get: { beside == nil ? panel : nil }, set: { sheetChanged(to: $0) }), onDismiss: {
+        .sheet(item: Binding(
+            get: { beside == nil ? panel : nil },
+            set: { if sheetGuard.acceptsDismiss(shift: sheetShift) { panel = $0 } }
+        ), onDismiss: {
             if let next = pendingToolSheet {
                 pendingToolSheet = nil
                 toolSheet = next
@@ -151,23 +154,14 @@ private struct EditorScreen: View {
         }
         .modifier(EditorSheets(editor: editor, viewer: viewer, active: (panel == nil || beside != nil) && !viewer.fullscreen, onDismiss: releaseModalWide))
         .modifier(FullscreenCover(editor: editor, viewer: viewer, active: panel == nil || beside != nil, onDismiss: releaseModalWide))
-        .onChange(of: wide) {
-            turned = .now
-            // The sheet went away because the iPhone turned, not because the user closed it.
-            if panel == nil, let closed, closed.at > .now - .seconds(1) {
-                editor.timeline.panelPlace = closed.place
-                panel = closed.panel
-            }
-        }
         .onChange(of: modalOpen) { _, open in
             if open, modalWide == nil { modalWide = wide }
-            // When the end of a sheet is not reported, the layout must not stay in the old form.
-            if !open {
-                Task {
-                    try? await Task.sleep(for: .seconds(1))
-                    releaseModalWide()
-                }
-            }
+        }
+        // When the end of a sheet is not reported, the layout must not stay in the old form.
+        .task(id: modalOpen) {
+            guard !modalOpen, modalWide != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { releaseModalWide() }
         }
         .onAppear {
             Away.shared.registerExportEditor(editor.id)
@@ -196,10 +190,15 @@ private struct EditorScreen: View {
             let last = editor.jobs.jobs.last { $0.kind == "export" && $0.project == editor.id }
             exportEnded = idle && panel != .export ? last.flatMap { $0.isDone || $0.isFailed ? $0 : nil } : nil
         }
+        .onChange(of: editor.timeline.wantedPanel) { _, wanted in
+            guard let wanted else { return }
+            panel = wanted
+            editor.timeline.wantedPanel = nil
+        }
         .onChange(of: panel) { _, panel in
             if panel == .export { exportEnded = nil }
             // The next one opens at its beginning.
-            if panel == nil { editor.timeline.panelPlace = [:] }
+            editor.timeline.panelPlace = [:]
         }
         .onChange(of: editor.jobs.jobs.last { $0.project == editor.id && $0.isDone && MediaWork.shared.requests[$0.id] != nil }?.id) { _, id in
             if panel != .media, let job = editor.jobs.job(id) { editor.notice = Editor.Notice(text: "Done: \(job.title)") }
@@ -347,14 +346,6 @@ private extension EditorScreen {
         }
     }
 
-    /// iOS also takes a sheet away when the iPhone turns, and tells it like a swipe of the user, before or after the turn.
-    func sheetChanged(to next: Panel?) {
-        guard next == nil, let panel else { self.panel = next; return }
-        guard turned < .now - .seconds(1) else { return }
-        closed = (panel, editor.timeline.panelPlace, .now)
-        self.panel = nil
-    }
-
     func releaseModalWide() {
         if !modalOpen { modalWide = nil }
     }
@@ -369,6 +360,22 @@ private extension EditorScreen {
             try? FileManager.default.removeItem(at: file.url) // The upload has its own copy.
         }
         return true
+    }
+}
+
+/// Guards the panel sheet's setter against stale portrait bindings firing when `beside` takes over on rotation.
+final class PanelSheetGuard {
+    private(set) var beside: Panel?
+    private(set) var layoutShift = 0
+
+    func update(beside next: Panel?) -> Int {
+        if beside == nil, next != nil { layoutShift &+= 1 }
+        beside = next
+        return layoutShift
+    }
+
+    func acceptsDismiss(shift: Int) -> Bool {
+        beside == nil && layoutShift == shift
     }
 }
 

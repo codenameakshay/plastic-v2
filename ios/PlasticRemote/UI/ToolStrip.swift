@@ -93,11 +93,6 @@ struct ToolStrip: View {
         }
         .frame(height: wide ? 52 : 64)
         .modifier(DenseBar())
-        .onChange(of: editor.timeline.wantedPanel) { _, wanted in
-            guard let wanted else { return }
-            panel = wanted
-            editor.timeline.wantedPanel = nil
-        }
     }
 }
 

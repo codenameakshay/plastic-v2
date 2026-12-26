@@ -117,5 +117,10 @@ final class ClipArt {
         (try? JSON(data))?["bins"].array?.map { Float($0.double ?? 0) } ?? []
     }
 
-    func close() { session?.value.finishTasksAndInvalidate(); session = nil; queue = [] }
+    func close() {
+        session?.value.finishTasksAndInvalidate()
+        session = nil
+        for item in queue { asked[item.key] = nil }
+        queue = []
+    }
 }

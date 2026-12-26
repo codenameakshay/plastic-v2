@@ -54,7 +54,7 @@ nonisolated struct TimelineTrackIndex: Sendable {
 }
 
 /// Precomputed visible clip placement for one frame of rendering.
-nonisolated struct VisibleClip: Sendable {
+nonisolated struct VisibleClip: Equatable, Sendable {
     let trackIndex: Int
     let itemIndex: Int
     let x: Double

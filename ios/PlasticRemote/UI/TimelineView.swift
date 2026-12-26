@@ -165,7 +165,7 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     private let click = UISelectionFeedbackGenerator()
     private let impact = UIImpactFeedbackGenerator(style: .medium)
     private var cachedElements: [UIAccessibilityElement]?
-    private var spokenPlaces: [SIMD4<Double>] = []
+    private var spokenClips: [VisibleClip] = []
 
     static let ruler: CGFloat = 26
     static let collapsedHeader: CGFloat = 46
@@ -259,6 +259,9 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         if syncedLabels != store.labels {
             syncedLabels = store.labels
             art.labelColors = Dictionary(store.labels.map { ($0.id, $0.uiColor) }, uniquingKeysWith: { first, _ in first })
+        }
+        if art.missingMedia != store.missingMedia || art.pendingClips != store.pendingClips || art.effectNames != store.effectNames {
+            cachedElements = nil
         }
         art.missingMedia = store.missingMedia
         art.pendingClips = store.pendingClips
@@ -404,11 +407,10 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
             handlePadding: Double(Self.handle),
             into: &visibleBuffer
         )
-        // Other clips, or the same at another place: what VoiceOver knows is out of date.
-        let places = visibleBuffer.map { SIMD4(Double($0.trackIndex), Double($0.itemIndex), Double($0.x), Double($0.y)) }
-        if places != spokenPlaces {
-            spokenPlaces = places
+        // Other clips, or the same at another place or size: what VoiceOver knows is out of date.
+        if cachedElements != nil, visibleBuffer != spokenClips {
             cachedElements = nil
+            spokenClips.removeAll(keepingCapacity: true)
         }
         art.doc = doc
         art.pictures = editor.art
@@ -1139,6 +1141,7 @@ final class TimelineSurface: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
                 ]
                 elements.append(elem)
             }
+            spokenClips = visibleBuffer
             cachedElements = elements
             return elements
         }

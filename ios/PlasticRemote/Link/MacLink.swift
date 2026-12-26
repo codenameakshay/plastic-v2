@@ -49,6 +49,7 @@ final class MacLink {
         var body: Data
         /// Safe to send again after a reconnect.
         var repeats: Bool
+        weak var socket: Socket?
         var done: CheckedContinuation<JSON, Error>
     }
 
@@ -119,7 +120,8 @@ final class MacLink {
 
     /// The user asks for a new attempt. One that is under way can hang on a dead address for some seconds, so it ends.
     func retry() {
-        guard mac != nil, phase != .online else { return wake() }
+        guard mac != nil, phase != .removed else { return }
+        guard phase != .online else { return wake() }
         trouble = nil
         start()
     }
@@ -139,6 +141,10 @@ final class MacLink {
 
     private func start() {
         runner?.cancel()
+        nudge?.finish()
+        examNudge?.finish()
+        socket?.close()
+        socket = nil
         phase = .connecting(since: .now)
         runner = Task { [weak self] in await self?.run() }
     }
@@ -196,9 +202,12 @@ final class MacLink {
                 continue
             }
             var mismatched = false
+            var opened: Socket?
             do {
                 let dialer = Dialer(pin: mac.pin, identityName: mac.publicID)
                 let socket = try await Socket.open(mac.routes("/v1/control"), dialer: dialer)
+                if Task.isCancelled { socket.close(); return }
+                opened = socket
                 self.socket = socket
                 let listener = Task { try await self.listen(to: socket) }
                 defer { listener.cancel() }
@@ -212,18 +221,23 @@ final class MacLink {
                 defer { pulse.cancel() }
                 try await listener.value
             } catch let other as Mismatch {
-                trouble = other.trouble
-                mismatched = true
+                if !Task.isCancelled {
+                    trouble = other.trouble
+                    mismatched = true
+                }
             } catch is Socket.Refused {
+                opened?.close()
+                if self.socket === opened { self.socket = nil }
+                if Task.isCancelled { return }
                 phase = .removed
                 fail(Socket.Refused())
                 return
             } catch {
                 // This address answers but goes no further. The others get their turn before it.
-                if phase != .online, let host = socket?.host, self.mac?.lastHost == host { self.mac?.lastHost = nil }
+                if !Task.isCancelled, phase != .online, let host = opened?.host, self.mac?.lastHost == host { self.mac?.lastHost = nil }
             }
-            socket?.close()
-            socket = nil
+            opened?.close()
+            if self.socket === opened { self.socket = nil }
             if Task.isCancelled { return }
             if case .online = phase {
                 phase = .connecting(since: .now)
@@ -308,11 +322,9 @@ final class MacLink {
     private func listen(to socket: Socket) async throws {
         // Nobody will answer these now. Leaving them open would also block the next attempt to connect.
         defer {
-            if self.socket === socket {
-                for (id, request) in waiting where !request.repeats {
-                    waiting[id] = nil
-                    request.done.resume(throwing: Offline())
-                }
+            for (id, request) in waiting where !request.repeats && request.socket === socket {
+                waiting[id] = nil
+                request.done.resume(throwing: Offline())
             }
         }
         for try await message in socket.messages {
@@ -346,7 +358,7 @@ final class MacLink {
         nextID += 1
         let body = (["id": .int(id), "method": .string(method), "params": params] as JSON).data
         return try await withCheckedThrowingContinuation { done in
-            waiting[id] = Waiting(body: body, repeats: repeats, done: done)
+            waiting[id] = Waiting(body: body, repeats: repeats, socket: socket, done: done)
             socket?.send(body)
         }
     }

@@ -97,6 +97,43 @@ struct TroubleTests {
         #expect(!FileManager.default.fileExists(atPath: file().path(percentEncoded: false)))
     }
 
+    @Test func reopenedEditorKeepsSavingAndIsNotDuplicatedByDeliver() async {
+        defer { Editor.discardAll(); try? FileManager.default.removeItem(at: file()) }
+        let link = MacLink(mac: nil)
+        let editor = Editor.open(id, link: link)
+        await edit(editor, "One")
+        // Closing twice must not mark the same editor handedOver.
+        editor.close()
+        editor.close()
+        #expect(Editor.delivering[id] === editor)
+
+        editor.appear()
+        #expect(Editor.delivering[id] == nil)
+        // Background delivery must skip a project that is open on screen.
+        Editor.deliver(link: link)
+        #expect(Editor.delivering[id] == nil)
+
+        await edit(editor, "Two")
+        #expect(editor.waitingEdits == 2)
+        #expect(Editor(id: id, link: link, background: true).waitingEdits == 2)
+    }
+
+    @Test func panelSheetGuardIgnoresStaleDismissAcrossRotation() {
+        let sheetGuard = PanelSheetGuard()
+        let portraitShift = sheetGuard.update(beside: nil)
+        #expect(sheetGuard.acceptsDismiss(shift: portraitShift))
+
+        // Turning to landscape hands the panel to Beside; stale portrait setter must not close it.
+        let landscapeShift = sheetGuard.update(beside: .media)
+        #expect(!sheetGuard.acceptsDismiss(shift: portraitShift))
+        #expect(!sheetGuard.acceptsDismiss(shift: landscapeShift))
+
+        // Turning back to portrait still ignores a late dismissal from the pre-rotation sheet.
+        let backToPortrait = sheetGuard.update(beside: nil)
+        #expect(!sheetGuard.acceptsDismiss(shift: portraitShift))
+        #expect(sheetGuard.acceptsDismiss(shift: backToPortrait))
+    }
+
     @Test func chatSendFingerprintDistinguishesAttachmentsAndClearDraftForgetsOp() {
         let a = ChatStore.sendFingerprint(text: "", attachments: ["upload:1"])
         let b = ChatStore.sendFingerprint(text: "", attachments: ["upload:2"])
@@ -131,5 +168,17 @@ struct MoveCutTests {
     @MainActor @Test func aSplitWithoutASelectionCutsTheClipUnderThePlayhead() {
         #expect(TimelineStore.clipToSplit(in: doc, at: 150) == "b")
         #expect(TimelineStore.clipToSplit(in: doc, at: 100) == nil && TimelineStore.clipToSplit(in: doc, at: 220) == nil)
+    }
+
+    @MainActor @Test func overlappingItemOnSameTrackDoesNotHideTouchingCut() {
+        let overlapped = Doc(snapshot: ["revision": "a", "frames": 300, "project": ["name": "P", "canvas": ["width": 1920, "height": 1080, "fps": 30], "tracks": [
+            ["id": "v", "kind": "video", "items": [
+                ["id": "a", "type": "video", "start": 0, "end": 100],
+                ["id": "x", "type": "video", "start": 50, "end": 80],
+                ["id": "b", "type": "video", "start": 100, "end": 200],
+            ]],
+        ]]])
+        #expect(TimelineStore.cutToMove("b", in: overlapped, playhead: 110).map { [$0.left.id, $0.right.id] } == ["a", "b"])
+        #expect(TimelineStore.cutToMove("a", in: overlapped, playhead: 90).map { [$0.left.id, $0.right.id] } == ["a", "b"])
     }
 }
