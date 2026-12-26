@@ -775,7 +775,8 @@ if vid_id and video_track:
 
 # Captions & Transcript edits
 if len(caps) >= 2:
-    c0, c1 = caps[0], caps[1]
+    # A caption with enough words to split, and the one after it.
+    c0, c1 = next(pair for pair in zip(caps, caps[1:]) if len(pair[0]["words"]) > 2)
     C = "edit.captions."
     presets = [p["id"] for p in cap_status.get("presets", []) if p["id"] != c0["style"].get("preset")]
     if presets:

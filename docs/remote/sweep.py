@@ -64,7 +64,7 @@ def values(control):
         for preset in control["presets"]: yield "motion_preset", preset["id"]
     elif kind == "title_animation":
         for group in control.get("groups", []):
-            for item in group["items"]: yield id, {"preset": item["id"]}
+            for item in group["items"]: yield f"{id}_in", {"preset": item["id"]}
     elif kind == "transition" and control.get("cut"):
         for group in control["groups"]:
             for item in group["items"]: yield id, {"preset": item["id"]}

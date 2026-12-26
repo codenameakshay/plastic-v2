@@ -30,6 +30,14 @@ Tap the name of the Mac at the top of the project list. The iPhone checks what i
 
 You can go on editing meanwhile. Edits wait on the iPhone, also when you close the app, and go to the Mac when it is back. Undo works on them too.
 
+## A video from start to end
+
+1. **Projects › +**: film a clip, or pick clips from Photos or Files in the order you want them. The project takes the shape of the first video.
+2. **Captions › Transcribe**, then **Cut words**: tap the first and the last word that must go. The rest moves up and the music plays on.
+3. **Titles**: tap one and type.
+4. **Audio › Voice, Music & SFX**: use a song from Files, or let the Mac make one. It gets quieter while someone speaks and ends with the video.
+5. **Export**. The video goes to Photos.
+
 ## While you do something else
 
 - Leave the app or lock the iPhone after you start an export, a chat turn or other work on the Mac. iOS shows how far it is, and a notice tells you when it is done or when the chat has a question.

@@ -37,9 +37,10 @@ pub fn word_patch(item: &Item, words: Vec<Word>) -> Result<serde_json::Value> {
     anyhow::ensure!(
         words.iter().all(|w| !w.text.trim().is_empty()
             && w.start >= Time::ZERO
-            && w.end > w.start
+            // Captions from before can hold a word that was heard without a length.
+            && w.end >= w.start
             && w.end <= len),
-        "word must have text and a positive span inside the caption"
+        "word must have text and a span inside the caption"
     );
     anyhow::ensure!(
         words.windows(2).all(|w| w[0].end <= w[1].start),

@@ -135,7 +135,7 @@ cli-only.export-gif	in-code	export.start (short video) works on the real service
 cli-only.export-timeline	partial	Added EDL and OTIO. The file has the project's frame rate; another one cannot be chosen.
 cli-only.export-video	in-code	Typed frame size, bitrate from 1 to 1000 Mbps and peak ceiling from -20 to 0.
 cli-only.fonts-install	partial	Installs every style, no choice of styles (the service accepts one). The reply's note that an open preview keeps its old fonts (crates/plastic-cli/src/fonts.rs:462) is not shown, so a new font can look broken until the project is reopened.
-cli-only.fonts-search	partial	Names only: no sample of the letters, which is the point of the search. The sheet is in Settings, not next to the title font picker.
+cli-only.fonts-search	partial	Names only: no sample of the letters before the install. Installed fonts show one, and the sheet opens from the title font picker.
 cli-only.freeze	in-code	edit.timeline.clip_freeze works on the real service (methods.py); this detail was read in the code: methods.py checks ramp created, not hold edge cases
 cli-only.fx-set	partial	Track matte, pin and tracked mask have controls; secondary grade and polygon mask do not
 cli-only.fx-show	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks inspector.get top keys, not fx values
@@ -541,7 +541,7 @@ inspector-look.fade-out-curve-open	in-code	second code audit, 2026-12-26
 inspector-look.flip-x	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
 inspector-look.font-apply	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
 inspector-look.font-highlight	in-code	second code audit, 2026-12-26
-inspector-look.font-open	in-code	inspector.fonts works on the real service (methods.py); this detail was read in the code: methods.py checks Inter present, not search UI
+inspector-look.font-open	works	seen in the simulator app against the real service, 2026-12-26: Abril Fatface chosen from samples that the Mac draws
 inspector-look.fx-badges	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not fx badges
 inspector-look.fx-corner-pin	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
 inspector-look.fx-corner-pin-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
@@ -724,7 +724,7 @@ inspector-look.transcript-search-clear	in-code	second code audit, 2026-12-26
 inspector-look.transcript-seek	in-code	second code audit, 2026-12-26
 inspector-look.transcript-status	in-code	captions.status captions.failure works on the real service (methods.py); this detail was read in the code: methods.py checks keys and model error only
 inspector-look.transcript-tab	in-code	second code audit, 2026-12-26
-inspector-look.transcript-transcribe	in-code	captions.transcribe works on the real service (methods.py); this detail was read in the code: methods.py uses cached transcript, not fresh Whisper
+inspector-look.transcript-transcribe	works	seen in the simulator app against the real service, 2026-12-26: a transcript cut from word to word, and captions made again with music in the project
 inspector-look.transition-in-apply-all	in-code	second code audit, 2026-12-26
 inspector-look.transition-in-cut-info	in-code	second code audit, 2026-12-26
 inspector-look.transition-in-cycle	in-code	second code audit, 2026-12-26
@@ -913,7 +913,7 @@ inspector-motion.title-exit-easing	in-code	second code audit, 2026-12-26
 inspector-motion.title-exit-preset	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
 inspector-motion.title-exit-timing	in-code	second code audit, 2026-12-26
 inspector-motion.title-fill-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
-inspector-motion.title-font	in-code	inspector.fonts works on the real service (methods.py); this detail was read in the code: inspector.fonts checked; edit.inspector save skipped
+inspector-motion.title-font	works	seen in the simulator app against the real service, 2026-12-26: Abril Fatface chosen from samples that the Mac draws
 inspector-motion.title-italic	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
 inspector-motion.title-outline-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
 inspector-motion.title-outline-width	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
@@ -929,7 +929,7 @@ inspector-motion.transcribe-cancel	in-code	jobs.cancel works on the real service
 inspector-motion.transcribe-details	in-code	second code audit, 2026-12-26
 inspector-motion.transcribe-error	in-code	An opened Captions panel shows the card for the last speech job when that failed.
 inspector-motion.transcribe-relink	in-code	second code audit, 2026-12-26
-inspector-motion.transcribe-result	in-code	captions.transcribe works on the real service (methods.py); this detail was read in the code: methods.py runs cached transcript, not fresh result
+inspector-motion.transcribe-result	works	seen in the simulator app against the real service, 2026-12-26: a transcript cut from word to word, and captions made again with music in the project
 inspector-motion.transcribe-stage	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key, not stage text
 inspector-motion.transcript-delete	in-code	edit.apply works on the real service (methods.py); this detail was read in the code: methods.py tests opacity patch, not caption delete
 inspector-motion.transcript-edit-cancel	in-code	second code audit, 2026-12-26
@@ -1425,7 +1425,7 @@ timeline.fade-out	works	docs/remote/sweep.py: the app's request changed the proj
 timeline.file-drop	mac-only	Drag from Finder. The phone uploads files under Media.
 timeline.fit	works	Seen in the simulator app against the real service, 2026-12-26
 timeline.follow-playhead	in-code	second code audit, 2026-12-26
-timeline.font-search	in-code	inspector.fonts works on the real service (methods.py); this detail was read in the code: inspector.fonts checked; edit.inspector save skipped
+timeline.font-search	works	seen in the simulator app against the real service, 2026-12-26: Abril Fatface chosen from samples that the Mac draws
 timeline.forward-5s	in-code	second code audit, 2026-12-26
 timeline.frame-back	in-code	second code audit, 2026-12-26
 timeline.frame-forward	in-code	second code audit, 2026-12-26

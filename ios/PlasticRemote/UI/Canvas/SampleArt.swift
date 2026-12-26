@@ -25,9 +25,9 @@ final class SampleArt {
     }
 
     func fontSample(_ family: String) -> UIImage? {
-        // A slash would end the path early.
+        // A slash would end the path early. Not on disk: a font can change on the Mac.
         let encoded = family.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? family
-        return cached(key: "font:\(family)", path: "/v1/fonts/sample/\(encoded)", disk: true)
+        return cached(key: "font:\(family)", path: "/v1/fonts/sample/\(encoded)", disk: false)
     }
 
     func transitionSample(project: String, preset: String) -> UIImage? {

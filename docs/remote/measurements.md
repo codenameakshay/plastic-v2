@@ -88,6 +88,21 @@ On 2026-12-26, simulator app, over loopback and `badnet.py`:
 | Export, app left at once | "Saved to Photos" notice, same SHA-256 as on the Mac |
 | Voice-over of 7.8 s while the picture plays, app closed before it was used | still there, placed at the frame where recording began |
 
+A whole job, done by hand on 2026-12-26 with five spoken clips of 25 s together:
+
+| Step | Result |
+|---|---|
+| Five clips from Photos into a new project | vertical project after 4 s |
+| Transcribe | 16 captions after 2 s |
+| Cut a spoken stretch of 2.9 s, from word to word | that stretch gone from picture, sound and captions, the rest unchanged |
+| Add a title | the keyboard opens with the old text selected |
+| A song of 45 s from Files under a video of 22.2 s | on the Music track, quieter under speech, ends with the video |
+| Cut one word under that song | one piece of music, 0.5 s shorter |
+| Transcribe again with music in the project | no words from the music; before the fix there were 6 that nobody said |
+| Export | 5 s |
+
+Filming a clip is not tried: the simulator has no camera.
+
 Not measured: a real iPhone on Wi-Fi or mobile data. On this Mac the firewall still kept phones out, and only its owner can allow Plastic there.
 
 ## Pairing, tried in the app
@@ -104,8 +119,8 @@ On 2026-12-26, simulator app against the service on this Mac:
 
 ## Every control, through the real service
 
-`sweep.py` asks the service for the same descriptions as the app does, sends a new value for every control of Adjust, every title, look, effect with its own controls, transition, layout and caption preset, and the timeline and canvas edits, in the form that the app sends. It checks each answer and undoes it. On 2026-12-26: 1116 of 1123 changed the project. The rest changed nothing because they already had that value, or asked for something first (Face blur needs the faces found).
+`sweep.py` asks the service for the same descriptions as the app does, sends a new value for every control of Adjust, every title, look, effect with its own controls, transition, layout and caption preset, and the timeline and canvas edits, in the form that the app sends. It checks each answer and undoes it. On 2026-12-26, in a project of spoken clips: 1166 of 1184 changed the project. 9 changed nothing because they already had that value. 9 were refused with a reason that fits, such as "Not enough footage for 2×".
 
 ## Every method, through the real service
 
-`methods.py` goes through every method that the app uses (it reads their names from the Swift code), checks what each one did, and undoes it. On 2026-12-26 that made 275 checks: 218 worked. 4 had nothing to work on in the test footage: no face, no second shot, no detail to follow, no matching sound. 53 were skipped, each with its reason in the report: 9 are in `sweep.py`, and the rest need a Mac window, a chat turn, an outside service, a large download or a permission that is off by default.
+`methods.py` goes through every method that the app uses (it reads their names from the Swift code), checks what each one did, and undoes it. On 2026-12-26 it ran on three projects, because each method needs fitting footage. Of 274 checks, 215 did what they should on at least one of them. 4 did not: three had no fitting footage (no face, no second shot, no matching sound), and find and replace had no match there but works in `sweep.py`. 55 were skipped, each with its reason in the report: some are in `sweep.py`, and the rest need a Mac window, a chat turn, an outside service, a large download or a permission that is off by default.

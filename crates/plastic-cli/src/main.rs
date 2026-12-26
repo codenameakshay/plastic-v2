@@ -2393,7 +2393,7 @@ fn set_captions(p: &mut Project, words: &[plastic_media::whisper::SpokenWord], p
                     text: ws.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "),
                     // No explicit position or highlight: the preset's own placement and colours apply.
                     style: CaptionStyle { preset: preset.into(), position: None, highlight: String::new(), overrides: Default::default(), transform: None, opacity: 1.0, segments: Default::default() },
-                    words: ws.iter().map(|w| Word { text: w.text.clone(), start: secs_to_time(w.start) - start, end: secs_to_time(w.end) - start }).collect(),
+                    words: with_length(ws.iter().map(|w| Word { text: w.text.clone(), start: secs_to_time(w.start) - start, end: secs_to_time(w.end) - start }).collect(), end - start),
                 },
                 unsupported: composition.clone(),
                 hidden: false,
@@ -2407,6 +2407,27 @@ fn set_captions(p: &mut Project, words: &[plastic_media::whisper::SpokenWord], p
         None => p.tracks.insert(0, Track { unsupported: Default::default(), id: "captions".into(), name: "Captions".into(), kind: TrackKind::Caption, visible: true, muted: false, items, locked: Default::default(), solo: Default::default(), }),
     }
     Ok(lines)
+}
+
+/// Speech recognition gives some words no length. Those would never light up, so each takes half of the word beside it.
+fn with_length(mut words: Vec<plastic_core::model::Word>, len: Time) -> Vec<plastic_core::model::Word> {
+    let half = |w: &plastic_core::model::Word| Time(w.start.0 + (w.end.0 - w.start.0) / 2);
+    for i in 0..words.len() {
+        let at = words[i].start;
+        if words[i].end > at { continue; }
+        if i > 0 && words[i - 1].end == at && words[i - 1].start < at {
+            let middle = half(&words[i - 1]);
+            words[i - 1].end = middle;
+            words[i].start = middle;
+        } else if words.get(i + 1).is_some_and(|next| next.start == at && next.end > at) {
+            let middle = half(&words[i + 1]);
+            words[i + 1].start = middle;
+            words[i].end = middle;
+        } else {
+            words[i].end = words.get(i + 1).map_or(len, |next| next.start).max(at);
+        }
+    }
+    words
 }
 
 /// Word timings already on the timeline: imported or generated caption items.
@@ -6289,6 +6310,18 @@ mod jumpcut_tests {
         assert_eq!(std::fs::read(dir.join("project.json")).unwrap(), bytes);
         assert!(!dir.join(".revs").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_word_heard_without_length_gets_part_of_the_word_beside_it() {
+        let words = |times: &[(i64, i64)], len| with_length(times.iter().map(|&(start, end)| plastic_core::model::Word {
+            text: "w".into(), start: Time::from_millis(start), end: Time::from_millis(end) }).collect(), Time::from_millis(len))
+            .iter().map(|w| (w.start, w.end)).collect::<Vec<_>>();
+        let ms = |times: &[(i64, i64)]| times.iter().map(|&(a, b)| (Time::from_millis(a), Time::from_millis(b))).collect::<Vec<_>>();
+        assert_eq!(words(&[(0, 400), (400, 400), (400, 800)], 800), ms(&[(0, 200), (200, 400), (400, 800)]));
+        assert_eq!(words(&[(0, 0), (0, 400)], 400), ms(&[(0, 200), (200, 400)]));
+        assert_eq!(words(&[(0, 100), (300, 300), (500, 600)], 600), ms(&[(0, 100), (300, 500), (500, 600)]));
+        assert_eq!(words(&[(0, 0)], 1), ms(&[(0, 1)]));
     }
 
     #[test]
