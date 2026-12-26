@@ -104,4 +104,21 @@ struct JobSummaryTests {
         #expect(CaptionsModel.adding(early, to: [early]) == [early], "the same word twice is that word alone")
         #expect(CaptionsModel.span(of: []) == nil)
     }
+
+    @Test func picksDropWhenCaptionsMoveOrDisappear() throws {
+        let row = try #require(CaptionRow(json: [
+            "id": "c1", "track": "t1", "text": "hello world",
+            "start": 100, "end": 300, "start_frame": 0, "end_frame": 10,
+            "words": [
+                ["text": "hello", "start": 0, "end": 100],
+                ["text": "world", "start": 100, "end": 200],
+            ],
+        ]))
+        let wordPick = CaptionsModel.Pick(caption: "c1", start: 100, end: 200)
+        let movedPick = CaptionsModel.Pick(caption: "c1", start: 150, end: 250)
+        let gonePick = CaptionsModel.Pick(caption: "c9", start: 400, end: 500)
+        #expect(CaptionsModel.validPicks([wordPick, movedPick, gonePick], in: [row]) == [wordPick])
+        #expect(CaptionsModel.validPicks([wordPick], in: []) == nil)
+        #expect(CaptionsModel.validPicks(nil, in: [row]) == nil)
+    }
 }

@@ -93,7 +93,7 @@ struct CanvasPanel: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .background(active ? Theme.accent : Theme.raised, in: Capsule())
-                        .buttonStyle(.tap)
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("canvas.aspect.\(preset.label)")
                     }
                 }
@@ -281,8 +281,9 @@ struct CanvasPanel: View {
                     Image(systemName: "plus.circle").foregroundStyle(Theme.accent)
                 }
                 .frame(minHeight: 52)
+                .contentShape(.rect)
             }
-            .buttonStyle(.tap)
+            .buttonStyle(.plain)
             .listRowBackground(Theme.surface)
             .accessibilityIdentifier("canvas.layout.dynamicZoom")
             .swipeActions { Button("Preview", systemImage: "eye") { showPreview("dynamic-zoom", "Dynamic Zoom") }.tint(Theme.accent) }
@@ -304,7 +305,7 @@ struct CanvasPanel: View {
                         .padding(6)
                         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10))
                     }
-                    .buttonStyle(.tap)
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("canvas.layout.\(id)")
                     .overlay(alignment: .topTrailing) {
                         Button("Preview \(label)", systemImage: "eye") { showPreview(id, label) }
@@ -313,7 +314,7 @@ struct CanvasPanel: View {
                             .foregroundStyle(Theme.text)
                             .frame(width: 44, height: 44)
                             .contentShape(.rect)
-                            .buttonStyle(.tap)
+                            .buttonStyle(.plain)
                             .shadow(color: .black, radius: 2)
                             .accessibilityIdentifier("canvas.layout.\(id).preview")
                     }

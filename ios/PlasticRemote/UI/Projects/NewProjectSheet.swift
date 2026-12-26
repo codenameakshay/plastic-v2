@@ -133,7 +133,10 @@ struct NewProjectSheet: View {
                     pickedFiles = pickedFiles.filter { Uploads.isInboxCopy($0) } + urls
                 }
             }
-            .camera(isPresented: $showCamera) { pickedFiles.append($0) }
+            .background { Color.clear.camera(isPresented: $showCamera) { pickedFiles.append($0) } }
+            .onDisappear {
+                for file in pickedFiles { Uploads.removeInboxCopy(file) }
+            }
             .onChange(of: mediaCount > 0) { _, hasMedia in
                 // The frame of the footage is nearly always the right one. Another choice stays.
                 if hasMedia, selectedShapeID == "landscape" { selectedShapeID = Self.match }
@@ -162,9 +165,10 @@ struct NewProjectSheet: View {
                 return
             }
             let batch = pickedFiles.count > 1 ? Uploads.newBatch() : nil
-            for file in pickedFiles {
+            while let file = pickedFiles.first {
                 try uploads.enqueue(fileURL: file, projectID: project.id, place: place, batch: batch)
-                if Uploads.isInboxCopy(file) { try? FileManager.default.removeItem(at: file) }
+                pickedFiles.removeFirst()
+                Uploads.removeInboxCopy(file)
             }
             onWaitingForUpload(project)
             dismiss()

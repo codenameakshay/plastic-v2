@@ -4,25 +4,28 @@ use std::collections::{HashMap, HashSet};
 
 /// Removes the timeline ranges `cuts` from every track and closes the gaps (a ripple delete).
 pub fn ripple_delete(p: &mut Project, cuts: &[(Time, Time)]) {
-    ripple(p, &normalise(cuts), |_, _| false);
+    ripple(p, &normalise(cuts), |_, _, _| false);
 }
 
 /// A ripple delete of words that were said. Music under the cut plays on and ends earlier, because a song that jumps
 /// is what a listener hears first. Markers stay with what they mark.
 pub fn cut_speech(p: &mut Project, cuts: &[(Time, Time)]) {
     let cuts = normalise(cuts);
-    ripple(p, &cuts, |track, item| plays_on(track, item) && cuts.iter().any(|&(a, b)| item.start < a && b < item.end));
+    ripple(p, &cuts, |media, track, item| {
+        plays_on(media, track, item) && map_norm(&cuts, item.start) < map_norm(&cuts, item.end)
+    });
     for marker in &mut p.markers {
         marker.at = map_norm(&cuts, marker.at);
     }
 }
 
 /// Music that can lose time at its end. Volume and filter keys belong to moments of the timeline, so a clip with keys is cut.
-fn plays_on(track: &Track, item: &Item) -> bool {
+fn plays_on(media_lib: &std::collections::BTreeMap<String, crate::model::Media>, track: &Track, item: &Item) -> bool {
     let Content::Audio { media, gain, speed, .. } = &item.content else { return false };
+    let media_name = media_lib.get(media).map_or("", |m| m.name.as_str());
     track.kind == TrackKind::Audio
         && has_role(&[&track.id, &track.name], &["music", "bgm", "bed"])
-        && !has_role(&[&item.name, media], &["voice", "voiceover", "dialogue", "dialog", "narration", "speech", "sfx"])
+        && !has_role(&[&item.name, media, media_name], &["voice", "voiceover", "dialogue", "dialog", "narration", "speech", "sfx"])
         && !item.unsupported.contains_key("voiceoverText")
         && gain.fx.volume_keyframes.is_none() && gain.fx.low_pass_keyframes.is_none()
         && !speed.reverse && speed.source_end.is_none() && speed.constant(&item.id).is_ok()
@@ -34,13 +37,18 @@ pub fn has_role(names: &[&str], roles: &[&str]) -> bool {
         .any(|word| roles.iter().any(|role| word.eq_ignore_ascii_case(role)))
 }
 
-fn ripple(p: &mut Project, cuts: &[(Time, Time)], whole: impl Fn(&Track, &Item) -> bool) {
+fn ripple(
+    p: &mut Project,
+    cuts: &[(Time, Time)],
+    whole: impl Fn(&std::collections::BTreeMap<String, crate::model::Media>, &Track, &Item) -> bool,
+) {
     let mut used_ids: HashSet<String> = crate::matte::reserved_item_ids(p).map(str::to_owned).collect();
     let mut fragments = HashMap::new();
+    let media = &p.media;
     for track in &mut p.tracks {
         track.items = track.items.iter().flat_map(|item| {
             if item.bound_matte().is_some() { return vec![item.clone()]; }
-            if whole(track, item) {
+            if whole(media, track, item) {
                 return vec![Item { start: map_norm(cuts, item.start), end: map_norm(cuts, item.end), ..item.clone() }];
             }
             let parts = cut_item(item, cuts, &mut used_ids);
@@ -165,7 +173,11 @@ fn part(item: &Item, cuts: &[(Time, Time)], k: usize, a: Time, b: Time, last: bo
             let kept: Vec<Word> = words
                 .iter()
                 // Speech recognition can give a word no length. It is still said, and it belongs where it is.
-                .filter(|w| if w.start == w.end { w.start >= d && w.start < d + len } else { w.start < d + len && w.end > d })
+                .filter(|w| if w.start == w.end {
+                    w.start >= d && (w.start < d + len || (b == item.end && w.start == d + len))
+                } else {
+                    w.start < w.end && w.start < d + len && w.end > d
+                })
                 .map(|w| Word {
                     text: w.text.clone(),
                     start: (w.start - d).max(Time::ZERO).min(len),
@@ -261,6 +273,71 @@ mod tests {
         assert_eq!(text(&p.tracks[track].items[0]), "the desk that");
         let moved = &p.tracks[track].items[1];
         assert_eq!((moved.start, &moved.content), (Time::from_millis(3600), &later.content));
+    }
+
+    #[test]
+    fn cut_speech_at_song_edges_and_offset_keeps_src_in_and_removes_fully_cut_song() {
+        let mut p = project();
+        let ms = Time::from_millis;
+        let voice = p.tracks[1].items[0].clone();
+        let mut song = Item { id: "song".into(), name: "calm".into(), start: ms(0), end: ms(20_000), ..voice.clone() };
+        if let Content::Audio { media, src_in, .. } = &mut song.content { (*media, *src_in) = ("calm".into(), ms(500)); }
+        let mut offset = Item { id: "offset".into(), name: "bed".into(), start: ms(5_000), end: ms(20_000), ..song.clone() };
+        let mut music = Track { id: "m".into(), name: "Music".into(), items: vec![song.clone()], ..p.tracks[1].clone() };
+        music.kind = TrackKind::Audio;
+        p.tracks.push(music);
+
+        // Cut at the very start of the song: keeps src_in and fades, loses 2s at the end.
+        let mut at_start = p.clone();
+        cut_speech(&mut at_start, &[(ms(0), ms(2_000))]);
+        assert_eq!(at_start.tracks.last().unwrap().items, [Item { start: ms(0), end: ms(18_000), ..song.clone() }]);
+
+        // Cut at the very end of the song: keeps src_in and fades, ends earlier.
+        let mut at_end = p.clone();
+        cut_speech(&mut at_end, &[(ms(18_000), ms(20_000))]);
+        assert_eq!(at_end.tracks.last().unwrap().items, [Item { start: ms(0), end: ms(18_000), ..song.clone() }]);
+
+        // Song with an offset whose start is overlapped by a speech cut: starts at the join from src_in.
+        let mut with_offset = p.clone();
+        with_offset.tracks.last_mut().unwrap().items = vec![offset.clone()];
+        cut_speech(&mut with_offset, &[(ms(3_000), ms(7_000))]);
+        offset.start = ms(3_000);
+        offset.end = ms(16_000);
+        assert_eq!(with_offset.tracks.last().unwrap().items, [offset]);
+
+        // A cut that spans the whole song removes it instead of leaving a zero-length clip.
+        let mut covered = p.clone();
+        cut_speech(&mut covered, &[(ms(0), ms(20_000))]);
+        assert!(covered.tracks.last().unwrap().items.is_empty());
+    }
+
+    #[test]
+    fn zero_length_words_at_caption_end_and_cut_edges_are_never_lost_or_duplicated() {
+        let mut p = project();
+        let ms = Time::from_millis;
+        let Content::Caption { style, .. } = p.tracks[2].items[0].content.clone() else { panic!() };
+        p.tracks[2].items[0].start = ms(2_000);
+        p.tracks[2].items[0].end = ms(2_800);
+        p.tracks[2].items[0].content = Content::Caption {
+            text: "start cut_in cut_out end bad".into(),
+            style,
+            words: vec![
+                word("start", 0, 0),
+                word("a", 0, 300),
+                word("cut_in", 300, 300),
+                word("cut_out", 500, 500),
+                word("b", 500, 800),
+                word("end", 800, 800),
+                word("bad", 700, 600),
+            ],
+        };
+        // Cut [2300, 2500): cut_in at 300 is inside [300, 500) so removed; cut_out at 500 is in part 2 once; end at 800 is kept!
+        ripple_delete(&mut p, &[(ms(2_300), ms(2_500))]);
+        let texts: Vec<Vec<String>> = p.tracks[2].items.iter().map(|it| match &it.content {
+            Content::Caption { words, .. } => words.iter().map(|w| w.text.clone()).collect(),
+            _ => vec![],
+        }).collect();
+        assert_eq!(texts, vec![vec!["start", "a"], vec!["cut_out", "b", "end"]]);
     }
 
     fn project() -> Project {

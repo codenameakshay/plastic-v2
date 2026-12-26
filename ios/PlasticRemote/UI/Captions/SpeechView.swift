@@ -131,7 +131,7 @@ struct SpeechView: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(.tap)
+        .buttonStyle(.plain)
     }
 
     private func load() async {
@@ -185,7 +185,7 @@ private struct RecordingTextView: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.tap)
+                .buttonStyle(.plain)
                 .listRowBackground(Theme.surface)
             }
         }

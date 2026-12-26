@@ -2089,6 +2089,34 @@ mod tests {
         assert_eq!(left, 1, "only the second caption still says it: {after}");
     }
 
+    #[test]
+    fn remove_range_refuses_when_a_locked_music_track_would_be_shortened() {
+        let (remote, _scratch) = open_project();
+        let session = remote.session("p").unwrap();
+        let end = Time::from_millis(10_000);
+        session.change(&remote, "op-add-locked-music", "Add locked music", |p| {
+            let mut next = p.clone();
+            next.media.insert("song".into(), plastic_core::model::Media {
+                name: "song.m4a".into(), path: "song.m4a".into(), kind: plastic_core::model::MediaKind::Audio { duration: end },
+            });
+            next.tracks.push(plastic_core::model::Track {
+                id: "music".into(), name: "Music".into(), kind: plastic_core::model::TrackKind::Audio,
+                visible: true, muted: false, locked: true, solo: false, unsupported: Default::default(),
+                items: vec![plastic_core::model::Item {
+                    id: "s1".into(), name: "song.m4a".into(), start: Time::ZERO, end, hidden: false, z_index: 0.0,
+                    unsupported: Default::default(),
+                    content: plastic_core::model::Content::Audio {
+                        media: "song".into(), src_in: Time::ZERO, gain: plastic_core::model::Gain::UNITY, speed: Default::default(),
+                    },
+                }],
+            });
+            Ok((next, None))
+        }).unwrap();
+        let range = json!({"first": "c1", "last": "c1", "start": 0, "end": Time::from_millis(2000).0});
+        let err = ask(&remote, "edit.transcript.remove_range", "op-locked-cut", range).unwrap_err();
+        assert!(format!("{err:#}").contains("locked track"), "{err:#}");
+    }
+
     fn words_of(words: &[plastic_core::model::Word]) -> String { words.iter().map(|word| word.text.as_str()).collect::<Vec<_>>().join(" ") }
 
     #[test]

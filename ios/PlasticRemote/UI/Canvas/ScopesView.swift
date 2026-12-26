@@ -28,6 +28,7 @@ struct ScopesView: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Scope: \(viewer.scopeKind.label)")
                 .accessibilityIdentifier("scopes.picker")
                 Button("Close scopes", systemImage: "xmark") { viewer.showScopes = false }
@@ -35,9 +36,9 @@ struct ScopesView: View {
                     .font(.caption)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
+                    .buttonStyle(.tap)
                     .accessibilityIdentifier("scopes.close")
             }
-            .buttonStyle(.tap)
             .padding(.leading, 10)
 
             ZStack {

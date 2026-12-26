@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use cosmic_text::{
-    Attrs, Buffer, CacheKeyFlags, Color, Family, FontSystem, Metrics, Shaping, Style, SwashCache, Weight, Wrap, fontdb,
+    Attrs, Buffer, CacheKeyFlags, Color, Family, FontSystem, Metrics, Shaping, Stretch, Style, SwashCache, Weight, Wrap, fontdb,
+    skrifa::{self, MetadataProvider},
 };
 use plastic_core::model::{TextAlign, TextDecoration, TextStyle};
 use plastic_core::motion::Letters;
@@ -59,10 +60,12 @@ struct Size {
 
 struct Face {
     family: String,
-    weight: u16,
-    /// The family has an italic face.
-    italic: bool,
-    /// It has none, so its upright face is slanted.
+    weight: Weight,
+    /// The matched face's style (normal, italic or oblique).
+    style: Style,
+    /// The matched face's width variant.
+    stretch: Stretch,
+    /// Italic was asked for, but the family only has an upright face, so it is slanted.
     slanted: bool,
     ls_em: f32,
 }
@@ -98,13 +101,14 @@ impl TextPainter {
         let TextPaintOptions { chars, box_radius, .. } = options;
         let k = canvas_h as f32 / 1080.0;
         let family = self.resolve_family(&style.font_family);
-        let (weight, real_italic) = self.nearest_face(&family, style.font_weight, style.italic);
+        let (weight, face_style, stretch, slanted) = self.nearest_face(&family, style.font_weight, style.italic);
         let face = Face {
             family,
             weight,
-            italic: real_italic,
-            // ponytail: italic uses a real italic face when the family has one, else cosmic-text's synthetic oblique (its angle, not 12 degrees).
-            slanted: style.italic && !real_italic,
+            style: face_style,
+            stretch,
+            // ponytail: italic uses a real italic/oblique face when the family has one, else cosmic-text's synthetic oblique (its angle, not 12 degrees).
+            slanted,
             ls_em: if style.font_size > 0.0 { style.letter_spacing / style.font_size } else { 0.0 },
         };
         let mut size = Size {
@@ -372,23 +376,33 @@ impl TextPainter {
             .unwrap_or_else(|| "Inter".to_string())
     }
 
-    /// The weight and style that a family has nearest to the wanted ones. cosmic-text uses a family only for an exact
-    /// match, so a bold title in a font with one weight would come out in another font.
-    fn nearest_face(&self, family: &str, weight: u16, italic: bool) -> (u16, bool) {
+    /// The weight, style and stretch that a family has nearest to the wanted ones. cosmic-text uses a family only when
+    /// the weight matches (either a static face's weight or along a variable `wght` axis), so a bold title in a static
+    /// one-weight font would otherwise come out in another font.
+    fn nearest_face(&self, family: &str, weight: u16, italic: bool) -> (Weight, Style, Stretch, bool) {
         let db = self.font_system.db();
-        let style = if italic { Style::Italic } else { Style::Normal };
+        let wanted = if italic { Style::Italic } else { Style::Normal };
         // ponytail: no synthetic bold; add it when a title in a font without a bold face must look bold.
-        db.query(&fontdb::Query { families: &[Family::Name(family)], weight: Weight(weight), style, ..Default::default() })
-            .and_then(|id| db.face(id))
-            .map_or((weight, italic), |face| (face.weight.0, italic && face.style == Style::Italic))
+        let Some(id) = db.query(&fontdb::Query { families: &[Family::Name(family)], weight: Weight(weight), style: wanted, ..Default::default() }) else {
+            return (Weight(weight), wanted, Stretch::Normal, false);
+        };
+        let Some(face) = db.face(id) else {
+            return (Weight(weight), wanted, Stretch::Normal, false);
+        };
+        let resolved_weight = db.with_face_data(id, |data, index| {
+            let axis = skrifa::FontRef::from_index(data, index).ok()?.axes().get_by_tag(skrifa::Tag::new(b"wght"))?;
+            Some(Weight(f32::from(weight).clamp(axis.min_value(), axis.max_value()).round() as u16))
+        }).flatten().unwrap_or(face.weight);
+        (resolved_weight, face.style, face.stretch, italic && face.style == Style::Normal)
     }
 
     fn shape_line(&mut self, line: &str, face: &Face, size: Size) -> Buffer {
         let attrs = Attrs::new()
             .cache_key_flags(if face.slanted { CacheKeyFlags::FAKE_ITALIC } else { CacheKeyFlags::empty() })
             .family(Family::Name(face.family.as_str()))
-            .weight(Weight(face.weight))
-            .style(if face.italic { Style::Italic } else { Style::Normal })
+            .weight(face.weight)
+            .style(face.style)
+            .stretch(face.stretch)
             .letter_spacing(face.ls_em);
         let mut buffer = Buffer::new(&mut self.font_system, Metrics::new(size.f, size.lh));
         buffer.set_wrap(Wrap::None);
@@ -653,8 +667,9 @@ mod tests {
         if installed {
             let face = Face {
                 family: painter.resolve_family("helvetica neue"),
-                weight: 400,
-                italic: false,
+                weight: Weight(400),
+                style: Style::Normal,
+                stretch: Stretch::Normal,
                 slanted: false,
                 ls_em: 0.0,
             };
@@ -677,8 +692,8 @@ mod tests {
     fn a_family_without_the_wanted_weight_or_italic_is_still_used() {
         let mut painter = TextPainter::new();
         for (weight, italic) in [(400, false), (700, false), (700, true)] {
-            let (nearest, real_italic) = painter.nearest_face("Anton", weight, italic);
-            let face = Face { family: "Anton".into(), weight: nearest, italic: real_italic, slanted: italic && !real_italic, ls_em: 0.0 };
+            let (nearest, style, stretch, slanted) = painter.nearest_face("Anton", weight, italic);
+            let face = Face { family: "Anton".into(), weight: nearest, style, stretch, slanted, ls_em: 0.0 };
             let buffer = painter.shape_line("Hello", &face, Size { f: 48.0, lh: 56.0, ls: 0.0 });
             for glyph in buffer.layout_runs().next().unwrap().glyphs {
                 let info = painter.font_system.db().face(glyph.font_id).unwrap();
@@ -687,7 +702,52 @@ mod tests {
         }
         let mut draw = |italic| painter.paint("Hello", &TextStyle { font_family: "Anton".into(), font_weight: 700, italic, ..TextStyle::default() }, 1920, 1080, TextPaintOptions::default()).rgba;
         assert!(draw(true) != draw(false), "a missing italic is slanted");
-        assert_eq!(painter.nearest_face("Inter", 700, false), (700, false));
+        assert_eq!(painter.nearest_face("Inter", 700, false), (Weight(700), Style::Normal, Stretch::Normal, false));
+    }
+
+    #[test]
+    fn nearest_face_preserves_variable_weights_italic_only_stretch_and_slanted_letters() {
+        // Variable fonts must keep their requested weight along the wght axis instead of collapsing to the default instance.
+        let mut painter = TextPainter::new();
+        assert_eq!(painter.nearest_face("Manrope", 700, false).0, Weight(700));
+        assert_eq!(painter.nearest_face("Manrope", 900, false).0, Weight(800), "clamps to axis max so cosmic-text still matches");
+        let mut draw_manrope = |weight| painter.paint(
+            "Hello",
+            &TextStyle { font_family: "Manrope".into(), font_weight: weight, ..TextStyle::default() },
+            1920,
+            1080,
+            TextPaintOptions::default(),
+        ).rgba;
+        assert_ne!(draw_manrope(400), draw_manrope(700), "bold Manrope must differ from regular");
+
+        // Bundled-only DB: Playfair Display only has an italic variable face.
+        let mut bundled_db = fontdb::Database::new();
+        for &bytes in BUNDLED {
+            bundled_db.load_font_source(fontdb::Source::Binary(Arc::new(bytes)));
+        }
+        let bundled = TextPainter {
+            font_system: FontSystem::new_with_locale_and_db("en-US".into(), bundled_db),
+            swash: SwashCache::new(),
+        };
+        assert_eq!(bundled.nearest_face("Playfair Display", 700, false), (Weight(700), Style::Italic, Stretch::Normal, false));
+        assert_eq!(bundled.nearest_face("Inter", 900, false), (Weight(800), Style::Normal, Stretch::Normal, false));
+        assert_eq!(bundled.nearest_face("Inter", 700, true), (Weight(700), Style::Normal, Stretch::Normal, true));
+
+        // Condensed-only system font keeps its stretch.
+        if painter.font_system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == "DIN Condensed")) {
+            let (_, _, stretch, _) = painter.nearest_face("DIN Condensed", 700, false);
+            assert_eq!(stretch, Stretch::Condensed);
+        }
+
+        // Per-letter animation must still slant a missing italic face.
+        let mut draw_letters = |italic| painter.paint(
+            "Hello",
+            &TextStyle { font_family: "Anton".into(), font_weight: 700, italic, ..TextStyle::default() },
+            1920,
+            1080,
+            TextPaintOptions { letters: Some(Letters { wave: false, p: 1.0 }), ..TextPaintOptions::default() },
+        ).rgba;
+        assert_ne!(draw_letters(true), draw_letters(false), "per-letter animation did not slant Anton");
     }
 
     #[test]

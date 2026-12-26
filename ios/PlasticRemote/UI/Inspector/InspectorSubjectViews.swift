@@ -161,7 +161,7 @@ private struct MatchLookSheet: View {
                             }
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.tap)
+                        .buttonStyle(.plain)
                         .accessibilityAddTraits(chosen == id ? .isSelected : [])
                         .accessibilityIdentifier("match.media.\(id)")
                     }

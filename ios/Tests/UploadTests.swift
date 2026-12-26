@@ -15,16 +15,25 @@ struct UploadTests {
         let raw = URL.temporaryDirectory.appending(path: "trim.\(UUID().uuidString).MOV")
         try Data([1]).write(to: raw)
         let file = try #require(Camera.file([.mediaURL: raw], now: Date(timeIntervalSince1970: 0)))
-        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let folder = file.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
         #expect(file.lastPathComponent.wholeMatch(of: /Clip (1970-01-01|1969-12-31) \d\d\.\d\d\.00\.mov/) != nil)
         #expect(Uploads.isInboxCopy(file))
         #expect(!FileManager.default.fileExists(atPath: raw.path()))
+        Uploads.removeInboxCopy(file)
+        #expect(!FileManager.default.fileExists(atPath: file.path()))
+        #expect(!FileManager.default.fileExists(atPath: folder.path()))
     }
 
-    /// The queue on disk may be from the version before project files.
+    /// The queue on disk may be from the version before project files or music settings.
     @MainActor @Test func anOlderQueueStillLoads() throws {
         let old = #"{"id":"up-1","name":"a.mov","localFile":"source.mov","size":9,"place":true,"partsTotal":1,"receivedParts":[],"state":"paused"}"#
-        #expect(try JSONDecoder().decode(Uploads.Item.self, from: Data(old.utf8)).archive == nil)
+        let item = try JSONDecoder().decode(Uploads.Item.self, from: Data(old.utf8))
+        #expect(item.archive == nil)
+        #expect(item.music == nil)
+        let oldSong = #"{"volume":25,"underSpeech":true}"#
+        let song = try JSONDecoder().decode(Uploads.Song.self, from: Data(oldSong.utf8))
+        #expect(song == Uploads.Song(volume: 25, underSpeech: true, replace: nil))
     }
 
     @Test func addressChangeCheckHandlesCaseAndIPv6ZoneIDs() {

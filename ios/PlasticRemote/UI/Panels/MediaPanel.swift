@@ -92,7 +92,7 @@ struct MediaPanel: View {
                 addMenu
             }
         }
-        .camera(isPresented: $showCamera) { upload([$0]) }
+        .background { Color.clear.camera(isPresented: $showCamera) { upload([$0]) } }
         // Not a PhotosPicker in the menu: that one goes away together with the menu.
         .photosPicker(isPresented: $showPhotos, selection: $pickedPhotos, selectionBehavior: .ordered, matching: .any(of: [.videos, .images]), preferredItemEncoding: .current)
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie, .video, .image, .audio], allowsMultipleSelection: true) { result in
@@ -490,10 +490,10 @@ struct MediaPanel: View {
     private func upload(_ urls: [URL], names: [String?] = []) {
         let batch = urls.count > 1 ? Uploads.newBatch() : nil
         for (index, url) in urls.enumerated() {
+            defer { Uploads.removeInboxCopy(url) }
             do {
                 try uploads.enqueue(fileURL: url, suggestedName: names.indices.contains(index) ? names[index] : nil, projectID: editor.id,
                                     place: placesImports, atFlicks: placesImports ? editor.playhead : nil, batch: batch)
-                if Uploads.isInboxCopy(url) { try? FileManager.default.removeItem(at: url) }
             } catch { show(error) }
         }
     }

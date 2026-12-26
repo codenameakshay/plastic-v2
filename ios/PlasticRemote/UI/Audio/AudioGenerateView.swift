@@ -31,10 +31,6 @@ struct AudioGenerateView: View {
             .flatMap(\.items).filter { $0.end > editor.playhead }.map(\.id)
     }
 
-    private func clearMusic() {
-        if replacesMusic, !oldMusic.isEmpty { editor.timeline.delete(editor, items: oldMusic) }
-    }
-
     var body: some View {
         VStack(spacing: 14) {
             UploadQueueBar(uploads: .shared, projectID: editor.id)
@@ -66,8 +62,7 @@ struct AudioGenerateView: View {
                 .fileImporter(isPresented: $choosesSound, allowedContentTypes: [.audio]) { result in
                     do {
                         song = try Uploads.shared.enqueue(fileURL: result.get(), projectID: editor.id, place: true, atFlicks: editor.playhead,
-                                                          music: .init(volume: Int64(musicVolume), underSpeech: underSpeech))
-                        clearMusic()
+                                                          music: .init(volume: Int64(musicVolume), underSpeech: underSpeech, replace: replacesMusic))
                     } catch { editor.notice = Editor.Notice(text: error.localizedDescription, isError: true) }
                 }
                 Divider()
@@ -96,11 +91,11 @@ struct AudioGenerateView: View {
                 Button("Add music bed") {
                     let from = Flicks.seconds(editor.playhead)
                     let bpm = Double(musicBpm.trimmingCharacters(in: .whitespaces))
-                    clearMusic()
-                    model.generateMusic(editor, mood: musicMood, from: from, to: nil, bpm: bpm, volume: Int(musicVolume), underSpeech: underSpeech)
+                    model.generateMusic(editor, mood: musicMood, from: from, to: nil, bpm: bpm, volume: Int(musicVolume),
+                                        underSpeech: underSpeech, replace: replacesMusic)
                 }
                 .buttonStyle(.prominent)
-                .disabled(model.musicMoods.isEmpty)
+                .disabled(model.musicMoods.isEmpty || editor.macWindow.readOnly)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .accessibilityIdentifier("audio.music.generate")
             }

@@ -566,7 +566,7 @@ final class ViewerModel {
     // MARK: Inline text editing
 
     func beginInlineEdit(box: PlacedBox, editor: Editor) {
-        guard box.isText, !box.locked else { return }
+        guard box.isText, !box.locked, !editor.macWindow.readOnly else { return }
         cancelCrop(editor)
         editor.choose(box.id)
         inlineBefore = box.valueText ?? ""

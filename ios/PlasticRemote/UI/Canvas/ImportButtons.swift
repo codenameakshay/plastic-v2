@@ -46,10 +46,10 @@ struct ImportButtons: View {
     private func take(_ result: Result<[URL], Error>) {
         do {
             let files = try result.get()
+            defer { for file in files { Uploads.removeInboxCopy(file) } }
             // Files chosen together follow each other and are one undo step.
             let batch = files.count > 1 ? Uploads.newBatch() : nil
             started(try files.map { try Uploads.shared.enqueue(fileURL: $0, projectID: editor.id, place: place, batch: batch) })
-            for file in files where Uploads.isInboxCopy(file) { try? FileManager.default.removeItem(at: file) }
         } catch {
             editor.notice = Editor.Notice(text: error.localizedDescription, isError: true)
         }

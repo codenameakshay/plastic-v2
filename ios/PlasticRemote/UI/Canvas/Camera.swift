@@ -1,6 +1,14 @@
 import AVFoundation
+import Observation
 import SwiftUI
 import UniformTypeIdentifiers
+
+@Observable
+final class CameraSession {
+    static let shared = CameraSession()
+    var active = 0
+    var isOpen: Bool { active > 0 }
+}
 
 extension View {
     /// The camera of the iPhone, for a clip or a photo that goes straight into a project.
@@ -10,12 +18,18 @@ extension View {
             Camera { file in
                 isPresented.wrappedValue = false
                 guard let file else { return }
-                Task {
-                    try? await MediaSaver.addToPhotos(file, isVideo: file.pathExtension != "jpg")
-                    taken(file)
+                let photosCopy = Camera.cloneForPhotos(file)
+                taken(file)
+                if let photosCopy {
+                    Task {
+                        defer { try? FileManager.default.removeItem(at: photosCopy.deletingLastPathComponent()) }
+                        try? await MediaSaver.addToPhotos(photosCopy, isVideo: photosCopy.pathExtension != "jpg")
+                    }
                 }
             }
             .ignoresSafeArea()
+            .onAppear { CameraSession.shared.active += 1 }
+            .onDisappear { CameraSession.shared.active = max(0, CameraSession.shared.active - 1) }
         }
     }
 }
@@ -39,16 +53,32 @@ struct Camera: UIViewControllerRepresentable {
         return camera
     }
 
-    func updateUIViewController(_ camera: UIImagePickerController, context: Context) {}
+    func updateUIViewController(_ camera: UIImagePickerController, context: Context) {
+        context.coordinator.done = done
+    }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let done: (URL?) -> Void
+        var done: (URL?) -> Void
         init(done: @escaping (URL?) -> Void) { self.done = done }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             done(Camera.file(info))
+        }
+    }
+
+    /// Lightweight APFS clone so saving to Photos does not block `taken` or race with cleanup.
+    static func cloneForPhotos(_ file: URL) -> URL? {
+        let folder = URL.temporaryDirectory.appending(path: "photos-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let copy = folder.appending(path: file.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: file, to: copy)
+            return copy
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            return nil
         }
     }
 
@@ -60,15 +90,21 @@ struct Camera: UIViewControllerRepresentable {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if let clip = info[.mediaURL] as? URL {
-                let file = folder.appending(path: "Clip \(stamp).\(clip.pathExtension.lowercased())")
+                let ext = clip.pathExtension.isEmpty ? "mov" : clip.pathExtension.lowercased()
+                let file = folder.appending(path: "Clip \(stamp).\(ext)")
                 try FileManager.default.moveItem(at: clip, to: file)
                 return file
             }
-            guard let photo = info[.originalImage] as? UIImage, let data = photo.jpegData(compressionQuality: 0.95) else { return nil }
-            let file = folder.appending(path: "Photo \(stamp).jpg")
-            try data.write(to: file)
-            return file
+            let wrote: URL? = try autoreleasepool {
+                guard let photo = info[.originalImage] as? UIImage, let data = photo.jpegData(compressionQuality: 0.95) else { return nil }
+                let file = folder.appending(path: "Photo \(stamp).jpg")
+                try data.write(to: file, options: .atomic)
+                return file
+            }
+            if wrote == nil { try? FileManager.default.removeItem(at: folder) }
+            return wrote
         } catch {
+            try? FileManager.default.removeItem(at: folder)
             return nil
         }
     }

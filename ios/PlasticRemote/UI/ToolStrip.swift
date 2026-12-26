@@ -75,19 +75,28 @@ struct ToolStrip: View {
     @Binding var panel: Panel?
     var wide = false
 
+    private var toolGroup: String {
+        let key = editor.timeline.key(in: editor.doc) != nil
+        let gap = editor.selection.isEmpty && editor.timeline.gap(in: editor.doc) != nil
+        return "\(editor.selection.isEmpty)|\(String(describing: editor.primary?.kind))|\(key)|\(gap)"
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    SelectionTools(editor: editor, panel: $panel)
-                    ForEach([Panel.chat, .media, .text, .captions, .audio, .effects, .layout, .timeline]) { choice in
-                        ToolButton(choice.title, choice.symbol) { panel = choice }
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        Color.clear.frame(width: 0, height: 0).id("start")
+                        SelectionTools(editor: editor, panel: $panel)
+                        ForEach([Panel.chat, .media, .text, .captions, .audio, .effects, .layout, .timeline]) { choice in
+                            ToolButton(choice.title, choice.symbol) { panel = choice }
+                        }
                     }
+                    .padding(.horizontal, 12)
                 }
-                .padding(.horizontal, 12)
+                // Other tools start at their beginning without tearing down the scroll view or dropping focus.
+                .onChange(of: toolGroup) { _, _ in scroll.scrollTo("start", anchor: .leading) }
             }
-            // Other tools start at their beginning, not where the last ones were scrolled to.
-            .id(editor.selection.isEmpty)
             Divider().overlay(Theme.raised).padding(.vertical, 12)
             // Always in reach: every action can be found here by name.
             ToolButton("Find", Panel.commands.symbol) { panel = .commands }

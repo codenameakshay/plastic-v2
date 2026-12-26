@@ -40,7 +40,7 @@ private struct EditorScreen: View {
     /// An iPhone on its side: the picture is on the left, and the timeline or a panel is beside it.
     private var wide: Bool { height == .compact }
     private var modalOpen: Bool {
-        viewer.fullscreen || viewer.sourceSheet != nil || viewer.showSnapshotShare || editor.timeline.activeSheet != nil || toolSheet != nil
+        viewer.fullscreen || viewer.sourceSheet != nil || viewer.showSnapshotShare || editor.timeline.activeSheet != nil || toolSheet != nil || CameraSession.shared.isOpen
     }
     private var beside: Panel? { (modalWide ?? wide) ? panel.flatMap { $0.fitsBeside ? $0 : nil } : nil }
 
@@ -193,13 +193,30 @@ private struct EditorScreen: View {
         .task(id: editor.timeline.wantedText) {
             guard let id = editor.timeline.wantedText else { return }
             defer { if !Task.isCancelled { editor.timeline.wantedText = nil } }
+            guard !editor.macWindow.readOnly else { return }
             panel = nil
+            var sought = false
+            let seekIfNeeded = {
+                guard !sought, let item = editor.doc.item(id) else { return }
+                sought = true
+                if editor.playhead < item.start || editor.playhead >= item.end {
+                    editor.player.seek(editor.frame(at: item.start))
+                }
+            }
             // The Mac needs a moment to say where the title is, and it must be on screen to be typed in.
-            if let item = editor.doc.item(id), editor.playhead < item.start || editor.playhead >= item.end { editor.player.seek(editor.frame(at: item.start)) }
+            seekIfNeeded()
+            if let box = viewer.box(for: id), box.isText {
+                return viewer.beginInlineEdit(box: box, editor: editor)
+            }
             for _ in 0..<30 {
-                if let box = viewer.box(for: id), box.isText { return viewer.beginInlineEdit(box: box, editor: editor) }
+                guard editor.link.phase == .online, !editor.macWindow.readOnly, panel == nil else { return }
                 try? await Task.sleep(for: .milliseconds(100))
                 if Task.isCancelled { return }
+                seekIfNeeded()
+                if let box = viewer.box(for: id), box.isText {
+                    guard panel == nil, !editor.macWindow.readOnly else { return }
+                    return viewer.beginInlineEdit(box: box, editor: editor)
+                }
                 viewer.reloadBoxes(editor, force: true)
             }
         }

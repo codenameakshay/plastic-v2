@@ -376,8 +376,12 @@ pub fn captions(a: CaptionArgs) -> Result<Value> {
             None
         };
         // An older transcript can hold words that were heard in the music.
-        let mut words = crate::resolve_speech_transcript(&p, &a.project, heard.clone());
-        if words.is_empty() { words = crate::resolve_transcript(&p, &a.project, heard); }
+        let speech = crate::speech_only(&p);
+        let words = if plastic_core::plan::audio_clips_with_solo(&speech).is_empty() {
+            crate::resolve_transcript(&p, &a.project, heard)
+        } else {
+            crate::resolve_transcript(&speech, &a.project, heard)
+        };
         (crate::flatten_words(words), generated)
     } else {
         let imported = crate::caption_words(&p);
@@ -863,6 +867,13 @@ mod tests {
         let args = CaptionArgs { project: dir.0.clone(), words: 6, preset: "classic".into(), language: "en".into(), name: None, apply: false };
         let source = captions(args).unwrap()["source"].as_str().unwrap().to_owned();
         assert!(source.contains("Hello there.") && !source.contains("Translation"), "{source}");
+
+        // When speech is already transcribed (e.g. words cut outside the clip's range) and only music words remain,
+        // audible speech must not fall back to the words heard in the music.
+        let only_song = [word("Cut", "talk", 10.0), word("Translation", "song", 0.4)];
+        fs::write(dir.0.join("transcript.json"), serde_json::to_vec(&only_song).unwrap()).unwrap();
+        let err = captions(CaptionArgs { project: dir.0.clone(), words: 6, preset: "classic".into(), language: "en".into(), name: None, apply: false }).unwrap_err();
+        assert!(err.to_string().contains("no timed speech"), "{err:#}");
     }
 
     #[test]

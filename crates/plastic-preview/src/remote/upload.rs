@@ -289,9 +289,14 @@ fn create_upload(state: &Path, body: &Value, free_bytes: Option<u64>) -> Result<
         relink_media.is_none() || matches!(target, UploadTarget::Project { .. }),
         "Choose an existing project to relink media."
     );
-    let music: Option<Song> = body.get("music").map(|music| serde_json::from_value(music.clone())).transpose().context("Invalid music settings.")?;
+    let music: Option<Song> = body.get("music").filter(|v| !v.is_null())
+        .map(|music| serde_json::from_value(music.clone())).transpose().context("Invalid music settings.")?;
     anyhow::ensure!(music.as_ref().is_none_or(|music| music.volume <= 200), "Volume must be between 0 and 200.");
     let place = body["place"].as_bool().unwrap_or(false) && relink_media.is_none();
+    anyhow::ensure!(
+        music.is_none() || (!archive && relink_media.is_none() && place),
+        "Music uploads must be placed on a project timeline."
+    );
     let at = body["at"].as_i64().filter(|&t| t >= 0);
     let batch = body["batch"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     anyhow::ensure!(batch.as_ref().is_none_or(|batch| batch.len() <= 16 && batch.bytes().all(|b| b.is_ascii_alphanumeric())), "Invalid batch ID.");
@@ -569,11 +574,33 @@ pub(super) fn add_media(next: &mut Project, media: Media, at: Option<Time>) -> R
 struct Song {
     volume: u16,
     under_speech: bool,
+    #[serde(default)]
+    replace: bool,
+}
+
+/// Removes unlocked music items that extend past `at`, leaving `keep` untouched when given.
+pub(super) fn remove_music_from(project: &mut Project, at: Time, keep: Option<&str>) -> Result<usize> {
+    let old: Vec<String> = project.tracks.iter()
+        .filter(|track| track.kind == TrackKind::Audio && !track.locked && track.name.to_ascii_lowercase().contains("music"))
+        .flat_map(|track| &track.items)
+        .filter(|item| item.end > at && keep != Some(item.id.as_str()))
+        .map(|item| item.id.clone())
+        .collect();
+    let count = old.len();
+    for item in old {
+        ops::apply(project, &Op::Delete { item })?;
+    }
+    Ok(count)
 }
 
 /// Puts a song where `plastic music` puts its own, so transcription and cuts know that it is music. It ends with the video.
 fn place_song(project: &mut Project, id: &str, media: &Media, at: Time, song: &Song) -> Result<Option<String>> {
     let MediaKind::Audio { duration } = media.kind else { anyhow::bail!("Choose a sound file for the music.") };
+    anyhow::ensure!(duration > Time::ZERO, "This sound file is empty.");
+    let full_end = Time(at.0.checked_add(duration.0).context("Start time is out of range.")?);
+    if song.replace {
+        remove_music_from(project, at, None)?;
+    }
     let track = match project.tracks.iter().find(|track| track.kind == TrackKind::Audio && track.name == "Music" && !track.locked) {
         Some(track) => track.id.clone(),
         None => {
@@ -584,7 +611,7 @@ fn place_song(project: &mut Project, id: &str, media: &Media, at: Time, song: &S
         }
     };
     let video = project.duration();
-    let end = if video > at { (at + duration).min(video) } else { at + duration };
+    let end = if video > at { full_end.min(video) } else { full_end };
     let mut gain = Gain { volume: song.volume, ..Gain::UNITY };
     // The values of `plastic audio duck`.
     gain.fx.duck = song.under_speech.then_some(Duck { amount_db: -12.0, threshold_db: -35.0, attack: 0.15, release: 0.4 });
@@ -695,6 +722,10 @@ fn finish_upload(remote: &Arc<Remote>, id: &str, sha256: &str) -> Result<Value> 
         let _ = std::fs::remove_file(&assembled);
         e
     })?;
+    if meta.music.is_some() && !matches!(info.kind, ProbeKind::Audio) {
+        let _ = std::fs::remove_file(&assembled);
+        anyhow::bail!("Choose a sound file for the music.");
+    }
 
     // Resolve or create the target project once, persisting the ID so a retried finish never duplicates it.
     let (project_id, project_dir, created_new) = match meta.target.clone() {
@@ -736,7 +767,11 @@ fn finish_upload(remote: &Arc<Remote>, id: &str, sha256: &str) -> Result<Value> 
             return Ok((next, None, json!({ "media_id": target_id, "item_id": Value::Null })));
         }
         let mut next = current.clone();
-        let at = meta.place.then(|| next_place(current, &placed_before, meta.at.map(Time)));
+        let at = meta.place.then(|| if meta.music.is_some() {
+            meta.at.map(Time).unwrap_or(Time::ZERO)
+        } else {
+            next_place(current, &placed_before, meta.at.map(Time))
+        });
         let (media_id, mut selected) = add_media(&mut next, media.clone(), at.filter(|_| meta.music.is_none()))?;
         if let (Some(song), Some(at)) = (&meta.music, at) { selected = place_song(&mut next, &media_id, &media, at, song)?; }
         Ok((next, selected.clone(), json!({ "media_id": media_id, "item_id": selected })))
@@ -1009,14 +1044,88 @@ mod tests {
         let song = Media { name: "song.m4a".into(), path: "song.m4a".into(), kind: MediaKind::Audio { duration: video + Time::from_millis(60_000) } };
         let (id, none) = add_media(&mut project, song.clone(), None).unwrap();
         assert_eq!(none, None);
-        let item = place_song(&mut project, &id, &song, Time::ZERO, &Song { volume: 25, under_speech: true }).unwrap().unwrap();
+        let item = place_song(&mut project, &id, &song, Time::ZERO, &Song { volume: 25, under_speech: true, replace: false }).unwrap().unwrap();
         let (row, index) = ops::find(&project, &item).unwrap();
         let item = &project.tracks[row].items[index];
         assert_eq!((project.tracks[row].name.as_str(), item.start, item.end), ("Music", Time::ZERO, video));
         let Content::Audio { gain, .. } = &item.content else { panic!("not a sound") };
         assert_eq!((gain.volume, gain.fx.duck.is_some()), (25, true));
         let still = Media { name: "a.png".into(), path: "a.png".into(), kind: MediaKind::Image { width: 4, height: 4 } };
-        assert!(place_song(&mut project, &id, &still, Time::ZERO, &Song { volume: 25, under_speech: false }).is_err());
+        assert!(place_song(&mut project, &id, &still, Time::ZERO, &Song { volume: 25, under_speech: false, replace: false }).is_err());
+    }
+
+    #[test]
+    fn music_upload_limits_null_and_older_meta_are_handled() {
+        let tmp = TempState::new("music-limits");
+        let space = Some(1024 * 1024 * 1024);
+        // Null music is treated as absent, and retries with the same client_id are idempotent.
+        let created = create_upload(&tmp.0, &json!({
+            "name": "a.mov", "size": 4, "new_project": {"name": "New"}, "music": null, "client_id": "upload-music-1"
+        }), space).unwrap();
+        let retry = create_upload(&tmp.0, &json!({
+            "name": "a.mov", "size": 4, "new_project": {"name": "New"}, "music": null, "client_id": "upload-music-1"
+        }), space).unwrap();
+        assert_eq!(created["id"], retry["id"]);
+        // Volume > 200, music + archive, and music with place=false are rejected.
+        assert!(create_upload(&tmp.0, &json!({
+            "name": "s.m4a", "size": 4, "new_project": {"name": "New"}, "place": true, "music": {"volume": 201, "under_speech": true}
+        }), space).is_err());
+        assert!(create_upload(&tmp.0, &json!({
+            "name": "p.plasticproj", "size": 4, "archive": true, "place": true, "music": {"volume": 25, "under_speech": false}
+        }), space).is_err());
+        assert!(create_upload(&tmp.0, &json!({
+            "name": "s.m4a", "size": 4, "new_project": {"name": "New"}, "place": false, "music": {"volume": 25, "under_speech": false}
+        }), space).is_err());
+        // Older UploadMeta on disk without the music field still loads.
+        let older = json!({
+            "id": "upload-old-meta", "name": "a.mov", "size": 4, "part_size": 4, "parts": 1,
+            "target": {"kind": "project", "id": "0123456789abcdef"}, "place": true,
+            "created_at": 1, "updated_at": 1, "state": "receiving"
+        });
+        let parsed: UploadMeta = serde_json::from_value(older).unwrap();
+        assert!(parsed.music.is_none());
+    }
+
+    #[test]
+    fn place_song_handles_empty_project_locked_music_overflow_and_atomic_replace() {
+        let dur = Time::from_millis(30_000);
+        let song = Media { name: "song.m4a".into(), path: "song.m4a".into(), kind: MediaKind::Audio { duration: dur } };
+        let spec = Song { volume: 25, under_speech: true, replace: false };
+
+        // Empty project: song keeps its full duration.
+        let mut empty = crate::tests::project();
+        empty.tracks.clear();
+        let (id, _) = add_media(&mut empty, song.clone(), None).unwrap();
+        let placed = place_song(&mut empty, &id, &song, Time::ZERO, &spec).unwrap().unwrap();
+        let (row, idx) = ops::find(&empty, &placed).unwrap();
+        assert_eq!((empty.tracks[row].items[idx].start, empty.tracks[row].items[idx].end), (Time::ZERO, dur));
+
+        // Huge `at` overflows safely with Err instead of panicking; zero-duration audio fails cleanly.
+        assert!(place_song(&mut empty, &id, &song, Time(i64::MAX - 1), &spec).is_err());
+        let zero = Media { name: "z.m4a".into(), path: "z.m4a".into(), kind: MediaKind::Audio { duration: Time::ZERO } };
+        assert!(place_song(&mut empty, &id, &zero, Time::ZERO, &spec).is_err());
+
+        // Locked Music track is left untouched; a new unlocked Music track is added.
+        let mut locked = crate::tests::project();
+        let video = locked.duration();
+        let (id1, _) = add_media(&mut locked, song.clone(), None).unwrap();
+        let first = place_song(&mut locked, &id1, &song, Time::ZERO, &spec).unwrap().unwrap();
+        let (m_row, _) = ops::find(&locked, &first).unwrap();
+        locked.tracks[m_row].locked = true;
+        let second = place_song(&mut locked, &id1, &song, Time::ZERO, &Song { replace: true, ..spec.clone() }).unwrap().unwrap();
+        let (m_row2, _) = ops::find(&locked, &second).unwrap();
+        assert_ne!(m_row, m_row2);
+        assert_eq!(locked.tracks[m_row].items.len(), 1, "locked Music track must not be modified");
+
+        // Replace deletes unlocked music from `at` onward and trims the new song to the video duration.
+        locked.tracks[m_row2].items[0].end = video + Time::from_millis(60_000);
+        let song2 = Media { name: "song2.m4a".into(), path: "song2.m4a".into(), kind: MediaKind::Audio { duration: dur } };
+        let (id2, _) = add_media(&mut locked, song2.clone(), None).unwrap();
+        let third = place_song(&mut locked, &id2, &song2, Time::ZERO, &Song { replace: true, ..spec }).unwrap().unwrap();
+        assert!(ops::find(&locked, &second).is_none(), "old unlocked music should be replaced");
+        let (r3, i3) = ops::find(&locked, &third).unwrap();
+        assert_eq!(locked.tracks[r3].items.len(), 1);
+        assert_eq!(locked.tracks[r3].items[i3].end, video);
     }
 
     #[test]

@@ -109,7 +109,7 @@ private struct OffButton: View {
 
     var body: some View {
         Button(configuration)
-            .buttonStyle(.tap)
+            .buttonStyle(.plain)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .foregroundStyle(Theme.tertiary.opacity(0.7))

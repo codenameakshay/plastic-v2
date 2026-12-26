@@ -255,10 +255,11 @@ final class AudioModel {
         start(editor, "media.generate_voice", params)
     }
 
-    func generateMusic(_ editor: Editor, mood: String, from: Double, to: Double?, bpm: Double?, volume: Int, underSpeech: Bool) {
+    func generateMusic(_ editor: Editor, mood: String, from: Double, to: Double?, bpm: Double?, volume: Int, underSpeech: Bool, replace: Bool = false) {
         var params: JSON = [
             "mood": .string(mood),
             "under_speech": .bool(underSpeech),
+            "replace": .bool(replace),
             "from": .number(from),
             "volume": .int(Int64(volume)),
         ]

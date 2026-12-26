@@ -336,7 +336,7 @@ struct CutBar: View {
                     Button { model.cutPicks(editor) } label: { Label("Cut", systemImage: "scissors").fixedSize() }
                         .buttonStyle(.prominent)
                         .tint(Theme.error)
-                        .disabled(editor.macWindow.readOnly)
+                        .disabled(editor.macWindow.readOnly || span.last.end <= span.first.start)
                         .accessibilityIdentifier("transcript.cut_range")
                 } else {
                     Text("Tap the first word to cut, then the last one.").font(.subheadline)
@@ -523,7 +523,12 @@ private struct FlowWords: View {
         WordWrapLayout(spacing: 4, lineSpacing: 4) {
             ForEach(Array(words.enumerated()), id: \.offset) { _, word in
                 let active = playhead >= captionStart + word.start && playhead < captionStart + word.end
-                let goes = marked.map { $0.lowerBound <= captionStart + word.start && captionStart + word.end <= $0.upperBound } ?? false
+                let goes = marked.map { range in
+                    let start = captionStart + word.start, end = captionStart + word.end
+                    return start == end
+                        ? (start >= range.lowerBound && start < range.upperBound)
+                        : (range.lowerBound <= start && end <= range.upperBound)
+                } ?? false
                 Button {
                     onTap(word)
                 } label: {

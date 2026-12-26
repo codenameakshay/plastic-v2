@@ -1409,6 +1409,7 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
             if let Some(b) = bpm { anyhow::ensure!(b.is_finite() && (40.0..=220.0).contains(&b), "Tempo must be between 40 and 220 BPM."); }
             let volume = params["volume"].as_u64().unwrap_or(25).min(200);
             let under_speech = params["under_speech"] == true;
+            let replace = params["replace"] == true;
             let session = remote.session(project_id)?;
             let dir = session.dir.clone();
             jobs::start(remote, "media", &format!("Adding {mood} music"), Some(&session), move |handle| {
@@ -1420,6 +1421,11 @@ pub(super) fn call(remote: &Arc<Remote>, method: &str, params: &Value) -> Option
                 if let Some(t) = to { args.push("--to".into()); args.push(t.to_string().into()); }
                 if let Some(b) = bpm { args.push("--bpm".into()); args.push(b.to_string().into()); }
                 let mut added = handle.plastic(&args)?;
+                if replace && let Ok((mut project, rev)) = Project::load_revision(&dir) {
+                    if upload::remove_music_from(&mut project, Time::from_secs_ms(from), added["item"].as_str()).unwrap_or(0) > 0 {
+                        let _ = plastic_core::history::save_with_history_if_revision(&project, &dir, "Replace previous music", Some(&rev));
+                    }
+                }
                 let track = added["track"].as_str().map(OsString::from);
                 if let Some(track) = track.filter(|_| under_speech) {
                     handle.progress(None, "Making room for speech…");

@@ -176,6 +176,7 @@ final class CaptionsModel {
                 try Task.checkCancellation()
                 read(status: status)
                 captions = (list["captions"].array ?? []).compactMap(CaptionRow.init)
+                picks = Self.validPicks(picks, in: captions)
                 fps = list["fps"].int ?? editor.doc.canvas.fps
                 problem = nil
                 loaded = true
@@ -465,10 +466,21 @@ final class CaptionsModel {
         picks.count == 1 && picks[0] != pick ? picks + [pick] : [pick]
     }
 
+    /// Drops picks whose caption or word moved or disappeared, and leaves cut mode when no captions remain.
+    static func validPicks(_ picks: [Pick]?, in captions: [CaptionRow]) -> [Pick]? {
+        guard let picks else { return nil }
+        guard !captions.isEmpty else { return nil }
+        return picks.filter { pick in
+            guard let row = captions.first(where: { $0.id == pick.caption }) else { return false }
+            if row.start == pick.start && row.end == pick.end { return true }
+            return row.words.contains { row.start + $0.start == pick.start && row.start + $0.end == pick.end }
+        }
+    }
+
     func pick(_ pick: Pick) { picks = Self.adding(pick, to: picks ?? []) }
 
     func cutPicks(_ editor: Editor) {
-        guard let span = Self.span(of: picks ?? []) else { return }
+        guard let span = Self.span(of: picks ?? []), span.last.end > span.first.start else { return }
         saveText(editor)
         let seconds = Flicks.seconds(span.last.end - span.first.start)
         editor.run("edit.transcript.remove_range", [

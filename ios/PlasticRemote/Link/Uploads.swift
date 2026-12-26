@@ -81,9 +81,11 @@ final class Uploads: NSObject {
         }
     }
 
-    struct Song: Codable, Equatable {
+    struct Song: Codable, Equatable, Sendable {
         var volume: Int64
         var underSpeech: Bool
+        /// Replaces existing unlocked music from the playhead on, only once the song is ready on the Mac.
+        var replace: Bool?
     }
 
     static func newBatch() -> String { String(UUID().uuidString.lowercased().filter { $0 != "-" }.prefix(12)) }
@@ -276,6 +278,19 @@ final class Uploads: NSObject {
     nonisolated static func isInboxCopy(_ file: URL, home: URL = .homeDirectory) -> Bool {
         let file = file.resolvingSymlinksInPath().pathComponents, home = home.resolvingSymlinksInPath().pathComponents
         return file.starts(with: home) && file.dropFirst(home.count).dropLast().contains { $0.hasSuffix("Inbox") }
+    }
+
+    /// Removes an inbox copy, and its temporary `*-Inbox` folder when we made one for it.
+    nonisolated static func removeInboxCopy(_ file: URL, home: URL = .homeDirectory) {
+        guard isInboxCopy(file, home: home) else { return }
+        let fm = FileManager.default
+        try? fm.removeItem(at: file)
+        let parent = file.deletingLastPathComponent()
+        let temp = URL.temporaryDirectory.resolvingSymlinksInPath().pathComponents
+        let parentParts = parent.resolvingSymlinksInPath().pathComponents
+        if parent.lastPathComponent.hasSuffix("-Inbox"), parentParts.starts(with: temp), parentParts.count > temp.count {
+            try? fm.removeItem(at: parent)
+        }
     }
 
     /// Loads original-quality photos or videos from `PhotosPickerItem`s and queues each one.
@@ -490,7 +505,11 @@ final class Uploads: NSObject {
         if let at = item.atFlicks { body["at"] = .int(at) }
         if let relink = item.relinkMediaID { body["relink_media"] = .string(relink) }
         if item.archive == true { body["archive"] = true }
-        if let music = item.music { body["music"] = ["volume": .int(music.volume), "under_speech": .bool(music.underSpeech)] }
+        if let music = item.music {
+            var payload: JSON = ["volume": .int(music.volume), "under_speech": .bool(music.underSpeech)]
+            if music.replace == true { payload["replace"] = true }
+            body["music"] = payload
+        }
         if let batch = item.batch { body["batch"] = .string(batch) }
         let session = web.session()
         defer { session.finishTasksAndInvalidate() }

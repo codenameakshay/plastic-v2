@@ -601,33 +601,47 @@ struct TransitionsSheet: View {
     }
 
     var body: some View {
-        List {
+        Group {
             if hasTransition {
-                Section("Transition at the playhead") {
-                    if let settings { TransitionView(editor: editor, model: model, control: settings).buttonStyle(.borderless) }
-                    else { ProgressView() }
-                }
-            } else {
-                Section {
-                    Button("Add default dissolve at playhead", systemImage: "sparkles") { store.addTransition(editor, then: refresh) }
-                        .accessibilityIdentifier("transitions.default")
-                } footer: {
-                    if cut?["found"].bool == false { Text("Put the playhead on a cut between two clips.") }
-                }
-                ForEach(store.transitionGroups) { group in
-                    Section(group.title) {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
-                            ForEach(group.items) { preset in
-                                Button { store.addTransition(editor, preset: preset, then: refresh) } label: {
-                                    Text(preset.label)
-                                        .font(.caption.weight(.medium))
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .background(Theme.surface, in: .rect(cornerRadius: 8))
-                                }
-                                .buttonStyle(.tap)
-                            }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Transition at the playhead")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.secondary)
+                        if let settings {
+                            TransitionView(editor: editor, model: model, control: settings)
+                                .padding(14)
+                                .background(Theme.surface, in: .rect(cornerRadius: 12))
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 80)
                         }
-                        .padding(.vertical, 4)
+                    }
+                    .padding(14)
+                }
+                .background(Theme.page)
+            } else {
+                List {
+                    Section {
+                        Button("Add default dissolve at playhead", systemImage: "sparkles") { store.addTransition(editor, then: refresh) }
+                            .accessibilityIdentifier("transitions.default")
+                    } footer: {
+                        if cut?["found"].bool == false { Text("Put the playhead on a cut between two clips.") }
+                    }
+                    ForEach(store.transitionGroups) { group in
+                        Section(group.title) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
+                                ForEach(group.items) { preset in
+                                    Button { store.addTransition(editor, preset: preset, then: refresh) } label: {
+                                        Text(preset.label)
+                                            .font(.caption.weight(.medium))
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                            .background(Theme.surface, in: .rect(cornerRadius: 8))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
                     }
                 }
             }
