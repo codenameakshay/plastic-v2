@@ -606,7 +606,7 @@ pub fn duplicate_op(project: &Project, ids: &[String]) -> Option<Op> {
     paste_op(project, &clip, end)
 }
 
-fn cut_op(project: &Project, ids: &[String]) -> Option<Op> {
+pub(crate) fn cut_op(project: &Project, ids: &[String]) -> Option<Op> {
     let ops: Vec<_> = ids
         .iter()
         .filter(|id| !track_locked(project, id))
@@ -631,13 +631,13 @@ pub(crate) fn added_items(before: &Project, after: &Project, op: &Op) -> Option<
 const ALL_LOCKED: &str = "These clips are on a locked track.";
 
 /// Deletes the clips on unlocked tracks. Also returns how many locked clips stay.
-fn delete_selection(project: &Project, ids: &[String]) -> Result<(Op, usize), &'static str> {
+pub(crate) fn delete_selection(project: &Project, ids: &[String]) -> Result<(Op, usize), &'static str> {
     let locked = ids.iter().filter(|id| track_locked(project, id)).count();
     cut_op(project, ids).map(|op| (op, locked)).ok_or(ALL_LOCKED)
 }
 
 /// Splits every selected clip on an unlocked track that `at` falls inside.
-fn split_selection(project: &Project, ids: &[String], at: Time) -> Result<Op, &'static str> {
+pub(crate) fn split_selection(project: &Project, ids: &[String], at: Time) -> Result<Op, &'static str> {
     let under: Vec<_> = ids.iter().filter(|id| ops::find(project, id).is_some_and(|(t, i)| {
         let item = &project.tracks[t].items[i];
         item.start < at && at < item.end
@@ -667,7 +667,7 @@ pub(crate) fn split_at_markers_op(project: &Project, id: &str) -> Option<Op> {
 /// Replaces the effects, grade, opacity, blend, blur and corners of `ids` with those of `source`.
 /// What belongs to one clip stays: position, crop, keyframes, transitions, mattes, pins and mask tracking.
 /// Also returns how many clips change.
-fn paste_effects_op(project: &Project, source: &plastic_core::model::Item, ids: &[String]) -> Option<(Op, usize)> {
+pub(crate) fn paste_effects_op(project: &Project, source: &plastic_core::model::Item, ids: &[String]) -> Option<(Op, usize)> {
     use crate::fx_inspector::{Root, fx_json};
     use serde_json::json;
     const OWN: [&str; 2] = ["pin", "trackMatte"];

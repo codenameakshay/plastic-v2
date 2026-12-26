@@ -4,13 +4,13 @@ use anyhow::{Context as _, Result, ensure};
 use gpui::{AnyElement, Context, Div, Window, div, prelude::*, px, rgb};
 use std::{path::{Path, PathBuf}, process::Command};
 
-pub(super) struct Onboarding {
+pub(crate) struct Onboarding {
     file: Option<PathBuf>,
-    pub(super) completed: bool,
+    pub(crate) completed: bool,
 }
 
 impl Onboarding {
-    pub(super) fn at(home: Option<&Path>) -> Self {
+    pub(crate) fn at(home: Option<&Path>) -> Self {
         Self {
             file: home.filter(|path| path.is_absolute())
                 .map(|home| home.join("Library/Application Support/plastic/onboarding.json")),
@@ -18,7 +18,7 @@ impl Onboarding {
         }
     }
 
-    pub(super) fn load(&mut self) -> Result<()> {
+    pub(crate) fn load(&mut self) -> Result<()> {
         let Some(file) = &self.file else { return Ok(()); };
         self.completed = match std::fs::symlink_metadata(file) {
             Ok(meta) => {
@@ -32,7 +32,7 @@ impl Onboarding {
         Ok(())
     }
 
-    fn set_completed(&mut self, completed: bool) -> Result<()> {
+    pub(crate) fn set_completed(&mut self, completed: bool) -> Result<()> {
         let file = self.file.as_ref().context("Set HOME to save first-run settings")?;
         crate::app::atomic_json(file, &serde_json::json!({ "completed": completed }))
             .context("Save first-run settings")?;
@@ -43,9 +43,9 @@ impl Onboarding {
 
 const INSTALLERS: [&str; 2] = ["skills", "mcp"];
 
-const PRIVACY_NOTE: &str = "Plastic collects no usage data and sends no crash reports, so there is nothing to turn off. \
+pub(crate) const PRIVACY_NOTE: &str = "Plastic collects no usage data and sends no crash reports, so there is nothing to turn off. \
     Your projects and media stay on this Mac. Plastic goes online only when you use a feature that needs it, \
-    such as a chat provider, a download or an update.";
+    such as a chat provider, the iPhone remote, a download or an update.";
 
 fn run_installer(cli: &Path, installer: &str, dry_run: bool) -> Result<Vec<PathBuf>> {
     let mut command = Command::new(cli);
@@ -68,19 +68,19 @@ fn run_installer(cli: &Path, installer: &str, dry_run: bool) -> Result<Vec<PathB
 }
 
 #[derive(Debug)]
-pub(super) struct InstallPlan {
+pub(crate) struct InstallPlan {
     cli: PathBuf,
-    targets: [Vec<PathBuf>; 2],
+    pub(crate) targets: [Vec<PathBuf>; 2],
 }
 
 impl InstallPlan {
-    fn preview(cli: PathBuf) -> Result<Self> {
+    pub(crate) fn preview(cli: PathBuf) -> Result<Self> {
         let cli = cli.canonicalize().context("Find the Plastic CLI")?;
         let targets = [run_installer(&cli, INSTALLERS[0], true)?, run_installer(&cli, INSTALLERS[1], true)?];
         Ok(Self { cli, targets })
     }
 
-    fn confirm(self) -> Result<()> {
+    pub(crate) fn confirm(self) -> Result<()> {
         let latest = Self::preview(self.cli.clone())?;
         ensure!(latest.cli == self.cli && latest.targets == self.targets,
             "Install destinations changed. Preview them again before installing.");
@@ -223,7 +223,7 @@ impl Dashboard {
                 .child(chrome::meta_text(message.clone())).child(chrome::flex_row().child(preview())),
         };
         let card = || chrome::panel_card().flex_none().max_w(px(t::SETTINGS_MAX));
-        let sections = ["Local agents", "Agent tools", "Privacy", "First-run"];
+        let sections = ["Local agents", "Agent tools", "iPhone", "Privacy", "First-run"];
         let rail = div().flex_none().w(px(208.)).flex().flex_col().gap(px(t::XS)).p(px(24.))
             .bg(rgb(t::SUNKEN)).border_r_1().border_color(gpui::rgba(t::BORDER))
             .child(chrome::heading("Settings").pb(px(t::LG)))
@@ -260,6 +260,7 @@ impl Dashboard {
                             .flex_1().min_w(px(0.)).max_w(px(t::PROSE_MAX)))
                         .when(idle, |row| row.child(preview())))
                     .when(!idle, |card| card.child(controls)))
+                .child(self.remote_card(card(), cx))
                 .child(card()
                     .child(chrome::heading("Privacy"))
                     .child(div().pt(px(t::MD)).border_t_1().border_color(gpui::rgba(t::BORDER))

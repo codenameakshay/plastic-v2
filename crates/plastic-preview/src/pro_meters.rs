@@ -5,13 +5,13 @@ use serde_json::{Value, json};
 
 pub(crate) const METER_W: f32 = 36.;
 
-const FLOOR_DB: f32 = -60.;
-const DECAY_DB_PER_S: f32 = 20.;
-const HOLD_S: f32 = 1.5;
+pub(crate) const FLOOR_DB: f32 = -60.;
+pub(crate) const DECAY_DB_PER_S: f32 = 20.;
+pub(crate) const HOLD_S: f32 = 1.5;
 const REDRAW: Duration = Duration::from_millis(34);
-const TICKS: [f32; 5] = [0., -6., -12., -24., -48.];
-const WARN_DB: f32 = -12.;
-const HOT_DB: f32 = -3.;
+pub(crate) const TICKS: [f32; 5] = [0., -6., -12., -24., -48.];
+pub(crate) const WARN_DB: f32 = -12.;
+pub(crate) const HOT_DB: f32 = -3.;
 
 const BAR_W: f32 = 6.;
 const LABEL_W: f32 = 15.;

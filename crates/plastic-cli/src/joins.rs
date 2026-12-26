@@ -27,7 +27,7 @@ pub(crate) mod track_gaps;
 #[path = "picture_flashes.rs"]
 pub(crate) mod picture_flashes;
 
-pub(crate) use ripple::delete_ranges;
+pub(crate) use ripple::{cut_speech, delete_ranges};
 pub(crate) use signal::IntoCut;
 
 struct Clip<'a> {

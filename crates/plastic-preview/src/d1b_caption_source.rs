@@ -33,7 +33,7 @@ pub(super) fn stage(project: &Project, dir: &Path, staged: &Path) -> Result<Vec<
     ])
 }
 
-fn source_words(project: &Project, dir: &Path) -> Result<Vec<Heard>> {
+pub(crate) fn source_words(project: &Project, dir: &Path) -> Result<Vec<Heard>> {
     let (saved, revision) = Project::load_revision(dir)?;
     let Some(bytes) = history::read_sidecar(dir, "transcript.json")? else { return Ok(Vec::new()) };
     if Project::load_revision(dir)?.1 != revision {

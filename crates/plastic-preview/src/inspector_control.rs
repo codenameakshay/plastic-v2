@@ -1,4 +1,5 @@
 use super::*;
+use plastic_render::export::scopes::ScopeKind;
 use crate::chrome::flex_row;
 use crate::editing::{FieldKey, TextField};
 use crate::icons::Icon;
@@ -9,9 +10,64 @@ pub(crate) const SINGLE_TITLE_SHADOW_BLUR_MAX: f64 = 40.;
 const SLIDER_INSET: f32 = 3.;
 const STEPPER_W: f32 = 28.;
 
-const ANCHOR_LABELS: [&str; 9] = [
+pub(crate) const ANCHOR_LABELS: [&str; 9] = [
     "Top Left", "Top", "Top Right", "Left", "Center", "Right", "Bottom Left", "Bottom", "Bottom Right",
 ];
+
+pub(crate) fn base_property_edit(
+    project: &Project, selection: &std::collections::BTreeSet<String>, id: &str, path: &[&str], set: serde_json::Value,
+) -> Op {
+    if crate::fx_inspector::owns(path) {
+        return crate::fx_inspector::field_edit(project, selection, id, path, &set);
+    }
+    if path.starts_with(&["look", "stabilize"]) {
+        return crate::bf22_stabilize::field_edit(project, selection, id, &set);
+    }
+    let primary = plastic_core::ops::find(project, id).map(|(t, i)| &project.tracks[t].items[i]);
+    if let ["effects", kind, key] = path {
+        return primary
+            .and_then(|item| crate::shader_ui::effect_edit(item, kind, key, set["effects"][*kind][*key].clone()))
+            .unwrap_or_else(|| Op::Batch { ops: Vec::new() });
+    }
+    if path.starts_with(&["look", "grade"]) {
+        let value = path.iter().fold(&set, |value, key| &value[*key]);
+        return primary.filter(|_| !editing::track_locked(project, id))
+            .and_then(|item| crate::u6d_color::wheel_numeric_edit(item, path, value.as_f64()? as f32))
+            .unwrap_or_else(|| Op::Batch { ops: Vec::new() });
+    }
+    let single = |set| Op::Patch { item: id.to_owned(), set };
+    if selection.len() < 2 || !selection.contains(id) {
+        return single(set);
+    }
+    let Some(primary) = primary else {
+        return single(set);
+    };
+    if editing::track_locked(project, id) {
+        return single(set);
+    }
+    let title_only = matches!(path,
+        ["style", "line_height" | "letter_spacing" | "stroke_width" | "stroke_color"
+            | "shadow_color" | "shadow_blur" | "shadow_x" | "shadow_y"
+            | "color" | "background_color" | "background_opacity"
+            | "font_weight" | "italic" | "align" | "font_family" | "decoration"])
+        || (path == ["look", "radius_px"] && matches!(primary.content, Content::Text { .. }));
+    if !title_only && !matches!(path, ["look", "opacity" | "blend" | "blur"]) {
+        return single(set);
+    }
+    if title_only && project.tracks.iter().flat_map(|track| &track.items).any(|item| {
+        selection.contains(&item.id) && !matches!(item.content, Content::Text { .. })
+    }) {
+        return single(set);
+    }
+    let ops: Vec<_> = project.tracks.iter()
+        .filter(|track| !track.locked)
+        .flat_map(|track| &track.items)
+        .filter(|item| selection.contains(&item.id))
+        .filter(|item| crate::panels::look_of(item).is_some())
+        .map(|item| Op::Patch { item: item.id.clone(), set: set.clone() })
+        .collect();
+    if ops.is_empty() { single(set) } else { Op::Batch { ops } }
+}
 
 pub(crate) fn anchor_choice(index: usize) -> TransformAnchor {
     TransformAnchor { x: (index % 3) as f32 * 0.5 - 0.5, y: (index / 3) as f32 * 0.5 - 0.5 }
@@ -55,26 +111,37 @@ fn scope_data(scope: Scope, bgra: &[u8], width: usize, height: usize) -> ScopeDa
         return vec![[0; 3]; SCOPE_W * SCOPE_H];
     }
     let rgba: Vec<_> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
-    let kind = match scope {
-        Scope::Waveform => plastic_render::export::scopes::ScopeKind::Waveform,
-        Scope::Parade => plastic_render::export::scopes::ScopeKind::Parade,
-        Scope::Vector => plastic_render::export::scopes::ScopeKind::Vectorscope,
-        Scope::Histogram => plastic_render::export::scopes::ScopeKind::Histogram,
-    };
-    plastic_render::export::scopes::scope_data(kind, &rgba, width, height, (SCOPE_W, SCOPE_H), Some((160, 90)))
+    plastic_render::export::scopes::scope_data(plot_kind(scope), &rgba, width, height, (SCOPE_W, SCOPE_H), Some((160, 90)))
 }
+
+fn plot_kind(scope: Scope) -> ScopeKind {
+    match scope {
+        Scope::Waveform => ScopeKind::Waveform,
+        Scope::Parade => ScopeKind::Parade,
+        Scope::Vector => ScopeKind::Vectorscope,
+        Scope::Histogram => ScopeKind::Histogram,
+    }
+}
+
+/// Lines across and down a scope, as parts of its size.
+pub(crate) fn scope_lines(kind: ScopeKind) -> (&'static [f32], &'static [f32]) {
+    match kind {
+        ScopeKind::Waveform => (&[0., 0.25, 0.5, 0.75], &[]),
+        ScopeKind::Parade => (&[0., 0.25, 0.5, 0.75], &[1. / 3., 2. / 3.]),
+        ScopeKind::Vectorscope => (&[0.5], &[0.5]),
+        ScopeKind::Histogram => (&[], &[0.25, 0.5, 0.75]),
+    }
+}
+
+/// Where the vectorscope marks pure colours at 75%.
+pub(crate) const HUES: &[(&str, [f32; 3])] = &[
+    ("R", [0.75, 0., 0.]), ("Mg", [0.75, 0., 0.75]), ("B", [0., 0., 0.75]),
+    ("Cy", [0., 0.75, 0.75]), ("G", [0., 0.75, 0.]), ("Yl", [0.75, 0.75, 0.]),
+];
 
 fn scope_guides(kind: Scope) -> gpui::Div {
     let mut guides = div().absolute().inset_0();
-    let horizontal: &[f32] = match kind {
-        Scope::Waveform | Scope::Parade => &[0., 0.25, 0.5, 0.75],
-        Scope::Vector => &[0.5],
-        Scope::Histogram => &[],
-    };
-    let vertical: &[f32] = match kind {
-        Scope::Waveform => &[], Scope::Parade => &[1. / 3., 2. / 3.],
-        Scope::Vector => &[0.5], Scope::Histogram => &[0.25, 0.5, 0.75],
-    };
+    let (horizontal, vertical) = scope_lines(plot_kind(kind));
     for &y in horizontal {
         guides = guides.child(div().absolute().left_0().top(gpui::relative(y)).w_full().h(px(1.)).bg(rgb(0x353535)));
     }
@@ -82,10 +149,7 @@ fn scope_guides(kind: Scope) -> gpui::Div {
         guides = guides.child(div().absolute().top_0().left(gpui::relative(x)).h_full().w(px(1.)).bg(rgb(0x353535)));
     }
     if kind == Scope::Vector {
-        for (label, [r, g, b]) in [
-            ("R", [0.75, 0., 0.]), ("Mg", [0.75, 0., 0.75]), ("B", [0., 0., 0.75]),
-            ("Cy", [0., 0.75, 0.75]), ("G", [0., 0.75, 0.]), ("Yl", [0.75, 0.75, 0.]),
-        ] {
+        for &(label, [r, g, b]) in HUES {
             let (x, y) = plastic_render::export::scopes::vector_position(
                 r, b, plastic_render::export::scopes::scope_luma(r, g, b),
             );
@@ -283,7 +347,7 @@ impl Field {
         self
     }
 
-    fn fraction_as_percent(self) -> bool {
+    pub(crate) fn fraction_as_percent(self) -> bool {
         matches!(self.label, "Opacity" | "Background opacity" | "Scale" | "LUT intensity" | "Strength"
             | "Tolerance" | "Softness" | "Spill" | "Low" | "High" | "Centre X" | "Centre Y" | "Width" | "Height"
             | "Copy opacity" | "Roundness" | "Denoise" | "Sharpen" | "Deflicker" | "Shutter" | "De-ess")
@@ -291,7 +355,7 @@ impl Field {
                 | ["effects", "vignette", "radius"] | ["effects", "paper-cutout", "roughness" | "shift"])
     }
 
-    fn unit(self) -> &'static str {
+    pub(crate) fn unit(self) -> &'static str {
         if self.fraction_as_percent() { return "%"; }
         match self.label {
             "Volume" => "%",
@@ -308,7 +372,7 @@ impl Field {
         }
     }
 
-    fn present(self, value: f64) -> (String, &'static str) {
+    pub(crate) fn present(self, value: f64) -> (String, &'static str) {
         let text = match self.label {
             _ if self.fraction_as_percent() => format!("{:.1}", value * 100.),
             "Volume" | "Rotate" => format!("{value:.1}"),
@@ -319,16 +383,22 @@ impl Field {
         (text, self.unit())
     }
 
-    fn quantize(self, value: f64) -> f64 {
-        if matches!(self.path, ["effects", ..] | ["look", "color", "lut", "intensity"]) {
+    fn stepped(self) -> bool {
+        matches!(self.path, ["effects", ..] | ["look", "color", "lut", "intensity"])
+    }
+
+    /// The distance between two values that `quantize` keeps apart.
+    pub(crate) fn grid(self) -> f64 {
+        if self.stepped() { return self.step; }
+        // The single-title slider snaps to pixels. The batch field accepts fractions.
+        if self.path == ["style", "shadow_blur"] && self.max == SINGLE_TITLE_SHADOW_BLUR_MAX { 1. } else { 0.001 }
+    }
+
+    pub(crate) fn quantize(self, value: f64) -> f64 {
+        if self.stepped() {
             return (self.min + ((value - self.min) / self.step).round() * self.step).clamp(self.min, self.max);
         }
-        // The single-title slider snaps to pixels. The batch field accepts fractions.
-        let precision = if self.path == ["style", "shadow_blur"] && self.max == SINGLE_TITLE_SHADOW_BLUR_MAX {
-            1.
-        } else {
-            1000.
-        };
+        let precision = self.grid().recip().round();
         ((value.clamp(self.min, self.max) * precision).round() / precision).clamp(self.min, self.max)
     }
 
@@ -362,7 +432,7 @@ impl Field {
         self.quantize(value)
     }
 
-    fn slider_fraction(self, value: f64) -> f32 {
+    pub(crate) fn slider_fraction(self, value: f64) -> f32 {
         if self.max <= self.min {
             return 0.;
         }
@@ -500,56 +570,7 @@ impl Preview {
     fn base_property_edit(
         &self, id: &str, path: &[&str], set: serde_json::Value,
     ) -> Op {
-        if crate::fx_inspector::owns(path) {
-            return crate::fx_inspector::field_edit(&self.project, &self.selection, id, path, &set);
-        }
-        if path.starts_with(&["look", "stabilize"]) {
-            return crate::bf22_stabilize::field_edit(&self.project, &self.selection, id, &set);
-        }
-        if let ["effects", kind, key] = path {
-            return self.selected_item().filter(|item| item.id == id)
-                .and_then(|item| crate::shader_ui::effect_edit(item, kind, key, set["effects"][*kind][*key].clone()))
-                .unwrap_or_else(|| Op::Batch { ops: Vec::new() });
-        }
-        if path.starts_with(&["look", "grade"]) {
-            let value = path.iter().fold(&set, |value, key| &value[*key]);
-            return self.selected_item().filter(|item| item.id == id && !editing::track_locked(&self.project, id))
-                .and_then(|item| crate::u6d_color::wheel_numeric_edit(item, path, value.as_f64()? as f32))
-                .unwrap_or_else(|| Op::Batch { ops: Vec::new() });
-        }
-        let single = |set| Op::Patch { item: id.to_owned(), set };
-        let selection = &self.selection;
-        if selection.len() < 2 || !selection.contains(id) {
-            return single(set);
-        }
-        let Some(primary) = self.selected_item().filter(|item| item.id == id) else {
-            return single(set);
-        };
-        if editing::track_locked(&self.project, id) {
-            return single(set);
-        }
-        let title_only = matches!(path,
-            ["style", "line_height" | "letter_spacing" | "stroke_width" | "stroke_color"
-                | "shadow_color" | "shadow_blur" | "shadow_x" | "shadow_y"
-                | "color" | "background_color" | "background_opacity"
-                | "font_weight" | "italic" | "align" | "font_family" | "decoration"])
-            || (path == ["look", "radius_px"] && matches!(primary.content, Content::Text { .. }));
-        if !title_only && !matches!(path, ["look", "opacity" | "blend" | "blur"]) {
-            return single(set);
-        }
-        if title_only && self.project.tracks.iter().flat_map(|track| &track.items).any(|item| {
-            selection.contains(&item.id) && !matches!(item.content, Content::Text { .. })
-        }) {
-            return single(set);
-        }
-        let ops: Vec<_> = self.project.tracks.iter()
-            .filter(|track| !track.locked)
-            .flat_map(|track| &track.items)
-            .filter(|item| selection.contains(&item.id))
-            .filter(|item| crate::panels::look_of(item).is_some())
-            .map(|item| Op::Patch { item: item.id.clone(), set: set.clone() })
-            .collect();
-        if ops.is_empty() { single(set) } else { Op::Batch { ops } }
+        base_property_edit(&self.project, &self.selection, id, path, set)
     }
 
     pub(crate) fn edit_inspector_property(&mut self, id: &str, path: &[&str], set: serde_json::Value) {

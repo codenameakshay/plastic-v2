@@ -22,12 +22,12 @@ impl Tool {
 }
 
 #[derive(Clone, Copy)]
-enum Wheel { Lift, Gamma, Gain, Offset }
+pub(crate) enum Wheel { Lift, Gamma, Gain, Offset }
 
 impl Wheel {
-    const ALL: [Self; 4] = [Self::Lift, Self::Gamma, Self::Gain, Self::Offset];
+    pub(crate) const ALL: [Self; 4] = [Self::Lift, Self::Gamma, Self::Gain, Self::Offset];
 
-    fn field(self) -> (&'static str, &'static str, &'static [&'static str]) {
+    pub(crate) fn field(self) -> (&'static str, &'static str, &'static [&'static str]) {
         match self {
             Self::Lift => ("lift", "Lift", &["look", "grade", "lift", "y"]),
             Self::Gamma => ("gamma", "Gamma", &["look", "grade", "gamma", "y"]),
@@ -36,7 +36,7 @@ impl Wheel {
         }
     }
 
-    fn balance(self, grade: &mut Grade) -> &mut Rgb {
+    pub(crate) fn balance(self, grade: &mut Grade) -> &mut Rgb {
         match self {
             Self::Lift => &mut grade.lift,
             Self::Gamma => &mut grade.gamma,
@@ -46,7 +46,7 @@ impl Wheel {
     }
 }
 
-fn grade(item: &Item, look: &Look) -> Grade {
+pub(crate) fn grade(item: &Item, look: &Look) -> Grade {
     match &item.content {
         Content::Adjustment { grade, .. } => grade.wheels.unwrap_or(neutral_grade()),
         _ => look.grade.unwrap_or(Grade { offset: Rgb::default(), lift: Rgb::default(), gamma: Rgb::default(),
@@ -59,7 +59,7 @@ fn neutral_grade() -> Grade {
         gain: Rgb::default(), saturation: 1. }
 }
 
-fn grade_edit(item: &Item, grade: Grade) -> Op {
+pub(crate) fn grade_edit(item: &Item, grade: Grade) -> Op {
     let set = if matches!(item.content, Content::Adjustment { .. }) {
         json!({"grade":{"wheels":grade}})
     } else { json!({"look":{"grade":grade}}) };
@@ -71,12 +71,12 @@ fn disc(x: f32, y: f32) -> (f32, f32) {
     (x / norm, y / norm)
 }
 
-fn puck(balance: Rgb) -> (f32, f32) {
+pub(crate) fn puck(balance: Rgb) -> (f32, f32) {
     let mean = (balance.r + balance.g + balance.b) / 3.;
     disc((balance.r - mean) * 2., (balance.g - balance.b) * (2. / 3f32.sqrt()))
 }
 
-fn set_puck(balance: &mut Rgb, x: f32, y: f32) {
+pub(crate) fn set_puck(balance: &mut Rgb, x: f32, y: f32) {
     let (x, y) = disc(x, y);
     let mean = (balance.r + balance.g + balance.b) / 3.;
     let d = y * 3f32.sqrt() / 4.;

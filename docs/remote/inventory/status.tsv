@@ -1,0 +1,1759 @@
+chat.agent-details	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not provider error detail
+chat.agent-discard	in-code	chat.discard works on the real service (methods.py); this detail was read in the code: methods.py checks seq with no blocked repair
+chat.agent-enable	works	docs/remote/methods.py ran chat.agents.set on the real service and checked the effect (2026-12-26)
+chat.agent-install	in-code	second code audit, 2026-12-26
+chat.agent-missing	in-code	Without a connection the chat says so, and says nothing about agents until the Mac has answered.
+chat.agent-recheck	works	docs/remote/methods.py ran chat.agents.recheck on the real service and checked the effect (2026-12-26)
+chat.agent-retry	in-code	second code audit, 2026-12-26
+chat.agent-settings-open	in-code	second code audit, 2026-12-26
+chat.agent-status	in-code	Switching an agent keeps its sign-in state. The text says that custom providers can work without a login.
+chat.attach-drop	mac-only	Dragging from Finder needs the Mac. The Attach menu covers it.
+chat.attach-pick	in-code	A HEIC picture goes out as JPEG, from Photos and from Files. "Choose on your Mac" adds files of the Mac to the project and then to the message.
+chat.attach-remove	in-code	second code audit, 2026-12-26
+chat.background-activity	in-code	State, tools and Stop beside Reopen.
+chat.background-reopen	in-code	second code audit, 2026-12-26
+chat.background-status	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not background status
+chat.close	in-code	chat.close works on the real service (methods.py); this detail was read in the code: methods.py checks seq, not draft guard or background run
+chat.close-window-running	mac-only	Closing a Mac window is window management. A turn that the phone started goes on when the phone leaves.
+chat.composer-focus	works	iPhone simulator app against the real service, 2026-12-25
+chat.composer-status	works	iPhone simulator app against the real service, 2026-12-25
+chat.config-toggle	in-code	second code audit, 2026-12-26
+chat.draft-edit	in-code	second code audit, 2026-12-26
+chat.draft-newline	in-code	second code audit, 2026-12-26
+chat.edits-row	works	iPhone simulator app against the real service, 2026-12-25
+chat.effort-pick	in-code	second code audit, 2026-12-26
+chat.error-details	in-code	second code audit, 2026-12-26
+chat.error-relink	in-code	second code audit, 2026-12-26
+chat.error-restore	in-code	second code audit, 2026-12-26
+chat.error-row	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not error rows
+chat.example-prompt	works	iPhone simulator app against the real service, 2026-12-25
+chat.external-turn	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not external window turn
+chat.file-quicklook	in-code	Files of the draft play before the message goes out.
+chat.file-reveal	mac-only	Finder is on the Mac. The phone offers Download and Share instead.
+chat.file-thumbnail	in-code	A tap on a file of the draft opens it large, also project media.
+chat.generate-image	in-code	Jobs run with the window's tool PATH; one rule and one image at a time for Chat and Media (remote/media.rs image_turn)
+chat.history-active	in-code	chat.history.list works on the real service (methods.py); this detail was read in the code: methods.py checks conversations key, not active flags
+chat.history-back	in-code	second code audit, 2026-12-26
+chat.history-delete	in-code	second code audit, 2026-12-26
+chat.history-open	in-code	chat.history.list works on the real service (methods.py); this detail was read in the code: methods.py checks conversations key, not ordering or errors
+chat.history-rename	in-code	second code audit, 2026-12-26
+chat.history-search	in-code	chat.history.list works on the real service (methods.py); this detail was read in the code: methods.py does not check non-empty title query
+chat.history-select	in-code	second code audit, 2026-12-26
+chat.history-state	in-code	chat.history.list works on the real service (methods.py); this detail was read in the code: methods.py does not check error responses
+chat.jump-latest	in-code	second code audit, 2026-12-26
+chat.linked-files	partial	A reply that names one file twice shows both cards. Left: the Mac still refuses files in the places that the user opened to the phone.
+chat.message-copy	in-code	second code audit, 2026-12-26
+chat.message-expand	in-code	second code audit, 2026-12-26
+chat.model-menu	in-code	second code audit, 2026-12-26
+chat.model-pick	in-code	second code audit, 2026-12-26
+chat.new	works	Seen in the simulator app against the real service, 2026-12-26
+chat.note-row	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not note rows
+chat.preset-draft	in-code	second code audit, 2026-12-26
+chat.preset-error	in-code	project.open works on the real service (methods.py); this detail was read in the code: methods.py does not check open error messages
+chat.preset-open-project	in-code	The prompt is part of the navigation value, so drawing the view again cannot lose it.
+chat.preset-pick	in-code	chat.state chat.presets works on the real service (methods.py); this detail was read in the code: fills local draft; methods.py checks presets key only
+chat.preset-recipes	in-code	second code audit, 2026-12-26
+chat.provider-pick	in-code	second code audit, 2026-12-26
+chat.question-card	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not pending question
+chat.question-option	in-code	second code audit, 2026-12-26
+chat.question-other	in-code	second code audit, 2026-12-26
+chat.question-send	in-code	second code audit, 2026-12-26
+chat.queue-list	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not queued list
+chat.queue-message	in-code	second code audit, 2026-12-26
+chat.queue-remove	in-code	second code audit, 2026-12-26
+chat.queue-steer	in-code	second code audit, 2026-12-26
+chat.resume-latest	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not loading newest saved conversation
+chat.running-tools	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not running tools list
+chat.saved-sync	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not live cross-device sync
+chat.scroll-follow	in-code	second code audit, 2026-12-26
+chat.send	works	iPhone simulator app against the real service, 2026-12-25
+chat.skill-toggle	in-code	A tap counts at once and the requests go one after another. A refusal brings back what the Mac has.
+chat.stop	in-code	second code audit, 2026-12-26
+chat.toggle-panel	works	iPhone simulator app against the real service, 2026-12-25
+chat.tool-details	in-code	second code audit, 2026-12-26
+chat.transcript	works	iPhone simulator app against the real service, 2026-12-25
+chat.turn-elsewhere	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not window turn state
+chat.turn-status	works	iPhone simulator app against the real service, 2026-12-25
+chat.undo-turn	works	iPhone simulator app against the real service, 2026-12-25
+cli-only.app-chat	in-code	code audit, 2026-12-26
+cli-only.app-chat-answer	in-code	code audit, 2026-12-26
+cli-only.app-chat-status	in-code	chat.state works on the real service (methods.py); this detail was read in the code: methods.py checks seq only, not live turn fields
+cli-only.app-chat-stop	in-code	code audit, 2026-12-26
+cli-only.app-close	in-code	code audit, 2026-12-26
+cli-only.app-context	partial	The phone shows the window's chat state. Playhead, selection, playback and export are not part of this slice.
+cli-only.app-export	in-code	See export.live-window.
+cli-only.app-open	in-code	code audit, 2026-12-26
+cli-only.app-pause	in-code	code audit, 2026-12-26
+cli-only.app-play	in-code	code audit, 2026-12-26
+cli-only.app-reload	in-code	Discard the window's edits
+cli-only.app-save	in-code	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:126; Mac crates/plastic-preview/src/remote/settings.rs:984 and crates/plastic-preview/src/app.rs:330
+cli-only.app-screenshot	same-as	cli-only.screenshot
+cli-only.app-seek	in-code	code audit, 2026-12-26
+cli-only.app-select	partial	"Show this spot on the Mac" moves playhead and selection there. Left: it does not follow by itself
+cli-only.app-sleep	mac-only	Memory of a Mac window; it does this by itself.
+cli-only.app-switch	in-code	code audit, 2026-12-26
+cli-only.app-wake	mac-only	Memory of a Mac window; it wakes by itself.
+cli-only.audio-beats	in-code	Whole recording or only the part in the selected clip
+cli-only.audio-beats-markers	in-code	sound.beats works on the real service (methods.py); this detail was read in the code: methods.py does not test adding beat markers
+cli-only.audio-beats-pulse	in-code	The slider takes its range from the Mac, up to 200 %
+cli-only.audio-captions-apply	in-code	captions.transcribe works on the real service (methods.py); this detail was read in the code: methods.py uses cached transcript, not fresh Whisper or mattes
+cli-only.audio-captions-draft	mac-only	Prints a source text for agents and code editors.
+cli-only.audio-clean	in-code	Remove hum, and Clean voice in every clip of the recording
+cli-only.audio-compress	in-code	Works on the recording that the clip plays now, also after a repair
+cli-only.audio-duck	in-code	sound.duck_track works on the real service (methods.py); this detail was read in the code: methods.py tests off=false only, not off=true or options
+cli-only.audio-fx	in-code	code audit, 2026-12-26
+cli-only.audio-fx-low-pass-keys	in-code	Second curve on the same screen, on a log scale
+cli-only.audio-fx-show	in-code	sound.automation inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks lane keys, not all audio fx fields
+cli-only.audio-fx-volume-keys	in-code	Audio > Volume over time: curve with keys to drag, slider at the playhead, list, up to 32 keys
+cli-only.audio-levels	partial	Per source only. No levels of the whole mix, except the live meters.
+cli-only.audio-loudness	in-code	Whole mix, between In and Out, or the selected clip's part of its recording
+cli-only.audio-normalize	in-code	sound.normalize works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not mix LUFS result
+cli-only.audio-process	in-code	Remove echo, every use of the recording, or only the part in the clip as a new file in Media
+cli-only.audio-search	in-code	Hits on the timeline and in recordings with times; a tap goes there or opens the recording
+cli-only.audio-separate	in-code	Remove echo puts the result on its own track and silences the original
+cli-only.audio-separate-setup	in-code	code audit, 2026-12-26
+cli-only.audio-silence	in-code	Lists every silence with its place on the timeline; a tap goes there
+cli-only.audio-sync	in-code	Audio > Separate microphone > Compare: offset and match
+cli-only.audio-sync-apply	in-code	Line up moves the microphone's clips in one undo step, then offers to mute the camera
+cli-only.audio-transcribe	in-code	Recordings: transcribe one with a language, read it by line and time, listen again, save as a file
+cli-only.audio-waveform	in-code	code audit, 2026-12-26
+cli-only.captions	in-code	captions.transcribe works on the real service (methods.py); this detail was read in the code: methods.py does not test preset or word-count rebuild
+cli-only.capture	in-code	A public https page as a picture: first screen or whole page, light or dark.
+cli-only.code-check	partial	A save is checked and refused with a message. No sheet of sample frames.
+cli-only.color-auto-levels	in-code	Two buttons in the Colour tab
+cli-only.color-auto-wb	in-code	Two buttons in the Colour tab
+cli-only.cutout	in-code	Remove background (person or object), copy on a track above, invert, undo
+cli-only.cutout-in-place	in-code	Remove background (person or object), copy on a track above, invert, undo
+cli-only.delivery-flags	partial	Added VTT beside the video and a subtitle track in MP4 and MOV. Missing: start timecode and image watermark, which need a new field in the window's ExportMode, and several presets in one go.
+cli-only.docs	in-code	docs.get works on the real service (methods.py); this detail was read in the code: methods.py checks skill topic only, not all topics
+cli-only.doctor	in-code	settings.doctor works on the real service (methods.py); this detail was read in the code: methods.py checks checks key only, not tool states
+cli-only.download	mac-only	The result is a loose file in a Mac folder. Links go into a project through cli-only.media-add-url.
+cli-only.download-update	in-code	Tools Check > Update the video downloader
+cli-only.edit	in-code	edit.apply works on the real service (methods.py); this detail was read in the code: methods.py checks patch opacity only, not all op variants
+cli-only.export-background	in-code	export.start (short video) jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks short default job, not all flags
+cli-only.export-gif	in-code	export.start (short video) works on the real service (methods.py); this detail was read in the code: methods.py does not run a gif export
+cli-only.export-timeline	partial	Added EDL and OTIO. The file has the project's frame rate; another one cannot be chosen.
+cli-only.export-video	in-code	Typed frame size, bitrate from 1 to 1000 Mbps and peak ceiling from -20 to 0.
+cli-only.fonts-install	partial	Installs every style, no choice of styles (the service accepts one). The reply's note that an open preview keeps its old fonts (crates/plastic-cli/src/fonts.rs:462) is not shown, so a new font can look broken until the project is reopened.
+cli-only.fonts-search	partial	Names only: no sample of the letters before the install. Installed fonts show one, and the sheet opens from the title font picker.
+cli-only.freeze	in-code	edit.timeline.clip_freeze works on the real service (methods.py); this detail was read in the code: methods.py checks ramp created, not hold edge cases
+cli-only.fx-set	partial	Track matte, pin and tracked mask have controls; secondary grade and polygon mask do not
+cli-only.fx-show	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks inspector.get top keys, not fx values
+cli-only.generate-image	in-code	code audit, 2026-12-26
+cli-only.generate-image-edit	in-code	code audit, 2026-12-26
+cli-only.global-json	mac-only	Output format for scripts. The service always passes it (crates/plastic-preview/src/remote/jobs.rs:114).
+cli-only.global-root	mac-only	Picks a folder on the Mac's disk. The phone shows the location and says it is set on the Mac.
+cli-only.grade	in-code	Match a picture from the project or Photos, with strength
+cli-only.graphic	in-code	New code graphic at the playhead, then its source editor
+cli-only.history	in-code	history.list works on the real service (methods.py); this detail was read in the code: methods.py checks revisions key only, not ordering or counts
+cli-only.import	mac-only	The input is a folder with project.json on the Mac's disk.
+cli-only.jobs-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels video job; other job kinds unchecked
+cli-only.jobs-list	in-code	Exports that agents started show in Jobs, with Cancel
+cli-only.jobs-status	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks state finished, not progress fields
+cli-only.jumpcut-fillers	in-code	The usual list is no longer sent as a custom list, so words with meaning stay; what was left in is listed
+cli-only.jumpcut-retakes	in-code	transcript.cleanup_preview transcript.cleanup_apply works on the real service (methods.py); this detail was read in the code: methods.py tests silences mode only, not retakes
+cli-only.jumpcut-silence	in-code	transcript.cleanup_preview transcript.cleanup_apply works on the real service (methods.py); this detail was read in the code: methods.py checks default silences mode, not threshold options
+cli-only.jumpcut-snap-joins	in-code	Reports the repairs also when the check at the end finds other errors
+cli-only.look	partial	One frame at the playhead, as PNG. No list of times, no range with a step, no contact sheet, no width or JPEG choice, no colour statistics.
+cli-only.look-against	missing	No phone control and no service method. Low value on a phone.
+cli-only.look-compare	partial	Hold to compare works on screen, for the selected clip only. No whole-frame compare and no before/after image to keep.
+cli-only.look-reference	missing	No phone control and no service method.
+cli-only.mattes	in-code	captions.matte works on the real service (methods.py); this detail was read in the code: methods.py checks empty call, not prepared matte range
+cli-only.mcp-add-media	same-as	cli-only.media-add
+cli-only.mcp-app-command-chat	same-as	cli-only.app-chat
+cli-only.mcp-app-command-chat-answer	same-as	cli-only.app-chat-answer
+cli-only.mcp-app-command-chat-status	same-as	cli-only.app-chat-status
+cli-only.mcp-app-command-chat-stop	same-as	cli-only.app-chat-stop
+cli-only.mcp-app-command-close	same-as	cli-only.app-close
+cli-only.mcp-app-command-export	same-as	cli-only.app-export
+cli-only.mcp-app-command-pause	same-as	cli-only.app-pause
+cli-only.mcp-app-command-play	same-as	cli-only.app-play
+cli-only.mcp-app-command-reload	same-as	cli-only.app-reload
+cli-only.mcp-app-command-seek	same-as	cli-only.app-seek
+cli-only.mcp-app-command-select	same-as	cli-only.app-select
+cli-only.mcp-app-command-sleep	same-as	cli-only.app-sleep
+cli-only.mcp-app-command-switch	same-as	cli-only.app-switch
+cli-only.mcp-app-command-wake	same-as	cli-only.app-wake
+cli-only.mcp-app-context	same-as	cli-only.app-context
+cli-only.mcp-apply-timeline	same-as	cli-only.source-apply
+cli-only.mcp-audio-effects	same-as	cli-only.audio-fx, cli-only.audio-fx-volume-keys, cli-only.audio-fx-low-pass-keys and cli-only.audio-duck
+cli-only.mcp-auto-color	same-as	cli-only.color-auto-wb and cli-only.color-auto-levels
+cli-only.mcp-cancel-job	same-as	cli-only.jobs-cancel
+cli-only.mcp-caption-from-transcript	same-as	cli-only.audio-captions-apply
+cli-only.mcp-capture-web-page	same-as	cli-only.capture
+cli-only.mcp-check-timeline	same-as	cli-only.source-check
+cli-only.mcp-compress-audio	same-as	cli-only.audio-compress
+cli-only.mcp-create-motion-graphic	same-as	cli-only.motion-new
+cli-only.mcp-create-project	same-as	cli-only.project-create
+cli-only.mcp-detect-beats	same-as	cli-only.audio-beats, cli-only.audio-beats-markers and cli-only.audio-beats-pulse
+cli-only.mcp-detect-scenes	same-as	cli-only.media-scenes
+cli-only.mcp-detect-silence	same-as	cli-only.audio-silence
+cli-only.mcp-docs	same-as	cli-only.docs
+cli-only.mcp-download-media	same-as	cli-only.media-add-url
+cli-only.mcp-export-video	same-as	cli-only.export-video
+cli-only.mcp-filmstrip	same-as	cli-only.media-filmstrip
+cli-only.mcp-generate-image	same-as	cli-only.generate-image and cli-only.generate-image-edit
+cli-only.mcp-generate-music	same-as	cli-only.music
+cli-only.mcp-generate-sfx	same-as	cli-only.sfx
+cli-only.mcp-generate-voice	same-as	cli-only.voice-say and cli-only.voice-elevenlabs
+cli-only.mcp-grab-frame	same-as	cli-only.media-grab
+cli-only.mcp-import-premiere	same-as	cli-only.project-import-premiere
+cli-only.mcp-install	partial	As cli-only.skills-install
+cli-only.mcp-install-font	same-as	cli-only.fonts-install
+cli-only.mcp-job-status	same-as	cli-only.jobs-status
+cli-only.mcp-list-media	same-as	cli-only.media-ls
+cli-only.mcp-list-motion-templates	same-as	cli-only.motion-list
+cli-only.mcp-list-projects	same-as	cli-only.projects
+cli-only.mcp-list-recipes	same-as	cli-only.recipes-list
+cli-only.mcp-list-voices	same-as	cli-only.voices-say
+cli-only.mcp-look	same-as	cli-only.look
+cli-only.mcp-make-proxy	same-as	cli-only.media-proxy
+cli-only.mcp-matte-media	same-as	cli-only.media-matte
+cli-only.mcp-measure-frame	same-as	cli-only.media-measure
+cli-only.mcp-measure-loudness	same-as	cli-only.audio-loudness
+cli-only.mcp-open-in-app	same-as	cli-only.app-open
+cli-only.mcp-pause	same-as	cli-only.app-pause
+cli-only.mcp-play	same-as	cli-only.app-play
+cli-only.mcp-preview	same-as	cli-only.preview
+cli-only.mcp-print-timeline	same-as	cli-only.source-print-tsx
+cli-only.mcp-probe-media	same-as	cli-only.media-probe
+cli-only.mcp-process-audio	same-as	cli-only.audio-process
+cli-only.mcp-proxy-job-status	same-as	cli-only.media-proxy-job
+cli-only.mcp-proxy-status	in-code	proxies.status works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not per-media status
+cli-only.mcp-read-recipe	missing	The recipe page lists file names. The files installed in a project cannot be read. Low value.
+cli-only.mcp-remove-words	same-as	On the phone Retakes also cuts dead air, like the command and unlike the tool.
+cli-only.mcp-retime-media	same-as	cli-only.retime-ramp, cli-only.retime-interpolation and cli-only.freeze
+cli-only.mcp-scopes	same-as	cli-only.scopes
+cli-only.mcp-screenshot	same-as	cli-only.screenshot
+cli-only.mcp-search-fonts	same-as	cli-only.fonts-search
+cli-only.mcp-search-stock-images	same-as	cli-only.stock-photos, cli-only.stock-video and cli-only.stock-audio
+cli-only.mcp-search-transcript	same-as	cli-only.audio-search
+cli-only.mcp-search-voices	same-as	cli-only.voices-elevenlabs
+cli-only.mcp-seek	same-as	cli-only.app-seek
+cli-only.mcp-serve	mac-only	A pipe between programs on the Mac.
+cli-only.mcp-set-effects	same-as	cli-only.fx-set
+cli-only.mcp-stabilize-media	same-as	cli-only.media-stabilize-analyze and cli-only.media-stabilize-apply
+cli-only.mcp-sync-audio	same-as	cli-only.audio-sync-apply
+cli-only.mcp-timeline-history	same-as	cli-only.history
+cli-only.mcp-track-media	same-as	cli-only.track-point and cli-only.track-faces
+cli-only.mcp-transcribe-media	same-as	cli-only.audio-transcribe
+cli-only.mcp-undo-timeline	same-as	cli-only.undo
+cli-only.mcp-verify	same-as	cli-only.verify
+cli-only.mcp-verify-timeline	same-as	cli-only.verify and cli-only.verify-fix-joins
+cli-only.mcp-waveform-image	same-as	cli-only.audio-waveform
+cli-only.mcp-waveform-levels	same-as	cli-only.audio-levels
+cli-only.mcp-write-recipe	mac-only	Where an agent on the Mac stores its working files.
+cli-only.media-add	partial	Upload works. No proxy is built on import (the command builds one), and there is no still length on import.
+cli-only.media-add-place	in-code	edit.media.insert works on the real service (methods.py); this detail was read in the code: methods.py checks insert at end, not track placement
+cli-only.media-add-url	partial	Sound only, and a largest picture height. Left: only the sites that the window accepts, so a link cannot reach the local network.
+cli-only.media-cutout	missing	No phone control and no service method.
+cli-only.media-filmstrip	in-code	code audit, 2026-12-26
+cli-only.media-grab	missing	The source player has no save-frame button. Timeline frames are covered by cli-only.look.
+cli-only.media-grab-run	mac-only	Raw pixel dump for scripts on the Mac.
+cli-only.media-levels	missing	No phone control. The histogram scope covers the timeline picture. Low value.
+cli-only.media-ls	in-code	media.list works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not derivative or proxy fields
+cli-only.media-matte	missing	No phone control and no service method. Closed by cli-only.cutout for editing.
+cli-only.media-measure	missing	The eyedropper reads the finished picture only, for a colour field. No source frame, bounds or mean colour. Low value.
+cli-only.media-probe	in-code	media.details works on the real service (methods.py); this detail was read in the code: methods.py checks basic keys, not full probe fields
+cli-only.media-proxy	partial	Build all or one, at 720p or 1080p. The service takes force, but the phone never sends it, so a ready proxy cannot be rebuilt at another size without removing it. No frame rate.
+cli-only.media-proxy-job	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key only, not proxy progress
+cli-only.media-proxy-prune	in-code	proxies.prune works on the real service (methods.py); this detail was read in the code: methods.py checks call succeeds, not stale files removed
+cli-only.media-proxy-remove	in-code	proxies.remove works on the real service (methods.py); this detail was read in the code: methods.py checks call succeeds, not file deleted
+cli-only.media-relink	in-code	code audit, 2026-12-26
+cli-only.media-relink-folder	in-code	One search finds every missing file, everywhere or in a folder on the Mac. All chosen files are linked in one undo step.
+cli-only.media-rm	in-code	edit.media.delete media.delete_check works on the real service (methods.py); this detail was read in the code: methods.py deletes unused clip; in-use refusal unchecked
+cli-only.media-scenes	in-code	"Split at shot changes" for the selected video clip, in one undo step.
+cli-only.media-sheet	missing	No image to keep. The media list shows the same posters (ios/PlasticRemote/UI/Panels/MediaPanel.swift:355). Low value.
+cli-only.media-stabilize-analyze	in-code	inspector.stabilize_analyse works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not cache or refresh
+cli-only.media-stabilize-apply	in-code	viewer.restabilize works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not mode/strength/zoom options
+cli-only.media-stabilize-report	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys only, not motion report
+cli-only.motion-list	in-code	Fields, choices, defaults and length come from the template's schema
+cli-only.motion-new	partial	Needs the SettingsModels.swift diff; list and optional number fields stay text
+cli-only.music	in-code	media.generate_music works on the real service (methods.py); this detail was read in the code: methods.py tests calm 1s only, not moods or bpm
+cli-only.new	in-code	Size and rate from the first video; a project with only photos keeps the chosen shape
+cli-only.open	same-as	The blocking wait has no use on a phone.
+cli-only.package	in-code	package.create works on the real service (methods.py); this detail was read in the code: methods.py checks token, url, size, not zip contents
+cli-only.parity	mac-only	Developer tool.
+cli-only.preview	partial	The edit streams live, which is better on a phone. There is no small file to keep, short of a 720p export.
+cli-only.probe	mac-only	Reads any path on the Mac. Project files are covered by cli-only.media-probe.
+cli-only.project-canvas	in-code	edit.viewer.canvas edit.canvas_fps works on the real service (methods.py); this detail was read in the code: aspect and fps checked, not width/height
+cli-only.project-create	works	docs/remote/methods.py ran library.create on the real service and checked the effect (2026-12-26)
+cli-only.project-import-premiere	missing	No phone control. The file could be uploaded like media.
+cli-only.project-open	partial	Opening on the Mac works for library projects. A .plasticproj file on the phone cannot be opened or uploaded, although the phone can make one.
+cli-only.project-rename	works	docs/remote/methods.py ran library.rename on the real service and checked the effect (2026-12-26)
+cli-only.project-reveal	mac-only	Finder.
+cli-only.project-rm	works	docs/remote/methods.py ran library.delete on the real service and checked the effect (2026-12-26)
+cli-only.project-save-as	same-as	cli-only.package
+cli-only.project-show	same-as	cli-only.show
+cli-only.projects	in-code	library.list works on the real service (methods.py); this detail was read in the code: methods.py checks project listed, not all metadata
+cli-only.recipes-list	in-code	recipes.list works on the real service (methods.py); this detail was read in the code: methods.py checks non-empty list, not count or inputs
+cli-only.recipes-preview	in-code	recipes.preview works on the real service (methods.py); this detail was read in the code: methods.py checks url returned, not video playback
+cli-only.recipes-run	in-code	recipes.start works on the real service (methods.py); this detail was read in the code: methods.py tests new_project=false only, not all options
+cli-only.recipes-show	in-code	recipes.show works on the real service (methods.py); this detail was read in the code: methods.py checks required keys on one grade recipe
+cli-only.reframe	partial	Reshape fills the frame; the aspect buttons of the viewer still do not
+cli-only.reframe-copy	in-code	Reshape in Adjust with nothing selected, with Follow the subject and Make a copy
+cli-only.reframe-track-subject	in-code	Reshape in Adjust with nothing selected, with Follow the subject and Make a copy
+cli-only.remote-address	works	docs/remote/methods.py ran settings.set_addresses on the real service and checked the effect (2026-12-26)
+cli-only.remote-off	mac-only	Would cut the phone's own connection with no way back.
+cli-only.remote-on	mac-only	The phone cannot reach the Mac before the service runs.
+cli-only.remote-pair	mac-only	The code has to show on the Mac. The phone's half, scan or paste, exists.
+cli-only.remote-revoke	works	docs/remote/methods.py ran settings.unpair_self on the real service and checked the effect (2026-12-26)
+cli-only.remote-serve	mac-only	Runs in a terminal on the Mac.
+cli-only.remote-status	in-code	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:52 and ios/PlasticRemote/UI/Settings/SettingsView.swift:127; Mac crates/plastic-preview/src/remote/settings.rs:123
+cli-only.remote-stay-awake	works	docs/remote/methods.py ran settings.set_awake on the real service and checked the effect (2026-12-26)
+cli-only.render	same-as	Same engine; the phone uses the background export.
+cli-only.retime-interpolation	in-code	code audit, 2026-12-26
+cli-only.retime-ramp	in-code	Own speed points: add at the playhead, time, speed, remove
+cli-only.scopes	in-code	code audit, 2026-12-26
+cli-only.screenshot	mac-only	Picture of a Mac window, needs the Mac's screen recording permission.
+cli-only.search	in-code	transcript.find reads the transcript, so a phrase may cross captions or have none
+cli-only.set	partial	Track matte, pin and tracked mask have controls; secondary grade and polygon mask do not
+cli-only.sfx	in-code	media.generate_sfx works on the real service (methods.py); this detail was read in the code: methods.py tests pop 0.2s only, not other kinds
+cli-only.show	partial	Shown only when nothing is selected in Adjust: duration, canvas, rate, tracks, items. Media count, problems and unsupported attributes are not shown.
+cli-only.skills-install	partial	Installs only what was reviewed. Left: choice of agent, uninstall
+cli-only.source-apply	mac-only	Applies a text file on the Mac. It may read any path that the text names.
+cli-only.source-check	mac-only	Checks a text file on the Mac.
+cli-only.source-eval	mac-only	Runs a script on the Mac with full access. Must stay closed to the phone.
+cli-only.source-print	mac-only	Text for scripts. The phone gets the same model through the project snapshot.
+cli-only.source-print-tsx	mac-only	A text file for a code editor or an agent on the Mac.
+cli-only.stock-audio	in-code	Plays before it is added. The credit line shows.
+cli-only.stock-photos	in-code	The credit line shows and can be copied. Creative Commons media keeps it as its name. Every licence can be shown.
+cli-only.stock-video	in-code	Plays before it is added. The credit line shows.
+cli-only.track-faces	in-code	Face blur finds the faces first, then switches on
+cli-only.track-point	in-code	Tap a spot: a mask or another clip follows it
+cli-only.transcribe	in-code	Make captions can be switched off, which saves only the words
+cli-only.transcribe-captions	in-code	Listen again, all of Whisper's languages from the Mac's list
+cli-only.transcript-export	in-code	A real .srt, .vtt or .txt file; from the captions, from everything said, or one recording; words per line can be set
+cli-only.undo	works	docs/remote/methods.py ran edit.history.restore on the real service and checked the effect (2026-12-26)
+cli-only.update	mac-only	Builds and installs code on the Mac. Must stay closed to the phone.
+cli-only.update-check	in-code	Settings > Check for a Mac update
+cli-only.verify	in-code	The report shows when there are errors; In to Out and delivery rate
+cli-only.verify-fix-joins	in-code	Reports the repair when other errors remain
+cli-only.verify-originals	missing	No phone control. Low value.
+cli-only.verify-script-diff	in-code	As cli-only.verify
+cli-only.voice-elevenlabs	partial	No model choice and no track choice. Speed, stability and style match.
+cli-only.voice-say	partial	No track choice (always Narration).
+cli-only.voices-elevenlabs	in-code	Search and language, and every voice can be heard first.
+cli-only.voices-say	in-code	Search and language, and every voice can be heard first.
+export.adv-codec	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check codec option
+export.adv-format	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check container format option
+export.adv-fps	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check export fps option
+export.adv-menu	in-code	second code audit, 2026-12-26
+export.adv-quality	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check quality bitrate option
+export.advanced	in-code	second code audit, 2026-12-26
+export.anyway	in-code	export.start (short video) works on the real service (methods.py); this detail was read in the code: methods.py does not test override_warnings export
+export.aspect	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check aspect changes
+export.background	in-code	second code audit, 2026-12-26
+export.burn-captions	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check burn-captions option
+export.cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels video job; included-media refusal not checked
+export.cancel-keep	in-code	second code audit, 2026-12-26
+export.canvas-fps	works	docs/remote/methods.py ran edit.canvas_fps on the real service and checked the effect (2026-12-26)
+export.close	in-code	second code audit, 2026-12-26
+export.close-window	mac-only	Closing the Mac window is window management. An export that the phone started is not tied to a window.
+export.delivery-preset	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check delivery presets
+export.done	in-code	second code audit, 2026-12-26
+export.gif-colors	in-code	second code audit, 2026-12-26
+export.gif-dither	in-code	second code audit, 2026-12-26
+export.gif-drag-end	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: local drag state plus gif estimate unchecked
+export.gif-drag-start	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: local drag state plus gif estimate unchecked
+export.gif-drag-window	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: local drag state plus gif estimate unchecked
+export.gif-fps	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check gif fps option
+export.gif-size	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check gif size option
+export.gif-strip-pictures	in-code	Same strip as the video range.
+export.gif-type-range	in-code	export.gif_range works on the real service (methods.py); this detail was read in the code: methods.py checks 0..2 only, not 30s limit or errors
+export.import-steps	in-code	export.options works on the real service (methods.py); this detail was read in the code: methods.py checks destinations key, not import steps
+export.include-media	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check include-media option
+export.key-size	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check Source size option
+export.kind-finalcut	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks video estimate only, not fcpxml
+export.kind-gif	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks video estimate only, not gif
+export.kind-premiere	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks video estimate only, not premiere
+export.kind-video	works	Seen in the simulator app against the real service, 2026-12-26
+export.legacy-controls	mac-only	Test builds only; no user ever sees these buttons.
+export.live-window	mac-only	A terminal command, with no control in the window. It serves scripts at the Mac.
+export.loudness	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check loudness toggle
+export.loudness-ceiling	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check peak ceiling options
+export.loudness-target	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check target LUFS bounds
+export.missing-list	in-code	The page reads the missing files again when it opens and after a reconnect. Until then every listed file counts as missing.
+export.missing-relink	in-code	second code audit, 2026-12-26
+export.missing-relink-folder	in-code	second code audit, 2026-12-26
+export.missing-retry	in-code	Retry asks Replace or Keep both again, as the Mac does.
+export.open	in-code	second code audit, 2026-12-26
+export.outcome	in-code	export.list jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks export.list key, not failure states
+export.outcome-details	in-code	export.log works on the real service (methods.py); this detail was read in the code: methods.py checks log key, not warnings display
+export.output-summary	in-code	Kind, format, size, rate and range on the check, warnings, missing, progress and result pages.
+export.path-edit	in-code	Any folder that the user allows at the Mac, by its name (remote/export.rs choose_folder)
+export.path-folder	in-code	"Another folder..." picks any folder that the Mac lists. The start is beside the project. Needs folder "mac:<id>" on the Mac.
+export.path-folder-details	mac-only	The full path of a folder on the Mac never goes to a phone, by design. The folder's name is shown
+export.path-readout	mac-only	The full path of a folder on the Mac never goes to a phone, by design. The folder's name is shown
+export.preset-active	in-code	The preset that the settings match is lit. ProRes 4444 after reopening needs the saved preset ID from the Mac.
+export.preset-prores	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py saves default options only, not prores preset
+export.preset-reel	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py saves default options only, not reel preset
+export.preset-youtube	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py saves default options only, not youtube preset
+export.progress	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key only, not progress events
+export.protected-output	in-code	export.estimate export.check works on the real service (methods.py); this detail was read in the code: methods.py does not test protected filename refusal
+export.range-custom	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check custom range save
+export.range-draw	in-code	export.save_options works on the real service (methods.py); this detail was read in the code: strip drag saves custom range; not checked in methods.py
+export.range-entire	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks saved bool, not range persistence
+export.range-move	in-code	export.save_options works on the real service (methods.py); this detail was read in the code: range move saves custom range; not checked in methods.py
+export.range-overview	in-code	second code audit, 2026-12-26
+export.range-readout	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks summary key, not span states
+export.range-reset	in-code	export.save_options works on the real service (methods.py); this detail was read in the code: resets custom bounds; persistence not checked
+export.range-selection	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check selection range mode
+export.range-trim	in-code	export.save_options works on the real service (methods.py); this detail was read in the code: handle drag saves custom range; not checked in methods.py
+export.range-type-in	in-code	export.parse_time export.save_options works on the real service (methods.py); this detail was read in the code: methods.py checks one valid in time, not bounds
+export.range-type-out	in-code	export.parse_time export.save_options works on the real service (methods.py); this detail was read in the code: methods.py checks edge in only, not out
+export.range-use-inout	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: copies phone marks; range save effect not checked
+export.range-zoom	in-code	second code audit, 2026-12-26
+export.recover-folder	in-code	As export.path-folder.
+export.remembered	in-code	export.save_options export.options works on the real service (methods.py); this detail was read in the code: methods.py checks saved bool, not reload persistence
+export.replace	in-code	export.start (short video) works on the real service (methods.py); this detail was read in the code: methods.py does not test replace=true overwrite
+export.resolution	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check size changes
+export.reveal	mac-only	Finder is on the Mac. The phone has Save to Photos, Share and Save to Files.
+export.size-estimate	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks default video fields, not size formula
+export.srt	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check srt sidecar option
+export.start	works	Seen in the simulator app against the real service, 2026-12-26
+export.summary	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks summary key, not every page
+export.title-status	in-code	second code audit, 2026-12-26
+export.verify	works	Seen on screen, 2026-12-26: export with check, 1080p file saved to Photos with the same SHA-256
+export.verify-failed	works	Seen on screen, 2026-12-26: export with check, 1080p file saved to Photos with the same SHA-256
+export.verify-jump	works	Seen on screen, 2026-12-26: export with check, 1080p file saved to Photos with the same SHA-256
+export.verify-passed	works	Seen on screen, 2026-12-26: export with check, 1080p file saved to Photos with the same SHA-256
+export.verify-recheck	works	Seen on screen, 2026-12-26: export with check, 1080p file saved to Photos with the same SHA-256
+export.verify-running	works	Seen on screen, 2026-12-26: export with check, 1080p file saved to Photos with the same SHA-256
+export.verify-warnings	works	Seen on screen, 2026-12-26: export with check, 1080p file saved to Photos with the same SHA-256
+export.watermark	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check watermark option
+export.watermark-compare	in-code	second code audit, 2026-12-26
+inspector-look.anchor	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.anchor-label	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not anchor label
+inspector-look.audio-de-esser	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-delay	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-duck	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-dynamics-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-eq	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-eq-band-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-eq-band-remove	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-eq-band-type	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-eq-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-fade-in	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-fade-out	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-key-notes	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not key notes
+inspector-look.audio-pan	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-reverb	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-space-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.audio-volume	in-code	second code audit, 2026-12-26
+inspector-look.batch-drag-picture	in-code	Slider moves by the Mac's own grid (0.001) and draws live, on every selected clip
+inspector-look.blend	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-background-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-highlight-native	same-as	same as inspector-look.caption-spoken-colour (second way to the same field)
+inspector-look.caption-matte-retry	in-code	captions.matte works on the real service (methods.py); this detail was read in the code: methods.py checks call succeeds, not retry job
+inspector-look.caption-matte-status	in-code	captions.matte works on the real service (methods.py); this detail was read in the code: methods.py checks empty reply, not matte statuses
+inspector-look.caption-position	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-preset-scope	in-code	second code audit, 2026-12-26
+inspector-look.caption-reset	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-spoken-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-style-all	in-code	edit.captions.style_all works on the real service (methods.py); this detail was read in the code: captions path proven; inspector path uses skipped edit.inspector
+inspector-look.caption-style-all-match	in-code	Adjust says when all captions already match, and when the style was applied.
+inspector-look.caption-subject-layer	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-text	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-text-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.caption-words-per-line	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-blur	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-card	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys only, not clip card fields
+inspector-look.clip-opacity	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-radius-picture	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-radius-title	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-reverse	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-rotation	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-scale	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-visibility	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-x	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.clip-y	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-browse-looks	in-code	media.catalog works on the real service (methods.py); this detail was read in the code: methods.py checks looks key, not full browse UI
+inspector-look.colour-contrast	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-exposure	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-highlights	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-saturation	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-shadows	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-single-hint	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not multi-select hint
+inspector-look.colour-temperature	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-tint	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.colour-tool	in-code	second code audit, 2026-12-26
+inspector-look.conflict-keep-yours	in-code	second code audit, 2026-12-26
+inspector-look.conflict-message	in-code	second code audit, 2026-12-26
+inspector-look.conflict-take-theirs	in-code	second code audit, 2026-12-26
+inspector-look.curve-add-button	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.curve-add-click	in-code	second code audit, 2026-12-26
+inspector-look.curve-channel	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.curve-clear	in-code	second code audit, 2026-12-26
+inspector-look.curve-drag	in-code	second code audit, 2026-12-26
+inspector-look.curve-plot	in-code	inspector.curve works on the real service (methods.py); this detail was read in the code: methods.py checks master samples only, not all channels
+inspector-look.curve-point-keys	in-code	Four arrows of 0.01 for the chosen point, a button that chooses the next point, and its position in numbers. VoiceOver reaches all of them.
+inspector-look.curve-remove-click	in-code	second code audit, 2026-12-26
+inspector-look.dropdown-open	in-code	second code audit, 2026-12-26
+inspector-look.effect-add-grain	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.effect-add-halation	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.effect-add-paper-cutout	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.effect-add-tile-shift	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.effect-add-vignette	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.effect-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.effect-grain-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.effect-paper-animate	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.export-advanced	in-code	second code audit, 2026-12-26
+inspector-look.export-advanced-choice	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check format/codec/fps/quality
+inspector-look.export-advanced-menu	in-code	second code audit, 2026-12-26
+inspector-look.export-anyway	in-code	export.start (short video) works on the real service (methods.py); this detail was read in the code: methods.py does not check override_warnings
+inspector-look.export-aspect	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check aspect option
+inspector-look.export-background	in-code	second code audit, 2026-12-26
+inspector-look.export-burn-captions	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check burn-captions option
+inspector-look.export-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels video job; included-media refusal unchecked
+inspector-look.export-canvas-fps	works	docs/remote/methods.py ran edit.canvas_fps on the real service and checked the effect (2026-12-26)
+inspector-look.export-close	in-code	second code audit, 2026-12-26
+inspector-look.export-delivery-preset	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check delivery preset save
+inspector-look.export-folder	in-code	Any folder that the user allows at the Mac, by its name (remote/export.rs choose_folder)
+inspector-look.export-folder-details	mac-only	The full path of a folder on the Mac never goes to a phone, by design. The folder's name is shown
+inspector-look.export-keys	mac-only	Keyboard shortcuts. Every option has a control on the phone.
+inspector-look.export-legacy-cycles	mac-only	Hidden test layout. The same fields are in Advanced.
+inspector-look.export-loudness	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check loudness option
+inspector-look.export-loudness-target	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check LUFS target bounds
+inspector-look.export-missing	in-code	export.check library.missing works on the real service (methods.py); this detail was read in the code: fixture had no missing media
+inspector-look.export-outcome	in-code	export.list jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks export.list key, not failure states
+inspector-look.export-outcome-details	in-code	export.log works on the real service (methods.py); this detail was read in the code: methods.py checks log key, not warnings UI
+inspector-look.export-path	in-code	Any folder that the user allows at the Mac, by its name (remote/export.rs choose_folder)
+inspector-look.export-peak-ceiling	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check peak ceiling option
+inspector-look.export-progress	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key, not progress events
+inspector-look.export-relink	in-code	Choose on your Mac takes any file of the same kind, also a renamed one.
+inspector-look.export-relink-folder	in-code	second code audit, 2026-12-26
+inspector-look.export-replace	in-code	export.start (short video) works on the real service (methods.py); this detail was read in the code: methods.py does not check replace=true overwrite
+inspector-look.export-resolution	in-code	export.save_options export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check resolution option
+inspector-look.export-retry	in-code	export.check export.start (short video) works on the real service (methods.py); this detail was read in the code: methods.py does not check retry after relink
+inspector-look.export-reveal	mac-only	Finder. The phone has Save to Photos, Share and Save to Files.
+inspector-look.export-srt	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py does not check srt sidecar option
+inspector-look.export-start	in-code	export.check export.start (short video) works on the real service (methods.py); this detail was read in the code: methods.py checks 0.5s default video only
+inspector-look.export-summary	in-code	export.estimate works on the real service (methods.py); this detail was read in the code: methods.py checks summary key, not all pages
+inspector-look.export-verify	in-code	export.check works on the real service (methods.py); this detail was read in the code: methods.py checks default custom range only
+inspector-look.export-verify-cancel	in-code	second code audit, 2026-12-26
+inspector-look.export-warning-jump	in-code	second code audit, 2026-12-26
+inspector-look.export-warnings	in-code	export.check works on the real service (methods.py); this detail was read in the code: fixture had no warnings to check
+inspector-look.fade-in-curve	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fade-in-curve-open	in-code	second code audit, 2026-12-26
+inspector-look.fade-out-curve	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fade-out-curve-open	in-code	second code audit, 2026-12-26
+inspector-look.flip-x	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.font-apply	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.font-highlight	in-code	second code audit, 2026-12-26
+inspector-look.font-open	works	seen in the simulator app against the real service, 2026-12-26: Abril Fatface chosen from samples that the Mac draws
+inspector-look.fx-badges	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not fx badges
+inspector-look.fx-corner-pin	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-corner-pin-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-deflicker	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-denoise	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-detail-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-directional-blur	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-distort-conflict	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not conflict hint
+inspector-look.fx-distort-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-echo	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-echo-mode	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-face-blur	in-code	second code audit, 2026-12-26
+inspector-look.fx-face-blur-style	in-code	second code audit, 2026-12-26
+inspector-look.fx-glow	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-lens	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-log-input	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-motion-blur	in-code	second code audit, 2026-12-26
+inspector-look.fx-movement-fields	in-code	second code audit, 2026-12-26
+inspector-look.fx-pin-note	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not pin note
+inspector-look.fx-posterize	in-code	second code audit, 2026-12-26
+inspector-look.fx-shadow	in-code	second code audit, 2026-12-26
+inspector-look.fx-shake	in-code	second code audit, 2026-12-26
+inspector-look.fx-sharpen	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.fx-stretch	in-code	second code audit, 2026-12-26
+inspector-look.fx-stroke	in-code	second code audit, 2026-12-26
+inspector-look.fx-style-colours	in-code	second code audit, 2026-12-26
+inspector-look.fx-style-fields	in-code	second code audit, 2026-12-26
+inspector-look.fx-tilt	in-code	second code audit, 2026-12-26
+inspector-look.grade-compare	in-code	second code audit, 2026-12-26
+inspector-look.grade-copy	works	docs/remote/methods.py ran inspector.grade_copy on the real service and checked the effect (2026-12-26)
+inspector-look.grade-menu	in-code	second code audit, 2026-12-26
+inspector-look.grade-paste	in-code	second code audit, 2026-12-26
+inspector-look.grade-reset	in-code	second code audit, 2026-12-26
+inspector-look.help-notes	in-code	Both notes show
+inspector-look.key-chroma	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.key-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.key-luma	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.key-luma-invert	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.key-secondary-note	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not note text
+inspector-look.key-type	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.keyframe-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.layout-browse	in-code	media.catalog works on the real service (methods.py); this detail was read in the code: methods.py checks layouts key, not browse UI
+inspector-look.layout-ease	in-code	edit.viewer.layout_field works on the real service (methods.py); this detail was read in the code: methods.py checks end field only, not ease
+inspector-look.layout-end	in-code	edit.viewer.layout_field works on the real service (methods.py); this detail was read in the code: CanvasPanel uses layout_field; InspectorPanel uses skipped edit.inspector
+inspector-look.layout-inspector	in-code	Preset, start, end, zoom and ease in Adjust
+inspector-look.layout-preset-step	in-code	second code audit, 2026-12-26
+inspector-look.layout-slot-library	in-code	media.list edit.media.slot_fill works on the real service (methods.py); this detail was read in the code: slot_fill checked; library browse filters unchecked
+inspector-look.layout-slot-track	works	docs/remote/methods.py ran edit.viewer.layout_slot on the real service and checked the effect (2026-12-26)
+inspector-look.layout-start	in-code	edit.viewer.layout_field works on the real service (methods.py); this detail was read in the code: methods.py checks end field only, not start
+inspector-look.layout-window-pick	in-code	second code audit, 2026-12-26
+inspector-look.layout-zoom	in-code	edit.viewer.layout_field works on the real service (methods.py); this detail was read in the code: methods.py checks end field only, not zoom
+inspector-look.lut-import	in-code	Asks whether the .cube file is on the iPhone or the Mac. The Mac's folders list .cube files. Needs mac_file in edit.import_lut.
+inspector-look.lut-intensity	in-code	second code audit, 2026-12-26
+inspector-look.lut-order	in-code	second code audit, 2026-12-26
+inspector-look.lut-remove	in-code	second code audit, 2026-12-26
+inspector-look.mask-box	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.mask-edge	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.mask-invert	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.mask-notes	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not note text
+inspector-look.mask-roundness	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.mask-shape	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.numeric-animated	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not animated flag
+inspector-look.numeric-cancel	in-code	second code audit, 2026-12-26
+inspector-look.numeric-drag	in-code	second code audit, 2026-12-26
+inspector-look.numeric-drag-cancel	missing	Left out on purpose: a Cancel needs a second hand on a phone, and the hand that drags covers the panel. Undo takes the drag back in one tap.
+inspector-look.numeric-errors	in-code	second code audit, 2026-12-26
+inspector-look.numeric-locked	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not locked track flags
+inspector-look.numeric-open	in-code	second code audit, 2026-12-26
+inspector-look.numeric-step	in-code	second code audit, 2026-12-26
+inspector-look.picker-cancel	in-code	second code audit, 2026-12-26
+inspector-look.picker-error	in-code	inspector.colour works on the real service (methods.py); this detail was read in the code: methods.py checks valid hex only, not invalid error
+inspector-look.picker-format	in-code	second code audit, 2026-12-26
+inspector-look.picker-hue	in-code	second code audit, 2026-12-26
+inspector-look.picker-open	in-code	second code audit, 2026-12-26
+inspector-look.picker-sample	in-code	A full panel goes down to half height, so the picture can be tapped
+inspector-look.picker-swatches	in-code	A swatch is opaque, as on the Mac. It still saves at the tap.
+inspector-look.picker-tone	in-code	second code audit, 2026-12-26
+inspector-look.picker-type	in-code	RGB and HSL keep the opacity of the colour on show: the sheet sends it with the typed form.
+inspector-look.primary-only-selection	partial	Numbers that change only the first clip say so; the group stays selected, as decided in cef07bf
+inspector-look.project-summary	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys only, not summary mode
+inspector-look.prompt-asset-name	in-code	second code audit, 2026-12-26
+inspector-look.prompt-export-boundary	in-code	export.parse_time works on the real service (methods.py); this detail was read in the code: methods.py checks edge in only, not out or errors
+inspector-look.prompt-export-frame	in-code	export.start (frame) works on the real service (methods.py); this detail was read in the code: methods.py checks files key, not Photos save
+inspector-look.prompt-gif-range	in-code	export.gif_range works on the real service (methods.py); this detail was read in the code: methods.py checks 0..2 only, not limits or errors
+inspector-look.prompt-insight-search	in-code	media.insights_search works on the real service (methods.py); this detail was read in the code: methods.py checks query test keys, not ranking
+inspector-look.prompt-key-value	in-code	second code audit, 2026-12-26
+inspector-look.prompt-marker-name	works	docs/remote/methods.py ran edit.timeline.marker_update on the real service and checked the effect (2026-12-26)
+inspector-look.prompt-reference-link	in-code	second code audit, 2026-12-26
+inspector-look.prompt-submit	in-code	second code audit, 2026-12-26
+inspector-look.prompt-timecode	in-code	timeline.timecode works on the real service (methods.py); this detail was read in the code: methods.py checks one valid timecode only
+inspector-look.prompt-track-name	works	docs/remote/methods.py ran edit.timeline.track_set on the real service and checked the effect (2026-12-26)
+inspector-look.prompt-word-text	works	docs/remote/methods.py ran edit.captions.word on the real service and checked the effect (2026-12-26)
+inspector-look.prompt-word-time	in-code	edit.captions.word works on the real service (methods.py); this detail was read in the code: methods.py tests action text only, not time
+inspector-look.scopes-kind	in-code	second code audit, 2026-12-26
+inspector-look.scopes-plot	works	Seen in the simulator app against the real service, 2026-12-26
+inspector-look.scopes-toggle	works	Seen in the simulator app against the real service, 2026-12-26
+inspector-look.scroll	in-code	second code audit, 2026-12-26
+inspector-look.shader-blend	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.shader-browse-bundled	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.shader-browse-external	in-code	inspector.presets works on the real service (methods.py); this detail was read in the code: methods.py checks kind shader, not shader_reference
+inspector-look.shader-catalog-status	in-code	inspector.presets works on the real service (methods.py); this detail was read in the code: methods.py checks shader non-empty, not status errors
+inspector-look.shader-code-apply	in-code	second code audit, 2026-12-26
+inspector-look.shader-code-cancel	in-code	second code audit, 2026-12-26
+inspector-look.shader-code-open	in-code	second code audit, 2026-12-26
+inspector-look.shader-code-type	in-code	A code box without smart punctuation, correction and capitals, with Undo, Redo and Tab above the keyboard.
+inspector-look.shader-colour-swatch	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.shader-fade-in	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.shader-fade-out	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.shader-param	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.shader-param-toggle	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.shader-pick	in-code	second code audit, 2026-12-26
+inspector-look.shader-point	in-code	second code audit, 2026-12-26
+inspector-look.shader-region	in-code	second code audit, 2026-12-26
+inspector-look.shader-reset	in-code	second code audit, 2026-12-26
+inspector-look.speed-freeze	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.speed-hold	in-code	second code audit, 2026-12-26
+inspector-look.speed-interpolation	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.speed-presets	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.speed-ramp	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.speed-ramp-clear	in-code	second code audit, 2026-12-26
+inspector-look.speed-ramp-info	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not ramp summary
+inspector-look.speed-rate	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.speed-refusal	in-code	phone ios/PlasticRemote/Model/Editor.swift:190; Mac crates/plastic-preview/src/fx_sound.rs:125, crates/plastic-preview/src/remote/inspector.rs:2189
+inspector-look.stabilize-analyse	in-code	inspector.stabilize_analyse works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not report or refresh
+inspector-look.stabilize-apply-media	in-code	second code audit, 2026-12-26
+inspector-look.stabilize-apply-note	in-code	A notice says that the clips of this media were changed, or that they already match. It does not give the number.
+inspector-look.stabilize-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels export job; stabilize cancel unchecked
+inspector-look.stabilize-clip-count	in-code	The switch says how many clips change
+inspector-look.stabilize-compare	in-code	second code audit, 2026-12-26
+inspector-look.stabilize-count	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not affected count
+inspector-look.stabilize-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.stabilize-live-picture	in-code	Adjust > Analyse uses the player's own analysis; the picture follows (remote/player.rs analyse)
+inspector-look.stabilize-mode	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.stabilize-model	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.stabilize-picture-while-analysing	in-code	second code audit, 2026-12-26
+inspector-look.stabilize-report	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not stabilize report
+inspector-look.stabilize-restamp	in-code	viewer.restabilize works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not updated clip
+inspector-look.stabilize-status	in-code	inspector.get jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not stabilize progress
+inspector-look.stabilize-toggle	in-code	second code audit, 2026-12-26
+inspector-look.stabilize-zoom-mode	in-code	second code audit, 2026-12-26
+inspector-look.summary-add-media	in-code	second code audit, 2026-12-26
+inspector-look.tab-caption-general	in-code	second code audit, 2026-12-26
+inspector-look.tab-caption-presets	in-code	second code audit, 2026-12-26
+inspector-look.tab-caption-words	in-code	second code audit, 2026-12-26
+inspector-look.tab-clip	works	Seen in the simulator app against the real service, 2026-12-26
+inspector-look.tab-colour	works	Seen in the simulator app against the real service, 2026-12-26
+inspector-look.tab-keyframes	in-code	second code audit, 2026-12-26
+inspector-look.tab-motion	in-code	second code audit, 2026-12-26
+inspector-look.tab-source	in-code	second code audit, 2026-12-26
+inspector-look.title-align	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-background-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-background-opacity	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-bold	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-colour-native	same-as	same as inspector-look.title-fill-colour (second way to the same field; the macOS panel itself exists only there)
+inspector-look.title-fill-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-italic	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-letter-spacing	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-line-height	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-outline-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-outline-width	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-shadow-blur	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-shadow-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-shadow-x	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-shadow-y	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-size	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-strike	in-code	second code audit, 2026-12-26
+inspector-look.title-style-to-tracks	in-code	second code audit, 2026-12-26
+inspector-look.title-text	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.title-underline	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.transcript-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels export job; transcription job cancel unchecked
+inspector-look.transcript-delete	in-code	edit.apply works on the real service (methods.py); this detail was read in the code: methods.py tests opacity patch, not caption delete
+inspector-look.transcript-edit	in-code	captions.text_draft edit.captions.text works on the real service (methods.py); this detail was read in the code: methods.py checks basic edit, not refusal recovery
+inspector-look.transcript-error-details	in-code	second code audit, 2026-12-26
+inspector-look.transcript-import	in-code	second code audit, 2026-12-26
+inspector-look.transcript-list	in-code	captions.list works on the real service (methods.py); this detail was read in the code: methods.py checks caption count only, not row fields
+inspector-look.transcript-model-download	in-code	second code audit, 2026-12-26
+inspector-look.transcript-relink	in-code	Choose on your Mac takes any file of the same kind, also a renamed one.
+inspector-look.transcript-search	in-code	second code audit, 2026-12-26
+inspector-look.transcript-search-clear	in-code	second code audit, 2026-12-26
+inspector-look.transcript-seek	in-code	second code audit, 2026-12-26
+inspector-look.transcript-status	in-code	captions.status captions.failure works on the real service (methods.py); this detail was read in the code: methods.py checks keys and model error only
+inspector-look.transcript-tab	in-code	second code audit, 2026-12-26
+inspector-look.transcript-transcribe	works	seen in the simulator app against the real service, 2026-12-26: a transcript cut from word to word, and captions made again with music in the project
+inspector-look.transition-in-apply-all	in-code	second code audit, 2026-12-26
+inspector-look.transition-in-cut-info	in-code	second code audit, 2026-12-26
+inspector-look.transition-in-cycle	in-code	second code audit, 2026-12-26
+inspector-look.transition-in-direction	in-code	second code audit, 2026-12-26
+inspector-look.transition-in-duration	in-code	second code audit, 2026-12-26
+inspector-look.transition-in-easing	in-code	second code audit, 2026-12-26
+inspector-look.transition-in-pick	in-code	second code audit, 2026-12-26
+inspector-look.transition-out-apply-all	in-code	second code audit, 2026-12-26
+inspector-look.transition-out-cut-info	in-code	second code audit, 2026-12-26
+inspector-look.transition-out-cycle	in-code	second code audit, 2026-12-26
+inspector-look.transition-out-direction	in-code	second code audit, 2026-12-26
+inspector-look.transition-out-duration	in-code	second code audit, 2026-12-26
+inspector-look.transition-out-easing	in-code	second code audit, 2026-12-26
+inspector-look.transition-out-pick	in-code	second code audit, 2026-12-26
+inspector-look.video-fade-in	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.video-fade-out	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.video-volume	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.wheel-drag	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.wheel-keys	mac-only	Keyboard. VoiceOver has the same four steps of 0.05; everyone else drags the wheel.
+inspector-look.wheel-luma	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-look.wheel-reset	in-code	second code audit, 2026-12-26
+inspector-look.wheel-saturation	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.animated-badge	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys only, not animated badge
+inspector-motion.audio-clean-voice	in-code	sound.clean_voice works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not audio output
+inspector-motion.audio-detach	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.audio-fade-curve	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.audio-fades	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.audio-job-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels export job; audio job cancel unchecked
+inspector-motion.audio-job-status	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key, not audio status
+inspector-motion.audio-mute	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.audio-pitch-preserved	in-code	second code audit, 2026-12-26
+inspector-motion.audio-remove-music	in-code	second code audit, 2026-12-26
+inspector-motion.audio-split-vocals	in-code	second code audit, 2026-12-26
+inspector-motion.audio-volume	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-background-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-highlight-native	same-as	caption-spoken-colour.
+inspector-motion.caption-layer	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-matte-retry	in-code	captions.matte works on the real service (methods.py); this detail was read in the code: methods.py checks call succeeds, not retry
+inspector-motion.caption-matte-status	in-code	captions.matte works on the real service (methods.py); this detail was read in the code: methods.py checks empty reply, not matte statuses
+inspector-motion.caption-position	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-position-key	same-as	caption-position. Only the shortcut key is different.
+inspector-motion.caption-preset-applied	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-preset-only-this	works	docs/remote/methods.py ran edit.captions.preset_only on the real service and checked the effect (2026-12-26)
+inspector-motion.caption-preset-pick	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-preset-scope	works	iPhone simulator app, seen in the live picture and the Mac's project file, 2026-12-26
+inspector-motion.caption-preset-step	works	iPhone simulator app, seen in the live picture and the Mac's project file, 2026-12-26
+inspector-motion.caption-preset-subject	in-code	second code audit, 2026-12-26
+inspector-motion.caption-preset-undo	works	docs/remote/methods.py ran edit.captions.preset_undo on the real service and checked the effect (2026-12-26)
+inspector-motion.caption-reset	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-spoken-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-style-all	in-code	edit.captions.style_all works on the real service (methods.py); this detail was read in the code: methods.py checks position copied, not full style
+inspector-motion.caption-text	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-text-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.caption-words-per-line	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.clip-card	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys only, not clip card
+inspector-motion.freeze-frame	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.freeze-hold	in-code	second code audit, 2026-12-26
+inspector-motion.fx-de-esser-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-de-esser-toggle	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-delay-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-delay-toggle	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-duck-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-duck-toggle	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-eq-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-eq-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-eq-kind	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-eq-remove	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-eq-toggle	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-low-pass-keys-info	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-pan	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-reverb-fields	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-reverb-toggle	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.fx-volume-keys-info	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not volume keys note
+inspector-motion.graphic-asset-in	in-code	second code audit, 2026-12-26
+inspector-motion.graphic-asset-list	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not bound assets
+inspector-motion.graphic-asset-loop	in-code	second code audit, 2026-12-26
+inspector-motion.graphic-bind-asset	in-code	second code audit, 2026-12-26
+inspector-motion.graphic-edit-source	in-code	A code box without smart punctuation, correction and capitals, with Undo, Redo and Tab above the keyboard.
+inspector-motion.graphic-render-error	in-code	second code audit, 2026-12-26
+inspector-motion.graphic-source-apply	in-code	second code audit, 2026-12-26
+inspector-motion.graphic-source-status	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not lint status
+inspector-motion.graphic-source-stop	in-code	second code audit, 2026-12-26
+inspector-motion.key-add-property	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.key-curve	in-code	The sheet of a key ticks its present curve, also a curve of its own.
+inspector-motion.key-delete	in-code	second code audit, 2026-12-26
+inspector-motion.key-list	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not keyframe rows
+inspector-motion.key-loop	in-code	second code audit, 2026-12-26
+inspector-motion.key-next	in-code	second code audit, 2026-12-26
+inspector-motion.key-nudge	in-code	second code audit, 2026-12-26
+inspector-motion.key-previous	in-code	second code audit, 2026-12-26
+inspector-motion.key-select	in-code	second code audit, 2026-12-26
+inspector-motion.key-value	in-code	second code audit, 2026-12-26
+inspector-motion.keyframe-add-four	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.lane-copy	works	docs/remote/methods.py ran timeline.keyframe_copy on the real service and checked the effect (2026-12-26)
+inspector-motion.lane-delete	works	docs/remote/methods.py ran edit.timeline.key_delete on the real service and checked the effect (2026-12-26)
+inspector-motion.lane-easing	in-code	edit.timeline.key_ease works on the real service (methods.py); this detail was read in the code: methods.py checks ease-in-out only, not linear
+inspector-motion.lane-expand-all	in-code	second code audit, 2026-12-26
+inspector-motion.lane-expand-track	in-code	second code audit, 2026-12-26
+inspector-motion.lane-key-drag	in-code	edit.timeline.key_move works on the real service (methods.py); this detail was read in the code: methods.py checks +3 frame move, not drag clamping
+inspector-motion.lane-key-readout	in-code	Value and time in the keyframe sheet; the value is set in Adjust > Keyframes
+inspector-motion.lane-key-select	in-code	second code audit, 2026-12-26
+inspector-motion.lane-name	in-code	The clip's name over the property on each lane. The keyframe sheet shows value and time
+inspector-motion.lane-paste	in-code	edit.timeline.key_paste works on the real service (methods.py); this detail was read in the code: methods.py checks keyframes added, not overwrite rules
+inspector-motion.lane-previous-next	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not keyframe nav
+inspector-motion.live-snapshot	mac-only	Another process on the Mac asks the window for its unsaved picture. No person starts it.
+inspector-motion.marker-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.marker-delete	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.marker-delete-all	works	docs/remote/methods.py ran edit.timeline.marker_delete_all on the real service and checked the effect (2026-12-26)
+inspector-motion.marker-jump	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not marker nav
+inspector-motion.marker-list	in-code	second code audit, 2026-12-26
+inspector-motion.marker-menu	in-code	second code audit, 2026-12-26
+inspector-motion.marker-rename	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.marker-seek	in-code	second code audit, 2026-12-26
+inspector-motion.marker-split	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.matte-prepare	in-code	The renderer that both sides share starts the cut-out job (main.rs spawn_renderer, code_mattes::Job::start)
+inspector-motion.motion-preset-punch-in	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.motion-preset-rack-focus-in	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.motion-preset-slow-pull-out	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.motion-preset-slow-push-in	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.multi-clip-draft	in-code	Slider moves by the Mac's own grid (0.001) and draws live, on every selected clip
+inspector-motion.multi-select-drag-preview	partial	A drag shows on every selected clip up to 24. Above that only the first clip moves in the picture; releasing still changes all. The Mac has no such limit.
+inspector-motion.numeric-field-gestures	in-code	second code audit, 2026-12-26
+inspector-motion.open-captions-tab	in-code	second code audit, 2026-12-26
+inspector-motion.picker-format	in-code	second code audit, 2026-12-26
+inspector-motion.picker-sample	in-code	second code audit, 2026-12-26
+inspector-motion.picker-swatches	in-code	second code audit, 2026-12-26
+inspector-motion.picker-type	in-code	inspector.colour works on the real service (methods.py); this detail was read in the code: inspector.colour checked; edit.inspector save skipped
+inspector-motion.reverse	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.shader-blend-fades	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.shader-code-apply	in-code	second code audit, 2026-12-26
+inspector-motion.shader-code-cancel	in-code	second code audit, 2026-12-26
+inspector-motion.shader-code-open	in-code	second code audit, 2026-12-26
+inspector-motion.shader-params	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.shader-point	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.shader-preset-apply	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.shader-presets-bundled	in-code	second code audit, 2026-12-26
+inspector-motion.shader-presets-reference	in-code	inspector.presets works on the real service (methods.py); this detail was read in the code: methods.py checks kind shader, not shader_reference
+inspector-motion.shader-region	in-code	second code audit, 2026-12-26
+inspector-motion.shader-reset-params	in-code	second code audit, 2026-12-26
+inspector-motion.speed-clear-ramp	in-code	second code audit, 2026-12-26
+inspector-motion.speed-interpolation	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.speed-length-note	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not speed note
+inspector-motion.speed-preset	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.speed-ramp	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.speed-ramp-info	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not ramp summary
+inspector-motion.speed-rate	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.status-note	in-code	second code audit, 2026-12-26
+inspector-motion.tab-select	in-code	second code audit, 2026-12-26
+inspector-motion.template-edit-apply	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-edit-cancel	in-code	second code audit, 2026-12-26
+inspector-motion.template-edit-open	in-code	second code audit, 2026-12-26
+inspector-motion.template-name	in-code	inspector.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not template metadata
+inspector-motion.template-params-bar-race	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-bar-race-v2	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-bounce-ball-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-code-diff	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-code-diff-v2	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-code-walkthrough	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-code-walkthrough-v2	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-equation-derivation	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-equation-derivation-v2	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-explainer-title	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-explainer-title-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-function-plot	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-function-plot-v2	in-code	The same code box. Return applies a value of one line.
+inspector-motion.template-params-halftone-pulse-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-rhythm-shapes-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-ribbons-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-shape-morph-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-split-cube-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-title-lockup-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-toggle-dashboard-v2	in-code	second code audit, 2026-12-26
+inspector-motion.template-params-type-slam-v2	in-code	second code audit, 2026-12-26
+inspector-motion.timeline-tsx-live	mac-only	Saving a project file in a text editor on the Mac. The phone gets the result when the project is saved.
+inspector-motion.title-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-align	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-animation-edge	in-code	second code audit, 2026-12-26
+inspector-motion.title-background-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-background-shape	in-code	second code audit, 2026-12-26
+inspector-motion.title-bold	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-colour-native	same-as	title-fill-colour. The phone has its own system colour picker there.
+inspector-motion.title-entrance-easing	in-code	second code audit, 2026-12-26
+inspector-motion.title-entrance-preset	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-entrance-timing	in-code	second code audit, 2026-12-26
+inspector-motion.title-exit-easing	in-code	second code audit, 2026-12-26
+inspector-motion.title-exit-preset	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-exit-timing	in-code	second code audit, 2026-12-26
+inspector-motion.title-fill-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-font	works	seen in the simulator app against the real service, 2026-12-26: Abril Fatface chosen from samples that the Mac draws
+inspector-motion.title-italic	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-outline-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-outline-width	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-shadow	in-code	Values are rounded from zero when the range has no real end, so a typed or stepped shadow offset is kept. Unit test with a range of ±3.4e38.
+inspector-motion.title-shadow-colour	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-strikethrough	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-style-to-tracks	in-code	second code audit, 2026-12-26
+inspector-motion.title-text	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.title-typography	in-code	second code audit, 2026-12-26
+inspector-motion.title-underline	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.transcribe	works	iPhone simulator app, seen in the live picture and the Mac's project file, 2026-12-26
+inspector-motion.transcribe-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels export job; transcription cancel unchecked
+inspector-motion.transcribe-details	in-code	second code audit, 2026-12-26
+inspector-motion.transcribe-error	in-code	An opened Captions panel shows the card for the last speech job when that failed.
+inspector-motion.transcribe-relink	in-code	second code audit, 2026-12-26
+inspector-motion.transcribe-result	works	seen in the simulator app against the real service, 2026-12-26: a transcript cut from word to word, and captions made again with music in the project
+inspector-motion.transcribe-stage	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key, not stage text
+inspector-motion.transcript-delete	in-code	edit.apply works on the real service (methods.py); this detail was read in the code: methods.py tests opacity patch, not caption delete
+inspector-motion.transcript-edit-cancel	in-code	second code audit, 2026-12-26
+inspector-motion.transcript-edit-commit	in-code	captions.text_draft edit.captions.text works on the real service (methods.py); this detail was read in the code: methods.py checks edit text, not refusal recovery
+inspector-motion.transcript-edit-open	in-code	second code audit, 2026-12-26
+inspector-motion.transcript-empty	in-code	captions.status works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not empty UI
+inspector-motion.transcript-list	works	iPhone simulator app, seen in the live picture and the Mac's project file, 2026-12-26
+inspector-motion.transcript-search	in-code	second code audit, 2026-12-26
+inspector-motion.transcript-search-clear	in-code	second code audit, 2026-12-26
+inspector-motion.transcript-seek	in-code	second code audit, 2026-12-26
+inspector-motion.transcript-toggle	works	iPhone simulator app, seen in the live picture and the Mac's project file, 2026-12-26
+inspector-motion.transition-apply-all	in-code	second code audit, 2026-12-26
+inspector-motion.transition-cut-info	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.transition-cycle	in-code	second code audit, 2026-12-26
+inspector-motion.transition-direction	in-code	second code audit, 2026-12-26
+inspector-motion.transition-duration	in-code	second code audit, 2026-12-26
+inspector-motion.transition-easing	in-code	second code audit, 2026-12-26
+inspector-motion.transition-pick	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.transition-remove	in-code	second code audit, 2026-12-26
+inspector-motion.whisper-download	in-code	The Mac's download job goes on to transcribe, so the panel or the app can close.
+inspector-motion.whisper-download-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels export job; download cancel unchecked
+inspector-motion.whisper-download-stage	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key, not download stage
+inspector-motion.word-merge	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.word-split	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+inspector-motion.word-text	works	docs/remote/methods.py ran edit.captions.word on the real service and checked the effect (2026-12-26)
+inspector-motion.word-time-nudge	in-code	edit.captions.word works on the real service (methods.py); this detail was read in the code: methods.py tests action text only, not timing
+inspector-motion.word-time-type	in-code	edit.captions.word works on the real service (methods.py); this detail was read in the code: methods.py tests action text only, not timing
+inspector-motion.words-list	in-code	captions.list works on the real service (methods.py); this detail was read in the code: methods.py checks count only, not word times
+inspector-motion.words-seek	in-code	second code audit, 2026-12-26
+media.capture-page	partial	CLI function. Whole page and light or dark are there. Page part, size, scale, waiting time and the other two themes are not.
+media.card-full-name	in-code	second code audit, 2026-12-26
+media.card-insert-button	in-code	edit.media.insert works on the real service (methods.py); this detail was read in the code: methods.py inserts unused clip at end, not playhead
+media.card-insert-double-click	same-as	media.card-insert-button
+media.card-menu	in-code	second code audit, 2026-12-26
+media.card-select	in-code	second code audit, 2026-12-26
+media.card-status	in-code	One unreadable file no longer hides the missing ones
+media.card-thumbnail	in-code	second code audit, 2026-12-26
+media.catalog-empty	in-code	"No styles match" and the like, with Clear search.
+media.catalog-search	in-code	second code audit, 2026-12-26
+media.catalog-search-clear	in-code	second code audit, 2026-12-26
+media.choose-all	in-code	second code audit, 2026-12-26
+media.choose-clear	in-code	second code audit, 2026-12-26
+media.choose-toggle	in-code	second code audit, 2026-12-26
+media.delete-ask	in-code	media.delete_check works on the real service (methods.py); this detail was read in the code: methods.py checks refusal key on used clip only
+media.delete-ask-batch	in-code	media.delete_check works on the real service (methods.py); this detail was read in the code: methods.py checks one media id, not batch
+media.delete-cancel	in-code	second code audit, 2026-12-26
+media.delete-confirm	in-code	edit.media.delete works on the real service (methods.py); this detail was read in the code: methods.py deletes unused clip; batch and refusal unchecked
+media.download-asset	in-code	Offered for a graphic that has a file of its own. The others are only code inside the project, so there is nothing to download.
+media.download-clip	in-code	media.download_clip works on the real service (methods.py); this detail was read in the code: methods.py checks token and url, not file contents
+media.download-proof-dialog	mac-only	exists only in background proof builds of the Mac app
+media.effect-apply-backgrounds	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.effect-apply-distort	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.effect-apply-film	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.effect-apply-overlays	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.effect-apply-stylize	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.effect-grade-layer	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.effect-place-note	in-code	The Mac's own words, such as 'VHS added above "Beach"'.
+media.effect-preview	in-code	second code audit, 2026-12-26
+media.effects-open-shaders	in-code	Effects has a button to the controls of the selected effect.
+media.empty-state	in-code	second code audit, 2026-12-26
+media.image-aspect	in-code	second code audit, 2026-12-26
+media.image-dismiss	in-code	second code audit, 2026-12-26
+media.image-duration	in-code	second code audit, 2026-12-26
+media.image-generate	in-code	Jobs run with the window's tool PATH; one rule and one image at a time for Chat and Media (remote/media.rs image_turn)
+media.image-jobs	in-code	Says Done with the title while Media is closed
+media.image-open	in-code	Jobs run with the window's tool PATH; one rule and one image at a time for Chat and Media (remote/media.rs image_turn)
+media.image-prompt	in-code	second code audit, 2026-12-26
+media.image-reference	in-code	second code audit, 2026-12-26
+media.image-retry	in-code	second code audit, 2026-12-26
+media.image-start	in-code	second code audit, 2026-12-26
+media.import-catalog	in-code	second code audit, 2026-12-26
+media.import-convert	in-code	second code audit, 2026-12-26
+media.import-convert-status	in-code	second code audit, 2026-12-26
+media.import-drop	in-code	second code audit, 2026-12-26
+media.import-drop-chat	in-code	second code audit, 2026-12-26
+media.import-place	in-code	second code audit, 2026-12-26
+media.import-unreadable	in-code	Refused files are named with a reason, and can be retried.
+media.insights-close	in-code	second code audit, 2026-12-26
+media.insights-details	in-code	second code audit, 2026-12-26
+media.insights-jump	in-code	second code audit, 2026-12-26
+media.insights-model-setup	in-code	second code audit, 2026-12-26
+media.insights-open	in-code	media.insights_get media.insights_analyze works on the real service (methods.py); this detail was read in the code: methods.py tests visual only, not audio insights
+media.insights-results	in-code	A shot without labels says No confident labels. Labels are separated with commas.
+media.insights-retry	in-code	media.insights_analyze works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not retry recovery
+media.insights-search	in-code	media.insights_search works on the real service (methods.py); this detail was read in the code: methods.py checks keys for test, not ranking
+media.insights-status	in-code	media.insights_get works on the real service (methods.py); this detail was read in the code: methods.py checks waiting key, not error states
+media.layout-apply	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.layout-dynamic-zoom	in-code	second code audit, 2026-12-26
+media.layout-preview	in-code	second code audit, 2026-12-26
+media.list	works	Seen in the simulator app against the real service, 2026-12-26
+media.look-apply	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.look-preview	in-code	second code audit, 2026-12-26
+media.music-generate	in-code	media.generate_music works on the real service (methods.py); this detail was read in the code: methods.py tests calm 1s only, not options
+media.options-menu	in-code	second code audit, 2026-12-26
+media.panel-hide	in-code	second code audit, 2026-12-26
+media.preset-preview-card	in-code	second code audit, 2026-12-26
+media.rail-all	in-code	second code audit, 2026-12-26
+media.rail-audio	in-code	second code audit, 2026-12-26
+media.rail-effects	in-code	second code audit, 2026-12-26
+media.rail-graphics	in-code	second code audit, 2026-12-26
+media.rail-layout	in-code	second code audit, 2026-12-26
+media.rail-titles	in-code	second code audit, 2026-12-26
+media.rail-transcript	in-code	second code audit, 2026-12-26
+media.rail-transitions	in-code	second code audit, 2026-12-26
+media.rail-video	in-code	second code audit, 2026-12-26
+media.recipe-back	in-code	Back and the swipe wait until the remix has started, unless the Mac is away.
+media.recipe-contents	in-code	recipes.show works on the real service (methods.py); this detail was read in the code: methods.py checks keys on one recipe only
+media.recipe-input	in-code	second code audit, 2026-12-26
+media.recipe-preview-details	in-code	second code audit, 2026-12-26
+media.recipe-preview-fullscreen	mac-only	macOS window state
+media.recipe-preview-mute	in-code	second code audit, 2026-12-26
+media.recipe-preview-play	in-code	second code audit, 2026-12-26
+media.recipe-preview-render	in-code	recipes.preview works on the real service (methods.py); this detail was read in the code: methods.py checks url returned, not video content
+media.recipe-preview-seek	in-code	second code audit, 2026-12-26
+media.recipe-preview-status	in-code	recipes.preview jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks url only, not status states
+media.recipe-select	in-code	recipes.show works on the real service (methods.py); this detail was read in the code: methods.py checks keys on one grade recipe
+media.recipe-start-existing	in-code	recipes.start works on the real service (methods.py); this detail was read in the code: methods.py checks prompt key, not full remix
+media.recipe-start-new	in-code	recipes.start works on the real service (methods.py); this detail was read in the code: methods.py tests new_project=false only, not true
+media.recipe-start-status	in-code	After a reconnect the phone asks for the jobs again, and the project opens.
+media.recipe-starter-media	partial	Photos and Files of the phone only. Footage that is already on the Mac cannot be chosen here, as the Mac picker does.
+media.recipes-aspect	in-code	second code audit, 2026-12-26
+media.recipes-clear-filters	in-code	second code audit, 2026-12-26
+media.recipes-kind	in-code	second code audit, 2026-12-26
+media.recipes-length	in-code	second code audit, 2026-12-26
+media.recipes-list	in-code	recipes.list works on the real service (methods.py); this detail was read in the code: methods.py checks non-empty list, not all fields
+media.recipes-more	in-code	second code audit, 2026-12-26
+media.recipes-open	in-code	second code audit, 2026-12-26
+media.recipes-search	in-code	second code audit, 2026-12-26
+media.reference-cancel	in-code	The look-up is a job, and Cancel, a new link or closing the sheet ends it on the Mac.
+media.reference-card	in-code	second code audit, 2026-12-26
+media.reference-import	in-code	second code audit, 2026-12-26
+media.reference-inspect	in-code	second code audit, 2026-12-26
+media.relink-file	in-code	Choose on your Mac takes any file of the same kind, also a renamed one.
+media.relink-folder	in-code	second code audit, 2026-12-26
+media.replace-begin	in-code	media.replace_candidates works on the real service (methods.py); this detail was read in the code: methods.py checks candidates key, not sheet UI
+media.replace-cancel	in-code	second code audit, 2026-12-26
+media.replace-choose	in-code	second code audit, 2026-12-26
+media.replace-confirm	in-code	edit.media.replace works on the real service (methods.py); this detail was read in the code: methods.py checks start=0 only, not custom in point
+media.replace-play-range	in-code	second code audit, 2026-12-26
+media.replace-range	in-code	second code audit, 2026-12-26
+media.replace-set-in	in-code	second code audit, 2026-12-26
+media.search	in-code	media.list media.insights_search works on the real service (methods.py); this detail was read in the code: methods.py does not check media search filtering
+media.search-clear-empty	in-code	second code audit, 2026-12-26
+media.search-count	in-code	media.list works on the real service (methods.py); this detail was read in the code: methods.py checks in_filter key, not filtered counts
+media.sfx-generate	in-code	media.generate_sfx works on the real service (methods.py); this detail was read in the code: methods.py tests pop 0.2s only, not kinds
+media.slot-fill-cancel	in-code	second code audit, 2026-12-26
+media.slot-fill-import	in-code	second code audit, 2026-12-26
+media.slot-fill-list	in-code	media.list works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not slot filtering
+media.slot-fill-open	in-code	second code audit, 2026-12-26
+media.slot-fill-use	works	docs/remote/methods.py ran edit.media.slot_fill on the real service and checked the effect (2026-12-26)
+media.slot-search	in-code	second code audit, 2026-12-26
+media.source-append	works	docs/remote/methods.py ran edit.viewer.source_edit on the real service and checked the effect (2026-12-26)
+media.source-back	in-code	second code audit, 2026-12-26
+media.source-close	in-code	second code audit, 2026-12-26
+media.source-expand	in-code	Expand opens the source over the whole screen, with scrubber and transport
+media.source-forward	in-code	second code audit, 2026-12-26
+media.source-fullscreen	mac-only	macOS window state. A real full-screen source on the phone belongs to media.source-expand.
+media.source-insert	in-code	A refusal shows inside the sheet, which stays open
+media.source-mark-in	in-code	second code audit, 2026-12-26
+media.source-mark-out	in-code	second code audit, 2026-12-26
+media.source-marks-reset	in-code	Marks go away when the media entry changes
+media.source-mute	in-code	second code audit, 2026-12-26
+media.source-open	in-code	viewer.source_info works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not stream playback
+media.source-overwrite	in-code	A refusal shows inside the sheet, which stays open
+media.source-play	in-code	second code audit, 2026-12-26
+media.source-scrub	in-code	second code audit, 2026-12-26
+media.source-speed	in-code	second code audit, 2026-12-26
+media.source-status	in-code	viewer.source_info works on the real service (methods.py); this detail was read in the code: methods.py checks keys, not live player errors
+media.split-scenes	partial	CLI function. The sensitivity (--threshold, 0.3) cannot be changed.
+media.stock-search	in-code	second code audit, 2026-12-26
+media.storage-close	in-code	second code audit, 2026-12-26
+media.storage-location	in-code	After a reconnect the phone asks for the jobs again, so a move that ended is seen.
+media.storage-move	partial	As shell.library-location-move.
+media.storage-open	in-code	library.storage works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not UI layout
+media.storage-reveal	mac-only	opens a Finder window on the Mac
+media.timeline-filmstrip	in-code	second code audit, 2026-12-26
+media.timeline-waveform	in-code	second code audit, 2026-12-26
+media.title-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.title-add-default	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.title-preview	in-code	second code audit, 2026-12-26
+media.transition-apply-camera	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.transition-apply-shapes	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.transition-apply-simple	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.transition-apply-stylized	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+media.transition-drag	in-code	second code audit, 2026-12-26
+media.transition-preview	in-code	second code audit, 2026-12-26
+media.view-mode	in-code	second code audit, 2026-12-26
+media.voice-generate	partial	CLI function. Script, voice, sample, captions and delivery are there. The track and the ElevenLabs model cannot be chosen.
+shell.agent-claude-install	in-code	second code audit, 2026-12-26
+shell.agent-claude-install-request	in-code	second code audit, 2026-12-26
+shell.agent-claude-status	in-code	chat.agents.list works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not Claude status
+shell.agent-claude-toggle	works	docs/remote/methods.py ran chat.agents.set on the real service and checked the effect (2026-12-26)
+shell.agent-codex-install	in-code	second code audit, 2026-12-26
+shell.agent-codex-install-request	in-code	second code audit, 2026-12-26
+shell.agent-codex-status	in-code	Says that custom providers can still work.
+shell.agent-codex-toggle	in-code	chat.agents.set works on the real service (methods.py); this detail was read in the code: methods.py toggled first agent only, not both
+shell.agent-install-cancel	in-code	second code audit, 2026-12-26
+shell.agent-progress	in-code	jobs.list works on the real service (methods.py); this detail was read in the code: methods.py checks jobs key, not install progress
+shell.agent-recheck	works	docs/remote/methods.py ran chat.agents.recheck on the real service and checked the effect (2026-12-26)
+shell.agent-tools-cancel	in-code	second code audit, 2026-12-26
+shell.agent-tools-destinations	in-code	settings.agent_tools_preview works on the real service (methods.py); this detail was read in the code: methods.py checks groups/plan keys, not paths
+shell.agent-tools-error-details	in-code	A failed preview stays, with Details.
+shell.agent-tools-install	in-code	second code audit, 2026-12-26
+shell.agent-tools-preview	in-code	settings.agent_tools_preview works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not preview content
+shell.agent-tools-reveal	mac-only	Finder.
+shell.agent-tools-review-details	in-code	The installer's path is shown
+shell.agent-tools-status	in-code	Reading the destinations shows progress and turns the button off.
+shell.app-state	in-code	mac.window works on the real service (methods.py); this detail was read in the code: methods.py checks open key, not full state
+shell.bindings-cancel	mac-only	Keys of the Mac keyboard.
+shell.bindings-change	mac-only	Keys of the Mac keyboard.
+shell.bindings-clear	mac-only	Keys of the Mac keyboard.
+shell.bindings-error	mac-only	Keys of the Mac keyboard.
+shell.bindings-list	in-code	settings.shortcuts works on the real service (methods.py); this detail was read in the code: methods.py checks non-empty list, not all entries
+shell.bindings-preset	mac-only	Keys of the Mac keyboard.
+shell.bindings-reload	mac-only	Keys of the Mac keyboard.
+shell.bindings-reset	mac-only	Keys of the Mac keyboard.
+shell.bindings-reset-all	mac-only	Keys of the Mac keyboard.
+shell.close-blocked	in-code	second code audit, 2026-12-26
+shell.close-discard	in-code	second code audit, 2026-12-26
+shell.close-keep	in-code	second code audit, 2026-12-26
+shell.close-prompt	in-code	second code audit, 2026-12-26
+shell.close-save	in-code	second code audit, 2026-12-26
+shell.cmd-append	works	docs/remote/methods.py ran edit.viewer.source_edit on the real service and checked the effect (2026-12-26)
+shell.cmd-beginning	in-code	second code audit, 2026-12-26
+shell.cmd-blade	in-code	second code audit, 2026-12-26
+shell.cmd-captions	in-code	second code audit, 2026-12-26
+shell.cmd-clear-range	in-code	second code audit, 2026-12-26
+shell.cmd-colour	in-code	second code audit, 2026-12-26
+shell.cmd-copy	works	docs/remote/methods.py ran timeline.copy on the real service and checked the effect (2026-12-26)
+shell.cmd-cut	works	docs/remote/methods.py ran edit.timeline.cut on the real service and checked the effect (2026-12-26)
+shell.cmd-delete	in-code	edit.timeline.delete edit.timeline.close_gap works on the real service (methods.py); this detail was read in the code: delete checked; combined gap close branch unchecked
+shell.cmd-duplicate	works	docs/remote/methods.py ran edit.timeline.duplicate on the real service and checked the effect (2026-12-26)
+shell.cmd-end	in-code	second code audit, 2026-12-26
+shell.cmd-export	in-code	second code audit, 2026-12-26
+shell.cmd-frame-back	in-code	second code audit, 2026-12-26
+shell.cmd-frame-forward	in-code	second code audit, 2026-12-26
+shell.cmd-guides	in-code	second code audit, 2026-12-26
+shell.cmd-insert-edit	in-code	edit.viewer.source_edit works on the real service (methods.py); this detail was read in the code: methods.py checks mode append only, not insert
+shell.cmd-jog-forward	in-code	second code audit, 2026-12-26
+shell.cmd-jog-reverse	in-code	Goes back to 1x when reverse starts
+shell.cmd-jog-stop	in-code	Stop jogging always goes back to 1x. Plain Pause keeps a speed from the menu
+shell.cmd-keyframe	works	docs/remote/methods.py ran edit.timeline.key_add on the real service and checked the effect (2026-12-26)
+shell.cmd-keyframe-lanes	in-code	second code audit, 2026-12-26
+shell.cmd-library	in-code	second code audit, 2026-12-26
+shell.cmd-loop	in-code	second code audit, 2026-12-26
+shell.cmd-mark-in	in-code	second code audit, 2026-12-26
+shell.cmd-mark-out	in-code	second code audit, 2026-12-26
+shell.cmd-marker	works	docs/remote/methods.py ran edit.timeline.marker_add on the real service and checked the effect (2026-12-26)
+shell.cmd-marker-back	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not prev_marker
+shell.cmd-marker-forward	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not next_marker
+shell.cmd-mute	works	docs/remote/methods.py ran edit.timeline.mute_clips on the real service and checked the effect (2026-12-26)
+shell.cmd-next-edit	works	docs/remote/methods.py ran timeline.nav on the real service and checked the effect (2026-12-26)
+shell.cmd-nudge-back	in-code	edit.timeline.nudge works on the real service (methods.py); this detail was read in the code: methods.py checks +5 frames only, not -1
+shell.cmd-nudge-forward	in-code	edit.timeline.nudge works on the real service (methods.py); this detail was read in the code: methods.py checks +5 frames only, not +1
+shell.cmd-overwrite	in-code	edit.viewer.source_edit works on the real service (methods.py); this detail was read in the code: methods.py checks mode append only, not overwrite
+shell.cmd-paste	works	docs/remote/methods.py ran edit.timeline.paste on the real service and checked the effect (2026-12-26)
+shell.cmd-paste-effects	works	docs/remote/methods.py ran edit.timeline.paste_effects on the real service and checked the effect (2026-12-26)
+shell.cmd-play	in-code	second code audit, 2026-12-26
+shell.cmd-play-range	in-code	second code audit, 2026-12-26
+shell.cmd-prev-edit	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not prev_edit
+shell.cmd-rate-faster	in-code	second code audit, 2026-12-26
+shell.cmd-rate-slower	in-code	second code audit, 2026-12-26
+shell.cmd-redo	works	docs/remote/methods.py ran edit.redo on the real service and checked the effect (2026-12-26)
+shell.cmd-remove-silences	in-code	A sound job tells its result or its error from one place in the editor
+shell.cmd-ripple-delete	works	docs/remote/methods.py ran edit.timeline.ripple_delete on the real service and checked the effect (2026-12-26)
+shell.cmd-scopes	in-code	second code audit, 2026-12-26
+shell.cmd-seek-back	in-code	second code audit, 2026-12-26
+shell.cmd-seek-forward	in-code	second code audit, 2026-12-26
+shell.cmd-select-all	in-code	second code audit, 2026-12-26
+shell.cmd-split	works	docs/remote/methods.py ran edit.timeline.split on the real service and checked the effect (2026-12-26)
+shell.cmd-timecode	in-code	timeline.timecode works on the real service (methods.py); this detail was read in the code: methods.py checks one valid timecode only
+shell.cmd-timeline-zoom-in	in-code	second code audit, 2026-12-26
+shell.cmd-timeline-zoom-out	in-code	second code audit, 2026-12-26
+shell.cmd-title	works	docs/remote/methods.py ran edit.timeline.title_add on the real service and checked the effect (2026-12-26)
+shell.cmd-tool-hand	in-code	second code audit, 2026-12-26
+shell.cmd-tool-ripple	in-code	second code audit, 2026-12-26
+shell.cmd-tool-roll	in-code	second code audit, 2026-12-26
+shell.cmd-tool-select	in-code	second code audit, 2026-12-26
+shell.cmd-tool-slip	in-code	second code audit, 2026-12-26
+shell.cmd-tool-zoom	in-code	second code audit, 2026-12-26
+shell.cmd-transition	works	docs/remote/methods.py ran edit.timeline.transition on the real service and checked the effect (2026-12-26)
+shell.cmd-trim-end	works	docs/remote/methods.py ran edit.timeline.trim_playhead on the real service and checked the effect (2026-12-26)
+shell.cmd-trim-start	in-code	edit.timeline.trim_playhead works on the real service (methods.py); this detail was read in the code: methods.py checks edge end only, not start
+shell.cmd-undo	works	docs/remote/methods.py ran edit.undo on the real service and checked the effect (2026-12-26)
+shell.cmd-workspace-audio	in-code	second code audit, 2026-12-26
+shell.cmd-workspace-colour	in-code	second code audit, 2026-12-26
+shell.cmd-workspace-deliver	in-code	second code audit, 2026-12-26
+shell.cmd-workspace-edit	in-code	Edit workspace closes the panel and the scopes that Colour opened
+shell.conflict-banner	in-code	second code audit, 2026-12-26
+shell.dashboard-clear-search	in-code	second code audit, 2026-12-26
+shell.dashboard-clear-selection	in-code	second code audit, 2026-12-26
+shell.dashboard-close	mac-only	The app has no window to close.
+shell.dashboard-delete-cancel	in-code	second code audit, 2026-12-26
+shell.dashboard-delete-confirm	in-code	library.delete works on the real service (methods.py); this detail was read in the code: methods.py deletes one project, not batch delete
+shell.dashboard-delete-request	in-code	second code audit, 2026-12-26
+shell.dashboard-duplicate	works	docs/remote/methods.py ran library.duplicate on the real service and checked the effect (2026-12-26)
+shell.dashboard-import	in-code	second code audit, 2026-12-26
+shell.dashboard-inspect-storage	in-code	library.storage works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not scan UI
+shell.dashboard-library-menu	in-code	second code audit, 2026-12-26
+shell.dashboard-name-cancel	in-code	second code audit, 2026-12-26
+shell.dashboard-name-field	in-code	second code audit, 2026-12-26
+shell.dashboard-name-save	works	docs/remote/methods.py ran library.rename on the real service and checked the effect (2026-12-26)
+shell.dashboard-name-suggest	works	docs/remote/methods.py ran library.suggest_name on the real service and checked the effect (2026-12-26)
+shell.dashboard-notice	in-code	library.list works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not notice states
+shell.dashboard-notice-details	in-code	An error stays until it is dismissed, with Details that scroll.
+shell.dashboard-open-project	works	iPhone simulator app against the real service, 2026-12-25
+shell.dashboard-project-canvas	in-code	library.list works on the real service (methods.py); this detail was read in the code: methods.py checks project listed, not canvas size
+shell.dashboard-project-date	works	iPhone simulator app against the real service, 2026-12-25
+shell.dashboard-project-duration	in-code	library.list works on the real service (methods.py); this detail was read in the code: methods.py checks project listed, not duration field
+shell.dashboard-project-menu	in-code	second code audit, 2026-12-26
+shell.dashboard-project-name	works	iPhone simulator app against the real service, 2026-12-25
+shell.dashboard-prompts-recipes	in-code	second code audit, 2026-12-26
+shell.dashboard-refresh	in-code	library.list works on the real service (methods.py); this detail was read in the code: methods.py checks project listed, not refresh errors
+shell.dashboard-rename-open	in-code	second code audit, 2026-12-26
+shell.dashboard-reveal	mac-only	Finder.
+shell.dashboard-sample	works	docs/remote/methods.py ran library.sample on the real service and checked the effect (2026-12-26)
+shell.dashboard-scroll	in-code	second code audit, 2026-12-26
+shell.dashboard-search	in-code	second code audit, 2026-12-26
+shell.dashboard-search-focus	in-code	second code audit, 2026-12-26
+shell.dashboard-select-project	in-code	second code audit, 2026-12-26
+shell.dashboard-select-shown	in-code	second code audit, 2026-12-26
+shell.dashboard-selection-count	in-code	second code audit, 2026-12-26
+shell.dashboard-selection-mode	in-code	second code audit, 2026-12-26
+shell.dashboard-settings	in-code	second code audit, 2026-12-26
+shell.dashboard-storage-close	in-code	second code audit, 2026-12-26
+shell.dashboard-storage-projects	in-code	library.storage works on the real service (methods.py); this detail was read in the code: methods.py checks projects key, not per-project bytes
+shell.dashboard-storage-totals	in-code	library.storage works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not totals accuracy
+shell.dashboard-thumbnail	works	iPhone simulator app against the real service, 2026-12-25
+shell.edit-text-copy	in-code	second code audit, 2026-12-26
+shell.edit-text-cut	in-code	second code audit, 2026-12-26
+shell.edit-text-paste	in-code	second code audit, 2026-12-26
+shell.edit-text-redo	in-code	second code audit, 2026-12-26
+shell.edit-text-select-all	in-code	second code audit, 2026-12-26
+shell.edit-text-undo	in-code	second code audit, 2026-12-26
+shell.editor-log	mac-only	A log file on the Mac without a control there either.
+shell.export-frame	in-code	export.start (frame) works on the real service (methods.py); this detail was read in the code: methods.py checks files key, not Photos save
+shell.external-merge	in-code	project.open works on the real service (methods.py); this detail was read in the code: live merge events not tested in methods.py
+shell.file-drop	in-code	second code audit, 2026-12-26
+shell.help-report-issue	in-code	second code audit, 2026-12-26
+shell.help-website	in-code	second code audit, 2026-12-26
+shell.help-whats-new	in-code	second code audit, 2026-12-26
+shell.key-escape	mac-only	Keyboard. Each sheet, crop and job has its own Cancel or Done.
+shell.key-fullscreen	in-code	second code audit, 2026-12-26
+shell.key-tab	mac-only	Keyboard. Each sheet, crop and job has its own Cancel or Done.
+shell.library-location-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels export job; library move cancel unchecked
+shell.library-location-done	in-code	second code audit, 2026-12-26
+shell.library-location-move	partial	Only from the project list. An open project closes when the library has moved. Left: any folder.
+shell.library-location-open	in-code	library.storage works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not UI
+shell.library-location-reveal	mac-only	Finder.
+shell.library-location-status	in-code	library.storage works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not move result
+shell.missing-go-back	in-code	second code audit, 2026-12-26
+shell.missing-open-anyway	in-code	second code audit, 2026-12-26
+shell.missing-prompt	in-code	Read again after each change of the project and when the timeline finds a file missing.
+shell.missing-remove-open	in-code	second code audit, 2026-12-26
+shell.onboarding-complete	in-code	settings.reset_onboarding works on the real service (methods.py); this detail was read in the code: methods.py toggles flag; welcome UI not checked
+shell.onboarding-error	in-code	settings.reset_onboarding works on the real service (methods.py); this detail was read in the code: methods.py does not check error responses
+shell.onboarding-reset	works	docs/remote/methods.py ran settings.reset_onboarding on the real service and checked the effect (2026-12-26)
+shell.open-failure	in-code	A tap on the banner shows all of the error, and it scrolls.
+shell.open-retry	in-code	project.open works on the real service (methods.py); this detail was read in the code: methods.py does not test retry after failure
+shell.open-return-home	in-code	second code audit, 2026-12-26
+shell.palette-close	in-code	second code audit, 2026-12-26
+shell.palette-down	mac-only	Keyboard movement in a list.
+shell.palette-open	in-code	second code audit, 2026-12-26
+shell.palette-query	in-code	second code audit, 2026-12-26
+shell.palette-results	in-code	Projects, the three workspaces, and search words for new, open, import, the source edits, the conflict choices and the Zoom tool
+shell.palette-run	in-code	second code audit, 2026-12-26
+shell.palette-tab-next	mac-only	Keyboard movement in a list.
+shell.palette-tab-prev	mac-only	Keyboard movement in a list.
+shell.palette-up	mac-only	Keyboard movement in a list.
+shell.panel-chat	in-code	second code audit, 2026-12-26
+shell.panel-inspector	in-code	second code audit, 2026-12-26
+shell.playback-rate-menu	in-code	second code audit, 2026-12-26
+shell.preview-quality-menu	works	docs/remote/methods.py ran viewer.quality_set on the real service and checked the effect (2026-12-26)
+shell.privacy	in-code	settings.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not privacy text
+shell.project-close-page	in-code	second code audit, 2026-12-26
+shell.project-dashboard	in-code	second code audit, 2026-12-26
+shell.project-import	in-code	second code audit, 2026-12-26
+shell.project-new	works	iPhone simulator app against the real service, 2026-12-25
+shell.project-open	partial	A .plasticproj opens from Files, Mail and the library menu through a resumable upload. Needs the archive upload on the Mac. Left: a project folder elsewhere on the Mac.
+shell.project-open-listed	same-as	second code audit, 2026-12-26
+shell.project-projects	in-code	second code audit, 2026-12-26
+shell.project-projects-list	in-code	library.list works on the real service (methods.py); this detail was read in the code: methods.py checks project listed, not empty state
+shell.project-save-as	in-code	package.create works on the real service (methods.py); this detail was read in the code: methods.py checks token/url/size, not archive contents
+shell.project-settings	in-code	second code audit, 2026-12-26
+shell.project-unreadable	in-code	Reported once and shown as a read-only banner for as long as it lasts
+shell.readonly-banner	in-code	The banner and Mac Window show the reason also when no window is open. Needs read_only without a window on the Mac.
+shell.readonly-blocked	in-code	second code audit, 2026-12-26
+shell.readonly-discard	in-code	second code audit, 2026-12-26
+shell.readonly-keep	in-code	second code audit, 2026-12-26
+shell.recovery-discard	in-code	second code audit, 2026-12-26
+shell.recovery-discard-cancel	in-code	second code audit, 2026-12-26
+shell.recovery-discard-confirm	in-code	second code audit, 2026-12-26
+shell.recovery-draft-write	in-code	second code audit, 2026-12-26
+shell.recovery-prompt	in-code	recovery.get works on the real service (methods.py); this detail was read in the code: methods.py checks draft key with no draft
+shell.recovery-review	in-code	second code audit, 2026-12-26
+shell.recovery-save	in-code	second code audit, 2026-12-26
+shell.relink-export-file	in-code	Choose on your Mac, for a file with another name, when the user allowed folders at the Mac
+shell.relink-export-folder	in-code	second code audit, 2026-12-26
+shell.relink-export-list	in-code	library.missing works on the real service (methods.py); this detail was read in the code: fixture had no export-blocking missing media
+shell.relink-library-file	in-code	Choose on your Mac, for a file with another name, when the user allowed folders at the Mac
+shell.relink-library-folder	in-code	second code audit, 2026-12-26
+shell.remote-awake	works	docs/remote/methods.py ran settings.set_awake on the real service and checked the effect (2026-12-26)
+shell.remote-browse-folders	mac-only	Decided at the Mac on purpose: a phone must not give itself access to folders.
+shell.remote-device-remove	works	docs/remote/methods.py ran settings.unpair on the real service and checked the effect (2026-12-26)
+shell.remote-devices	in-code	settings.get works on the real service (methods.py); this detail was read in the code: methods.py checks devices key, not full list UI
+shell.remote-firewall	works	docs/remote/methods.py ran settings.check_firewall on the real service and checked the effect (2026-12-26)
+shell.remote-firewall-warning	in-code	settings.check_firewall works on the real service (methods.py); this detail was read in the code: methods.py does not test blocked=true warning
+shell.remote-keep-awake	works	docs/remote/methods.py ran settings.set_awake on the real service and checked the effect (2026-12-26)
+shell.remote-off	mac-only	It would end the phone's own connection with no way back from the phone.
+shell.remote-on	mac-only	The phone cannot reach a Mac whose service is off.
+shell.remote-pair	mac-only	The code must appear on the Mac, so that only a person at the Mac can let a phone in.
+shell.remote-pair-cancel	mac-only	The code must appear on the Mac, so that only a person at the Mac can let a phone in.
+shell.remote-remove-device	works	docs/remote/methods.py ran settings.unpair on the real service and checked the effect (2026-12-26)
+shell.remote-turn-off	mac-only	Without the service there is no phone connection, so this starts and ends at the Mac.
+shell.remote-turn-on	mac-only	Without the service there is no phone connection, so this starts and ends at the Mac.
+shell.remote-use-this-copy	mac-only	Chooses which copy of Plastic on the Mac runs the service.
+shell.save	in-code	second code audit, 2026-12-26
+shell.save-keep-yours	in-code	second code audit, 2026-12-26
+shell.save-stale	in-code	edit.apply works on the real service (methods.py); this detail was read in the code: stale retry loop not tested in methods.py
+shell.save-status	in-code	second code audit, 2026-12-26
+shell.settings-back	in-code	second code audit, 2026-12-26
+shell.settings-scroll	in-code	second code audit, 2026-12-26
+shell.settings-section-agents	in-code	second code audit, 2026-12-26
+shell.settings-section-first-run	in-code	second code audit, 2026-12-26
+shell.settings-section-iphone	in-code	second code audit, 2026-12-26
+shell.settings-section-privacy	in-code	second code audit, 2026-12-26
+shell.settings-section-tools	in-code	second code audit, 2026-12-26
+shell.sleep-auto	mac-only	Frees memory of Mac windows. The phone uses the picture of the service, not of a window.
+shell.sleep-status	mac-only	Frees memory of Mac windows. The phone uses the picture of the service, not of a window.
+shell.sleep-wake	in-code	second code audit, 2026-12-26
+shell.source-check	in-code	second code audit, 2026-12-26
+shell.status-details	in-code	A long error scrolls
+shell.status-dismiss	in-code	second code audit, 2026-12-26
+shell.status-notice	in-code	One window above everything shows messages, also in full screen and over sheets. An error stays until it is tapped away
+shell.take-saved	in-code	second code audit, 2026-12-26
+shell.timeline-tsx-watch	mac-only	A file edited in a code editor at the Mac, read only by an open window. The result reaches the phone after a save.
+shell.title-export-result	in-code	second code audit, 2026-12-26
+shell.ui-zoom-in	mac-only	Size of the Mac window interface. iOS has its own text size.
+shell.ui-zoom-out	mac-only	Size of the Mac window interface. iOS has its own text size.
+shell.ui-zoom-reset	mac-only	Size of the Mac window interface. iOS has its own text size.
+shell.window-about	in-code	settings.get works on the real service (methods.py); this detail was read in the code: methods.py checks top keys, not version UI
+shell.window-bring-front	mac-only	Mac window management.
+shell.window-close	in-code	second code audit, 2026-12-26
+shell.window-drag	mac-only	Mac window management.
+shell.window-earlier	mac-only	Order of Mac windows.
+shell.window-full-screen	mac-only	Mac window management.
+shell.window-hide	mac-only	macOS application menu.
+shell.window-hide-others	mac-only	macOS application menu.
+shell.window-index	mac-only	Keys that step through Mac windows. On the phone the project list does this.
+shell.window-later	mac-only	Order of Mac windows.
+shell.window-list	in-code	library.list works on the real service (methods.py); this detail was read in the code: methods.py checks projects key, not open windows
+shell.window-minimize	mac-only	Mac window management.
+shell.window-next	mac-only	Keys that step through Mac windows. On the phone the project list does this.
+shell.window-previous	mac-only	Keys that step through Mac windows. On the phone the project list does this.
+shell.window-quit	same-as	second code audit, 2026-12-26
+shell.window-services	mac-only	macOS application menu.
+shell.window-show-all	mac-only	macOS application menu.
+shell.window-switch	in-code	second code audit, 2026-12-26
+shell.window-zoom	mac-only	Mac window management.
+timeline.add-audio-track	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.add-title	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.add-video-track	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.back-5s	in-code	second code audit, 2026-12-26
+timeline.below-tracks-click	in-code	second code audit, 2026-12-26
+timeline.blade-cut	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.caption-at-playhead-label	in-code	The caption under the playhead shows its text beside it when it is too narrow.
+timeline.caption-position-key	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.caption-words-key	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.clean-voice	in-code	sound.clean_voice works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not audio output
+timeline.clip-hide	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.clip-label	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.clip-menu-close	in-code	second code audit, 2026-12-26
+timeline.clip-menu-delete	works	docs/remote/methods.py ran edit.timeline.delete on the real service and checked the effect (2026-12-26)
+timeline.clip-menu-open	in-code	second code audit, 2026-12-26
+timeline.clip-tooltip	in-code	New row: read the full name or caption text of a narrow clip. On the phone, long-press the clip.
+timeline.close-discard	in-code	second code audit, 2026-12-26
+timeline.close-keep	in-code	second code audit, 2026-12-26
+timeline.close-save	in-code	second code audit, 2026-12-26
+timeline.color-apply	in-code	inspector.colour works on the real service (methods.py); this detail was read in the code: inspector.colour checked; edit.inspector save skipped
+timeline.color-format	in-code	second code audit, 2026-12-26
+timeline.color-sample	mac-only	Samples the Mac screen. The phone samples its own preview and has the iOS eyedropper.
+timeline.color-swatches	in-code	second code audit, 2026-12-26
+timeline.copy	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.cut	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.cut-point-dot	in-code	A dot on each cut between touching clips.
+timeline.delete-selection	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.detach-audio	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.download-clip	in-code	media.download_clip works on the real service (methods.py); this detail was read in the code: methods.py checks token and url, not downloaded file
+timeline.duplicate	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.empty-tracks	in-code	second code audit, 2026-12-26
+timeline.fade-in	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.fade-out	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.file-drop	mac-only	Drag from Finder. The phone uploads files under Media.
+timeline.fit	works	Seen in the simulator app against the real service, 2026-12-26
+timeline.follow-playhead	in-code	second code audit, 2026-12-26
+timeline.font-search	works	seen in the simulator app against the real service, 2026-12-26: Abril Fatface chosen from samples that the Mac draws
+timeline.forward-5s	in-code	second code audit, 2026-12-26
+timeline.frame-back	in-code	second code audit, 2026-12-26
+timeline.frame-forward	in-code	second code audit, 2026-12-26
+timeline.fullscreen	mac-only	Full screen of the Mac window. The phone has its own full-screen viewer.
+timeline.gap-clear	in-code	second code audit, 2026-12-26
+timeline.gap-delete	in-code	A clip that was only moved or changed is not selected, and a late answer does not take a newer selection back
+timeline.gap-menu-open	in-code	second code audit, 2026-12-26
+timeline.gap-select	in-code	second code audit, 2026-12-26
+timeline.go-end	in-code	second code audit, 2026-12-26
+timeline.go-start	in-code	second code audit, 2026-12-26
+timeline.go-to-timecode	in-code	timeline.timecode works on the real service (methods.py); this detail was read in the code: methods.py checks one valid timecode only
+timeline.hand-pan	in-code	second code audit, 2026-12-26
+timeline.job-cancel	in-code	jobs.cancel works on the real service (methods.py); this detail was read in the code: cancels export job; audio job cancel unchecked
+timeline.jog-forward	in-code	second code audit, 2026-12-26
+timeline.jog-reverse	in-code	Goes back to 1x when reverse starts
+timeline.jog-stop	in-code	Stop jogging always goes back to 1x. Plain Pause keeps a speed from the menu
+timeline.key-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.key-delete	works	docs/remote/methods.py ran edit.timeline.key_delete on the real service and checked the effect (2026-12-26)
+timeline.key-deselect	in-code	second code audit, 2026-12-26
+timeline.key-drag	in-code	edit.timeline.key_move works on the real service (methods.py); this detail was read in the code: methods.py checks +3 frame move, not drag clamping
+timeline.key-nudge	in-code	edit.timeline.key_move works on the real service (methods.py); this detail was read in the code: methods.py checks +3 frames only, not +/-1
+timeline.key-select	in-code	second code audit, 2026-12-26
+timeline.key-value-tip	in-code	New row: read the property, value and time of a keyframe. On the phone in Adjust > Keyframes; the timeline sheet shows only the property.
+timeline.keyed-property	in-code	second code audit, 2026-12-26
+timeline.lane-click	in-code	second code audit, 2026-12-26
+timeline.lane-copy	works	docs/remote/methods.py ran timeline.keyframe_copy on the real service and checked the effect (2026-12-26)
+timeline.lane-curve-state	in-code	A tick shows the curve that all keys of the lane have
+timeline.lane-ease	works	docs/remote/methods.py ran edit.timeline.key_ease on the real service and checked the effect (2026-12-26)
+timeline.lane-linear	in-code	edit.timeline.key_ease works on the real service (methods.py); this detail was read in the code: methods.py checks ease-in-out only, not linear
+timeline.lane-menu	in-code	second code audit, 2026-12-26
+timeline.lane-next-key	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not keyframe nav
+timeline.lane-paste	in-code	edit.timeline.key_paste works on the real service (methods.py); this detail was read in the code: methods.py checks keyframes added, not overwrite cases
+timeline.lane-prev-key	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not keyframe nav
+timeline.lanes-toggle	in-code	second code audit, 2026-12-26
+timeline.lanes-track-toggle	in-code	second code audit, 2026-12-26
+timeline.loop	in-code	second code audit, 2026-12-26
+timeline.lut-path	in-code	inspector.lut_part edit.import_lut works on the real service (methods.py); this detail was read in the code: methods.py checks 2-part cube, not mac_file path
+timeline.mark-in	in-code	second code audit, 2026-12-26
+timeline.mark-out	in-code	second code audit, 2026-12-26
+timeline.marker-add	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.marker-delete	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.marker-delete-all	works	docs/remote/methods.py ran edit.timeline.marker_delete_all on the real service and checked the effect (2026-12-26)
+timeline.marker-menu	in-code	second code audit, 2026-12-26
+timeline.marker-next	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not next_marker
+timeline.marker-prev	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not prev_marker
+timeline.marker-rename	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.marker-seek	in-code	second code audit, 2026-12-26
+timeline.marks-clear	in-code	second code audit, 2026-12-26
+timeline.marquee	in-code	second code audit, 2026-12-26
+timeline.move-clip	in-code	Lands on a whole frame, which is finer than a finger and leaves no gap shorter than a frame
+timeline.move-clip-track	in-code	Lands on a whole frame, which is finer than a finger and leaves no gap shorter than a frame
+timeline.move-selection	in-code	Lands on a whole frame, which is finer than a finger and leaves no gap shorter than a frame
+timeline.mute-clips	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.next-edit	works	docs/remote/methods.py ran timeline.nav on the real service and checked the effect (2026-12-26)
+timeline.notice-dismiss	in-code	second code audit, 2026-12-26
+timeline.nudge-left	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.nudge-right	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.overview-scrub	in-code	second code audit, 2026-12-26
+timeline.paste	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.paste-effects	works	docs/remote/methods.py ran edit.timeline.paste_effects on the real service and checked the effect (2026-12-26)
+timeline.play-pause	in-code	second code audit, 2026-12-26
+timeline.play-range	in-code	second code audit, 2026-12-26
+timeline.prev-edit	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not prev_edit
+timeline.prompt-cancel	in-code	second code audit, 2026-12-26
+timeline.prompt-submit	in-code	second code audit, 2026-12-26
+timeline.prompt-type	in-code	second code audit, 2026-12-26
+timeline.rate-faster	in-code	second code audit, 2026-12-26
+timeline.rate-menu	in-code	second code audit, 2026-12-26
+timeline.rate-set	in-code	second code audit, 2026-12-26
+timeline.rate-slower	in-code	second code audit, 2026-12-26
+timeline.readout-badges	in-code	timeline.readouts works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not clip badges
+timeline.readout-caption-at-playhead	in-code	second code audit, 2026-12-26
+timeline.readout-clip	in-code	timeline.readouts works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not clip blocks
+timeline.readout-clip-art	works	iPhone simulator app, checked in the Mac's project file, 2026-12-25
+timeline.readout-clock	in-code	second code audit, 2026-12-26
+timeline.readout-cuts	in-code	timeline.cut_info works on the real service (methods.py); this detail was read in the code: methods.py checks found key only, not cut UI
+timeline.readout-guides	in-code	second code audit, 2026-12-26
+timeline.readout-lane	in-code	The clip's name over the property on each lane. The keyframe sheet shows value and time
+timeline.readout-meters	in-code	second code audit, 2026-12-26
+timeline.readout-notice	in-code	A sound job tells its result or its error from one place in the editor
+timeline.readout-overview	in-code	second code audit, 2026-12-26
+timeline.readout-range	in-code	second code audit, 2026-12-26
+timeline.readout-ruler	in-code	second code audit, 2026-12-26
+timeline.readout-track	in-code	second code audit, 2026-12-26
+timeline.readout-track-scroll	in-code	second code audit, 2026-12-26
+timeline.redo	works	Seen in the simulator app against the real service, 2026-12-26
+timeline.remove-music	in-code	second code audit, 2026-12-26
+timeline.remove-silences	in-code	sound.remove_silences works on the real service (methods.py); this detail was read in the code: methods.py tests preview=true only, not removal
+timeline.replace-cancel	in-code	second code audit, 2026-12-26
+timeline.replace-choose	in-code	second code audit, 2026-12-26
+timeline.replace-confirm	in-code	edit.timeline.replace works on the real service (methods.py); this detail was read in the code: methods.py tests start=0 only, not custom in point
+timeline.replace-in-point	in-code	second code audit, 2026-12-26
+timeline.replace-open	in-code	timeline.replace_candidates works on the real service (methods.py); this detail was read in the code: methods.py checks candidates key, not sheet UI
+timeline.replace-play-range	in-code	second code audit, 2026-12-26
+timeline.replace-player	in-code	Back and forward one second
+timeline.reveal-playhead	in-code	second code audit, 2026-12-26
+timeline.reveal-selected-track	in-code	Scrolls to the clip after it is chosen and after a seek.
+timeline.ripple-delete	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.ripple-trim-end	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.ripple-trim-start	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.roll-cut	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.ruler-scrub	in-code	second code audit, 2026-12-26
+timeline.save	in-code	second code audit, 2026-12-26
+timeline.save-keep-yours	in-code	second code audit, 2026-12-26
+timeline.scroll-time	in-code	second code audit, 2026-12-26
+timeline.scroll-tracks	in-code	second code audit, 2026-12-26
+timeline.select-all	in-code	second code audit, 2026-12-26
+timeline.select-clip	works	Seen in the simulator app against the real service, 2026-12-26
+timeline.select-range	in-code	second code audit, 2026-12-26
+timeline.select-toggle	in-code	second code audit, 2026-12-26
+timeline.slip	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.snap	in-code	second code audit, 2026-12-26
+timeline.snapshot	in-code	export.start (frame) works on the real service (methods.py); this detail was read in the code: methods.py checks files key, not Photos save
+timeline.source-append	works	docs/remote/methods.py ran edit.viewer.source_edit on the real service and checked the effect (2026-12-26)
+timeline.source-insert	in-code	edit.viewer.source_edit works on the real service (methods.py); this detail was read in the code: methods.py checks mode append only, not insert
+timeline.source-overwrite	in-code	edit.viewer.source_edit works on the real service (methods.py); this detail was read in the code: methods.py checks mode append only, not overwrite
+timeline.split-markers	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.split-playhead	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.split-vocals	in-code	second code audit, 2026-12-26
+timeline.take-theirs	in-code	second code audit, 2026-12-26
+timeline.timeline-resize	in-code	second code audit, 2026-12-26
+timeline.timeline-toggle	in-code	second code audit, 2026-12-26
+timeline.tool-blade	in-code	The handles of the selected clip do not take a touch from this tool
+timeline.tool-hand	in-code	second code audit, 2026-12-26
+timeline.tool-menu	in-code	second code audit, 2026-12-26
+timeline.tool-ripple	in-code	edit.timeline.ripple timeline.trial works on the real service (methods.py); this detail was read in the code: methods.py checks end edge only, not drag preview
+timeline.tool-roll	in-code	edit.timeline.roll works on the real service (methods.py); this detail was read in the code: methods.py checks one roll move, not drag clamping
+timeline.tool-select	in-code	second code audit, 2026-12-26
+timeline.tool-slip	in-code	The handles of the selected clip do not take a touch from this tool
+timeline.tool-zoom	same-as	timeline.zoom-in: pinching needs no tool.
+timeline.track-delete-ask	in-code	second code audit, 2026-12-26
+timeline.track-delete-cancel	in-code	second code audit, 2026-12-26
+timeline.track-delete-confirm	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.track-down	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.track-hide	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.track-layout-select	in-code	second code audit, 2026-12-26
+timeline.track-lock	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.track-locked-notice	in-code	second code audit, 2026-12-26
+timeline.track-menu-close	in-code	second code audit, 2026-12-26
+timeline.track-menu-open	in-code	second code audit, 2026-12-26
+timeline.track-mute	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.track-rename	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.track-scroll-thumb	in-code	A thumb at the right edge when more tracks are above or below.
+timeline.track-size	in-code	edit.timeline.track_set timeline.meta works on the real service (methods.py); this detail was read in the code: methods.py does not check track size updates
+timeline.track-solo	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.track-unlock-notice	in-code	edit.timeline.track_set works on the real service (methods.py); this detail was read in the code: methods.py checks name and muted, not locked flag
+timeline.track-up	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.transition-apply	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.transition-drop	in-code	second code audit, 2026-12-26
+timeline.transition-playhead	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.trim-end	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.trim-end-playhead	works	iPhone simulator app, checked in the Mac's project file, 2026-12-25
+timeline.trim-start	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.trim-start-playhead	works	iPhone simulator app, checked in the Mac's project file, 2026-12-25
+timeline.tsx-watch	mac-only	The file is edited on the Mac. Its result reaches the phone like any other edit.
+timeline.ui-zoom-in	mac-only	Size of the text and controls in the Mac window.
+timeline.ui-zoom-out	mac-only	Size of the text and controls in the Mac window.
+timeline.ui-zoom-reset	mac-only	Size of the text and controls in the Mac window.
+timeline.undo	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+timeline.zoom-in	in-code	second code audit, 2026-12-26
+timeline.zoom-out	in-code	second code audit, 2026-12-26
+timeline.zoom-scroll	in-code	second code audit, 2026-12-26
+timeline.zoom-slider	in-code	second code audit, 2026-12-26
+timeline.zoom-tool-in	same-as	timeline.zoom-in
+timeline.zoom-tool-out	same-as	timeline.zoom-out
+viewer.aspect-1-1	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+viewer.aspect-16-9	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+viewer.aspect-3-4	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+viewer.aspect-4-3	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+viewer.aspect-4-5	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+viewer.aspect-9-16	works	docs/remote/sweep.py: the app's request changed the project through the real service, and undo took it back (2026-12-26)
+viewer.aspect-menu	in-code	edit.viewer.canvas viewer.info works on the real service (methods.py); this detail was read in the code: methods.py checks 9:16 only, not all aspects
+viewer.aspect-readout	in-code	viewer.info works on the real service (methods.py); this detail was read in the code: methods.py checks canvas key, not aspect display
+viewer.audio-error	in-code	second code audit, 2026-12-26
+viewer.audio-output	in-code	second code audit, 2026-12-26
+viewer.camera-zoom-apply	in-code	second code audit, 2026-12-26
+viewer.canvas-move	in-code	edit.viewer.transform works on the real service (methods.py); this detail was read in the code: methods.py checks x shift only, not y or bounds
+viewer.canvas-scale	in-code	edit.viewer.transform works on the real service (methods.py); this detail was read in the code: methods.py checks transform x only, not scale
+viewer.canvas-select	partial	A tap always picks the topmost item. On the Mac a click inside the box of the selected item keeps that item, also when another one covers it. Useful on a phone; keep it unless exact parity is wanted.
+viewer.clear-range	in-code	second code audit, 2026-12-26
+viewer.clock	works	Seen in the simulator app against the real service, 2026-12-26
+viewer.crop-apply	in-code	edit.viewer.crop works on the real service (methods.py); this detail was read in the code: methods.py checks left=10 only, not all edges
+viewer.crop-aspect-1-1	in-code	viewer.crop_preview works on the real service (methods.py); this detail was read in the code: methods.py checks 16-9 only, not 1-1 aspect
+viewer.crop-aspect-16-9	works	docs/remote/methods.py ran viewer.crop_preview on the real service and checked the effect (2026-12-26)
+viewer.crop-aspect-4-3	in-code	viewer.crop_preview works on the real service (methods.py); this detail was read in the code: methods.py checks 16-9 only, not 4-3 aspect
+viewer.crop-aspect-4-5	in-code	viewer.crop_preview works on the real service (methods.py); this detail was read in the code: methods.py checks 16-9 only, not 4-5 aspect
+viewer.crop-aspect-9-16	in-code	viewer.crop_preview works on the real service (methods.py); this detail was read in the code: methods.py checks 16-9 only, not 9-16 aspect
+viewer.crop-aspect-free	in-code	viewer.crop_preview works on the real service (methods.py); this detail was read in the code: methods.py checks 16-9 only, not free aspect
+viewer.crop-aspect-original	in-code	viewer.crop_preview works on the real service (methods.py); this detail was read in the code: methods.py checks 16-9 only, not original aspect
+viewer.crop-cancel	in-code	The Mac refuses a crop that replaces a newer one
+viewer.crop-drag-bottom	in-code	second code audit, 2026-12-26
+viewer.crop-drag-left	in-code	second code audit, 2026-12-26
+viewer.crop-drag-right	in-code	second code audit, 2026-12-26
+viewer.crop-drag-top	in-code	second code audit, 2026-12-26
+viewer.crop-open	in-code	second code audit, 2026-12-26
+viewer.drawer-close	in-code	second code audit, 2026-12-26
+viewer.drop-files	in-code	A drop on the editor, picture or timeline, uploads the files and places them at the playhead
+viewer.edit-back	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not prev_edit
+viewer.edit-forward	works	docs/remote/methods.py ran timeline.nav on the real service and checked the effect (2026-12-26)
+viewer.error-details	in-code	second code audit, 2026-12-26
+viewer.export-frame	in-code	export.start (frame) works on the real service (methods.py); this detail was read in the code: methods.py checks files key, not Photos save
+viewer.export-sheet	in-code	second code audit, 2026-12-26
+viewer.first-frame	in-code	second code audit, 2026-12-26
+viewer.frame-back	works	Seen in the simulator app against the real service, 2026-12-26
+viewer.frame-forward	in-code	second code audit, 2026-12-26
+viewer.fullscreen	in-code	second code audit, 2026-12-26
+viewer.go-to-timecode	in-code	timeline.timecode works on the real service (methods.py); this detail was read in the code: methods.py checks one valid timecode only
+viewer.guides	in-code	second code audit, 2026-12-26
+viewer.import-media	in-code	second code audit, 2026-12-26
+viewer.jog-forward	in-code	Shuttle forward ends Play In to Out
+viewer.jog-reverse	in-code	Goes back to 1x when reverse starts
+viewer.jog-stop	in-code	Stop jogging always goes back to 1x. Plain Pause keeps a speed from the menu
+viewer.last-frame	in-code	second code audit, 2026-12-26
+viewer.layout-apply	in-code	second code audit, 2026-12-26
+viewer.layout-preview	in-code	second code audit, 2026-12-26
+viewer.library-search-keys	in-code	second code audit, 2026-12-26
+viewer.look-apply	in-code	second code audit, 2026-12-26
+viewer.look-preview	in-code	second code audit, 2026-12-26
+viewer.look-remove	in-code	second code audit, 2026-12-26
+viewer.loop	in-code	second code audit, 2026-12-26
+viewer.mark-in	in-code	second code audit, 2026-12-26
+viewer.mark-out	in-code	second code audit, 2026-12-26
+viewer.marker-back	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not prev_marker
+viewer.marker-forward	in-code	timeline.nav works on the real service (methods.py); this detail was read in the code: methods.py tests next_edit only, not next_marker
+viewer.meter-clip	in-code	second code audit, 2026-12-26
+viewer.meters	in-code	Lines come from the Mac
+viewer.palette-keys	mac-only	The palette shows the keyboard shortcut of each command. The phone has no keyboard shortcuts.
+viewer.palette-open	in-code	second code audit, 2026-12-26
+viewer.palette-run	in-code	Projects, the three workspaces, and search words for new, open, import, the source edits, the conflict choices and the Zoom tool
+viewer.palette-search	in-code	second code audit, 2026-12-26
+viewer.pan	in-code	second code audit, 2026-12-26
+viewer.picture	in-code	second code audit, 2026-12-26
+viewer.picture-state	in-code	second code audit, 2026-12-26
+viewer.play-pause	works	Seen in the simulator app against the real service, 2026-12-26
+viewer.play-range	in-code	second code audit, 2026-12-26
+viewer.playhead-keeps-time	in-code	The playhead keeps its time when the frame rate changes
+viewer.preset-preview-card	in-code	second code audit, 2026-12-26
+viewer.preset-preview-close	in-code	second code audit, 2026-12-26
+viewer.preview-error	in-code	viewer.error_info works on the real service (methods.py); this detail was read in the code: methods.py checks keys only, not error messages
+viewer.quality-100	in-code	viewer.quality_set works on the real service (methods.py); this detail was read in the code: methods.py toggles 50 or 75, not guaranteed 100
+viewer.quality-50	in-code	viewer.quality_set works on the real service (methods.py); this detail was read in the code: methods.py toggles 50 or 75 depending on start
+viewer.quality-75	in-code	viewer.quality_set works on the real service (methods.py); this detail was read in the code: methods.py toggles 50 or 75 depending on start
+viewer.quality-menu	in-code	second code audit, 2026-12-26
+viewer.quality-readout	in-code	viewer.info works on the real service (methods.py); this detail was read in the code: methods.py checks quality key, not display formatting
+viewer.quick-crop-bottom	in-code	edit.viewer.crop works on the real service (methods.py); this detail was read in the code: methods.py checks left edge only, not bottom
+viewer.quick-crop-left	in-code	edit.viewer.crop works on the real service (methods.py); this detail was read in the code: methods.py checks left=10 only, not drag clamping
+viewer.quick-crop-right	in-code	edit.viewer.crop works on the real service (methods.py); this detail was read in the code: methods.py checks left edge only, not right
+viewer.quick-crop-top	in-code	edit.viewer.crop works on the real service (methods.py); this detail was read in the code: methods.py checks left edge only, not top
+viewer.range-readout	in-code	second code audit, 2026-12-26
+viewer.rate-1	in-code	second code audit, 2026-12-26
+viewer.rate-1-25	in-code	Asks for half the pictures when the speed needs more than 60 a second
+viewer.rate-1-5	in-code	Asks for half the pictures when the speed needs more than 60 a second
+viewer.rate-2	in-code	Asks for half the pictures when the speed needs more than 60 a second
+viewer.rate-faster	in-code	second code audit, 2026-12-26
+viewer.rate-menu	in-code	second code audit, 2026-12-26
+viewer.rate-readout	in-code	second code audit, 2026-12-26
+viewer.rate-slower	in-code	second code audit, 2026-12-26
+viewer.read-only	in-code	No endless Loading. In a read-only project the edit buttons and drags are off, and any other edit is refused at once with the reason
+viewer.remove-failed-clip	works	docs/remote/methods.py ran edit.viewer.remove_item on the real service and checked the effect (2026-12-26)
+viewer.resize-chat	mac-only	Column widths in a Mac window. Phone panels are as wide as the screen and have two or three heights instead.
+viewer.resize-inspector	mac-only	Column widths in a Mac window. Phone panels are as wide as the screen and have two or three heights instead.
+viewer.resize-library	mac-only	Column widths in a Mac window. Phone panels are as wide as the screen and have two or three heights instead.
+viewer.restabilize	in-code	viewer.restabilize works on the real service (methods.py); this detail was read in the code: methods.py checks job done, not restabilized output
+viewer.retry-preview	works	docs/remote/methods.py ran viewer.redraw on the real service and checked the effect (2026-12-26)
+viewer.scope-guides	works	Seen in the simulator app against the real service, 2026-12-26
+viewer.scope-histogram	in-code	second code audit, 2026-12-26
+viewer.scope-parade	in-code	second code audit, 2026-12-26
+viewer.scope-plot	partial	While playing it can change only three times a second (the player keeps every fps/3-th picture), against ten on the Mac. While a comparison is on, every plot starts a new renderer on the Mac.
+viewer.scope-vectorscope	in-code	The Mac draws the lines and targets into the picture that the phone shows
+viewer.scope-waveform	works	Seen in the simulator app against the real service, 2026-12-26
+viewer.scopes-toggle	works	Seen in the simulator app against the real service, 2026-12-26
+viewer.seek-back	in-code	second code audit, 2026-12-26
+viewer.seek-forward	in-code	second code audit, 2026-12-26
+viewer.selection-outline	in-code	viewer.boxes draws the phone's unfinished edit
+viewer.slot-bind-track	works	docs/remote/methods.py ran edit.viewer.layout_slot on the real service and checked the effect (2026-12-26)
+viewer.slot-cancel	in-code	second code audit, 2026-12-26
+viewer.slot-clear	in-code	edit.viewer.layout_slot works on the real service (methods.py); this detail was read in the code: methods.py checks bind only, not clearing slot
+viewer.slot-fill	works	docs/remote/methods.py ran edit.media.slot_fill on the real service and checked the effect (2026-12-26)
+viewer.slot-import	in-code	second code audit, 2026-12-26
+viewer.slot-offline	in-code	One slot picker, which shows Missing
+viewer.slot-pick	in-code	second code audit, 2026-12-26
+viewer.slot-search	in-code	Search in the slot picker, and missing files say Offline.
+viewer.snapshot	same-as	viewer.export-frame
+viewer.source-append	works	docs/remote/methods.py ran edit.viewer.source_edit on the real service and checked the effect (2026-12-26)
+viewer.source-autoclose	in-code	second code audit, 2026-12-26
+viewer.source-back	in-code	second code audit, 2026-12-26
+viewer.source-close	in-code	second code audit, 2026-12-26
+viewer.source-error	in-code	viewer.source_info works on the real service (methods.py); this detail was read in the code: methods.py checks keys, not source error states
+viewer.source-expand	in-code	Expand opens the source over the whole screen, with scrubber and transport
+viewer.source-forward	in-code	second code audit, 2026-12-26
+viewer.source-fullscreen	in-code	Expand opens the source over the whole screen, with scrubber and transport
+viewer.source-insert	in-code	The player stays open. A refusal shows under the buttons
+viewer.source-jump	in-code	second code audit, 2026-12-26
+viewer.source-mark-in	in-code	second code audit, 2026-12-26
+viewer.source-mark-out	in-code	second code audit, 2026-12-26
+viewer.source-marks	in-code	Marks belong to the media entry and go away when it changes
+viewer.source-mute	in-code	second code audit, 2026-12-26
+viewer.source-open	in-code	viewer.source_info works on the real service (methods.py); this detail was read in the code: methods.py checks keys, not stream playback
+viewer.source-overwrite	in-code	The player stays open. A refusal shows under the buttons
+viewer.source-picture	in-code	viewer.source_info works on the real service (methods.py); this detail was read in the code: methods.py checks stream_url key, not video rendering
+viewer.source-play	in-code	second code audit, 2026-12-26
+viewer.source-scrub	in-code	second code audit, 2026-12-26
+viewer.source-speed	in-code	second code audit, 2026-12-26
+viewer.stabilize-compare	in-code	A grade comparison ends at each edit and with another clip, the other one when nothing is stabilized
+viewer.status-dismiss	in-code	second code audit, 2026-12-26
+viewer.status-notice	in-code	One window above everything shows messages, also in full screen and over sheets. An error stays until it is tapped away
+viewer.text-cancel	in-code	second code audit, 2026-12-26
+viewer.text-commit-caption	in-code	edit.viewer.text works on the real service (methods.py); this detail was read in the code: methods.py tests text item only, not caption
+viewer.text-commit-title	works	docs/remote/methods.py ran edit.viewer.text on the real service and checked the effect (2026-12-26)
+viewer.text-draft	in-code	second code audit, 2026-12-26
+viewer.text-open	in-code	All of the text is selected when a title opens. Confirm on a phone
+viewer.title-canvas	in-code	viewer.info works on the real service (methods.py); this detail was read in the code: methods.py checks canvas key, not header text
+viewer.title-export-progress	in-code	second code audit, 2026-12-26
+viewer.title-status	in-code	second code audit, 2026-12-26
+viewer.toggle-chat	in-code	second code audit, 2026-12-26
+viewer.toggle-inspector	in-code	second code audit, 2026-12-26
+viewer.toggle-library	in-code	second code audit, 2026-12-26
+viewer.transcript-seek	partial	Selects and seeks to the same frame. While playing it goes on from the caption; the Mac pauses. A chosen group of clips stays chosen when the caption is part of it; the Mac selects the caption alone.
+viewer.wake-preview	mac-only	New row: Play or Preview source wakes a project that sleeps in the Mac window. The remote service has its own renderer and never sleeps.
+viewer.window-move	mac-only	Window management; an iPhone app has no window to move.
+viewer.window-zoom	mac-only	Window management; an iPhone app always fills the screen.
+viewer.workspace-audio	partial	Audio workspace closes the scopes and opens Audio. Left: a taller timeline and the library on Audio, which do not fit beside the panel
+viewer.workspace-colour	in-code	second code audit, 2026-12-26
+viewer.workspace-deliver	in-code	second code audit, 2026-12-26
+viewer.workspace-edit	in-code	Edit workspace closes the panel and the scopes that Colour opened
+viewer.zoom-100	in-code	second code audit, 2026-12-26
+viewer.zoom-200	in-code	second code audit, 2026-12-26
+viewer.zoom-50	in-code	second code audit, 2026-12-26
+viewer.zoom-fit	in-code	second code audit, 2026-12-26
+viewer.zoom-menu	in-code	second code audit, 2026-12-26
+viewer.zoom-readout	in-code	second code audit, 2026-12-26

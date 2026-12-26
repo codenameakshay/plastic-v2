@@ -1,0 +1,94 @@
+id	area	feature	how_reached	mac_source	effect_kind	detail	reuse	cli_mcp_route	phone_note
+chat.background-activity	chat-export	Background activity	Found by the first audit			The Mac bar shows state, tools and Stop for a turn in the background. The phone shows one line and Reopen. chat.stop already stops a background turn on the service; only the button and the status are missing.			
+cli-only.app-save	cli-only	App save	Found by the first audit						
+cli-only.remote-address	cli-only	Remote address	Found by the first audit						
+cli-only.remote-off	cli-only	Remote off	Found by the first audit			Would cut the phone's own connection with no way back.			
+cli-only.remote-on	cli-only	Remote on	Found by the first audit			The phone cannot reach the Mac before the service runs.			
+cli-only.remote-pair	cli-only	Remote pair	Found by the first audit			The code has to show on the Mac. The phone's half, scan or paste, exists.			
+cli-only.remote-revoke	cli-only	Remote revoke	Found by the first audit			Removes this phone only. A lost phone must be removed on the Mac; the screen says so.			
+cli-only.remote-serve	cli-only	Remote serve	Found by the first audit			Runs in a terminal on the Mac.			
+cli-only.remote-status	cli-only	Remote status	Found by the first audit						
+cli-only.remote-stay-awake	cli-only	Remote stay awake	Found by the first audit						
+export.gif-strip-pictures	chat-export	Gif strip pictures	Found by the first audit			The Mac GIF strip shows eight pictures of the timeline. The phone strip is empty.			
+export.output-summary	chat-export	Output summary	Found by the first audit			The Mac lists kind, format, frame size, rate and range on the check, warnings, missing media, progress and result pages. The phone shows them on none of these pages.			
+export.verify-failed	chat-export	Verify failed	Found by the first audit			When quick verify itself cannot finish, the Mac lists that as a warning and offers Export anyway. The phone returns to the form with an error, and Export tries the same check again, so no video can be exported.			
+export.verify-recheck	chat-export	Verify recheck	Found by the first audit			The Mac starts the check again when the project, range or rate changes during it or before Export anyway. The phone uses the old result.			
+inspector-look.batch-drag-picture	inspector-look	Batch drag picture	Found by the first audit			New: live picture while dragging with several clips selected (opacity, blur, effects). The Mac drafts every clip; the phone drafts the first, and the others jump on release.			
+inspector-look.help-notes	inspector-look	Help notes	Found by the first audit			New: short notes under controls. The phone leaves out "The clip keeps its length. Faster speeds use more of the source." and "0 keeps shaking."			
+inspector-look.layout-inspector	inspector-look	Layout inspector	Found by the first audit			New: selecting a layout window or track zoom shows its settings in the Mac Inspector. Adjust shows only Hidden for it, without a word that the settings are under Canvas.			
+inspector-look.primary-only-selection	inspector-look	Primary only selection	Found by the first audit			New: an edit that changes only the first clip (position, scale, rotation, font size, volume, fades, colour sliders). The Mac then selects that clip alone, which shows what changed. The phone keeps "3 selected" and never says that one clip changed.			
+inspector-look.speed-refusal	inspector-look	Speed refusal	Found by the first audit						
+inspector-look.stabilize-clip-count	inspector-look	Stabilize clip count	Found by the first audit			New: "N clips" beside the Stabilize switch when several clips will change. The phone card shows only how many clips are selected.			
+inspector-look.stabilize-live-picture	inspector-look	Stabilize live picture	Found by the first audit			New: while a clip is analysed the Mac shows it unstabilized, then redraws it stabilized. The phone player does neither, so an error card covers the picture until the person taps Retry.			
+inspector-motion.lane-name	inspector-motion	Lane name	Found by the first audit			The Mac shows clip name and label (Title · blur). The phone shows the raw property id, cut to three letters unless headers are expanded			
+inspector-motion.multi-clip-draft	inspector-motion	Multi clip draft	Found by the first audit			Dragging opacity, blur or a title field with several clips selected previews the lead clip only; the others jump on release			
+inspector-motion.speed-length-note	inspector-motion	Speed length note	Found by the first audit			The line that a clip keeps its length and faster speeds use more source is not shown			
+inspector-motion.transcribe-result	inspector-motion	Transcribe result	Found by the first audit			No 'Captions created' and no line count; the job row just disappears			
+media.catalog-empty	media	Catalog empty	Found by the first audit			"No styles match" and the like. The Titles panel has it. Effects and the Media catalogues go blank.			
+media.effect-place-note	media	Effect place note	Found by the first audit			The Mac says where a layer went, such as 'VHS added above "Beach"'. The phone says only "Added VHS".			
+media.import-unreadable	media	Import unreadable	Found by the first audit			Refused files are named with a reason, and can be retried.			
+media.insights-model-setup	media	Insights model setup	Found by the first audit			Steps to install the speech model, with Copy. The phone only says to install it on the Mac.			
+shell.project-unreadable	shell	Project unreadable	Found by the first audit			Notice when the saved project cannot be read. The Mac shows it once; the service sends it again every 0.4 s, so it never leaves the phone's screen.			
+shell.remote-awake	shell	Remote awake	Found by the first audit						
+shell.remote-device-remove	shell	Remote device remove	Found by the first audit			A phone can remove only itself. A lost second phone needs the Mac. This may be on purpose; then say why in the footer.			
+shell.remote-devices	shell	Remote devices	Found by the first audit						
+shell.remote-firewall	shell	Remote firewall	Found by the first audit						
+shell.remote-off	shell	Remote off	Found by the first audit			It would end the phone's own connection with no way back from the phone.			
+shell.remote-on	shell	Remote on	Found by the first audit			The phone cannot reach a Mac whose service is off.			
+shell.remote-pair	shell	Remote pair	Found by the first audit						
+shell.remote-pair-cancel	shell	Remote pair cancel	Found by the first audit			Takes the code off the Mac's screen.			
+shell.remote-use-this-copy	shell	Remote use this copy	Found by the first audit			Chooses which copy of the Mac app runs the service.			
+shell.settings-section-iphone	shell	Settings section iphone	Found by the first audit						
+timeline.caption-at-playhead-label	timeline	Caption at playhead label	Found by the first audit			New row: when captions are too narrow to read, the Mac shows the text of the one under the playhead on the lane.			
+timeline.clip-tooltip	timeline	Clip tooltip	Found by the first audit			New row: read the full name or caption text of a narrow clip. On the phone, long-press the clip.			
+timeline.cut-point-dot	timeline	Cut point dot	Found by the first audit			New row: a dot marks each cut between touching clips.			
+timeline.follow-playhead	timeline	Follow playhead	Found by the first audit			New row: the view follows the playhead during playback.			
+timeline.key-value-tip	timeline	Key value tip	Found by the first audit			New row: read the property, value and time of a keyframe. On the phone in Adjust > Keyframes; the timeline sheet shows only the property.			
+timeline.reveal-selected-track	timeline	Reveal selected track	Found by the first audit			New row: after a seek the Mac scrolls the tracks so that the selected clip is visible. The phone never scrolls the tracks by itself.			
+timeline.track-scroll-thumb	timeline	Track scroll thumb	Found by the first audit			New row: a thumb shows that more tracks are above or below. The phone turns the indicator off (TimelineView.swift:157).			
+viewer.slot-offline	viewer	Slot offline	Found by the first audit			New row: a missing file shows Offline and has no Use button on the Mac. The phone lists it like any other, and slot_fill accepts it, so the slot then fails to draw.			
+viewer.slot-search	viewer	Slot search	Found by the first audit			New row: Search library… in the slot picker filters by name.			
+viewer.source-error	viewer	Source error	Found by the first audit			New row: the error text of the source player. A decode error shows. If the media or file is gone, the Mac closes the socket without a word (viewer.rs:1130), and after a lost connection the player does not connect again (SourcePlayerSheet.swift:53-79): all buttons go dead without a message.			
+viewer.wake-preview	viewer	Wake preview	Found by the first audit			New row: Play or Preview source wakes a project that sleeps in the Mac window. The remote service has its own renderer and never sleeps.			
+chat.history-active	chat-export	History active	Found by the second audit			Marks the open and the running conversation. The Mac shows the running turn above the list (chat.rs:1953).			
+chat.saved-sync	chat-export	Saved sync	Found by the second audit			The open conversation takes in messages, a new name or a deletion from the other side.			
+chat.turn-elsewhere	chat-export	Turn elsewhere	Found by the second audit			Sending waits while the other side runs a turn. Both sides say so.			
+export.close-window	chat-export	Close window	Found by the second audit			Closing the Mac window is window management. An export that the phone started is not tied to a window.			
+export.preset-active	chat-export	Preset active	Found by the second audit			The Mac lights the preset that the settings match. The phone lights only one tapped in this session, so a saved preset looks unset after reopening.			
+export.protected-output	chat-export	Protected output	Found by the second audit			Refuses a file name that would replace project media.			
+export.summary	chat-export	Summary	Found by the second audit			Kind, format, size, rate and range on the check, warning, missing, progress and result pages.			
+inspector-look.caption-style-all-match	inspector-look	Caption style all match	Found by the second audit			The Mac dims the button. In Captions the phone says it after the tap; in Adjust > General the tap does nothing and says nothing.			
+inspector-look.stabilize-apply-note	inspector-look	Stabilize apply note	Found by the second audit			The Mac says how many clips changed. The phone says nothing.			
+inspector-look.stabilize-count	inspector-look	Stabilize count	Found by the second audit			How many selected clips the switch changes.			
+inspector-look.stabilize-picture-while-analysing	inspector-look	Stabilize picture while analysing	Found by the second audit			Clips under analysis show unstabilized instead of an error.			
+inspector-motion.lane-key-readout	inspector-motion	Lane key readout	Found by the second audit			The Mac shows value and time when the pointer is on a diamond. The phone sheet for that diamond shows neither and cannot change the value; that is only in Adjust > Keyframes.			
+inspector-motion.multi-select-drag-preview	inspector-motion	Multi select drag preview	Found by the second audit			A drag shows on every selected clip up to 24. Above that only the first clip moves in the picture; releasing still changes all. The Mac has no such limit.			
+media.capture-page	media	Capture page	Found by the second audit			CLI function. Whole page and light or dark are there. Page part, size, scale, waiting time and the other two themes are not.			
+media.card-full-name	media	Card full name	Found by the second audit			full name of a card whose name is cut off			
+media.catalog-search	media	Catalog search	Found by the second audit			search titles, transitions, effects and layouts by all words			
+media.music-generate	media	Music generate	Found by the second audit			CLI function			
+media.sfx-generate	media	Sfx generate	Found by the second audit			CLI function; the length can be set only in the Audio panel			
+media.slot-search	media	Slot search	Found by the second audit			search in the slot picker; the phone matches the whole text, the Mac each word			
+media.source-marks-reset	media	Source marks reset	Found by the second audit			The Mac drops the source In and Out when the file entry changes, for example after a relink. The phone keeps them, so an edit can use a range chosen in the old file.			
+media.split-scenes	media	Split scenes	Found by the second audit			CLI function. The sensitivity (--threshold, 0.3) cannot be changed.			
+media.stock-search	media	Stock search	Found by the second audit			CLI function			
+media.voice-generate	media	Voice generate	Found by the second audit			CLI function. Script, voice, sample, captions and delivery are there. The track and the ElevenLabs model cannot be chosen.			
+shell.remote-browse-folders	shell	Remote browse folders	Found by the second audit			Decided at the Mac on purpose: a phone must not give itself access to folders.			
+shell.remote-firewall-warning	shell	Remote firewall warning	Found by the second audit			phone ios/PlasticRemote/UI/Settings/SettingsView.swift:71,547; Mac crates/plastic-preview/src/remote/settings.rs:1186, window crates/plastic-preview/src/u5_remote.rs:140			
+shell.remote-keep-awake	shell	Remote keep awake	Found by the second audit			phone ios/PlasticRemote/UI/Settings/SettingsView.swift:126; Mac crates/plastic-preview/src/remote/settings.rs:207, window crates/plastic-preview/src/u5_remote.rs:182			
+shell.remote-remove-device	shell	Remote remove device	Found by the second audit			phone ios/PlasticRemote/UI/Settings/SettingsView.swift:169,177,514; Mac crates/plastic-preview/src/remote/settings.rs:213,220, window crates/plastic-preview/src/u5_remote.rs:174			
+shell.remote-turn-off	shell	Remote turn off	Found by the second audit			Without the service there is no phone connection, so this starts and ends at the Mac.			
+shell.remote-turn-on	shell	Remote turn on	Found by the second audit			Without the service there is no phone connection, so this starts and ends at the Mac.			
+shell.title-export-result	shell	Title export result	Found by the second audit			phone ios/PlasticRemote/UI/EditorView.swift:75,157; Mac crates/plastic-preview/src/chrome.rs:897			
+timeline.lane-curve-state	timeline	Lane curve state	Found by the second audit			New: the lane menu ticks the curve in use (Ease in and out, or Linear). The phone shows two plain buttons.			
+timeline.notice-dismiss	timeline	Notice dismiss	Found by the second audit			New: read all of a long notice, or close it.			
+timeline.readout-caption-at-playhead	timeline	Readout caption at playhead	Found by the second audit			New: a caption too narrow to read shows its text beside it at the playhead.			
+timeline.readout-cuts	timeline	Readout cuts	Found by the second audit			New: dot where two clips touch.			
+timeline.readout-lane	timeline	Readout lane	Found by the second audit			New: name of a keyframe lane and value of a key. The Mac names the clip and the property, and shows value and time of a diamond. The phone names only the property, so lanes of two clips look alike, and the value and time of a key are not shown.			
+timeline.readout-track-scroll	timeline	Readout track scroll	Found by the second audit			New: bar that shows more tracks above or below.			
+viewer.palette-keys	viewer	Palette keys	Found by the second audit			The palette shows the keyboard shortcut of each command. The phone has no keyboard shortcuts.			
+viewer.playhead-keeps-time	viewer	Playhead keeps time	Found by the second audit			When the project frame rate changes, the Mac keeps the playhead at the same time. The phone keeps the frame number, so 30 to 60 fps halves the time (md, bug 3).			
+viewer.rate-readout	viewer	Rate readout	Found by the second audit			The current speed on the button.			
+viewer.scope-guides	viewer	Scope guides	Found by the second audit			Lines on the scopes: levels at 0, 25, 50 and 75 percent, thirds for Parade, quarters for Histogram, a cross and six colour targets for Vector. The phone shows the bare plot.			
+viewer.source-autoclose	viewer	Source autoclose	Found by the second audit			Only one of the two players runs. On the Mac playing the timeline closes the source player; on the phone the sheet covers the transport and opening it stops the timeline.			
+viewer.zoom-readout	viewer	Zoom readout	Found by the second audit			The current zoom on the chip, also for a pinched size between the steps.			

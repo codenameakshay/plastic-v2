@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum AudioAction { Clean, RemoveMusic, SplitVocals }
+pub(crate) enum AudioAction { Clean, RemoveMusic, SplitVocals }
 
 impl AudioAction {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Clean => "Clean voice",
             Self::RemoveMusic => "Remove background music",
@@ -26,9 +26,9 @@ impl AudioAction {
     }
 }
 
-struct AudioFiles {
+pub(crate) struct AudioFiles {
     folder: PathBuf,
-    keep: bool,
+    pub(crate) keep: bool,
 }
 
 impl AudioFiles {
@@ -61,12 +61,12 @@ impl Drop for AudioFiles {
     }
 }
 
-struct AudioOutput {
-    files: AudioFiles,
-    stems: Vec<(String, Media)>,
+pub(crate) struct AudioOutput {
+    pub(crate) files: AudioFiles,
+    pub(crate) stems: Vec<(String, Media)>,
 }
 
-fn process_audio(dir: &Path, input: &Path, action: AudioAction, cancel: &Cancel) -> Result<AudioOutput> {
+pub(crate) fn process_audio(dir: &Path, input: &Path, action: AudioAction, cancel: &Cancel) -> Result<AudioOutput> {
     let info = probe::probe(input)?;
     anyhow::ensure!(info.audio.is_some(), "Selected source has no audio.");
     anyhow::ensure!(action == AudioAction::Clean || info.duration <= 600.,
@@ -107,7 +107,7 @@ fn process_audio(dir: &Path, input: &Path, action: AudioAction, cancel: &Cancel)
     Ok(AudioOutput { files, stems })
 }
 
-fn apply_audio(project: &Project, id: &str, action: AudioAction, stems: Vec<(String, Media)>) -> Result<Project> {
+pub(crate) fn apply_audio(project: &Project, id: &str, action: AudioAction, stems: Vec<(String, Media)>) -> Result<Project> {
     let (row, index) = ops::find(project, id).context("clip was removed")?;
     let track = &project.tracks[row];
     anyhow::ensure!(!track.locked, "Unlock the clip’s track first.");

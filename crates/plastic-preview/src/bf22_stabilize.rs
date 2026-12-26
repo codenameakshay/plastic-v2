@@ -103,12 +103,12 @@ pub(crate) struct Numbers {
 }
 
 impl Numbers {
-    fn of(report: &plastic_media::stabilize::Report) -> Self {
+    pub(crate) fn of(report: &plastic_media::stabilize::Report) -> Self {
         let jitter = |j: &plastic_media::stabilize::Jitter| [j.x_px_rms, j.y_px_rms, j.degrees_rms, j.scale_percent_rms];
         Self { zoom: report.zoom, required_zoom: report.required_zoom, before: jitter(&report.before), after: jitter(&report.after) }
     }
 
-    fn json(self) -> serde_json::Value {
+    pub(crate) fn json(self) -> serde_json::Value {
         json!({"zoom": self.zoom, "required_zoom": self.required_zoom, "before": self.before, "after": self.after})
     }
 }
@@ -132,7 +132,7 @@ fn patch(item: &Item, value: serde_json::Value) -> Op {
 }
 
 /// Selected video clips on unlocked tracks, or just `primary` when it is not part of a multi-selection.
-fn targets<'a>(project: &'a Project, selection: &BTreeSet<String>, primary: &str) -> Vec<&'a Item> {
+pub(crate) fn targets<'a>(project: &'a Project, selection: &BTreeSet<String>, primary: &str) -> Vec<&'a Item> {
     let many = selection.len() > 1 && selection.contains(primary);
     project.tracks.iter().filter(|track| !track.locked).flat_map(|track| &track.items)
         .filter(|item| if many { selection.contains(&item.id) } else { item.id == primary })
@@ -189,7 +189,7 @@ pub(crate) fn stale_source(project: &Project, dir: &Path, detail: &str) -> Optio
 }
 
 /// Video clips on unlocked tracks whose media is the same file as `primary`'s, like `--apply-all`.
-fn same_source<'a>(project: &'a Project, dir: &Path, primary: &Item) -> Vec<&'a Item> {
+pub(crate) fn same_source<'a>(project: &'a Project, dir: &Path, primary: &Item) -> Vec<&'a Item> {
     let Content::Video { media, .. } = &primary.content else { return Vec::new() };
     let canonical = |id: &str| project.media_path(dir, id).and_then(|path| path.canonicalize().ok());
     let source = canonical(media);
@@ -237,11 +237,15 @@ fn strip(project: &Project, matches: impl Fn(&str) -> bool) -> Option<Project> {
 /// under analysis unstabilized until the path is ready, instead of a missing-analysis error.
 pub(crate) fn picture(state: &State, project: &Project, dir: &Path) -> Option<Project> {
     if state.compare { return without_stabilize(project); }
-    let source = &state.job.as_ref()?.source;
-    strip(project, |media| project.media_path(dir, media).as_ref() == Some(source))
+    without_source(project, dir, &state.job.as_ref()?.source)
 }
 
-fn status_label(status: Status) -> &'static str {
+/// The project with the clips of `source` unstabilized. `None` when no clip changes.
+pub(crate) fn without_source(project: &Project, dir: &Path, source: &Path) -> Option<Project> {
+    strip(project, |media| project.media_path(dir, media).as_deref() == Some(source))
+}
+
+pub(crate) fn status_label(status: Status) -> &'static str {
     match status {
         Status::Current => "Analysed",
         Status::Stale => "Out of date",
@@ -249,7 +253,7 @@ fn status_label(status: Status) -> &'static str {
     }
 }
 
-fn status_key(status: Status) -> &'static str {
+pub(crate) fn status_key(status: Status) -> &'static str {
     match status {
         Status::Current => "analysed",
         Status::Stale => "stale",
@@ -257,10 +261,10 @@ fn status_key(status: Status) -> &'static str {
     }
 }
 
-const STRENGTH: Field = Field { label: "Strength", value: 1., step: 0.05, min: 0., max: 1., path: &["look", "stabilize", "strength"] };
-const MAX_ZOOM: Field = Field { label: "Max zoom", value: 1.25, step: 0.05, min: 1., max: 4., path: &["look", "stabilize", "maxZoom"] };
-const ZOOM: Field = Field { label: "Zoom level", ..MAX_ZOOM };
-const ROLLING: Field = Field { label: "Rolling shutter", value: 0., step: 0.05, min: 0., max: 1., path: &["look", "stabilize", "rollingShutter"] };
+pub(crate) const STRENGTH: Field = Field { label: "Strength", value: 1., step: 0.05, min: 0., max: 1., path: &["look", "stabilize", "strength"] };
+pub(crate) const MAX_ZOOM: Field = Field { label: "Max zoom", value: 1.25, step: 0.05, min: 1., max: 4., path: &["look", "stabilize", "maxZoom"] };
+pub(crate) const ZOOM: Field = Field { label: "Zoom level", ..MAX_ZOOM };
+pub(crate) const ROLLING: Field = Field { label: "Rolling shutter", value: 0., step: 0.05, min: 0., max: 1., path: &["look", "stabilize", "rollingShutter"] };
 
 impl Preview {
     fn stabilize_disabled(&self, item: &Item) -> bool {

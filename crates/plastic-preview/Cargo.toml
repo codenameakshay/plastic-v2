@@ -8,13 +8,21 @@ license.workspace = true
 plastic-core.workspace = true
 plastic-media.workspace = true
 plastic-render.workspace = true
+plastic-remote.workspace = true
 anyhow.workspace = true
 async-channel = "2"
+serde.workspace = true
 serde_json.workspace = true
 gpui = { version = "=0.2.2", features = ["runtime_shaders"] }
 image = "0.25"
 smallvec = "1"
 cpal = "0.18.2"
+axum = { version = "0.8", default-features = false, features = ["ws", "http1", "json", "query", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "fs", "signal"] }
+tokio-util = { version = "0.7", features = ["io"] }
+flate2 = "1"
+sha2 = "0.11.1"
+hex = "0.4.3"
 
 [build-dependencies]
 sha2 = "0.11.1"

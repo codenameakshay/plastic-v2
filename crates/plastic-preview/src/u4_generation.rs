@@ -4,7 +4,8 @@ use gpui::{Bounds, Context, FocusHandle, Render, SharedString, Window, WindowBou
     div, prelude::*, px, rgb, size};
 use std::{path::{Path, PathBuf}, process::{Command, Stdio}, sync::{Arc, Mutex}};
 
-const ASPECTS: [&str; 6] = ["Project", "16:9", "9:16", "1:1", "4:3", "3:4"];
+pub(crate) const ASPECTS: [&str; 6] = ["Project", "16:9", "9:16", "1:1", "4:3", "3:4"];
+pub(crate) const DURATIONS: [u8; 3] = [3, 5, 10];
 
 #[derive(Clone)]
 struct ImageRequest {
@@ -157,7 +158,7 @@ impl Render for Form {
                         .on_click(cx.listener(move |this, _, _, cx| { this.aspect = i; cx.notify(); }))
                 })))
             .child(div().flex().gap(px(t::XS)).items_center().child("Length on timeline")
-                .children([3, 5, 10].into_iter().map(|seconds| {
+                .children(DURATIONS.into_iter().map(|seconds| {
                     t::keyboard_button(text_button(("image-length", seconds as usize), format!("{seconds} s")))
                         .when(seconds == self.duration, |button| button.border_color(rgb(t::RING)))
                         .on_click(cx.listener(move |this, _, _, cx| { this.duration = seconds; cx.notify(); }))

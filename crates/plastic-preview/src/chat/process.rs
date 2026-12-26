@@ -64,7 +64,7 @@ pub(crate) fn tool_path() -> Result<OsString, std::env::JoinPathsError> {
 }
 
 #[derive(Clone)]
-pub(super) struct Request {
+pub(crate) struct Request {
     pub provider: Provider,
     pub agent: PathBuf,
     pub dir: PathBuf,
@@ -264,7 +264,7 @@ fn turn_writer() -> Result<String> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum UndoBlock {
+pub(crate) enum UndoBlock {
     OutsideChat,
     HistoryUnavailable,
 }
@@ -280,7 +280,7 @@ impl UndoBlock {
 
 pub struct Change {
     pub count: u64,
-    pub(super) blocked: Option<UndoBlock>,
+    pub(crate) blocked: Option<UndoBlock>,
     revision: String,
     head: u64,
     first_revision: u64,
@@ -350,7 +350,7 @@ impl Snapshot {
 }
 
 impl Change {
-    pub(super) fn matches_revision(&self, revision: &str) -> bool {
+    pub(crate) fn matches_revision(&self, revision: &str) -> bool {
         self.revision == revision
     }
 
@@ -426,9 +426,9 @@ impl Change {
     }
 }
 
-pub(super) type UndoBlocks = Vec<(Arc<Change>, UndoBlock)>;
+pub(crate) type UndoBlocks = Vec<(Arc<Change>, UndoBlock)>;
 
-pub(super) fn probe_undo(dir: PathBuf, changes: Vec<Arc<Change>>) -> io::Result<mpsc::Receiver<UndoBlocks>> {
+pub(crate) fn probe_undo(dir: PathBuf, changes: Vec<Arc<Change>>) -> io::Result<mpsc::Receiver<UndoBlocks>> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new().name("plastic-chat-history".into()).spawn(move || {
         let snapshot = Snapshot::read(&dir).ok();
@@ -571,7 +571,7 @@ impl Job {
         })
     }
 
-    pub(super) fn launch(request: Request) -> Result<Self> {
+    pub(crate) fn launch(request: Request) -> Result<Self> {
         Self::launch_checked(request, &super::f2_provider_settings::Settings::current()?, |request, tx, control| {
             let Some(plastic) = plastic_cli() else {
                 let _ = tx.send(Update::Done { stopped: false, error: Some("plastic CLI not found. Build plastic next to plastic-preview or install it on PATH.".into()), change: None, disk: None });
@@ -620,7 +620,7 @@ impl Job {
         self.control.answer(question, answers)
     }
 
-    pub(super) fn prompt_accepted(&self) -> bool {
+    pub(crate) fn prompt_accepted(&self) -> bool {
         self.control.prompt_accepted.load(Ordering::Acquire)
     }
 
@@ -662,7 +662,7 @@ impl Drop for Job {
 }
 
 #[cfg(test)]
-pub(super) fn x1_fake_turn(request: Request) -> Result<Job> {
+pub(crate) fn x1_fake_turn(request: Request) -> Result<Job> {
     Job::new(move |tx, control| run_fake_turn(request, tx, control))
 }
 
@@ -692,7 +692,7 @@ fn run_fake_turn(request: Request, tx: mpsc::SyncSender<Update>, control: Arc<Co
 mod f2_provider_dispatch;
 
 #[cfg(test)]
-pub(super) fn run_turn_for_test(
+pub(crate) fn run_turn_for_test(
     request: Request,
     plastic: PathBuf,
     supervisor: PathBuf,

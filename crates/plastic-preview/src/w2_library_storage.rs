@@ -173,7 +173,7 @@ impl Drop for StagedLibrary {
     }
 }
 
-fn move_library(home: &Path, old: &Path, chosen: &Path, cancel: &Cancel) -> Result<PathBuf> {
+pub(crate) fn move_library(home: &Path, old: &Path, chosen: &Path, cancel: &Cancel) -> Result<PathBuf> {
     static SERIAL: AtomicU64 = AtomicU64::new(0);
     cancel.check()?;
     anyhow::ensure!(home.is_absolute() && configured_path(home) == old, "The active library changed.");

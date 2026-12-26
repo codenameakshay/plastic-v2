@@ -11,7 +11,7 @@ use std::{
 pub(crate) struct Settings(PathBuf);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Blocked {
+pub(crate) enum Blocked {
     Disabled,
     Missing,
     SignIn,
@@ -140,7 +140,7 @@ pub(crate) fn brew() -> Option<PathBuf> {
     super::process::executable("brew")
 }
 
-pub(super) fn reconcile(
+pub(crate) fn reconcile(
     providers: &[(Provider, PathBuf)],
     selected: Option<Provider>,
 ) -> Option<Provider> {

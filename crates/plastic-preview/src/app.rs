@@ -9,7 +9,10 @@
 //! Write `.plastic/command.json` through a temp file + rename:
 //! {"id": 42, "cmd": "seek", "at": 3.5}. Commands: seek (finite, nonnegative
 //! seconds), play, pause, select (item id, or null to clear), reload (takes
-//! disk, discards unsaved edits), sleep, wake, snapshot, close, and export.
+//! disk, discards unsaved edits), save, keep_yours (saves this window's version of
+//! conflicting items), take_theirs (takes the saved version of them), sleep, wake,
+//! snapshot, close, discard_close, and export. A save is over when `saving` is
+//! false; command_error then says why it failed.
 //! Chat takes a prompt and optional agent, model, and effort. Include the
 //! live chat_session from app.json. The latest report appears in chat_result.
 //! While chat_status.status is awaiting_answer, chat_answer takes answers
@@ -79,9 +82,13 @@ pub enum Command {
     Pause,
     Select(Option<String>),
     Reload,
+    Save,
+    KeepYours,
+    TakeTheirs,
     Sleep,
     Wake,
     Close,
+    DiscardClose,
     Export(PathBuf),
     Snapshot,
     Chat(ChatRequest),
@@ -326,9 +333,13 @@ fn parse_command(v: &Value, proof_edits: bool) -> Result<Command> {
             )
         }),
         "reload" => Command::Reload,
+        "save" => Command::Save,
+        "keep_yours" => Command::KeepYours,
+        "take_theirs" => Command::TakeTheirs,
         "sleep" => Command::Sleep,
         "wake" => Command::Wake,
         "close" => Command::Close,
+        "discard_close" => Command::DiscardClose,
         "export" => {
             let out = PathBuf::from(v["out"].as_str().context("export needs an output path")?);
             anyhow::ensure!(out.is_absolute() && out.file_name().is_some(), "export needs an absolute output file");
@@ -365,6 +376,30 @@ fn parse_command(v: &Value, proof_edits: bool) -> Result<Command> {
 
 type ProjectStamp = Option<(SystemTime, u64)>;
 
+/// The model of each agent for new conversations. The window writes `app.json` whole, so a choice that the phone
+/// service made there would be lost. Both use this file instead.
+const CHAT_MODELS: &str = ".plastic/chat-models.json";
+
+pub(crate) fn chat_models(dir: &Path) -> Value {
+    let read = |name: &str| std::fs::read(dir.join(name)).ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    read(CHAT_MODELS).filter(Value::is_object)
+        .or_else(|| read(".plastic/app.json").map(|state| state["chat_models"].clone()).filter(Value::is_object))
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+pub(crate) fn set_chat_model(dir: &Path, provider: &str, choice: Value) -> Result<Value> {
+    let mut all = chat_models(dir);
+    all[provider] = choice;
+    atomic_json(&dir.join(CHAT_MODELS), &all)?;
+    Ok(all)
+}
+
+pub(crate) fn chat_models_stamp(dir: &Path) -> ProjectStamp {
+    let meta = std::fs::metadata(dir.join(CHAT_MODELS)).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
 struct DiskRead {
     base_revision: String,
     stamp: ProjectStamp,
@@ -379,6 +414,7 @@ pub struct AppFiles {
     published: Instant,
     previous: Option<Value>,
     pub chat_models: Value,
+    chat_models_stamp: ProjectStamp,
     chat_session: String,
     pub(crate) chat_result: Option<Value>,
     pub(crate) chat_status: Option<Value>,
@@ -386,6 +422,10 @@ pub struct AppFiles {
     pub revision: String,
     pub last_command: Option<u64>,
     pub command_error: Option<String>,
+    /// A save from the mailbox still waits for the check of its graphics.
+    pub saving: bool,
+    /// The mailbox asked to close without saving.
+    pub discard_close: bool,
     proof_edits: bool,
 }
 
@@ -425,12 +465,6 @@ impl AppFiles {
             stamp = Self::stamp(dir);
             (project, revision) = read_project(dir)?;
         }
-        let chat_models = std::fs::read(dir.join(".plastic/app.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .map(|state| state["chat_models"].clone())
-            .filter(Value::is_object)
-            .unwrap_or_else(|| serde_json::json!({}));
         Ok((
             Self {
                 dir: dir.into(),
@@ -439,7 +473,8 @@ impl AppFiles {
                 disk_read: None,
                 published: Instant::now() - Duration::from_secs(1),
                 previous: None,
-                chat_models,
+                chat_models_stamp: chat_models_stamp(dir),
+                chat_models: chat_models(dir),
                 chat_session: chat_session_key()?,
                 chat_result: None,
                 chat_status: None,
@@ -447,6 +482,8 @@ impl AppFiles {
                 revision,
                 last_command: None,
                 command_error: None,
+                saving: false,
+                discard_close: false,
                 proof_edits: false,
             },
             project,
@@ -617,8 +654,7 @@ impl AppFiles {
     }
 
     pub fn save_chat_model(&mut self, provider: &str, choice: Value) -> Result<()> {
-        let mut models = self.chat_models.clone();
-        models[provider] = choice;
+        let models = set_chat_model(&self.dir, provider, choice)?;
         let mut snapshot = self
             .previous
             .clone()
@@ -635,6 +671,12 @@ impl AppFiles {
         }
         // Throttle building/inspecting the context even if it has not changed.
         self.published = Instant::now();
+        // The phone can choose a model too.
+        let stamp = chat_models_stamp(&self.dir);
+        if stamp != self.chat_models_stamp {
+            self.chat_models_stamp = stamp;
+            self.chat_models = chat_models(&self.dir);
+        }
         if self
             .chat_models
             .as_object()

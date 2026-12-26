@@ -102,6 +102,45 @@ fn probe_cache_key(path: &Path) -> Option<ProbeCacheKey> {
     })
 }
 
+/// Containers that hold their own data. Playlists and scripts (hls, concat, dash…) are left out:
+/// they name other files, and ffmpeg would open those too.
+const SELF_CONTAINED: &str = "mov,matroska,wav,w64,mp3,flac,ogg,aac,aiff,caf,avi,asf,flv,mpegts,mpeg,image2,\
+png_pipe,jpeg_pipe,webp_pipe,gif,gif_pipe,tiff_pipe,bmp_pipe";
+
+/// Probes a file that someone else chose. Use it before anything else opens the file.
+pub fn probe_untrusted(path: &Path) -> Result<Probe> {
+    let json = run_ffprobe(
+        &[
+            "-format_whitelist",
+            SELF_CONTAINED,
+            "-protocol_whitelist",
+            "file",
+            "-show_streams",
+            "-show_format",
+            "-of",
+            "json",
+        ],
+        path,
+    )?;
+    let probe = parse_probe_json(&json)?;
+    match probe.kind {
+        ProbeKind::Image | ProbeKind::Video => {
+            anyhow::ensure!(
+                probe.video.as_ref().is_some_and(|v| v.width > 0 && v.height > 0),
+                "unreadable or invalid visual media file"
+            );
+        }
+        ProbeKind::Audio => {
+            anyhow::ensure!(
+                probe.audio.as_ref().is_some_and(|a| a.sample_rate > 0 && a.channels > 0),
+                "unreadable or invalid audio file"
+            );
+        }
+        ProbeKind::Unknown => {}
+    }
+    Ok(probe)
+}
+
 pub fn probe(path: &Path) -> Result<Probe> {
     static CACHE: OnceLock<Mutex<HashMap<ProbeCacheKey, Probe>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -124,6 +163,10 @@ pub fn probe(path: &Path) -> Result<Probe> {
 
 fn probe_uncached(path: &Path) -> Result<Probe> {
     let json = run_ffprobe(&["-show_streams", "-show_format", "-of", "json"], path)?;
+    parse_probe_json(&json)
+}
+
+fn parse_probe_json(json: &Value) -> Result<Probe> {
 
     let streams = json["streams"]
         .as_array()
@@ -525,6 +568,7 @@ fn ffprobe_output(args: &[&str], path: &Path) -> Result<std::process::Output> {
     let output = Command::new("ffprobe")
         .args(["-v", "error"])
         .args(args)
+        .arg("-i")
         .arg(path)
         .output()
         .context("running ffprobe")?;
@@ -957,5 +1001,30 @@ mod tests {
         let idx = pts_index(&dir.join(name)).unwrap();
         assert_eq!(idx.len(), 131286);
         assert_eq!(idx.time_base, (1, 600));
+    }
+
+    #[test]
+    fn a_playlist_cannot_pose_as_media() {
+        let dir = std::env::temp_dir().join(format!("plastic-playlist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (other, list, spoofed_png, real_png, wav) = (
+            dir.join("private.ts"),
+            dir.join("video.m3u8"),
+            dir.join("spoofed.png"),
+            dir.join("real.png"),
+            dir.join("tone.wav"),
+        );
+        let make = |args: &[&str], out: &Path| assert!(Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i"]).args(args).arg(out).status().unwrap().success());
+        make(&["testsrc=s=64x64:d=1", "-c:v", "libx264"], &other);
+        make(&["color=c=red:s=16x16:d=0.1", "-frames:v", "1"], &real_png);
+        make(&["sine=d=0.2"], &wav);
+        let playlist = format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n{}\n#EXT-X-ENDLIST\n", other.display());
+        std::fs::write(&list, &playlist).unwrap();
+        std::fs::write(&spoofed_png, &playlist).unwrap();
+        assert!(probe_untrusted(&list).is_err());
+        assert!(probe_untrusted(&spoofed_png).is_err(), "playlist disguised with .png extension must fail");
+        assert_eq!(probe_untrusted(&real_png).unwrap().kind, ProbeKind::Image);
+        assert!(probe_untrusted(&wav).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

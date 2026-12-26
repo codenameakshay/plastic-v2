@@ -43,7 +43,7 @@ fn lanes(track: &Track) -> impl Iterator<Item = (&Item, &KeyframeTrack)> {
             .filter(|lane| !lane.keyframes.is_empty()).map(move |lane| (item, lane)))
 }
 
-fn lane_target(item: &Item, lane: &KeyframeTrack, frame: u64, fps: u32, next: bool) -> Option<u64> {
+pub(crate) fn lane_target(item: &Item, lane: &KeyframeTrack, frame: u64, fps: u32, next: bool) -> Option<u64> {
     let candidates = lane.keyframes.iter().filter_map(|key| {
         let at = item.start + key.time;
         (item.start <= at && at < item.end).then(|| at.frame_ceil(fps))
@@ -54,7 +54,7 @@ fn lane_target(item: &Item, lane: &KeyframeTrack, frame: u64, fps: u32, next: bo
 
 /// Computes the target whole-frame delta for a dragged key, clamping to the clip boundaries
 /// and rejecting collisions with existing keys on the same property.
-fn clamped_drag_frames(
+pub(crate) fn clamped_drag_frames(
     project: &Project,
     selection: &workflow::KeySelection,
     raw_frames: i64,

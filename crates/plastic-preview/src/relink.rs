@@ -40,7 +40,7 @@ pub fn missing_export_media(project: &Project, dir: &Path) -> Vec<String> {
         .collect()
 }
 
-fn check_replacement(kind: &MediaKind, path: &Path) -> Result<()> {
+pub(crate) fn check_replacement(kind: &MediaKind, path: &Path) -> Result<()> {
     anyhow::ensure!(path.is_file(), "Choose a regular media file");
     let info = probe::probe(path).context("Read the replacement media file")?;
     anyhow::ensure!(
@@ -152,7 +152,7 @@ fn user_path(dir: &Path, input: &str) -> Result<PathBuf> {
     }
 }
 
-pub(super) fn relink_snapshot(
+pub(crate) fn relink_snapshot(
     current: &Project,
     replacements: impl IntoIterator<Item = (String, PathBuf)>,
 ) -> Result<Project> {
@@ -167,19 +167,23 @@ pub(super) fn relink_snapshot(
     Ok(next)
 }
 
+pub(crate) fn missing_library_media(project: &Project, dir: &Path) -> Vec<String> {
+    project
+        .media
+        .iter()
+        .filter(|(id, entry)| {
+            !matches!(entry.kind, MediaKind::Code { .. })
+                && project
+                    .media_path(dir, id)
+                    .is_some_and(|path| !path.is_file())
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 impl Preview {
     pub(crate) fn library_missing(&self) -> Vec<String> {
-        self.project
-            .media
-            .iter()
-            .filter(|(id, entry)| {
-                !matches!(entry.kind, MediaKind::Code { .. })
-                    && self
-                        .project
-                        .media_path(&self.dir, id)
-                        .is_some_and(|path| !path.is_file())
-            })
-            .map(|(id, _)| id.clone()).collect()
+        missing_library_media(&self.project, &self.dir)
     }
 
     pub(crate) fn ask_library_relink(&mut self, id: Option<String>) {
@@ -314,7 +318,7 @@ impl Preview {
     }
 }
 
-fn folder_replacements(
+pub(crate) fn folder_replacements(
     project: &Project,
     missing: &[String],
     folder: &Path,

@@ -5,9 +5,9 @@ use gpui::{Entity, RenderOnce, WeakEntity};
 #[path = "gui2_caption_preset_tests.rs"]
 mod gui2_tests;
 
-pub(super) fn subject_preset(id: &str) -> bool {
+pub(crate) fn subject_preset(id: &str) -> bool {
     matches!(
-        id,
+        id.strip_suffix("-v2").unwrap_or(id),
         "behind-subject"
             | "landmark"
             | "margin-type"
@@ -21,7 +21,7 @@ pub(super) fn subject_preset(id: &str) -> bool {
     )
 }
 
-pub(super) fn adjacent(item: Option<&Item>, delta: i32) -> Option<String> {
+pub(crate) fn adjacent(item: Option<&Item>, delta: i32) -> Option<String> {
     let item = item?;
     let Content::Caption { style, .. } = &item.content else {
         return None;
@@ -29,7 +29,7 @@ pub(super) fn adjacent(item: Option<&Item>, delta: i32) -> Option<String> {
     Some(cycle(&plastic_render::caption::preset_ids(), &style.preset, delta).to_owned())
 }
 
-fn preset_edit(project: &Project, selected: &str, all: bool, preset: &str) -> (Op, usize) {
+pub(crate) fn preset_edit(project: &Project, selected: &str, all: bool, preset: &str) -> (Op, usize) {
     let behind = subject_preset(preset);
     let mut layer_targets = Vec::new();
     let mut styles = Vec::new();

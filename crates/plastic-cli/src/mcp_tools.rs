@@ -1073,6 +1073,7 @@ fn dispatch_new(name: &str, a: Input<'_>) -> Result<Vec<Value>> {
                 out,
                 project: p,
                 full_page: a.flag("fullPage")?,
+                public_only: false,
                 full_motion: a.flag("fullMotion")?,
                 selector: a.text("selector")?,
                 width: a.u32("width")?.unwrap_or(1440),

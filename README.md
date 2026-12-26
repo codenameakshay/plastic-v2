@@ -108,6 +108,10 @@ Use `--agent claude`, `codex` or `cursor` to install for one client, `--dry-run`
 
 Run the installers from a built binary in a stable location. If you move the checkout, run them again.
 
+## Edit from your iPhone
+
+Plastic Remote is an iPhone app that controls Plastic on your Mac: cut, trim, grade, caption, chat, upload clips from the phone and export. Turn it on in **Settings › iPhone** and scan the code. See [the guide](docs/remote/README.md).
+
 ## Benchmarks
 
 Measured on 28 Nov 2026 on one Mac (M5 Pro, 18 cores, 24 GB), exporting real projects at 1080p60 H.264. **Cardboard** is Cardboard 1.6.0, another video editor, run on the same projects. **plastic v1** is the 19 Nov 2026 build and **plastic v2** is the 28 Nov 2026 build.

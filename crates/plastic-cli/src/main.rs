@@ -47,6 +47,7 @@ mod color_cmd;
 mod delivery_cmd;
 mod freeze_cmd;
 mod fx_cmd;
+mod remote_cmd;
 mod retime_cmd;
 mod scopes_cmd;
 mod track_cmd;
@@ -442,6 +443,8 @@ enum Cmd {
         #[command(flatten)]
         options: timeline_scope::VerifyOptions,
     },
+    /// Let an iPhone control Plastic on this Mac: pair, list or remove phones.
+    Remote { #[command(subcommand)] cmd: remote_cmd::RemoteCmd },
     /// Serve MCP over stdio, or register the server with local agents.
     Mcp { #[command(subcommand)] cmd: Option<agent_install::InstallCmd> },
     /// Open the project in the editor window and wait until it closes.
@@ -500,6 +503,9 @@ enum Cmd {
         project: Option<PathBuf>,
         #[arg(long)]
         full_page: bool,
+        /// Load the page and everything in it only from public internet addresses.
+        #[arg(long)]
+        public_only: bool,
         /// Retain the page's normal motion preference.
         #[arg(long)]
         full_motion: bool,
@@ -1960,6 +1966,8 @@ fn voice_cmd(project: &Path, text: &str, at: f64, voice: Option<&str>, track: Op
     // The narration's words join the project transcript, anchored to this clip, so `search` and captions find them.
     let words = match aligned {
         Some(words) => words,
+        // Without captions the words only help search, so a Mac that has no speech model yet still gets its narration.
+        None if !captions && !plastic_media::whisper::model_path().is_file() => Vec::new(),
         None => plastic_media::whisper::transcribe(&generated, &plastic_media::whisper::model_path(), "en")?,
     };
     let mut heard = match transcript_snapshot.as_deref() {
@@ -2385,7 +2393,7 @@ fn set_captions(p: &mut Project, words: &[plastic_media::whisper::SpokenWord], p
                     text: ws.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "),
                     // No explicit position or highlight: the preset's own placement and colours apply.
                     style: CaptionStyle { preset: preset.into(), position: None, highlight: String::new(), overrides: Default::default(), transform: None, opacity: 1.0, segments: Default::default() },
-                    words: ws.iter().map(|w| Word { text: w.text.clone(), start: secs_to_time(w.start) - start, end: secs_to_time(w.end) - start }).collect(),
+                    words: with_length(ws.iter().map(|w| Word { text: w.text.clone(), start: secs_to_time(w.start) - start, end: secs_to_time(w.end) - start }).collect(), end - start),
                 },
                 unsupported: composition.clone(),
                 hidden: false,
@@ -2399,6 +2407,27 @@ fn set_captions(p: &mut Project, words: &[plastic_media::whisper::SpokenWord], p
         None => p.tracks.insert(0, Track { unsupported: Default::default(), id: "captions".into(), name: "Captions".into(), kind: TrackKind::Caption, visible: true, muted: false, items, locked: Default::default(), solo: Default::default(), }),
     }
     Ok(lines)
+}
+
+/// Speech recognition gives some words no length. Those would never light up, so each takes half of the word beside it.
+fn with_length(mut words: Vec<plastic_core::model::Word>, len: Time) -> Vec<plastic_core::model::Word> {
+    let half = |w: &plastic_core::model::Word| Time(w.start.0 + (w.end.0 - w.start.0) / 2);
+    for i in 0..words.len() {
+        let at = words[i].start;
+        if words[i].end > at { continue; }
+        if i > 0 && words[i - 1].end == at && words[i - 1].start < at {
+            let middle = half(&words[i - 1]);
+            words[i - 1].end = middle;
+            words[i].start = middle;
+        } else if words.get(i + 1).is_some_and(|next| next.start == at && next.end > at) {
+            let middle = half(&words[i + 1]);
+            words[i + 1].start = middle;
+            words[i].end = middle;
+        } else {
+            words[i].end = words.get(i + 1).map_or(len, |next| next.start).max(at);
+        }
+    }
+    words
 }
 
 /// Word timings already on the timeline: imported or generated caption items.
@@ -2445,17 +2474,24 @@ fn resolve_transcript(p: &Project, project: &Path, mut heard: Vec<Heard>) -> Vec
 
 /// Projects transcript words onto clips that may hold speech, matching `verify`'s retake/fragment checks.
 fn resolve_speech_transcript(p: &Project, project: &Path, heard: Vec<Heard>) -> Vec<ProjectedWord> {
+    resolve_transcript(&speech_only(p), project, heard)
+}
+
+/// The project with its music and effects hidden. The recognizer hears words in them, which nobody said.
+fn speech_only(p: &Project) -> Project {
     let mut speech = p.clone();
-    for ti in 0..speech.tracks.len() {
-        for ii in 0..speech.tracks[ti].items.len() {
-            let hide = speech.tracks[ti].items[ii].content.sound()
-                .is_some_and(|(media, ..)| !joins::item_may_hold_speech(p, ti, &p.tracks[ti].items[ii], media));
-            if hide {
-                speech.tracks[ti].items[ii].hidden = true;
-            }
+    for (ti, track) in speech.tracks.iter_mut().enumerate() {
+        for item in &mut track.items {
+            item.hidden |= item.content.sound().is_some_and(|(media, ..)| !joins::item_may_hold_speech(p, ti, item, media));
         }
     }
-    resolve_transcript(&speech, project, heard)
+    speech
+}
+
+/// The speech, or everything when a project has nothing else, for example only a song.
+fn speech_or_all(p: &Project) -> Project {
+    let speech = speech_only(p);
+    if plastic_core::plan::audio_clips_with_solo(&speech).is_empty() { p.clone() } else { speech }
 }
 
 fn phrase_hits(words: &[ProjectedWord], phrase: &str) -> Result<Vec<serde_json::Value>> {
@@ -2736,6 +2772,10 @@ fn main() -> Result<()> {
         }
     };
     let out = match cli.cmd {
+        Cmd::Remote { cmd } => {
+            remote_cmd::run(cmd, cli.json)?;
+            serde_json::Value::Null
+        }
         cmd @ Cmd::Media { cmd: MediaCmd::Ls { .. } } if !cli.json => {
             print!("{}", media_inspect::format_list(&run(cmd)?));
             return Ok(());
@@ -2997,7 +3037,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
             if let Some(dir) = scratch { dir.keep(); }
             Ok(result)
         }
-        Cmd::Capture { urls, out, project, full_page, full_motion, selector, width, height, scale, theme, wait } => {
+        Cmd::Capture { urls, out, project, full_page, public_only, full_motion, selector, width, height, scale, theme, wait } => {
             let theme = agent_cli::capture_theme(&theme);
             ensure!(urls.iter().all(|url| url.starts_with("http://") || url.starts_with("https://")),
                 "capture takes http(s) links");
@@ -3039,6 +3079,9 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 cmd.args(["--width", &width.to_string(), "--height", &height.to_string(), "--scale", &scale.to_string(), "--theme", theme, "--wait", &wait.to_string()]);
                 if full_page {
                     cmd.arg("--full-page");
+                }
+                if public_only {
+                    cmd.arg("--public-only");
                 }
                 if full_motion {
                     cmd.arg("--full-motion");
@@ -3886,6 +3929,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 Ok(json!({ "revision": revision, "project": p }))
             }
         },
+        Cmd::Remote { cmd } => remote_cmd::run(cmd, false).map(|()| serde_json::Value::Null),
         Cmd::Mcp { cmd: Some(cmd) } => agent_install::run(cmd, true),
         Cmd::Mcp { cmd: None } => mcp::serve().map(|()| serde_json::Value::Null),
         Cmd::Verify { project, fix_joins, allow_heal, options } => {
@@ -6275,6 +6319,18 @@ mod jumpcut_tests {
     }
 
     #[test]
+    fn a_word_heard_without_length_gets_part_of_the_word_beside_it() {
+        let words = |times: &[(i64, i64)], len| with_length(times.iter().map(|&(start, end)| plastic_core::model::Word {
+            text: "w".into(), start: Time::from_millis(start), end: Time::from_millis(end) }).collect(), Time::from_millis(len))
+            .iter().map(|w| (w.start, w.end)).collect::<Vec<_>>();
+        let ms = |times: &[(i64, i64)]| times.iter().map(|&(a, b)| (Time::from_millis(a), Time::from_millis(b))).collect::<Vec<_>>();
+        assert_eq!(words(&[(0, 400), (400, 400), (400, 800)], 800), ms(&[(0, 200), (200, 400), (400, 800)]));
+        assert_eq!(words(&[(0, 0), (0, 400)], 400), ms(&[(0, 200), (200, 400)]));
+        assert_eq!(words(&[(0, 100), (300, 300), (500, 600)], 600), ms(&[(0, 100), (300, 500), (500, 600)]));
+        assert_eq!(words(&[(0, 0)], 1), ms(&[(0, 1)]));
+    }
+
+    #[test]
     fn generated_caption_ids_skip_ids_used_by_other_tracks() {
         use plastic_core::model::{Item, Track, TrackKind};
         let mut p = empty_project();
@@ -6367,6 +6423,35 @@ mod jumpcut_tests {
         assert_eq!(Project::load(&dir).unwrap().duration(), Time::from_millis(200));
         assert!(!dir.join("transcript.json").exists());
         assert!(!dir.join("project.json.tmp").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn jumpcut_finds_pauses_under_music_and_keeps_the_music_whole() {
+        let dir = project_dir();
+        let mut p = audio_project(&dir, "talk.wav", "aevalsrc='0.3*sin(2*PI*220*t)*(lt(t\\,0.2)+gt(t\\,0.8))':s=48000:d=1");
+        let song = audio_project(&dir, "song.wav", "sine=frequency=440:sample_rate=48000:duration=1");
+        let (id, media) = song.media.into_iter().next().unwrap();
+        p.media.insert("song".into(), media);
+        let mut track = song.tracks.into_iter().next().unwrap();
+        (track.id, track.name) = ("music".into(), "Music".into());
+        let item = &mut track.items[0];
+        item.id = "song".into();
+        let plastic_core::model::Content::Audio { media, .. } = &mut item.content else { panic!("{id} is not a sound") };
+        *media = "song".into();
+        p.tracks.push(track);
+        p.markers.push(plastic_core::model::Marker { id: "end".into(), at: Time::from_millis(900), name: "End".into() });
+        p.save(&dir).unwrap();
+
+        let result = run(Cmd::Jumpcut(jumpcut::Options { project: dir.clone(), silence_db: -38.0, min_silence: 0.35, pad: 0.1,
+            retakes: false, fillers: false, words: None, snap_joins: false, allow_heal: false, dry_run: false })).unwrap();
+        let removed = result["removed_seconds"].as_f64().unwrap();
+        assert!((0.35..0.45).contains(&removed), "{result}");
+        let after = Project::load(&dir).unwrap();
+        let music = &after.tracks.iter().find(|track| track.id == "music").unwrap().items;
+        assert_eq!(music.len(), 1, "the music must not jump at the cut");
+        assert_eq!((music[0].start, music[0].end), (Time::ZERO, after.duration()));
+        assert!((after.markers[0].at.secs() - (0.9 - removed)).abs() < 0.001);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

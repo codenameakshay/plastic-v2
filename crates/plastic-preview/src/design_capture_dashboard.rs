@@ -16,7 +16,7 @@ impl View {
                 selection_mode: false, thumbnails: Default::default(), thumbnail_loading: false,
                 project_scroll: Default::default(),
                 settings_scroll: Default::default(), settings_section: 0,
-                agent_tools: Default::default(), onboarding: u5_settings::Onboarding::at(None),
+                agent_tools: Default::default(), remote: Default::default(), onboarding: u5_settings::Onboarding::at(None),
                 onboarding_error: None, fonts, agent_panel: settings.then(AgentPanel::open),
             };
             view.refresh();

@@ -1,0 +1,266 @@
+id	state	evidence	gap
+shell.dashboard-settings	works	phone ios/PlasticRemote/UI/LibraryView.swift:285, ios/PlasticRemote/UI/Panels/CommandPanel.swift:216; Mac crates/plastic-preview/src/remote/settings.rs:127 answers settings.get, window crates/plastic-preview/src/u5_dashboard.rs:614	
+shell.dashboard-search-focus	works	phone ios/PlasticRemote/UI/LibraryView.swift:200,429; Mac crates/plastic-preview/src/remote/library.rs:113 uses crates/plastic-preview/src/u5_projects.rs:468	
+shell.dashboard-search	works	phone ios/PlasticRemote/UI/LibraryView.swift:200,429; Mac crates/plastic-preview/src/remote/library.rs:113 uses crates/plastic-preview/src/u5_projects.rs:468	
+shell.dashboard-clear-search	works	phone ios/PlasticRemote/UI/LibraryView.swift:200 (system clear button of the search field); Mac crates/plastic-preview/src/remote/library.rs:113, window crates/plastic-preview/src/u5_dashboard.rs:664	
+shell.dashboard-scroll	works	phone ios/PlasticRemote/UI/LibraryView.swift:98; Mac crates/plastic-preview/src/remote/library.rs:113, window crates/plastic-preview/src/u5_dashboard.rs:476	
+shell.dashboard-project-name	works	phone ios/PlasticRemote/UI/LibraryView.swift:483; Mac crates/plastic-preview/src/remote/library.rs:91	
+shell.dashboard-project-date	works	phone ios/PlasticRemote/UI/LibraryView.swift:488; Mac crates/plastic-preview/src/remote/library.rs:102 sends the same modified_label	
+shell.dashboard-project-duration	works	phone ios/PlasticRemote/UI/LibraryView.swift:493; Mac crates/plastic-preview/src/remote/library.rs:103	
+shell.dashboard-project-canvas	works	phone ios/PlasticRemote/UI/LibraryView.swift:499; Mac crates/plastic-preview/src/remote/library.rs:104	The phone also shows the frame rate. An unreadable project shows words in place of a dash.
+shell.dashboard-thumbnail	partial	phone ios/PlasticRemote/UI/LibraryView.swift:93, ios/PlasticRemote/Model/ArtStore.swift:28; Mac crates/plastic-preview/src/remote/media.rs:534	The picture is read from the phone cache for ever and never asked for again, so it does not follow edits, and a new project at the same folder name shows the old picture.
+shell.dashboard-open-project	works	phone ios/PlasticRemote/UI/LibraryView.swift:92,205; Mac crates/plastic-preview/src/remote/control.rs:152, snapshot crates/plastic-preview/src/remote/control.rs:183	
+shell.dashboard-project-menu	works	phone ios/PlasticRemote/UI/LibraryView.swift:104 (hold a row), ios/PlasticRemote/UI/LibraryView.swift:105,108 (swipe); Mac crates/plastic-preview/src/remote/library.rs:377	
+shell.dashboard-library-menu	works	phone ios/PlasticRemote/UI/LibraryView.swift:287; Mac crates/plastic-preview/src/remote/library.rs:113, window crates/plastic-preview/src/u5_dashboard.rs:622	
+shell.dashboard-refresh	works	phone ios/PlasticRemote/UI/LibraryView.swift:208 (pull down), ios/PlasticRemote/UI/LibraryView.swift:270 (by event); Mac crates/plastic-preview/src/remote/library.rs:113	
+shell.dashboard-notice	works	phone ios/PlasticRemote/UI/LibraryView.swift:156; Mac crates/plastic-preview/src/remote/library.rs:113, window crates/plastic-preview/src/u5_dashboard.rs:578	
+shell.dashboard-notice-details	partial	phone ios/PlasticRemote/UI/LibraryView.swift:187; Mac crates/plastic-preview/src/u5_dashboard.rs:568	A refused rename, duplicate or delete is a line that goes away after 4 seconds. There are no details and no way to read it again.
+shell.dashboard-import	works	phone ios/PlasticRemote/UI/Projects/NewProjectSheet.swift:69; Mac crates/plastic-preview/src/remote/library.rs:361, crates/plastic-preview/src/remote/upload.rs:576	The phone asks for a frame shape and can also place the files. The Mac always makes 1920 x 1080 at 30 fps and does not place.
+shell.dashboard-rename-open	works	phone ios/PlasticRemote/UI/LibraryView.swift:248,336; Mac crates/plastic-preview/src/remote/library.rs:377, window crates/plastic-preview/src/u5_dashboard.rs:263	
+shell.dashboard-name-field	works	phone ios/PlasticRemote/UI/LibraryView.swift:248,336; Mac crates/plastic-preview/src/remote/library.rs:377, window crates/plastic-preview/src/u5_dashboard.rs:263	
+shell.dashboard-name-cancel	works	phone ios/PlasticRemote/UI/LibraryView.swift:248,336; Mac crates/plastic-preview/src/remote/library.rs:377, window crates/plastic-preview/src/u5_dashboard.rs:263	
+shell.dashboard-name-suggest	works	phone ios/PlasticRemote/UI/LibraryView.swift:250,365; Mac crates/plastic-preview/src/remote/library.rs:389 uses crates/plastic-preview/src/u5_projects.rs:419	
+shell.dashboard-name-save	works	phone ios/PlasticRemote/UI/LibraryView.swift:252,374; Mac crates/plastic-preview/src/remote/library.rs:377 uses crates/plastic-preview/src/u5_projects.rs:119	
+shell.dashboard-duplicate	works	phone ios/PlasticRemote/UI/LibraryView.swift:110,337; Mac crates/plastic-preview/src/remote/library.rs:396 uses crates/plastic-preview/src/u5_projects.rs:180	
+shell.dashboard-reveal	mac-only	Mac crates/plastic-preview/src/u5_dashboard.rs:515	Finder.
+shell.dashboard-selection-mode	works	phone ios/PlasticRemote/UI/LibraryView.swift:295,314; Mac crates/plastic-preview/src/remote/library.rs:408, window crates/plastic-preview/src/u5_dashboard.rs:646	
+shell.dashboard-select-project	works	phone ios/PlasticRemote/UI/LibraryView.swift:99,124; Mac crates/plastic-preview/src/remote/library.rs:408, window crates/plastic-preview/src/u5_dashboard.rs:547	
+shell.dashboard-select-shown	works	phone ios/PlasticRemote/UI/LibraryView.swift:317; Mac crates/plastic-preview/src/remote/library.rs:408, window crates/plastic-preview/src/u5_dashboard.rs:678	
+shell.dashboard-clear-selection	works	phone ios/PlasticRemote/UI/LibraryView.swift:317; Mac crates/plastic-preview/src/remote/library.rs:408, window crates/plastic-preview/src/u5_dashboard.rs:678	
+shell.dashboard-selection-count	works	phone ios/PlasticRemote/UI/LibraryView.swift:114,199; Mac crates/plastic-preview/src/remote/library.rs:113, window crates/plastic-preview/src/u5_dashboard.rs:677	
+shell.dashboard-delete-request	works	phone ios/PlasticRemote/UI/LibraryView.swift:254-267,323,400; Mac crates/plastic-preview/src/remote/library.rs:408 uses crates/plastic-preview/src/u5_projects.rs:158	The phone also restores and empties deleted projects (Projects/TrashSheet.swift).
+shell.dashboard-delete-cancel	works	phone ios/PlasticRemote/UI/LibraryView.swift:254-267,323,400; Mac crates/plastic-preview/src/remote/library.rs:408 uses crates/plastic-preview/src/u5_projects.rs:158	The phone also restores and empties deleted projects (Projects/TrashSheet.swift).
+shell.dashboard-delete-confirm	works	phone ios/PlasticRemote/UI/LibraryView.swift:254-267,323,400; Mac crates/plastic-preview/src/remote/library.rs:408 uses crates/plastic-preview/src/u5_projects.rs:158	The phone also restores and empties deleted projects (Projects/TrashSheet.swift).
+shell.dashboard-sample	works	phone ios/PlasticRemote/UI/LibraryView.swift:299,446; Mac crates/plastic-preview/src/remote/library.rs:371 uses crates/plastic-preview/src/u5_projects.rs:345	
+shell.dashboard-prompts-recipes	works	phone ios/PlasticRemote/UI/LibraryView.swift:283,288, ios/PlasticRemote/UI/Chat/ChatStartSheet.swift:4; Mac crates/plastic-preview/src/remote/settings.rs:605, window crates/plastic-preview/src/u5_dashboard.rs:642	
+shell.dashboard-inspect-storage	works	phone ios/PlasticRemote/UI/LibraryView.swift:303, ios/PlasticRemote/UI/Projects/StorageSheet.swift:48; Mac crates/plastic-preview/src/remote/library.rs:261 uses crates/plastic-preview/src/u5_projects.rs:289	
+shell.dashboard-storage-totals	works	phone ios/PlasticRemote/UI/LibraryView.swift:303, ios/PlasticRemote/UI/Projects/StorageSheet.swift:48; Mac crates/plastic-preview/src/remote/library.rs:261 uses crates/plastic-preview/src/u5_projects.rs:289	
+shell.dashboard-storage-projects	works	phone ios/PlasticRemote/UI/LibraryView.swift:303, ios/PlasticRemote/UI/Projects/StorageSheet.swift:48; Mac crates/plastic-preview/src/remote/library.rs:261 uses crates/plastic-preview/src/u5_projects.rs:289	
+shell.dashboard-storage-close	works	phone ios/PlasticRemote/UI/LibraryView.swift:303, ios/PlasticRemote/UI/Projects/StorageSheet.swift:48; Mac crates/plastic-preview/src/remote/library.rs:261 uses crates/plastic-preview/src/u5_projects.rs:289	
+shell.settings-section-agents	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:457; Mac crates/plastic-preview/src/remote/chat_service.rs:1492, window crates/plastic-preview/src/u5_settings.rs:234	One list to scroll, without a sidebar.
+shell.settings-section-tools	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:207; Mac crates/plastic-preview/src/remote/settings.rs:298, window crates/plastic-preview/src/u5_settings.rs:234	One list to scroll, without a sidebar.
+shell.settings-section-privacy	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:269; Mac crates/plastic-preview/src/remote/settings.rs:169, window crates/plastic-preview/src/u5_settings.rs:234	One list to scroll, without a sidebar.
+shell.settings-section-first-run	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:256; Mac crates/plastic-preview/src/remote/settings.rs:226, window crates/plastic-preview/src/u5_settings.rs:234	One list to scroll, without a sidebar.
+shell.settings-scroll	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:45,320; Mac crates/plastic-preview/src/remote/settings.rs:127, window crates/plastic-preview/src/u5_settings.rs:241	
+shell.settings-back	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:45,320; Mac crates/plastic-preview/src/remote/settings.rs:127, window crates/plastic-preview/src/u5_settings.rs:241	
+shell.onboarding-complete	works	phone ios/PlasticRemote/UI/LibraryView.swift:139,437; Mac crates/plastic-preview/src/remote/settings.rs:226	The phone shows the welcome also when there are projects; the Mac only in an empty library.
+shell.onboarding-reset	partial	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:257; Mac crates/plastic-preview/src/remote/settings.rs:226	The welcome does not come back on the phone until the project list loads for another reason. The text speaks only of the Mac.
+shell.onboarding-error	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:261, ios/PlasticRemote/UI/LibraryView.swift:441; Mac crates/plastic-preview/src/remote/settings.rs:141	
+shell.privacy	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:269; Mac crates/plastic-preview/src/remote/settings.rs:169	
+shell.agent-recheck	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:492; Mac crates/plastic-preview/src/remote/chat_service.rs:1493	
+shell.agent-claude-status	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:469; Mac crates/plastic-preview/src/remote/chat_service.rs:1019	
+shell.agent-codex-status	partial	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:479; Mac crates/plastic-preview/src/remote/chat_service.rs:1019, words at crates/plastic-preview/src/u5_dashboard.rs:154	Says only that it is not signed in. The Mac adds that custom providers can still work, so a working setup looks broken here.
+shell.agent-claude-toggle	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:462; Mac crates/plastic-preview/src/remote/chat_service.rs:1494	
+shell.agent-codex-toggle	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:462; Mac crates/plastic-preview/src/remote/chat_service.rs:1494	
+shell.agent-claude-install-request	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:471; Mac crates/plastic-preview/src/remote/chat_service.rs:1504	
+shell.agent-codex-install-request	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:471; Mac crates/plastic-preview/src/remote/chat_service.rs:1504	
+shell.agent-install-cancel	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:344; Mac crates/plastic-preview/src/u5_dashboard.rs:180	
+shell.agent-claude-install	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:343,537; Mac crates/plastic-preview/src/remote/chat_service.rs:1504	
+shell.agent-codex-install	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:343,537; Mac crates/plastic-preview/src/remote/chat_service.rs:1504	
+shell.agent-progress	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:191,354,494; Mac crates/plastic-preview/src/remote/chat_service.rs:1510	
+shell.agent-tools-preview	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:208,215; Mac crates/plastic-preview/src/remote/settings.rs:298 uses crates/plastic-preview/src/u5_settings.rs:77	
+shell.agent-tools-destinations	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:208,215; Mac crates/plastic-preview/src/remote/settings.rs:298 uses crates/plastic-preview/src/u5_settings.rs:77	
+shell.agent-tools-reveal	mac-only	Mac crates/plastic-preview/src/u5_settings.rs:182	Finder.
+shell.agent-tools-review-details	partial	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:212; Mac crates/plastic-preview/src/remote/settings.rs:298, window crates/plastic-preview/src/u5_settings.rs:195	Full paths work. The path of the installer is not sent or shown.
+shell.agent-tools-cancel	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:336; Mac crates/plastic-preview/src/u5_settings.rs:203	
+shell.agent-tools-install	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:221,576; Mac crates/plastic-preview/src/remote/settings.rs:320 refuses a changed plan	
+shell.agent-tools-status	partial	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:191; Mac crates/plastic-preview/src/remote/settings.rs:323	Installing shows a job. Reading the destinations shows nothing and the button stays active.
+shell.agent-tools-error-details	partial	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:198; Mac crates/plastic-preview/src/u5_settings.rs:217	A failed install has Details. A failed preview is a 4 second line.
+shell.project-new	works	phone ios/PlasticRemote/UI/LibraryView.swift:281, ios/PlasticRemote/UI/Projects/NewProjectSheet.swift:8; Mac crates/plastic-preview/src/remote/library.rs:361	Always in the library folder; choosing another folder is a Mac file dialog.
+shell.project-open	partial	phone ios/PlasticRemote/UI/LibraryView.swift:92,119; Mac crates/plastic-preview/src/remote/control.rs:152, window crates/plastic-preview/src/project_menus.rs:215	Only library projects and those open on the Mac. A portable copy (.plasticproj) or a project folder elsewhere cannot be opened: no file picker, no document type in ios/project.yml:32, no request on the Mac.
+shell.project-save-as	works	phone ios/PlasticRemote/UI/EditorView.swift:95, ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:850; Mac crates/plastic-preview/src/remote/settings.rs:934	
+shell.project-import	works	phone ios/PlasticRemote/UI/Panels/MediaPanel.swift:403; Mac crates/plastic-preview/src/remote/upload.rs:576, crates/plastic-preview/src/remote/media/mac_files.rs:244	Files on the Mac need Allow media folders in the Mac settings.
+shell.project-dashboard	works	phone ios/PlasticRemote/UI/EditorView.swift:53 (back to the list); Mac crates/plastic-preview/src/remote/library.rs:113, window crates/plastic-preview/src/project_menus.rs:195	
+shell.project-projects	works	phone ios/PlasticRemote/UI/EditorView.swift:53 (back to the list); Mac crates/plastic-preview/src/remote/library.rs:113, window crates/plastic-preview/src/project_menus.rs:195	
+shell.project-projects-list	works	phone ios/PlasticRemote/UI/LibraryView.swift:98,290; Mac crates/plastic-preview/src/remote/library.rs:113	
+shell.project-open-listed	same-as	shell.dashboard-open-project	
+shell.project-settings	works	phone ios/PlasticRemote/UI/EditorView.swift:98, ios/PlasticRemote/UI/Panels/CommandPanel.swift:216; Mac crates/plastic-preview/src/remote/settings.rs:127	
+shell.project-close-page	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:320; Mac crates/plastic-preview/src/project_menus.rs:555	
+shell.library-location-open	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:237, ios/PlasticRemote/UI/LibraryView.swift:303; Mac crates/plastic-preview/src/remote/library.rs:261	
+shell.library-location-status	works	phone ios/PlasticRemote/UI/Projects/StorageSheet.swift:36,98; Mac crates/plastic-preview/src/remote/library.rs:261,284	
+shell.library-location-reveal	mac-only	Mac crates/plastic-preview/src/w2_library_storage.rs:412	Finder.
+shell.library-location-move	partial	phone ios/PlasticRemote/UI/Projects/StorageSheet.swift:107,127; Mac crates/plastic-preview/src/remote/library.rs:307 uses crates/plastic-preview/src/w2_library_storage.rs:176	Only the Movies folder or the top of a drive, not any folder. See also the first two bugs in shell.md.
+shell.library-location-cancel	works	phone ios/PlasticRemote/UI/Projects/StorageSheet.swift:101, ios/PlasticRemote/Model/JobStore.swift:65; Mac crates/plastic-preview/src/remote/jobs.rs:208	
+shell.library-location-done	works	phone ios/PlasticRemote/UI/Projects/StorageSheet.swift:78; Mac crates/plastic-preview/src/w2_library_storage.rs:463	
+shell.window-list	works	phone ios/PlasticRemote/UI/LibraryView.swift:118,485; Mac crates/plastic-preview/src/remote/library.rs:33	Without the saved order of the windows.
+shell.window-switch	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:141; Mac crates/plastic-preview/src/remote/settings.rs:459	
+shell.window-next	mac-only	Mac crates/plastic-preview/src/menu_windows.rs:60	Keys that step through Mac windows. On the phone the project list does this.
+shell.window-previous	mac-only	Mac crates/plastic-preview/src/menu_windows.rs:60	Keys that step through Mac windows. On the phone the project list does this.
+shell.window-earlier	mac-only	Mac crates/plastic-preview/src/menu_windows.rs:46	Order of Mac windows.
+shell.window-later	mac-only	Mac crates/plastic-preview/src/menu_windows.rs:46	Order of Mac windows.
+shell.window-close	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:171,203; Mac crates/plastic-preview/src/remote/settings.rs:519	
+shell.window-quit	same-as	shell.window-close	
+shell.window-about	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:276; Mac crates/plastic-preview/src/remote/settings.rs:177, crates/plastic-preview/src/native_menus.rs:142	
+shell.window-services	mac-only	Mac crates/plastic-preview/src/native_menus.rs:142-146	macOS application menu.
+shell.window-hide	mac-only	Mac crates/plastic-preview/src/native_menus.rs:142-146	macOS application menu.
+shell.window-hide-others	mac-only	Mac crates/plastic-preview/src/native_menus.rs:142-146	macOS application menu.
+shell.window-show-all	mac-only	Mac crates/plastic-preview/src/native_menus.rs:142-146	macOS application menu.
+shell.window-full-screen	mac-only	Mac crates/plastic-preview/src/native_menus.rs:148-155, crates/plastic-preview/src/chrome.rs:854	Mac window management.
+shell.window-minimize	mac-only	Mac crates/plastic-preview/src/native_menus.rs:148-155, crates/plastic-preview/src/chrome.rs:854	Mac window management.
+shell.window-zoom	mac-only	Mac crates/plastic-preview/src/native_menus.rs:148-155, crates/plastic-preview/src/chrome.rs:854	Mac window management.
+shell.window-drag	mac-only	Mac crates/plastic-preview/src/native_menus.rs:148-155, crates/plastic-preview/src/chrome.rs:854	Mac window management.
+shell.window-bring-front	mac-only	Mac crates/plastic-preview/src/native_menus.rs:148-155, crates/plastic-preview/src/chrome.rs:854	Mac window management.
+shell.help-website	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:280; Mac crates/plastic-preview/src/remote/settings.rs:173	
+shell.help-report-issue	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:286; Mac crates/plastic-preview/src/remote/settings.rs:174	
+shell.help-whats-new	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:283; Mac crates/plastic-preview/src/remote/settings.rs:175	
+shell.palette-open	works	phone ios/PlasticRemote/UI/ToolStrip.swift:84, ios/PlasticRemote/UI/EditorView.swift:86; Mac crates/plastic-preview/src/project_menus.rs:425	
+shell.palette-close	works	phone ios/PlasticRemote/UI/EditorView.swift:127; Mac crates/plastic-preview/src/project_menus.rs:433	
+shell.palette-query	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:50,36; Mac crates/plastic-preview/src/project_menus.rs:378	
+shell.palette-results	partial	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:100; Mac crates/plastic-preview/src/project_menus.rs:358, crates/plastic-preview/src/x2_bindings.rs:60	No New project, Open project, Edit, Audio or Deliver workspace, Append, Insert, Overwrite, Save local changes over conflicts, or Use saved project. All but the project ones exist elsewhere under other names.
+shell.palette-up	mac-only	Mac crates/plastic-preview/src/project_menus.rs:466-475	Keyboard movement in a list.
+shell.palette-down	mac-only	Mac crates/plastic-preview/src/project_menus.rs:466-475	Keyboard movement in a list.
+shell.palette-tab-next	mac-only	Mac crates/plastic-preview/src/project_menus.rs:466-475	Keyboard movement in a list.
+shell.palette-tab-prev	mac-only	Mac crates/plastic-preview/src/project_menus.rs:466-475	Keyboard movement in a list.
+shell.palette-run	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:75,90; Mac crates/plastic-preview/src/project_menus.rs:441	
+shell.dashboard-close	mac-only	Mac crates/plastic-preview/src/u5_dashboard.rs:722	The app has no window to close.
+shell.window-index	mac-only	Mac crates/plastic-preview/src/menu_windows.rs:60	Keys that step through Mac windows. On the phone the project list does this.
+shell.export-frame	works	phone ios/PlasticRemote/UI/EditorView.swift:434, ios/PlasticRemote/UI/Canvas/ViewerModel.swift:622; Mac crates/plastic-preview/src/remote/viewer.rs:680	The phone shares the picture; the Mac writes to a typed path.
+shell.edit-text-undo	works	phone ios/PlasticRemote/UI/Canvas/CanvasOverlay.swift:185 and every text field (iOS edit menu); Mac crates/plastic-preview/src/remote/viewer.rs:391 saves the text, window text_commands.rs	
+shell.edit-text-redo	works	phone ios/PlasticRemote/UI/Canvas/CanvasOverlay.swift:185 and every text field (iOS edit menu); Mac crates/plastic-preview/src/remote/viewer.rs:391 saves the text, window text_commands.rs	
+shell.edit-text-cut	works	phone ios/PlasticRemote/UI/Canvas/CanvasOverlay.swift:185 and every text field (iOS edit menu); Mac crates/plastic-preview/src/remote/viewer.rs:391 saves the text, window text_commands.rs	
+shell.edit-text-copy	works	phone ios/PlasticRemote/UI/Canvas/CanvasOverlay.swift:185 and every text field (iOS edit menu); Mac crates/plastic-preview/src/remote/viewer.rs:391 saves the text, window text_commands.rs	
+shell.edit-text-paste	works	phone ios/PlasticRemote/UI/Canvas/CanvasOverlay.swift:185 and every text field (iOS edit menu); Mac crates/plastic-preview/src/remote/viewer.rs:391 saves the text, window text_commands.rs	
+shell.edit-text-select-all	works	phone ios/PlasticRemote/UI/Canvas/CanvasOverlay.swift:185 and every text field (iOS edit menu); Mac crates/plastic-preview/src/remote/viewer.rs:391 saves the text, window text_commands.rs	
+shell.ui-zoom-in	mac-only	Mac crates/plastic-preview/src/editor_zoom.rs:33	Size of the Mac window interface. iOS has its own text size.
+shell.ui-zoom-out	mac-only	Mac crates/plastic-preview/src/editor_zoom.rs:33	Size of the Mac window interface. iOS has its own text size.
+shell.ui-zoom-reset	mac-only	Mac crates/plastic-preview/src/editor_zoom.rs:33	Size of the Mac window interface. iOS has its own text size.
+shell.playback-rate-menu	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:179; Mac crates/plastic-preview/src/remote/timeline_tools.rs:218, window crates/plastic-preview/src/playback_rate.rs:88	
+shell.preview-quality-menu	works	phone ios/PlasticRemote/UI/EditorView.swift:421, ios/PlasticRemote/UI/Settings/SettingsView.swift:132; Mac crates/plastic-preview/src/remote/viewer.rs:191 uses crates/plastic-preview/src/preview_quality.rs:54	
+shell.save	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:154, ios/PlasticRemote/UI/Panels/CommandPanel.swift:208 (the window); each phone edit saves by itself; Mac crates/plastic-preview/src/remote/settings.rs:482, crates/plastic-preview/src/remote/session.rs:192	
+shell.save-keep-yours	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:227; Mac crates/plastic-preview/src/remote/settings.rs:482, window crates/plastic-preview/src/main.rs:3676	
+shell.take-saved	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:232,163; Mac crates/plastic-preview/src/remote/settings.rs:496, window crates/plastic-preview/src/main.rs:3443	Discarding everything is a separate button with a question, which is safer than the Mac key.
+shell.conflict-banner	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:46,219; Mac crates/plastic-preview/src/remote/session.rs:280, names crates/plastic-preview/src/remote/settings.rs:441	Also names each item. The Mac shows only the count.
+shell.external-merge	works	phone ios/PlasticRemote/Model/Editor.swift:133; Mac crates/plastic-preview/src/remote/session.rs:128, looks every 400 ms	
+shell.save-stale	works	phone ios/PlasticRemote/Model/Editor.swift:200; Mac crates/plastic-preview/src/remote/session.rs:218 tries again up to 5 times	
+shell.timeline-tsx-watch	mac-only	Mac crates/plastic-preview/src/workflow.rs:661	A file edited in a code editor at the Mac, read only by an open window. The result reaches the phone after a save.
+shell.save-status	works	phone ios/PlasticRemote/UI/EditorView.swift:53-54,63; Mac crates/plastic-preview/src/remote/session.rs:268, window crates/plastic-preview/src/chrome.rs:777	
+shell.status-notice	partial	phone ios/PlasticRemote/UI/EditorView.swift:270; Mac crates/plastic-preview/src/chrome.rs:950	The phone shows its own messages, but an error leaves after 10 seconds and cannot be read again. On the Mac it stays until dismissed. Window messages are only in Mac Window.
+shell.status-details	partial	phone ios/PlasticRemote/UI/EditorView.swift:286,289; Mac crates/plastic-preview/src/chrome.rs:997	A tap opens an error to 14 lines. Longer text is cut and does not scroll.
+shell.status-dismiss	works	phone ios/PlasticRemote/UI/EditorView.swift:289; Mac crates/plastic-preview/src/chrome.rs:980	
+shell.source-check	works	phone ios/PlasticRemote/UI/EditorView.swift:54 (Saving…); Mac crates/plastic-preview/src/remote/session.rs:210 uses the same check	No words about checking the source.
+shell.close-prompt	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:171,203; Mac crates/plastic-preview/src/remote/settings.rs:519, window crates/plastic-preview/src/main.rs:1717	
+shell.close-keep	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:171,203; Mac crates/plastic-preview/src/remote/settings.rs:519, window crates/plastic-preview/src/main.rs:1717	
+shell.close-discard	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:171,203; Mac crates/plastic-preview/src/remote/settings.rs:519, window crates/plastic-preview/src/main.rs:1717	
+shell.close-save	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:171,203; Mac crates/plastic-preview/src/remote/settings.rs:519, window crates/plastic-preview/src/main.rs:1717	
+shell.close-blocked	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:182; Mac crates/plastic-preview/src/remote/settings.rs:508, window crates/plastic-preview/src/main.rs:3414	
+shell.recovery-draft-write	works	phone ios/PlasticRemote/Model/Editor.swift:242 (unsent edits are kept on disk); Mac crates/plastic-preview/src/w2_project_recovery.rs:245 for the window	
+shell.recovery-prompt	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:41,70; Mac crates/plastic-preview/src/remote/settings.rs:552	
+shell.recovery-review	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:302; Mac crates/plastic-preview/src/remote/settings.rs:552,583	Shows what the draft changes before it is used. Using it saves at once and can be undone.
+shell.recovery-save	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:320; Mac crates/plastic-preview/src/remote/settings.rs:583	
+shell.recovery-discard	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:324,338; Mac crates/plastic-preview/src/remote/settings.rs:597	
+shell.recovery-discard-cancel	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:324,338; Mac crates/plastic-preview/src/remote/settings.rs:597	
+shell.recovery-discard-confirm	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:324,338; Mac crates/plastic-preview/src/remote/settings.rs:597	
+shell.missing-prompt	partial	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:58,65,381; Mac crates/plastic-preview/src/remote/library.rs:326	The list is read only when the project or the Mac window opens. It stays after a relink made in Media, and a file that goes missing later is not told.
+shell.missing-go-back	works	phone ios/PlasticRemote/UI/EditorView.swift:53 (back); Mac crates/plastic-preview/src/w2_project_recovery.rs:313	
+shell.missing-open-anyway	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:58 (nothing blocks editing); Mac crates/plastic-preview/src/w2_project_recovery.rs:323	
+shell.missing-remove-open	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:409,425; Mac crates/plastic-preview/src/remote/media.rs:1467	
+shell.open-failure	partial	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:32; Mac crates/plastic-preview/src/remote/control.rs:183, window crates/plastic-preview/src/w2_project_recovery.rs:520	The error is cut after three lines and cannot be opened. The Mac shows all of it.
+shell.open-retry	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:34; Mac crates/plastic-preview/src/remote/control.rs:152	
+shell.open-return-home	works	phone ios/PlasticRemote/UI/EditorView.swift:53 (back); Mac crates/plastic-preview/src/w2_project_recovery.rs:524	
+shell.readonly-banner	partial	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:36; Mac crates/plastic-preview/src/remote/session.rs:280, window crates/plastic-preview/src/main.rs:4046	Follows the Mac window only. With no window open, a project saved by a newer Plastic gives one short message, stays editable in looks, and refuses each edit.
+shell.readonly-blocked	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:107, ios/PlasticRemote/UI/Timeline/TimelineBar.swift:78; Mac crates/plastic-preview/src/remote/session.rs:192, window crates/plastic-preview/src/main.rs:1226	
+shell.readonly-keep	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:171,203; Mac crates/plastic-preview/src/remote/settings.rs:519, window crates/plastic-preview/src/main.rs:1711	
+shell.readonly-discard	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:171,203; Mac crates/plastic-preview/src/remote/settings.rs:519, window crates/plastic-preview/src/main.rs:1711	
+shell.relink-library-file	partial	phone ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:78,81, ios/PlasticRemote/UI/Media/FindMissingSheet.swift:4; Mac crates/plastic-preview/src/remote/media/mac_files.rs:140,191	A file with another name on the Mac cannot be chosen: the search is by name only. The other way is to send a copy from the phone.
+shell.relink-library-folder	works	phone ios/PlasticRemote/UI/Media/FindMissingSheet.swift:45,57; Mac crates/plastic-preview/src/remote/media/mac_files.rs:140	Also looks in folders inside. Needs Allow media folders on the Mac.
+shell.relink-export-file	partial	phone ios/PlasticRemote/UI/Export/ExportProgressView.swift:151,216; Mac crates/plastic-preview/src/remote/media/mac_files.rs:191	Same gap as shell.relink-library-file.
+shell.relink-export-folder	works	phone ios/PlasticRemote/UI/Export/ExportProgressView.swift:151, ios/PlasticRemote/UI/Media/FindMissingSheet.swift:45; Mac crates/plastic-preview/src/remote/media/mac_files.rs:140	
+shell.relink-export-list	works	phone ios/PlasticRemote/UI/Export/ExportProgressView.swift:137-149; Mac crates/plastic-preview/src/remote/library.rs:326	
+shell.sleep-auto	mac-only	Mac crates/plastic-preview/src/project_sleep.rs:83, crates/plastic-preview/src/canvas.rs:916	Frees memory of Mac windows. The phone uses the picture of the service, not of a window.
+shell.sleep-wake	works	phone ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:141,149; Mac crates/plastic-preview/src/remote/settings.rs:459,530, window crates/plastic-preview/src/project_sleep.rs:336	
+shell.sleep-status	mac-only	Mac crates/plastic-preview/src/project_sleep.rs:83, crates/plastic-preview/src/canvas.rs:916	Frees memory of Mac windows. The phone uses the picture of the service, not of a window.
+shell.app-state	works	phone ios/PlasticRemote/Model/Editor.swift:141, ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:112; Mac crates/plastic-preview/src/remote/session.rs:268,280	
+shell.editor-log	mac-only	Mac crates/plastic-preview/src/exit_log.rs:54	A log file on the Mac without a control there either.
+shell.file-drop	works	phone ios/PlasticRemote/UI/Panels/MediaPanel.swift:268,406; Mac crates/plastic-preview/src/remote/upload.rs:576	Dropping works on the Media list only, not on the picture or timeline. Import with Add imports at the playhead does the same.
+shell.bindings-list	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:249, ios/PlasticRemote/UI/Settings/SettingsSubsheets.swift:122; Mac crates/plastic-preview/src/remote/settings.rs:364	
+shell.bindings-preset	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.bindings-change	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.bindings-cancel	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.bindings-clear	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.bindings-reset	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.bindings-reset-all	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.bindings-error	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.bindings-reload	mac-only	Mac crates/plastic-preview/src/x2_binding_settings.rs:111	Keys of the Mac keyboard.
+shell.panel-inspector	works	phone ios/PlasticRemote/UI/SelectionTools.swift:21; Mac crates/plastic-preview/src/project_menus.rs:448	
+shell.panel-chat	works	phone ios/PlasticRemote/UI/EditorView.swift:58; Mac crates/plastic-preview/src/project_menus.rs:449	
+shell.key-fullscreen	works	phone ios/PlasticRemote/UI/EditorView.swift:436; Mac crates/plastic-preview/src/main.rs:4484	
+shell.key-escape	mac-only	Mac crates/plastic-preview/src/main.rs:4248	Keyboard. Each sheet, crop and job has its own Cancel or Done.
+shell.key-tab	mac-only	Mac crates/plastic-preview/src/main.rs:4248	Keyboard. Each sheet, crop and job has its own Cancel or Done.
+shell.cmd-play	works	phone ios/PlasticRemote/UI/EditorView.swift:684; Mac crates/plastic-preview/src/x2_binding_settings.rs:42 sends to crates/plastic-preview/src/main.rs:1782, stream crates/plastic-preview/src/remote/player.rs:58	
+shell.cmd-rate-faster	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:112,113; Mac crates/plastic-preview/src/playback_rate.rs:80, rates crates/plastic-preview/src/remote/timeline_tools.rs:218	
+shell.cmd-rate-slower	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:112,113; Mac crates/plastic-preview/src/playback_rate.rs:80, rates crates/plastic-preview/src/remote/timeline_tools.rs:218	
+shell.cmd-seek-back	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:194, ios/PlasticRemote/UI/EditorView.swift:675; Mac crates/plastic-preview/src/x2_binding_settings.rs:44	
+shell.cmd-seek-forward	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:195, ios/PlasticRemote/UI/EditorView.swift:689; Mac crates/plastic-preview/src/x2_binding_settings.rs:45	
+shell.cmd-frame-back	works	phone ios/PlasticRemote/UI/EditorView.swift:681; Mac crates/plastic-preview/src/x2_binding_settings.rs:46	
+shell.cmd-frame-forward	works	phone ios/PlasticRemote/UI/EditorView.swift:695; Mac crates/plastic-preview/src/x2_binding_settings.rs:47	
+shell.cmd-beginning	works	phone ios/PlasticRemote/UI/EditorView.swift:678, ios/PlasticRemote/UI/Panels/CommandPanel.swift:118; Mac crates/plastic-preview/src/x2_binding_settings.rs:48	
+shell.cmd-end	works	phone ios/PlasticRemote/UI/EditorView.swift:692, ios/PlasticRemote/UI/Panels/CommandPanel.swift:119; Mac crates/plastic-preview/src/x2_binding_settings.rs:49	
+shell.cmd-split	works	phone ios/PlasticRemote/UI/SelectionTools.swift:23; Mac crates/plastic-preview/src/remote/timeline_tools.rs:607	
+shell.cmd-blade	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138, ios/PlasticRemote/UI/TimelineView.swift:646; Mac crates/plastic-preview/src/remote/timeline_tools.rs:607, window timeline_ui.rs	
+shell.cmd-trim-start	works	phone ios/PlasticRemote/UI/SelectionTools.swift:26; Mac crates/plastic-preview/src/remote/timeline_tools.rs:648	
+shell.cmd-trim-end	works	phone ios/PlasticRemote/UI/SelectionTools.swift:28; Mac crates/plastic-preview/src/remote/timeline_tools.rs:648	
+shell.cmd-delete	works	phone ios/PlasticRemote/UI/SelectionTools.swift:18,40; Mac crates/plastic-preview/src/remote/timeline_tools.rs:667,705	
+shell.cmd-ripple-delete	works	phone ios/PlasticRemote/UI/SelectionTools.swift:41; Mac crates/plastic-preview/src/remote/timeline_tools.rs:686	
+shell.cmd-timeline-zoom-in	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:165,166, ios/PlasticRemote/UI/TimelineView.swift:472 (pinch); Mac crates/plastic-preview/src/x2_binding_settings.rs:54	
+shell.cmd-timeline-zoom-out	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:165,166, ios/PlasticRemote/UI/TimelineView.swift:472 (pinch); Mac crates/plastic-preview/src/x2_binding_settings.rs:54	
+shell.cmd-transition	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:156, ios/PlasticRemote/UI/Timeline/TimelineBar.swift:206; Mac crates/plastic-preview/src/remote/timeline_tools.rs:1264	Opens the transition sheet in place of the Inspector.
+shell.cmd-mute	works	phone ios/PlasticRemote/UI/SelectionTools.swift:38; Mac crates/plastic-preview/src/remote/timeline_tools.rs:951	
+shell.cmd-remove-silences	partial	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:155, ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:179, ios/PlasticRemote/UI/Timeline/TimelineStore.swift:327; Mac crates/plastic-preview/src/remote/captions.rs:1638	Same rules and defaults. From these buttons the end is never told: no "No silences found", no error text. Only Background Jobs shows it.
+shell.cmd-marker	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:201; Mac crates/plastic-preview/src/remote/timeline_tools.rs:1204	
+shell.cmd-keyframe	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:160, ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:144; Mac crates/plastic-preview/src/remote/timeline_tools.rs:1311	
+shell.cmd-keyframe-lanes	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:210; Mac crates/plastic-preview/src/project_menus.rs:441, window w2_keyframe_lanes.rs	
+shell.cmd-select-all	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:142, ios/PlasticRemote/UI/Panels/TimelinePanel.swift:75; Mac crates/plastic-preview/src/x2_binding_settings.rs:61	
+shell.cmd-undo	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:77; Mac crates/plastic-preview/src/remote/control.rs:176, crates/plastic-preview/src/remote/session.rs:176	
+shell.cmd-redo	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:80; Mac crates/plastic-preview/src/remote/control.rs:177, crates/plastic-preview/src/remote/session.rs:176	
+shell.cmd-title	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:190; Mac crates/plastic-preview/src/remote/timeline_tools.rs:1385	
+shell.cmd-captions	works	phone ios/PlasticRemote/UI/ToolStrip.swift:76; Mac crates/plastic-preview/src/x2_binding_settings.rs:65, answers at crates/plastic-preview/src/remote/captions.rs:92	
+shell.cmd-colour	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:191; Mac remote/inspector.rs tab id colour, crates/plastic-preview/src/x2_binding_settings.rs:66	
+shell.cmd-library	works	phone ios/PlasticRemote/UI/ToolStrip.swift:76; Mac crates/plastic-preview/src/remote/media.rs:1156	
+shell.cmd-export	works	phone ios/PlasticRemote/UI/EditorView.swift:59; Mac crates/plastic-preview/src/main.rs:2566, remote/export.rs	
+shell.cmd-copy	works	phone ios/PlasticRemote/UI/SelectionTools.swift:33; Mac crates/plastic-preview/src/remote/timeline_tools.rs:383	Also pastes into another project, which the Mac window cannot.
+shell.cmd-cut	partial	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:138, ios/PlasticRemote/UI/Panels/TimelinePanel.swift:78; Mac crates/plastic-preview/src/remote/timeline_tools.rs:719	Works on a steady line. When the answer is lost and the phone asks again, the clipboard is filled a second time: false error, or clips lost from it.
+shell.cmd-paste	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:226; Mac crates/plastic-preview/src/remote/timeline_tools.rs:833	
+shell.cmd-paste-effects	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:140, ios/PlasticRemote/UI/Panels/TimelinePanel.swift:88; Mac crates/plastic-preview/src/remote/timeline_tools.rs:897	
+shell.cmd-duplicate	works	phone ios/PlasticRemote/UI/SelectionTools.swift:34; Mac crates/plastic-preview/src/remote/timeline_tools.rs:918	
+shell.cmd-marker-back	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:199,203; Mac crates/plastic-preview/src/remote/timeline_tools.rs:430	
+shell.cmd-marker-forward	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:199,203; Mac crates/plastic-preview/src/remote/timeline_tools.rs:430	
+shell.cmd-nudge-back	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:152,153, ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:140; Mac crates/plastic-preview/src/remote/timeline_tools.rs:938	
+shell.cmd-nudge-forward	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:152,153, ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:140; Mac crates/plastic-preview/src/remote/timeline_tools.rs:938	
+shell.cmd-jog-reverse	partial	phone ios/PlasticRemote/UI/EditorView.swift:670, ios/PlasticRemote/UI/Canvas/ViewerModel.swift:565; Mac crates/plastic-preview/src/pro_transport.rs:180	From pause at a rate chosen by hand the Mac goes back to 1x; the phone keeps the rate for the next play.
+shell.cmd-jog-stop	partial	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:126, ios/PlasticRemote/UI/Canvas/ViewerModel.swift:580; Mac crates/plastic-preview/src/pro_transport.rs:180	The Mac always goes back to 1x. The phone does so only when Jog forward set the rate.
+shell.cmd-jog-forward	works	phone ios/PlasticRemote/UI/EditorView.swift:698, ios/PlasticRemote/UI/Canvas/ViewerModel.swift:553; Mac crates/plastic-preview/src/pro_transport.rs:180	
+shell.cmd-mark-in	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:169, ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:518; Mac crates/plastic-preview/src/pro_transport.rs:225, crates/plastic-preview/src/remote/viewer.rs:477	
+shell.cmd-mark-out	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:170, ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:522; Mac crates/plastic-preview/src/pro_transport.rs:225, crates/plastic-preview/src/remote/viewer.rs:477	
+shell.cmd-clear-range	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:173; Mac crates/plastic-preview/src/pro_transport.rs:233	
+shell.cmd-play-range	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:172, ios/PlasticRemote/Model/Player.swift:266; Mac crates/plastic-preview/src/pro_transport.rs:238	
+shell.cmd-loop	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:175, ios/PlasticRemote/Model/Player.swift:241; Mac crates/plastic-preview/src/pro_transport.rs:78	The inventory says that Loop without marks repeats everything. The Mac code does nothing then, and the phone does the same.
+shell.cmd-prev-edit	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:196,197, ios/PlasticRemote/UI/EditorView.swift:676,690; Mac crates/plastic-preview/src/remote/timeline_tools.rs:426	
+shell.cmd-next-edit	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:196,197, ios/PlasticRemote/UI/EditorView.swift:676,690; Mac crates/plastic-preview/src/remote/timeline_tools.rs:426	
+shell.cmd-timecode	works	phone ios/PlasticRemote/UI/EditorView.swift:649, ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:654; Mac crates/plastic-preview/src/remote/timeline_tools.rs:406	
+shell.cmd-tool-select	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138, ios/PlasticRemote/UI/Panels/CommandPanel.swift:171; Mac crates/plastic-preview/src/remote/timeline_tools.rs:568,584,596, window pro_tools.rs	
+shell.cmd-tool-ripple	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138, ios/PlasticRemote/UI/Panels/CommandPanel.swift:171; Mac crates/plastic-preview/src/remote/timeline_tools.rs:568,584,596, window pro_tools.rs	
+shell.cmd-tool-roll	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138, ios/PlasticRemote/UI/Panels/CommandPanel.swift:171; Mac crates/plastic-preview/src/remote/timeline_tools.rs:568,584,596, window pro_tools.rs	
+shell.cmd-tool-slip	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138, ios/PlasticRemote/UI/Panels/CommandPanel.swift:171; Mac crates/plastic-preview/src/remote/timeline_tools.rs:568,584,596, window pro_tools.rs	
+shell.cmd-tool-hand	works	phone ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138, ios/PlasticRemote/UI/Panels/CommandPanel.swift:171; Mac crates/plastic-preview/src/remote/timeline_tools.rs:568,584,596, window pro_tools.rs	
+shell.cmd-tool-zoom	works	phone ios/PlasticRemote/UI/TimelineView.swift:472 (pinch), ios/PlasticRemote/UI/Panels/CommandPanel.swift:165; Mac crates/plastic-preview/src/x2_binding_settings.rs:54	A pinch in place of a tool.
+shell.cmd-workspace-edit	partial	phone ios/PlasticRemote/UI/EditorView.swift:432; Mac crates/plastic-preview/src/pro_workspace.rs:103	Nothing goes back to the state before Colour. The scopes that Colour opened stay on until their chip is tapped.
+shell.cmd-workspace-colour	works	phone ios/PlasticRemote/UI/Panels/CommandPanel.swift:193,243; Mac crates/plastic-preview/src/pro_workspace.rs:103, top clip from crates/plastic-preview/src/remote/viewer.rs:92	
+shell.cmd-workspace-audio	works	phone ios/PlasticRemote/UI/ToolStrip.swift:76; Mac crates/plastic-preview/src/pro_workspace.rs:103	The Audio panel. The rest of the workspace is only a window layout.
+shell.cmd-workspace-deliver	works	phone ios/PlasticRemote/UI/EditorView.swift:59; Mac crates/plastic-preview/src/pro_workspace.rs:103	
+shell.cmd-guides	works	phone ios/PlasticRemote/UI/EditorView.swift:430; Mac pro_viewer.rs	
+shell.cmd-scopes	works	phone ios/PlasticRemote/UI/EditorView.swift:432; Mac crates/plastic-preview/src/remote/viewer.rs:728	
+shell.cmd-append	works	phone ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:544, ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:57; Mac crates/plastic-preview/src/remote/viewer.rs:477	
+shell.cmd-insert-edit	works	phone ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:536, ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:57; Mac crates/plastic-preview/src/remote/viewer.rs:477	
+shell.cmd-overwrite	works	phone ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:540, ios/PlasticRemote/UI/Media/MediaDetailSheet.swift:57; Mac crates/plastic-preview/src/remote/viewer.rs:477	
++shell.settings-section-iphone	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:58,146; Mac crates/plastic-preview/src/u5_settings.rs:226, crates/plastic-preview/src/u5_remote.rs:130	Fifth section of the Mac settings, not in the inventory.
++shell.remote-turn-on	mac-only	Mac crates/plastic-preview/src/u5_remote.rs:136,132	Without the service there is no phone connection, so this starts and ends at the Mac.
++shell.remote-turn-off	mac-only	Mac crates/plastic-preview/src/u5_remote.rs:136,132	Without the service there is no phone connection, so this starts and ends at the Mac.
++shell.remote-use-this-copy	mac-only	Mac crates/plastic-preview/src/u5_remote.rs:143	Chooses which copy of Plastic on the Mac runs the service.
++shell.remote-firewall-warning	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:71,547; Mac crates/plastic-preview/src/remote/settings.rs:1186, window crates/plastic-preview/src/u5_remote.rs:140	
++shell.remote-pair	mac-only	Mac crates/plastic-preview/src/u5_remote.rs:158; the phone scans or pastes the code at ios/PlasticRemote/UI/PairView.swift:36	The code must appear on the Mac, so that only a person at the Mac can let a phone in.
++shell.remote-pair-cancel	mac-only	Mac crates/plastic-preview/src/u5_remote.rs:158; the phone scans or pastes the code at ios/PlasticRemote/UI/PairView.swift:36	The code must appear on the Mac, so that only a person at the Mac can let a phone in.
++shell.remote-devices	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:146-166; Mac crates/plastic-preview/src/remote/settings.rs:130, window crates/plastic-preview/src/u5_remote.rs:166	
++shell.remote-remove-device	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:169,177,514; Mac crates/plastic-preview/src/remote/settings.rs:213,220, window crates/plastic-preview/src/u5_remote.rs:174	
++shell.remote-keep-awake	works	phone ios/PlasticRemote/UI/Settings/SettingsView.swift:126; Mac crates/plastic-preview/src/remote/settings.rs:207, window crates/plastic-preview/src/u5_remote.rs:182	
++shell.remote-browse-folders	mac-only	Mac crates/plastic-preview/src/u5_remote.rs:188; refusal text crates/plastic-preview/src/remote/media/mac_files.rs:36	Decided at the Mac on purpose: a phone must not give itself access to folders.
++shell.title-export-result	works	phone ios/PlasticRemote/UI/EditorView.swift:75,157; Mac crates/plastic-preview/src/chrome.rs:897	

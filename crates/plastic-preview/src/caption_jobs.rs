@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 pub(crate) const WHISPER_SETUP: &str = "Install ffmpeg and whisper-cpp with Homebrew. Download ggml-large-v3-turbo-q5_0.bin to ~/Library/Application Support/plastic/models/. See Setup in README.md, then retry.";
 const WHISPER_MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin";
-const WHISPER_MODEL_SIZE: u64 = 574_041_195;
+pub(crate) const WHISPER_MODEL_SIZE: u64 = 574_041_195;
 const WHISPER_MODEL_SHA256: &str = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2";
 const WHISPER_MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
 
@@ -51,7 +51,7 @@ pub(crate) fn transcription_failure_kind(note: &str) -> Option<TranscriptionFail
 }
 
 #[path = "d1b_caption_source.rs"]
-mod d1b_caption_source;
+pub(crate) mod d1b_caption_source;
 
 pub struct Transcription {
     pub base: Project,
@@ -71,7 +71,7 @@ struct ModelSetup {
     total_bytes: u64,
 }
 
-struct ProofModelTransfer {
+pub(crate) struct ProofModelTransfer {
     source: std::path::PathBuf,
     ready: std::path::PathBuf,
     release: std::path::PathBuf,
@@ -109,7 +109,7 @@ impl Drop for ModelSetup {
     }
 }
 
-fn download_whisper_model(cancel: &Cancel, bytes: &AtomicU64,
+pub(crate) fn download_whisper_model(cancel: &Cancel, bytes: &AtomicU64,
     proof_transfer: Option<ProofModelTransfer>) -> Result<()> {
     let destination = plastic_media::whisper::model_path();
     let directory = destination.parent().context("Whisper model directory")?;
@@ -285,7 +285,7 @@ fn sha256_file(path: &Path, cancel: &Cancel) -> Result<String> {
     Ok(digest.to_ascii_lowercase())
 }
 
-fn stage_event(line: &str) -> Option<&'static str> {
+pub(crate) fn stage_event(line: &str) -> Option<&'static str> {
     let event: serde_json::Value = serde_json::from_str(line).ok()?;
     if event["event"] != "transcription.stage" {
         return None;
@@ -429,7 +429,7 @@ impl Drop for Transcription {
     }
 }
 
-fn take_captions(base: &Project, mut staged: Project, preserve_existing: bool) -> Result<Project> {
+pub(crate) fn take_captions(base: &Project, mut staged: Project, preserve_existing: bool) -> Result<Project> {
     let index = staged
         .tracks
         .iter()

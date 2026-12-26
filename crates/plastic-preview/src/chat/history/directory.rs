@@ -64,6 +64,15 @@ impl Directory {
         Ok(unsafe { File::from_raw_fd(fd) })
     }
 
+    /// Waits for another save in this folder. The lock ends with this value. A disk without locks saves without one.
+    pub(super) fn lock(&self) {
+        let _ = self.0.lock();
+    }
+
+    pub(super) fn turn_lock(&self, create: bool) -> std::io::Result<File> {
+        self.open_at(c"turn.lock", O_WRONLY | O_NONBLOCK | if create { O_CREAT } else { 0 })
+    }
+
     pub(super) fn read(&self, name: &CStr) -> Result<File> {
         let file = self.open_at(name, O_NONBLOCK)?;
         let meta = file.metadata()?;

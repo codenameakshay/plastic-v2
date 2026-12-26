@@ -50,7 +50,7 @@ impl MediaSave {
         Ok(root)
     }
 
-    fn filename(&self) -> String {
+    pub(crate) fn filename(&self) -> String {
         if let Some((_, _, audio)) = self.range {
             let stem = self.input.file_stem().and_then(|part| part.to_str()).unwrap_or("media");
             format!("{stem}-clip.{}", if audio { "wav" } else { "mp4" })
@@ -59,7 +59,7 @@ impl MediaSave {
         }
     }
 
-    fn write(&self, path: &Path) -> Result<()> {
+    pub(crate) fn write(&self, path: &Path) -> Result<()> {
         export_progress::run(path, false, &Default::default(), |staged| {
             let Some((start, end, audio_only)) = self.range else {
                 if let Some(source) = &self.proof_source {

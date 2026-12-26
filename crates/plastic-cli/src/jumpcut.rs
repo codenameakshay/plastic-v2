@@ -242,6 +242,8 @@ pub fn run(options: Options, include_dead_air: bool) -> Result<Value> {
         .transpose()?;
     let (mut p, rev) = Project::load_revision(&project).context("load project for jumpcut")?;
     crate::ensure_audio(&p)?;
+    // Music fills every pause and lies under every take, so it would hide both.
+    let speech = crate::speech_or_all(&p);
     let mut cuts = Vec::new();
     let mut removals = Vec::new();
     let mut kept = Vec::new();
@@ -249,9 +251,9 @@ pub fn run(options: Options, include_dead_air: bool) -> Result<Value> {
     let mut filler_removed = Vec::new();
     let mut retake_choices = Vec::new();
     let mut replacements = Vec::new();
-    let retake_scan = if retakes { crate::joins::retakes_at_joins(&p, &project) } else { Default::default() };
+    let retake_scan = if retakes { crate::joins::retakes_at_joins(&speech, &project) } else { Default::default() };
     if include_dead_air && !fillers {
-        let (_temp, wav) = crate::mix_project(&p, &project)?;
+        let (_temp, wav) = crate::mix_project(&speech, &project)?;
         let silences = detect_silence(&wav, silence_db, min_silence)?;
         cuts.extend(
             cuts_from_silence(&silences, pad)
@@ -305,7 +307,7 @@ pub fn run(options: Options, include_dead_air: bool) -> Result<Value> {
         if let Some(patterns) = patterns {
             candidates.extend(filler_candidates(&projected, &patterns, words.is_none(), &mut kept_context));
         }
-        let mut scan = crate::joins::Scan::new(&p, &project).confirm_restorations(true);
+        let mut scan = crate::joins::Scan::new(&speech, &project).confirm_restorations(true);
         for take in &retake_scan.matches {
             let finding = take.evidence.finding();
             if let Some(concern) = &take.concern {
@@ -410,7 +412,7 @@ pub fn run(options: Options, include_dead_air: bool) -> Result<Value> {
     if (!dry_run && after < before) || !replacements.is_empty() {
         let original = p.clone();
         if !ranges.is_empty() {
-            crate::joins::delete_ranges(&mut p, ranges.clone())?;
+            crate::joins::cut_speech(&mut p, &ranges)?;
             crate::joins::provenance::record(&original, &mut p, &ranges, &removals);
         }
         for (take, from, to, source) in replacements.into_iter().rev() {

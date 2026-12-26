@@ -19,11 +19,11 @@ pub(crate) fn transcript_matches_phrase(text: &str, query: &str) -> bool {
 }
 
 #[path = "gui2_caption_presets.rs"]
-mod caption_presets;
+pub(crate) mod caption_presets;
 #[path = "motion_inspector.rs"]
-mod motion_inspector;
+pub(crate) mod motion_inspector;
 #[path = "motion_presets.rs"]
-mod motion_presets;
+pub(crate) mod motion_presets;
 
 #[cfg(test)]
 #[path = "u1_inspector_color.rs"]
@@ -33,9 +33,9 @@ pub(crate) mod u1_inspector_color;
 mod u1_inspector_transition;
 
 #[derive(Clone, Default, PartialEq)]
-struct GradeClipboard {
-    legacy: Option<Grade>,
-    color: ColorWork,
+pub(crate) struct GradeClipboard {
+    pub(crate) legacy: Option<Grade>,
+    pub(crate) color: ColorWork,
 }
 
 struct CopiedGrade {
@@ -46,11 +46,11 @@ struct CopiedGrade {
 impl gpui::Global for CopiedGrade {}
 
 impl GradeClipboard {
-    fn from_look(look: &Look) -> Self {
+    pub(crate) fn from_look(look: &Look) -> Self {
         Self { legacy: look.grade, color: look.color.clone() }
     }
 
-    fn replace(&self, item: &Item) -> Option<Op> {
+    pub(crate) fn replace(&self, item: &Item) -> Option<Op> {
         let current = GradeClipboard::from_look(color_look(item)?.as_ref());
         if current == *self {
             return None;
@@ -89,13 +89,13 @@ pub(crate) fn paste_grade(look: &Look, item: &Item) -> Option<Op> {
     GradeClipboard::from_look(look).replace(item)
 }
 
-fn grade_targets<'a>(project: &'a Project, selection: &'a std::collections::BTreeSet<String>, primary: &'a str) -> impl Iterator<Item = &'a Item> {
+pub(crate) fn grade_targets<'a>(project: &'a Project, selection: &'a std::collections::BTreeSet<String>, primary: &'a str) -> impl Iterator<Item = &'a Item> {
     crate::fx_inspector::targets(project, selection, primary)
         .filter(move |item| color_look(item).is_some() && (selection.len() < 2 || !matches!(item.content, Content::Adjustment { .. })))
 }
 
 /// `grade` on every selected clip that takes one, as one undo step.
-fn grade_edit(project: &Project, selection: &std::collections::BTreeSet<String>, primary: &str, grade: &GradeClipboard) -> Op {
+pub(crate) fn grade_edit(project: &Project, selection: &std::collections::BTreeSet<String>, primary: &str, grade: &GradeClipboard) -> Op {
     Op::Batch { ops: grade_targets(project, selection, primary).filter_map(|item| grade.replace(item)).collect() }
 }
 
@@ -136,7 +136,7 @@ pub(crate) fn replace_lut(id: &str, lut: Option<Lut>) -> Op {
     replace_lut_path(id, false, lut)
 }
 
-fn replace_item_lut(item: &Item, lut: Option<Lut>) -> Op {
+pub(crate) fn replace_item_lut(item: &Item, lut: Option<Lut>) -> Op {
     replace_lut_path(&item.id, matches!(item.content, Content::Adjustment { .. }), lut)
 }
 
@@ -247,11 +247,11 @@ pub struct ExportSettings {
     pub(crate) peak_dbtp: f64,
     pub(crate) srt: bool,
     pub(crate) clean: bool,
-    codec: usize,
-    format: usize,
-    quality: usize,
+    pub(crate) codec: usize,
+    pub(crate) format: usize,
+    pub(crate) quality: usize,
     pub size: usize,
-    resolution_aspect: usize,
+    pub(crate) resolution_aspect: usize,
     pub fps: usize,
     /// Chosen output file; None exports next to the project.
     pub path: Option<PathBuf>,
@@ -299,6 +299,14 @@ pub const EXPORT_RATES: [(&str, ExportRate); 7] = [("Same as project", ExportRat
     ("25", ExportRate::Fixed(25)), ("50", ExportRate::Fixed(50))];
 use u7b_export_dialog::VIDEO_FORMATS as EXPORT_FORMATS;
 pub(crate) const EXPORT_QUALITY: [(&str, u32); 5] = [("High", 20), ("Very High", 40), ("Very Low", 1), ("Low", 4), ("Medium", 10)];
+
+pub(crate) const DELIVERY_PRESETS: [(&str, &str, usize, usize, usize); 5] = [
+    ("export_preset_same", "Same as project", 0, 0, 0),
+    ("export_preset_youtube_1080p60", "YouTube 1080p60", 1, 1, 2),
+    ("export_preset_youtube_4k60", "YouTube 4K60", 4, 1, 2),
+    ("export_preset_reels_30", "Reels 1080×1920 30", 1, 2, 1),
+    ("export_preset_reels_60", "Reels 1080×1920 60", 1, 2, 2),
+];
 
 impl ExportSettings {
     pub(crate) fn reset_advanced(&mut self, advanced: bool) {
@@ -474,7 +482,7 @@ impl ExportSettings {
         self.resolution_for_size(self.size, width, height)
     }
 
-    fn resolution_for_size(&self, size: usize, width: u32, height: u32) -> Option<(u32, u32)> {
+    pub(crate) fn resolution_for_size(&self, size: usize, width: u32, height: u32) -> Option<(u32, u32)> {
         let short = EXPORT_SIZES[size].1;
         if short == 0 {
             return None;
@@ -535,7 +543,7 @@ impl ExportOutcome {
     }
 }
 
-const TRANSITIONS: [&str; 27] = [
+pub(crate) const TRANSITIONS: [&str; 27] = [
     "none",
     "fade",
     "dissolve",
@@ -625,7 +633,7 @@ const COLOUR_TARGETS: [&str; 7] = [
     "colour_0", "colour_1", "colour_2", "colour_3", "colour_4", "colour_5", "colour_6",
 ];
 
-fn colour_fields(item: &Item, look: &Look) -> [Field; 7] {
+pub(crate) fn colour_fields(item: &Item, look: &Look) -> [Field; 7] {
     let sliders = serde_json::to_value(look.color.sliders.clone().unwrap_or_default())
         .unwrap_or_default();
     std::array::from_fn(|n| {
@@ -658,12 +666,12 @@ pub(crate) fn color_look(item: &Item) -> Option<Cow<'_, Look>> {
     }
 }
 
-fn cycle<'a>(values: &'a [&str], current: &str, delta: i32) -> &'a str {
+pub(crate) fn cycle<'a>(values: &'a [&str], current: &str, delta: i32) -> &'a str {
     let n = values.iter().position(|v| *v == current).unwrap_or(0) as i32;
     values[(n + delta).rem_euclid(values.len() as i32) as usize]
 }
 
-fn transition_direction(direction: &str) -> Option<&'static str> {
+pub(crate) fn transition_direction(direction: &str) -> Option<&'static str> {
     match direction {
         "left" => Some("left"),
         "right" => Some("right"),
@@ -674,25 +682,25 @@ fn transition_direction(direction: &str) -> Option<&'static str> {
 }
 
 #[derive(Clone, Copy)]
-struct Cut<'a> {
-    outgoing: &'a Item,
-    incoming: &'a Item,
+pub(crate) struct Cut<'a> {
+    pub(crate) outgoing: &'a Item,
+    pub(crate) incoming: &'a Item,
 }
 
 impl Cut<'_> {
-    fn transition(self) -> Option<Transition> {
+    pub(crate) fn transition(self) -> Option<Transition> {
         look_of(self.outgoing).and_then(|look| look.transition_out.clone())
             .or_else(|| look_of(self.incoming).and_then(|look| look.transition_in.clone()))
     }
 
-    fn maximum(self, preset: &str) -> Time {
+    pub(crate) fn maximum(self, preset: &str) -> Time {
         let length = |item: &Item| Time(item.end.0.saturating_sub(item.start.0));
         let cap = Time::from_millis(2000).min(length(self.outgoing)).min(length(self.incoming));
         let step = Time::from_millis(if preset == "mask-glitch" { 10 } else { 100 });
         if cap < step { cap } else { Time(cap.0 / step.0 * step.0) }
     }
 
-    fn edits(self, mut transition: Option<Transition>) -> Vec<Op> {
+    pub(crate) fn edits(self, mut transition: Option<Transition>) -> Vec<Op> {
         if let Some(tr) = &mut transition {
             let duration = tr.duration.unwrap_or_else(|| transition_default(&tr.preset));
             tr.duration = Some(duration.min(self.maximum(&tr.preset)));
@@ -704,11 +712,11 @@ impl Cut<'_> {
     }
 }
 
-fn transition_default(preset: &str) -> Time {
+pub(crate) fn transition_default(preset: &str) -> Time {
     Time::from_secs_ms(f64::from(plastic_core::motion::default_duration(preset)))
 }
 
-fn transition_edit(item: &Item, incoming: bool, transition: Option<&Transition>) -> Op {
+pub(crate) fn transition_edit(item: &Item, incoming: bool, transition: Option<&Transition>) -> Op {
     let value = transition.map_or(serde_json::Value::Null, |tr| serde_json::json!({
         "preset":tr.preset, "duration":tr.duration, "direction":tr.direction, "easing":tr.easing
     }));
@@ -733,7 +741,7 @@ fn track_cuts(track: &Track) -> impl Iterator<Item = Cut<'_>> {
     }).flatten()
 }
 
-fn cuts(project: &Project) -> impl Iterator<Item = Cut<'_>> {
+pub(crate) fn cuts(project: &Project) -> impl Iterator<Item = Cut<'_>> {
     project.tracks.iter().filter(|track| !track.locked).flat_map(track_cuts)
 }
 
@@ -752,11 +760,11 @@ pub(crate) fn transition_catalog_edit(project: &Project, row: usize, at: Time, t
     Some((Op::Batch { ops }, sample_at))
 }
 
-fn cut_for<'a>(project: &'a Project, item: &Item, incoming: bool) -> Option<Cut<'a>> {
+pub(crate) fn cut_for<'a>(project: &'a Project, item: &Item, incoming: bool) -> Option<Cut<'a>> {
     cuts(project).find(|cut| (if incoming { cut.incoming } else { cut.outgoing }).id == item.id)
 }
 
-fn transition_at(project: &Project, item: &Item, incoming: bool) -> Option<Transition> {
+pub(crate) fn transition_at(project: &Project, item: &Item, incoming: bool) -> Option<Transition> {
     let look = look_of(item)?;
     if let Some(cut) = cut_for(project, item, incoming) {
         return cut.transition();
@@ -764,14 +772,14 @@ fn transition_at(project: &Project, item: &Item, incoming: bool) -> Option<Trans
     if incoming { look.transition_in.clone() } else { look.transition_out.clone() }
 }
 
-fn apply_all_cuts(project: &Project, mut transition: Transition) -> Op {
+pub(crate) fn apply_all_cuts(project: &Project, mut transition: Transition) -> Op {
     transition.duration.get_or_insert(Time::from_millis(500));
     Op::Batch {
         ops: cuts(project).flat_map(|cut| cut.edits(Some(transition.clone()))).collect(),
     }
 }
 
-fn audio_fade(item: &Item, incoming: bool) -> Option<(&'static str, &'static str, Easing)> {
+pub(crate) fn audio_fade(item: &Item, incoming: bool) -> Option<(&'static str, &'static str, Easing)> {
     let (_, _, gain, _) = item.content.sound()?;
     let gain_key = if matches!(item.content, Content::Video { .. }) { "audio" } else { "gain" };
     let (duration, key, easing) = if incoming {
@@ -782,7 +790,7 @@ fn audio_fade(item: &Item, incoming: bool) -> Option<(&'static str, &'static str
     (duration? > Time::ZERO).then_some((gain_key, key, easing))
 }
 
-fn audio_fade_edit(item: &Item, incoming: bool, easing: Easing) -> Option<Op> {
+pub(crate) fn audio_fade_edit(item: &Item, incoming: bool, easing: Easing) -> Option<Op> {
     let (gain, key, current) = audio_fade(item, incoming)?;
     (current != easing).then(|| Op::Patch {
         item: item.id.clone(),
@@ -790,7 +798,7 @@ fn audio_fade_edit(item: &Item, incoming: bool, easing: Easing) -> Option<Op> {
     })
 }
 
-fn caption_reset(item: &Item) -> Option<Op> {
+pub(crate) fn caption_reset(item: &Item) -> Option<Op> {
     if !matches!(item.content, Content::Caption { .. }) {
         return None;
     }
@@ -807,7 +815,7 @@ fn caption_reset(item: &Item) -> Option<Op> {
     Some(Op::Patch { item: item.id.clone(), set })
 }
 
-fn caption_reset_with_composition(project: &Project, item: &Item) -> Option<Op> {
+pub(crate) fn caption_reset_with_composition(project: &Project, item: &Item) -> Option<Op> {
     let Content::Caption { style, .. } = &item.content else { return None };
     if crate::editing::track_locked(project, &item.id) {
         return None;
@@ -853,7 +861,7 @@ fn u6d_caption_reset_restores_the_preset_composition() {
     }
 }
 
-fn text_format(item: &Item, control: &str) -> Option<(&'static [&'static str], serde_json::Value, bool)> {
+pub(crate) fn text_format(item: &Item, control: &str) -> Option<(&'static [&'static str], serde_json::Value, bool)> {
     let (path, value, active): (&'static [&'static str], _, _) = match (&item.content, control) {
         (Content::Text { style, .. }, "format_bold") =>
             (&["style", "font_weight"], serde_json::json!(if style.font_weight >= 600 { 400 } else { 700 }), style.font_weight >= 600),
@@ -904,7 +912,7 @@ fn u6b_title_format_changes_and_toggles_decoration() {
     }
 }
 
-fn title_style_to_tracks(project: &Project, source: &Item, selection: &[String]) -> Option<Op> {
+pub(crate) fn title_style_to_tracks(project: &Project, source: &Item, selection: &[String]) -> Option<Op> {
     let Content::Text { style, look, .. } = &source.content else { return None };
     let original = serde_json::to_value(style).ok()?;
     let fields = ["font_family", "font_size", "font_weight", "italic", "color", "align",
@@ -935,7 +943,7 @@ pub fn keyframes(item: &Item, at: plastic_core::time::Time) -> Option<serde_json
     Some(serde_json::json!({"look":{"keyframes": tracks}}))
 }
 
-fn evenly_spaced_words(text: &str, duration: plastic_core::time::Time) -> Result<Vec<Word>> {
+pub(crate) fn evenly_spaced_words(text: &str, duration: plastic_core::time::Time) -> Result<Vec<Word>> {
     let tokens: Vec<_> = text.split_whitespace().collect();
     let n = i64::try_from(tokens.len()).context("too many caption words")?;
     if n == 0 {
@@ -985,7 +993,7 @@ fn caption_group(title: &'static str) -> gpui::Div {
     div().flex().flex_col().gap(px(t::MD)).child(inspector_heading(title))
 }
 
-fn clip_time_fields(start: Time, end: Time) -> [(&'static str, String); 3] {
+pub(crate) fn clip_time_fields(start: Time, end: Time) -> [(&'static str, String); 3] {
     let ms = |time: Time| (time.secs() * 1000.).round() as u64;
     let (start, end) = (ms(start), ms(end));
     let label = crate::chrome::timecode_millis;
@@ -2596,14 +2604,7 @@ impl Preview {
         let s = &self.export_settings;
         let canvas = &self.project.canvas;
         let measure = &self.chrome.measured;
-        let presets = [
-            ("export_preset_same", "Same as project", 0, 0, 0),
-            ("export_preset_youtube_1080p60", "YouTube 1080p60", 1, 1, 2),
-            ("export_preset_youtube_4k60", "YouTube 4K60", 4, 1, 2),
-            ("export_preset_reels_30", "Reels 1080×1920 30", 1, 2, 1),
-            ("export_preset_reels_60", "Reels 1080×1920 60", 1, 2, 2),
-        ];
-        let delivery = presets.into_iter().map(|(id, label, size, aspect, fps)| {
+        let delivery = DELIVERY_PRESETS.into_iter().map(|(id, label, size, aspect, fps)| {
             let selected = (s.size, s.resolution_aspect, s.fps) == (size, aspect, fps);
             measure.target(t::keyboard_button(button(id, label).when(selected, |b| b.bg(rgb(t::SELECTION)))), id)
                 .on_click(cx.listener(move |this, _, _, cx| {
