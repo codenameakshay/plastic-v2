@@ -33,6 +33,9 @@ private struct EditorScreen: View {
     @State private var exportEnded: Job?
     /// Freezes whether a panel sits beside the picture while a modal or full screen is open above it.
     @State private var modalWide: Bool?
+    @State private var turned = ContinuousClock.now - .seconds(60)
+    /// The panel that went away last, and where the user was in it.
+    @State private var closed: (panel: Panel, place: [String: String], at: ContinuousClock.Instant)?
     @Environment(\.verticalSizeClass) private var height
 
     /// An iPhone on its side: the picture is on the left, and the timeline or a panel is beside it.
@@ -132,7 +135,7 @@ private struct EditorScreen: View {
             case .settings: SettingsView(link: link)
             }
         }
-        .sheet(item: Binding(get: { beside == nil ? panel : nil }, set: { if beside == nil { panel = $0 } }), onDismiss: {
+        .sheet(item: Binding(get: { beside == nil ? panel : nil }, set: { sheetChanged(to: $0) }), onDismiss: {
             if let next = pendingToolSheet {
                 pendingToolSheet = nil
                 toolSheet = next
@@ -148,6 +151,14 @@ private struct EditorScreen: View {
         }
         .modifier(EditorSheets(editor: editor, viewer: viewer, active: (panel == nil || beside != nil) && !viewer.fullscreen, onDismiss: releaseModalWide))
         .modifier(FullscreenCover(editor: editor, viewer: viewer, active: panel == nil || beside != nil, onDismiss: releaseModalWide))
+        .onChange(of: wide) {
+            turned = .now
+            // The sheet went away because the iPhone turned, not because the user closed it.
+            if panel == nil, let closed, closed.at > .now - .seconds(1) {
+                editor.timeline.panelPlace = closed.place
+                panel = closed.panel
+            }
+        }
         .onChange(of: modalOpen) { _, open in
             if open, modalWide == nil { modalWide = wide }
             // When the end of a sheet is not reported, the layout must not stay in the old form.
@@ -334,6 +345,14 @@ private extension EditorScreen {
             panel = nil
             toolSheet = sheet
         }
+    }
+
+    /// iOS also takes a sheet away when the iPhone turns, and tells it like a swipe of the user, before or after the turn.
+    func sheetChanged(to next: Panel?) {
+        guard next == nil, let panel else { self.panel = next; return }
+        guard turned < .now - .seconds(1) else { return }
+        closed = (panel, editor.timeline.panelPlace, .now)
+        self.panel = nil
     }
 
     func releaseModalWide() {
