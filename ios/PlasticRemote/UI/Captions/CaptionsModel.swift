@@ -234,14 +234,15 @@ final class CaptionsModel {
         var out: [String] = []
         var current = ""
         for scalar in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).unicodeScalars {
-            if isUnspaced(scalar) {
+            // Folding leaves the vowel signs of Arabic and Hebrew, and nobody types those in a search.
+            if scalar == "'" || scalar == "\u{2019}" || "\u{064B}"..."\u{065F}" ~= scalar || scalar == "\u{0670}" || "\u{0591}"..."\u{05C7}" ~= scalar {
+                continue
+            } else if isUnspaced(scalar) {
                 if !current.isEmpty { out.append(current) }
                 current.removeAll(keepingCapacity: true)
                 if CharacterSet.alphanumerics.contains(scalar) { out.append(String(scalar)) }
             } else if CharacterSet.alphanumerics.contains(scalar) {
                 current.unicodeScalars.append(scalar)
-            } else if scalar == "'" || scalar == "\u{2019}" {
-                continue
             } else if !current.isEmpty {
                 out.append(current)
                 current.removeAll(keepingCapacity: true)
