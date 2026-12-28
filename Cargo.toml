@@ -16,3 +16,7 @@ plastic-remote = { path = "crates/plastic-remote" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Agents build with --release. After an edit, recompile only what changed. release.sh and pinned updates turn this off.
+[profile.release]
+incremental = true

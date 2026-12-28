@@ -600,16 +600,20 @@ fn publish_dir(from: &Path, to: &Path, exists: bool) -> Result<()> {
     Ok(())
 }
 
-fn build_bins(repo: &Path, target: Option<&Path>) -> Result<[PathBuf; 2]> {
+fn cargo_build_command(repo: &Path, target: Option<&Path>) -> Result<Command> {
     let path = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
     let path = std::env::join_paths(
         std::env::split_paths(&path).chain([PathBuf::from("/opt/homebrew/opt/rustup/bin")]),
     )?;
     let mut cargo = Command::new("cargo");
     if let Some(target) = target {
-        cargo.env("CARGO_TARGET_DIR", target);
+        // This folder is deleted after the update, so incremental files would never be reused.
+        cargo
+            .env("CARGO_TARGET_DIR", target)
+            .env("CARGO_BUILD_BUILD_DIR", target)
+            .env("CARGO_INCREMENTAL", "0");
     }
-    let out = cargo
+    cargo
         .args([
             "build",
             "--release",
@@ -622,7 +626,12 @@ fn build_bins(repo: &Path, target: Option<&Path>) -> Result<[PathBuf; 2]> {
         .current_dir(repo)
         .env("PATH", path)
         .stdin(Stdio::null())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::inherit());
+    Ok(cargo)
+}
+
+fn build_bins(repo: &Path, target: Option<&Path>) -> Result<[PathBuf; 2]> {
+    let out = cargo_build_command(repo, target)?
         .output()
         .context("run cargo build")?;
     // Use Cargo's artifact paths, including a configured target directory or target triple.
@@ -1066,5 +1075,78 @@ mod tests {
                 "new plastic"
             );
         }
+    }
+
+    #[test]
+    fn pinned_build_disables_incremental_and_isolates_build_dir() {
+        use std::collections::BTreeMap;
+        use std::ffi::OsStr;
+
+        let temp = crate::TempDir::new().unwrap();
+        let repo = temp.0.join("repo");
+        let pinned_target = temp.0.join("pinned-target");
+        let caller_build = temp.0.join("caller-build");
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(
+            repo.join("Cargo.toml"),
+            "[package]\nname = \"inc-probe\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[workspace]\n[profile.release]\nincremental = true\n",
+        )
+        .unwrap();
+        fs::write(repo.join("src/main.rs"), "fn main() {}\n").unwrap();
+
+        let source_cmd = cargo_build_command(&repo, None).unwrap();
+        let source_envs: BTreeMap<_, _> = source_cmd.get_envs().collect();
+        for key in [
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_BUILD_DIR",
+            "CARGO_INCREMENTAL",
+        ] {
+            assert!(
+                !source_envs.contains_key(OsStr::new(key)),
+                "source checkout build should not override {key}"
+            );
+        }
+
+        let pinned_cmd = cargo_build_command(&repo, Some(&pinned_target)).unwrap();
+        let pinned_envs: BTreeMap<_, _> = pinned_cmd.get_envs().collect();
+        assert_eq!(
+            pinned_envs.get(OsStr::new("CARGO_TARGET_DIR")),
+            Some(&Some(pinned_target.as_os_str()))
+        );
+        assert_eq!(
+            pinned_envs.get(OsStr::new("CARGO_BUILD_BUILD_DIR")),
+            Some(&Some(pinned_target.as_os_str()))
+        );
+        assert_eq!(
+            pinned_envs.get(OsStr::new("CARGO_INCREMENTAL")),
+            Some(&Some(OsStr::new("0")))
+        );
+
+        let mut probe = Command::new(env!("CARGO"));
+        probe
+            .args(["build", "--release", "--offline", "-j", "1", "-vv"])
+            .current_dir(&repo)
+            .env("CARGO_INCREMENTAL", "1")
+            .env("CARGO_PROFILE_RELEASE_INCREMENTAL", "true")
+            .env("CARGO_BUILD_BUILD_DIR", &caller_build);
+        for (key, value) in pinned_cmd.get_envs() {
+            if key != OsStr::new("PATH")
+                && let Some(value) = value
+            {
+                probe.env(key, value);
+            }
+        }
+        let result = probe.output().unwrap();
+        let log = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{log}");
+        assert!(
+            !log.contains("-C incremental="),
+            "pinned release build should disable incremental compilation:\n{log}"
+        );
+        assert!(
+            !caller_build.exists(),
+            "pinned release build leaked intermediates into caller CARGO_BUILD_BUILD_DIR"
+        );
+        assert!(pinned_target.join("release/inc-probe").is_file());
     }
 }

@@ -15,7 +15,7 @@ build=$(printf '%d' "0x$(echo "$revision" | cut -c1-8)" | awk '{ printf "%d.%d.%
 
 target=aarch64-apple-darwin
 build_dir="$root/target/$target/release"
-cargo build --release --locked -p plastic-cli -p plastic-preview --manifest-path "$root/Cargo.toml" \
+CARGO_INCREMENTAL=0 CARGO_BUILD_BUILD_DIR="$root/target" cargo build --release --locked -p plastic-cli -p plastic-preview --manifest-path "$root/Cargo.toml" \
   --target "$target" --target-dir "$root/target"
 
 mkdir -p "$out"
