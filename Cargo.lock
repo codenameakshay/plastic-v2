@@ -4572,7 +4572,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plastic-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4590,7 +4590,7 @@ dependencies = [
 
 [[package]]
 name = "plastic-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "flate2",
@@ -4603,7 +4603,7 @@ dependencies = [
 
 [[package]]
 name = "plastic-media"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -4618,7 +4618,7 @@ dependencies = [
 
 [[package]]
 name = "plastic-preview"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
@@ -4642,7 +4642,7 @@ dependencies = [
 
 [[package]]
 name = "plastic-remote"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -4664,7 +4664,7 @@ dependencies = [
 
 [[package]]
 name = "plastic-render"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "blake3",
