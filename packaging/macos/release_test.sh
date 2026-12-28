@@ -18,6 +18,7 @@ printf '#!/bin/sh\nprintf "62a2fc42b8303bb885d91f5c9383bad128bda5d4\\n"\n' > "$s
 printf '%s\n' '#!/bin/sh' 'set -eu' \
   'target=${CARGO_TARGET_DIR:-$TEST_REPO/target}' \
   'arch=${CARGO_BUILD_TARGET:-}' \
+  '[ "${CARGO_INCREMENTAL:-}" = 0 ]' \
   'while [ "$#" -gt 0 ]; do' \
   '  case $1 in --target-dir) shift; target=$1 ;; --target) shift; arch=$1 ;; esac' \
   '  shift' 'done' 'target=$target${arch:+/$arch}' \

@@ -607,7 +607,10 @@ fn build_bins(repo: &Path, target: Option<&Path>) -> Result<[PathBuf; 2]> {
     )?;
     let mut cargo = Command::new("cargo");
     if let Some(target) = target {
-        cargo.env("CARGO_TARGET_DIR", target);
+        // This folder is deleted after the update, so incremental files would never be reused.
+        cargo
+            .env("CARGO_TARGET_DIR", target)
+            .env("CARGO_INCREMENTAL", "0");
     }
     let out = cargo
         .args([
