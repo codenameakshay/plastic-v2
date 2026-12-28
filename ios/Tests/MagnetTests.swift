@@ -79,9 +79,90 @@ struct MagnetTests {
         for op in Magnet.delete(["b"], in: next) { next.guess(op) }
         #expect(next.item("over").map { [$0.start / s, $0.end / s] } == [3, 5])
         var titled = doc
-        titled.tracks.insert(Track(json: ["id": "t", "name": "Titles", "kind": "video"], items: [Item(["id": "title", "type": "text", "start": .int(3 * s), "end": .int(9 * s)])]), at: 0)
+        titled.tracks.insert(Track(json: ["id": "t", "name": "Titles", "kind": "video"], items: [
+            Item(["id": "title", "type": "text", "start": .int(3 * s), "end": .int(9 * s)]),
+            Item(["id": "only_b", "type": "text", "start": .int(4 * s), "end": .int(5 * s)]),
+        ]), at: 0)
         for op in Magnet.delete(["b"], in: titled) { titled.guess(op) }
         #expect(titled.item("title").map { [$0.start / s, $0.end / s] } == [3, 5] && titled.item("title~2") == nil)
+        #expect(titled.item("only_b") == nil, "a title belonging only to the removed clip is removed")
+    }
+
+    @Test func multiDeleteNarrationMatchesMacAndAvoidsOverflow() {
+        // Adjacent delete ["a", "b"] ([0, 8s]): voice [2s, 6s] inside the deleted span is removed.
+        var adj = doc
+        adj.tracks.append(Track(json: ["id": "vo", "name": "Voice", "kind": "audio"], items: [
+            Item(["id": "inside", "type": "audio", "media": "vo", "start": .int(2 * s), "end": .int(6 * s)]),
+        ]))
+        for op in Magnet.delete(["a", "b"], in: adj) { adj.guess(op) }
+        #expect(adj.item("inside") == nil)
+
+        // Disjoint delete ["a", "c"] ([0, 4s] and [8s, 12s]): v1 crosses 4s, so the whole Voice track stays in place.
+        var disj = doc
+        disj.tracks.append(Track(json: ["id": "vo", "name": "Voice", "kind": "audio"], items: [
+            Item(["id": "v1", "type": "audio", "media": "vo", "start": 0, "end": .int(6 * s)]),
+            Item(["id": "v2", "type": "audio", "media": "vo", "start": .int(9 * s), "end": .int(11 * s)]),
+        ]))
+        for op in Magnet.delete(["a", "c"], in: disj) { disj.guess(op) }
+        #expect(disj.item("v1").map { [$0.start / s, $0.end / s] } == [0, 6])
+        #expect(disj.item("v2").map { [$0.start / s, $0.end / s] } == [9, 11])
+
+        // An audio clip starting near Int64.max must not trap in narration().
+        var far = doc
+        far.tracks.append(Track(json: ["id": "far", "name": "Far", "kind": "audio"], items: [
+            Item(["id": "huge", "type": "audio", "media": "vo", "start": .int(Int64.max - 10), "end": .int(Int64.max)]),
+        ]))
+        let _ = Magnet.delete(["b"], in: far)
+    }
+
+    @Test func aTransitionEndsWhenItsTwoClipsPart() {
+        var base = doc
+        let fade: JSON = ["preset": "dissolve"]
+        base.tracks[1].items[0].json["look"] = ["transition_in": fade, "transition_out": fade]
+        base.tracks[1].items[1].json["look"] = ["transition_in": fade]
+        func edges(_ d: Doc, _ id: String) -> [Bool] {
+            let item = d.item(id)
+            return [item?.transitionIn != nil, item?.transitionOut != nil]
+        }
+
+        var parted = base
+        for op in Magnet.move("c", before: "b", in: parted) { parted.guess(op) }
+        #expect(edges(parted, "a") == [true, false] && edges(parted, "b") == [false, false], "a fade of its own stays")
+
+        var along = base
+        for op in Magnet.move("c", before: "a", in: along) { along.guess(op) }
+        #expect(edges(along, "a") == [true, true] && edges(along, "b") == [true, false])
+
+        var removed = base
+        for op in Magnet.delete(["b"], in: removed) { removed.guess(op) }
+        #expect(edges(removed, "a") == [true, false])
+
+        // Trim parting two touching overlay clips clears both halves while keeping the main cut's transition.
+        func oclip(_ id: String, _ start: Int64, _ end: Int64, _ look: JSON) -> Item {
+            Item(["id": .string(id), "type": "video", "media": "m", "src_in": 0, "start": .int(start * s), "end": .int(end * s), "audio": ["volume": 100], "look": look])
+        }
+        var over = base
+        over.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [
+            oclip("o1", 0, 4, ["transition_out": fade]),
+            oclip("o2", 4, 8, ["transition_in": fade]),
+        ]), at: 1)
+        for op in Magnet.trim("a", start: false, to: 6 * s, in: over) { over.guess(op) }
+        #expect(edges(over, "a") == [true, true] && edges(over, "b") == [true, false])
+        #expect(edges(over, "o1") == [false, false] && edges(over, "o2") == [false, false])
+
+        // Split left overlay: keeps transition on (o1~2, o2) when adjacent, clears o1~2.transitionOut when o2 is deleted.
+        var splitOver = base
+        splitOver.tracks[1].items.append(Item(["id": "d", "name": "d", "type": "video", "media": "m", "src_in": .int(2 * s), "start": .int(12 * s), "end": .int(16 * s)]))
+        splitOver.tracks.insert(Track(json: ["id": "o", "name": "Overlay", "kind": "video"], items: [
+            oclip("o1", 0, 12, ["transition_out": fade]),
+            oclip("o2", 12, 16, ["transition_in": fade]),
+        ]), at: 1)
+        var keptJoin = splitOver
+        for op in Magnet.delete(["b"], in: keptJoin) { keptJoin.guess(op) }
+        #expect(keptJoin.item("o1~2")?.transitionOut != nil && keptJoin.item("o2")?.transitionIn != nil)
+        var lostRight = splitOver
+        for op in Magnet.delete(["b", "d"], in: lostRight) { lostRight.guess(op) }
+        #expect(lostRight.item("o2") == nil && lostRight.item("o1~2")?.transitionOut == nil)
     }
 
     @Test func aClipOverTheVideoIsNotTheMainVideo() {

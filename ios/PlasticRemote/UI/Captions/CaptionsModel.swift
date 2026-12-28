@@ -235,7 +235,8 @@ final class CaptionsModel {
         var current = ""
         for scalar in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).unicodeScalars {
             // Folding leaves the vowel signs of Arabic and Hebrew, and nobody types those in a search.
-            if scalar == "'" || scalar == "\u{2019}" || "\u{064B}"..."\u{065F}" ~= scalar || scalar == "\u{0670}" || "\u{0591}"..."\u{05C7}" ~= scalar {
+            if scalar == "'" || scalar == "\u{2019}" || "\u{064B}"..."\u{065F}" ~= scalar || scalar == "\u{0670}"
+                || ("\u{0591}"..."\u{05C7}" ~= scalar && scalar.properties.generalCategory == .nonspacingMark) {
                 continue
             } else if isUnspaced(scalar) {
                 if !current.isEmpty { out.append(current) }

@@ -350,6 +350,44 @@ mod tests {
     }
 
     #[test]
+    fn title_plays_on_over_speech_cut_and_untouched_stays_put() {
+        let ms = Time::from_millis;
+        let anim = crate::model::TextAnimation { preset: "fade".into(), time: 0.0, delay: 0.0, duration: Some(0.3), extras: Default::default() };
+        let mut style = crate::model::TextStyle::default();
+        style.animation = Some(anim.clone());
+        style.animation_out = Some(Box::new(anim));
+        let title = |id: &str, start: i64, end: i64| Item {
+            id: id.into(), name: id.into(), start: ms(start), end: ms(end), hidden: false, z_index: 0.0, unsupported: Default::default(),
+            content: Content::Text { text: id.into(), style: style.clone(), look: Look::default() },
+        };
+        let mut p = project();
+        p.tracks.insert(0, Track {
+            id: "titles".into(), name: "Titles".into(), kind: TrackKind::Video,
+            items: vec![title("spanning", 2_000, 8_000), title("only_cut", 3_000, 5_000)],
+            ..p.tracks[0].clone()
+        });
+
+        // cut_speech keeps a spanning title in one piece with both animations and removes a title wholly inside the cut.
+        let mut speech = p.clone();
+        cut_speech(&mut speech, &[(ms(3_000), ms(5_000))]);
+        assert_eq!(spans(&speech.tracks[0].items), vec![("spanning", ms(2_000), ms(6_000))]);
+        let Content::Text { style: kept_style, .. } = &speech.tracks[0].items[0].content else { panic!() };
+        assert!(kept_style.animation.is_some() && kept_style.animation_out.is_some());
+
+        // cut_around leaves items in `untouched` in place and unchanged.
+        let mut around = p.clone();
+        let untouched = HashSet::from([String::from("a")]);
+        cut_around(&mut around, &[(ms(3_000), ms(5_000))], &untouched);
+        assert_eq!(spans(&around.tracks[2].items), vec![("a", ms(0), ms(10_000))]);
+        assert_eq!(spans(&around.tracks[1].items), vec![("v", ms(0), ms(3_000)), ("v~2", ms(3_000), ms(8_000))]);
+
+        // Plain ripple_delete still splits titles as before.
+        let mut plain = p;
+        ripple_delete(&mut plain, &[(ms(3_000), ms(5_000))]);
+        assert_eq!(spans(&plain.tracks[0].items), vec![("spanning", ms(2_000), ms(3_000)), ("spanning~2", ms(3_000), ms(6_000))]);
+    }
+
+    #[test]
     fn a_cut_keeps_words_without_length_and_leaves_other_captions_alone() {
         let mut p = project();
         let track = p.tracks.iter().position(|track| track.items.iter().any(|item| matches!(item.content, Content::Caption { .. }))).unwrap();

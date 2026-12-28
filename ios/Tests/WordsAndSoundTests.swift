@@ -160,6 +160,15 @@ struct CaptionSearchAndCleanupTests {
         #expect(ids("?").isEmpty && ids("  ").isEmpty)
     }
 
+    @Test func searchSkipsHebrewVowelSignsButSplitsOnHebrewPunctuation() {
+        let hebrew = row("c1", "t1", 0, [("שָׁלוֹם", 0, 500), ("עַל־יְדֵי", 500, 1000), ("סוֹף׃חָדָשׁ", 1000, 1500)])
+        #expect(CaptionsModel.searchTokens("שָׁלוֹם") == ["שלום"])
+        #expect(CaptionsModel.searchTokens("עַל־יְדֵי") == ["על", "ידי"])
+        #expect(CaptionsModel.searchTokens("סוֹף׃חָדָשׁ") == ["סוף", "חדש"])
+        #expect(CaptionsModel.findMatches("שלום על ידי", in: [hebrew]).map(\.captionIDs) == [["c1"]])
+        #expect(CaptionsModel.findMatches("סוף חדש", in: [hebrew]).map(\.captionIDs) == [["c1"]])
+    }
+
     @Test func searchFollowsNewCaptionsAndANewQuery() {
         let model = CaptionsModel()
         model.captions = [row("c1", "t1", 0, [("Hello", 0, 500)])]

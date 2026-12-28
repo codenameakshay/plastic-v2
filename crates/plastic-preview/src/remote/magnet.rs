@@ -58,7 +58,9 @@ fn narration(project: &Project, places: &[Time]) -> HashSet<String> {
     let slack = Time::from_millis(100);
     project.tracks.iter().filter(|track| track.kind == TrackKind::Audio).flat_map(|track| {
         let voices: Vec<&Item> = track.items.iter().filter(|item| !is_music(&project.media, track, item)).collect();
-        let runs = voices.iter().any(|item| places.iter().any(|&place| item.start + slack < place && place + slack < item.end));
+        let runs = voices.iter().any(|item| {
+            places.iter().any(|&place| item.start.0.saturating_add(slack.0) < place.0 && place.0.saturating_add(slack.0) < item.end.0)
+        });
         voices.into_iter().filter(move |_| runs).map(|item| item.id.clone())
     }).collect()
 }
@@ -88,36 +90,86 @@ fn shift(project: &mut Project, places: &[Time], to: impl Fn(Time) -> Result<Tim
     Ok(())
 }
 
+fn normalise_ranges(ranges: &[(Time, Time)]) -> Vec<(Time, Time)> {
+    let mut sorted: Vec<(Time, Time)> = ranges.iter().copied().filter(|&(a, b)| b > a).collect();
+    sorted.sort();
+    let mut out: Vec<(Time, Time)> = Vec::new();
+    for (a, b) in sorted {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
 fn cut(project: &mut Project, ranges: &[(Time, Time)]) -> Result<()> {
-    let first = ranges.iter().map(|range| range.0).min().context("Select a clip first.")?;
+    anyhow::ensure!(!ranges.is_empty(), "Select a clip first.");
+    let ranges = normalise_ranges(ranges);
+    let Some(&(first, _)) = ranges.first() else { return Ok(()); };
     let narration = narration(project, &ranges.iter().flat_map(|&(from, to)| [from, to]).collect::<Vec<_>>());
     if let Some(track) = project.tracks.iter().find(|track| track.locked && track.items.iter().any(|item| item.end > first && !narration.contains(&item.id))) {
         anyhow::bail!("Track \"{}\" is locked. Unlock it first.", track.name);
     }
-    cut_around(project, ranges, &narration);
+    cut_around(project, &ranges, &narration);
     Ok(())
 }
 
-fn look_mut(item: &mut Item) -> Option<&mut Look> {
-    match &mut item.content {
-        Content::Video { look, .. } | Content::Image { look, .. } | Content::Code { look, .. } => Some(look),
+fn look_of(item: &Item) -> Option<&Look> {
+    match &item.content {
+        Content::Video { look, .. } | Content::Image { look, .. } | Content::Code { look, .. } | Content::Text { look, .. } => Some(look),
         _ => None,
     }
 }
 
+fn look_mut(item: &mut Item) -> Option<&mut Look> {
+    match &mut item.content {
+        Content::Video { look, .. } | Content::Image { look, .. } | Content::Code { look, .. } | Content::Text { look, .. } => Some(look),
+        _ => None,
+    }
+}
+
+fn is_fragment(id: &str, base: &str, before_ids: &HashSet<&str>) -> bool {
+    if id == base { return true; }
+    if before_ids.contains(id) { return false; }
+    id.strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix('~'))
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn tail_of(after: &Project, base: &str, before_ids: &HashSet<&str>) -> Option<(usize, usize)> {
+    after.tracks.iter().enumerate()
+        .flat_map(|(row, track)| track.items.iter().enumerate().map(move |(index, item)| (row, index, item)))
+        .filter(|(_, _, item)| is_fragment(&item.id, base, before_ids))
+        .max_by_key(|(_, _, item)| item.end)
+        .map(|(row, index, _)| (row, index))
+}
+
 /// A transition belongs to two clips that touch. Where they no longer do, each half would be a fade to black.
 fn part_transitions(before: &Project, after: &mut Project) {
+    let before_ids: HashSet<&str> = before.tracks.iter().flat_map(|track| &track.items).map(|item| item.id.as_str()).collect();
     for track in before.tracks.iter().filter(|track| track.kind == TrackKind::Video) {
-        for pair in track.items.windows(2) {
-            let (mut left, mut right) = (pair[0].clone(), pair[1].clone());
-            if left.end != right.start || !look_mut(&mut left).is_some_and(|look| look.transition_out.is_some())
-                || !look_mut(&mut right).is_some_and(|look| look.transition_in.is_some()) { continue; }
-            let place = |after: &Project, id: &str| ops::find(after, id).map(|(row, index)| (row, after.tracks[row].items[index].start, after.tracks[row].items[index].end));
-            if let (Some(a), Some(b)) = (place(after, &left.id), place(after, &right.id)) && a.0 == b.0 && a.2 == b.1 { continue; }
-            for (id, out) in [(&left.id, true), (&right.id, false)] {
-                let Some((row, index)) = ops::find(after, id) else { continue };
-                let Some(look) = look_mut(&mut after.tracks[row].items[index]) else { continue };
-                if out { look.transition_out = None; } else { look.transition_in = None; }
+        for left in track.items.iter().filter(|item| item.bound_matte().is_none() && look_of(item).is_some_and(|look| look.transition_out.is_some())) {
+            for right in track.items.iter().filter(|item| item.id != left.id && item.bound_matte().is_none()
+                && left.end == item.start && look_of(item).is_some_and(|look| look.transition_in.is_some()))
+            {
+                let left_after = tail_of(after, &left.id, &before_ids);
+                let right_after = ops::find(after, &right.id);
+                if let (Some((lr, li)), Some((rr, ri))) = (left_after, right_after)
+                    && lr == rr && after.tracks[lr].items[li].end == after.tracks[rr].items[ri].start
+                {
+                    continue;
+                }
+                if let Some((row, index)) = left_after && !after.tracks[row].locked
+                    && let Some(look) = look_mut(&mut after.tracks[row].items[index])
+                {
+                    look.transition_out = None;
+                }
+                if let Some((row, index)) = right_after && !after.tracks[row].locked
+                    && let Some(look) = look_mut(&mut after.tracks[row].items[index])
+                {
+                    look.transition_in = None;
+                }
             }
         }
     }
@@ -140,7 +192,10 @@ pub(super) fn trim(project: &Project, id: &str, start_edge: bool, to: Time) -> R
     let shorter = if start_edge { to > start } else { to < end };
     if shorter {
         let range = if start_edge { (start, to.min(end - frame)) } else { (to.max(start + frame), end) };
-        if range.0 < range.1 { cut(&mut next, &[range])?; }
+        if range.0 < range.1 {
+            cut(&mut next, &[range])?;
+            part_transitions(project, &mut next);
+        }
         return Ok(next);
     }
     let wanted = if start_edge { start.0.checked_sub(to.0) } else { to.0.checked_sub(end.0) }.map(Time).context("Choose a valid time.")?;
@@ -174,6 +229,7 @@ pub(super) fn trim(project: &Project, id: &str, start_edge: bool, to: Time) -> R
         Op::TrimEnd { item: id.into(), end: Time(end.0.checked_add(gained.0).context("The timeline would be too long.")?) }
     };
     ops::apply(&mut next, &op)?;
+    part_transitions(project, &mut next);
     Ok(next)
 }
 
@@ -234,7 +290,7 @@ pub(super) fn lift(project: &Project, id: &str) -> Result<Project> {
         "There is no clip after this one to show it over."
     );
     let mut next = project.clone();
-    let track = overlay_row(&mut next, start, end)?;
+    let track = overlay_row(&mut next, start, limit)?;
     ops::apply(&mut next, &Op::Move { item: id.into(), start, to_track: Some(track) })?;
     shift(&mut next, &[start, end], |time| if time >= end { Ok(time - length) } else { Ok(time) })?;
     part_transitions(project, &mut next);
@@ -332,7 +388,7 @@ mod tests {
         let p = project();
         let next = remove(&p, &["b".into()]).unwrap();
         assert_eq!([at(&next, "a"), at(&next, "c"), at(&next, "c3"), at(&next, "song")], [(0., 4.), (4., 8.), (5., 6.), (0., 8.)]);
-        assert!(ops::find(&next, "c2").is_none());
+        assert!(ops::find(&next, "c2").is_none() && ops::find(&next, "title").is_none());
 
         // A title that goes on after the clip gets shorter, and stays one title.
         let mut long = p.clone();
@@ -402,13 +458,34 @@ mod tests {
     }
 
     #[test]
+    fn multi_delete_narration_merges_adjacent_cuts_and_handles_extreme_times() {
+        let sound = |id: &str, start: i64, end: i64| json!({"id": id, "name": id, "type": "audio", "media": "m", "src_in": 0, "gain": {"volume": 100}, "start": start, "end": end});
+        // Voice [2s, 6s] sits wholly inside the deleted adjacent pair a+b ([0, 8s]); the interior join at 4s must not save it.
+        let mut adj = project();
+        adj.tracks.push(serde_json::from_value(json!({"id": "vo", "name": "Voice", "kind": "audio", "visible": true, "muted": false, "items": [sound("inside", 2 * S, 6 * S)]})).unwrap());
+        let after_adj = remove(&adj, &["a".into(), "b".into()]).unwrap();
+        assert!(ops::find(&after_adj, "inside").is_none(), "voice wholly inside adjacent deleted clips must be removed");
+
+        // Disjoint cuts ["a", "c"] ([0, 4s] and [8s, 12s]): v1 crosses 4s so the whole Voice track stays in place.
+        let mut disj = project();
+        disj.tracks.push(serde_json::from_value(json!({"id": "vo", "name": "Voice", "kind": "audio", "visible": true, "muted": false, "items": [sound("v1", 0, 6 * S), sound("v2", 9 * S, 11 * S)]})).unwrap());
+        let after_disj = remove(&disj, &["a".into(), "c".into()]).unwrap();
+        assert_eq!([at(&after_disj, "v1"), at(&after_disj, "v2")], [(0., 6.), (9., 11.)]);
+
+        // An audio clip starting near i64::MAX must not overflow or panic in narration().
+        let mut far = project();
+        far.tracks.push(serde_json::from_value(json!({"id": "far", "name": "Far", "kind": "audio", "visible": true, "muted": false, "items": [sound("huge", i64::MAX - 10, i64::MAX)]})).unwrap());
+        let _ = remove(&far, &["b".into()]).unwrap();
+    }
+
+    #[test]
     fn a_transition_ends_when_its_two_clips_part() {
         let mut p = project();
         let row = p.tracks.iter().position(|track| track.id == "v").unwrap();
         let fade: plastic_core::model::Transition = serde_json::from_value(json!({"preset": "dissolve"})).unwrap();
         look_mut(&mut p.tracks[row].items[0]).unwrap().transition_out = Some(fade.clone());
         look_mut(&mut p.tracks[row].items[1]).unwrap().transition_in = Some(fade.clone());
-        look_mut(&mut p.tracks[row].items[0]).unwrap().transition_in = Some(fade);
+        look_mut(&mut p.tracks[row].items[0]).unwrap().transition_in = Some(fade.clone());
         let edges = |p: &Project, id: &str| {
             let (row, index) = ops::find(p, id).unwrap();
             let look = look_mut(&mut p.tracks[row].items[index].clone()).unwrap().clone();
@@ -419,6 +496,39 @@ mod tests {
         let along = reorder(&p, "c", Some("a")).unwrap();
         assert_eq!((edges(&along, "a"), edges(&along, "b")), ((true, true), (true, false)));
         assert_eq!(edges(&remove(&p, &["b".into()]).unwrap(), "a"), (true, false));
+
+        // Trim parting two touching overlay clips clears both halves while keeping the main cut's transition.
+        let mut over = p.clone();
+        let oclip = |id: &str, start: i64, end: i64| json!({"id": id, "name": id, "type": "video", "media": "m", "src_in": 0, "start": start * S, "end": end * S, "audio": {"volume": 100}, "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}}});
+        over.tracks.insert(2, serde_json::from_value(json!({"id": "o", "name": "Overlay", "kind": "video", "visible": true, "muted": false, "items": [oclip("o1", 0, 4), oclip("o2", 4, 8)]})).unwrap());
+        look_mut(&mut over.tracks[2].items[0]).unwrap().transition_out = Some(fade.clone());
+        look_mut(&mut over.tracks[2].items[1]).unwrap().transition_in = Some(fade.clone());
+        let longer = trim(&over, "a", false, Time(6 * S)).unwrap();
+        assert_eq!((edges(&longer, "a"), edges(&longer, "b")), ((true, true), (true, false)));
+        assert_eq!((edges(&longer, "o1"), edges(&longer, "o2")), ((false, false), (false, false)), "overlay pair parted by trim");
+
+        // Trim shortening a clip deletes o2 and clears o1's outgoing transition.
+        let mut short_over = p.clone();
+        short_over.tracks.insert(2, serde_json::from_value(json!({"id": "o", "name": "Overlay", "kind": "video", "visible": true, "muted": false, "items": [oclip("o1", 0, 2), oclip("o2", 2, 4)]})).unwrap());
+        look_mut(&mut short_over.tracks[2].items[0]).unwrap().transition_out = Some(fade.clone());
+        look_mut(&mut short_over.tracks[2].items[1]).unwrap().transition_in = Some(fade.clone());
+        let shorter = trim(&short_over, "a", false, Time(2 * S)).unwrap();
+        assert!(ops::find(&shorter, "o2").is_none());
+        assert_eq!(edges(&shorter, "o1"), (false, false));
+
+        // When left is split by a cut into left + left~2, its tail left~2 still touches right (keeps transition)
+        // or clears left~2's transition_out if right is deleted.
+        let mut split_over = p.clone();
+        let clip_d = json!({"id": "d", "name": "d", "type": "video", "media": "m", "src_in": 2 * S, "start": 12 * S, "end": 16 * S, "audio": {"volume": 100}, "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}}});
+        split_over.tracks[row].items.push(serde_json::from_value(clip_d).unwrap());
+        split_over.tracks.insert(2, serde_json::from_value(json!({"id": "o", "name": "Overlay", "kind": "video", "visible": true, "muted": false, "items": [oclip("o1", 0, 12), oclip("o2", 12, 16)]})).unwrap());
+        look_mut(&mut split_over.tracks[2].items[0]).unwrap().transition_out = Some(fade.clone());
+        look_mut(&mut split_over.tracks[2].items[1]).unwrap().transition_in = Some(fade);
+        let kept_join = remove(&split_over, &["b".into()]).unwrap();
+        assert_eq!((edges(&kept_join, "o1"), edges(&kept_join, "o1~2"), edges(&kept_join, "o2")), ((false, false), (false, true), (true, false)));
+        let lost_right = remove(&split_over, &["b".into(), "d".into()]).unwrap();
+        assert!(ops::find(&lost_right, "o2").is_none());
+        assert_eq!((edges(&lost_right, "o1"), edges(&lost_right, "o1~2")), ((false, false), (false, false)));
     }
 
     #[test]
@@ -428,6 +538,14 @@ mod tests {
         assert_eq!([at(&next, "a"), at(&next, "b"), at(&next, "c")], [(0., 4.), (4., 8.), (4., 8.)]);
         assert_eq!(next.tracks[ops::find(&next, "b").unwrap().0].name, "Overlay");
         assert!(lift(&next, "b").is_err());
+        // An existing overlay clip after the lifted clip shifts left, so the lifted clip must not reuse that track and overlap it.
+        let mut with_overlay = project();
+        with_overlay.tracks.insert(2, serde_json::from_value(json!({"id": "o", "name": "Overlay", "kind": "video", "visible": true, "muted": false, "items": [
+            {"id": "ov", "name": "ov", "type": "image", "media": "m", "start": 8 * S, "end": 12 * S, "look": {"transform": {"x": 0, "y": 0, "scale": 1, "rotation": 0}}}
+        ]})).unwrap());
+        let lifted = lift(&with_overlay, "b").unwrap();
+        assert_ne!(ops::find(&lifted, "b").unwrap().0, ops::find(&lifted, "ov").unwrap().0, "lifted clip must not overlap shifted overlay");
+        assert_eq!((at(&lifted, "b"), at(&lifted, "ov")), ((4., 8.), (4., 8.)));
         // Last clip or sole clip has nothing following it to show over.
         assert!(lift(&p, "c").unwrap_err().to_string().contains("no clip after"));
         let mut single = p.clone();
