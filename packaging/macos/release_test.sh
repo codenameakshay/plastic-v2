@@ -19,6 +19,7 @@ printf '%s\n' '#!/bin/sh' 'set -eu' \
   'target=${CARGO_TARGET_DIR:-$TEST_REPO/target}' \
   'arch=${CARGO_BUILD_TARGET:-}' \
   '[ "${CARGO_INCREMENTAL:-}" = 0 ]' \
+  '[ "${CARGO_BUILD_BUILD_DIR:-}" = "$TEST_REPO/target" ]' \
   'while [ "$#" -gt 0 ]; do' \
   '  case $1 in --target-dir) shift; target=$1 ;; --target) shift; arch=$1 ;; esac' \
   '  shift' 'done' 'target=$target${arch:+/$arch}' \
@@ -28,6 +29,7 @@ chmod +x "$scratch/bin/git" "$scratch/bin/cargo"
 ln -s /usr/bin/true "$scratch/bin/npm"
 
 export PATH="$scratch/bin:/usr/bin:/bin" TEST_REPO="$repo"
+unset CARGO_INCREMENTAL CARGO_BUILD_BUILD_DIR
 cd "$scratch"
 case ${1:-all} in
   all|relative) /bin/sh "$repo/packaging/macos/release.sh" 'relative output'
@@ -44,6 +46,7 @@ case ${1:-all} in
   all|target) rm -f "$repo/target/release/plastic" "$repo/target/release/plastic-preview" \
       "$repo/target/aarch64-apple-darwin/release/plastic" "$repo/target/aarch64-apple-darwin/release/plastic-preview"
     CARGO_TARGET_DIR="$scratch/alternate-target" CARGO_BUILD_TARGET=x86_64-apple-darwin \
+      CARGO_BUILD_BUILD_DIR="$scratch/alternate-build" CARGO_INCREMENTAL=1 \
       /bin/sh "$repo/packaging/macos/release.sh" "$scratch/pinned"
     test -x 'pinned/Plastic.app/Contents/MacOS/plastic' ;;
 esac
