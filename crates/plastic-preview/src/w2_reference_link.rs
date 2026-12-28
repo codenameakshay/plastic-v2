@@ -8,7 +8,7 @@ use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-fn https_host(url: &str) -> Option<&str> {
+pub(crate) fn https_host(url: &str) -> Option<&str> {
     if url.len() > 2048 || url.contains(|c: char| c.is_whitespace() || c.is_control() || c == '\\') {
         return None;
     }
@@ -18,14 +18,14 @@ fn https_host(url: &str) -> Option<&str> {
         .then_some(host)
 }
 
-fn supported_reference(url: &str) -> bool {
+pub(crate) fn supported_reference(url: &str) -> bool {
     https_host(url).is_some_and(|host| matches!(host,
         "youtube.com" | "www.youtube.com" | "m.youtube.com" | "youtu.be" |
         "tiktok.com" | "www.tiktok.com" | "vm.tiktok.com" | "vt.tiktok.com" |
         "instagram.com" | "www.instagram.com"))
 }
 
-fn capture(cmd: &mut Command, cancel: &Cancel, timeout: Duration) -> Result<Vec<u8>> {
+pub(crate) fn capture(cmd: &mut Command, cancel: &Cancel, timeout: Duration) -> Result<Vec<u8>> {
     cancel.check()?;
     let mut child = cmd.process_group(0).stdin(Stdio::null())
         .stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
@@ -65,23 +65,29 @@ struct Inspected {
     picture: Option<Arc<RenderImage>>,
 }
 
-fn inspect(url: String, cancel: &Cancel) -> Result<Inspected> {
+/// The title, length and picture address of a supported link.
+pub(crate) fn describe(url: &str, cancel: &Cancel) -> Result<(String, Option<f64>, Option<String>)> {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let managed = home.join("Library/Application Support/plastic/bin/yt-dlp");
     let ytdlp = std::env::var_os("PLASTIC_YT_DLP").map(PathBuf::from)
         .or_else(|| managed.is_file().then_some(managed)).unwrap_or_else(|| "yt-dlp".into());
     let mut command = Command::new(ytdlp);
     command.env("PATH", chat::tool_path()?).args(["--ignore-config", "--no-playlist", "--no-warnings",
-        "--skip-download", "--dump-single-json", "--socket-timeout", "10", "--", &url]);
+        "--skip-download", "--dump-single-json", "--socket-timeout", "10", "--", url]);
     let metadata: serde_json::Value = serde_json::from_slice(&capture(&mut command, cancel, Duration::from_secs(45))
         .context("Inspect the reference with yt-dlp; run plastic download --update if needed")?)?;
     let title = metadata["title"].as_str().filter(|title| !title.is_empty()).context("No title returned")?;
     let duration = metadata["duration"].as_f64().filter(|duration| duration.is_finite() && *duration >= 0.);
     let thumbnail = metadata["thumbnail"].as_str().filter(|link| https_host(link).is_some_and(|host|
         [".ytimg.com", ".tiktokcdn.com", ".cdninstagram.com", ".fbcdn.net"].iter().any(|suffix| host.ends_with(suffix))));
+    Ok((title.into(), duration, thumbnail.map(str::to_owned)))
+}
+
+fn inspect(url: String, cancel: &Cancel) -> Result<Inspected> {
+    let (title, duration, thumbnail) = describe(&url, cancel)?;
     let picture = thumbnail.and_then(|link| {
         let bytes = capture(Command::new("/usr/bin/curl").args(["-fsS", "--proto", "=https",
-            "--max-time", "8", "--max-filesize", "3000000", "--", link]), cancel, Duration::from_secs(10)).ok()?;
+            "--max-time", "8", "--max-filesize", "3000000", "--", &link]), cancel, Duration::from_secs(10)).ok()?;
         let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
         let mut limits = image::Limits::default();
         limits.max_image_width = Some(4096);
@@ -94,7 +100,7 @@ fn inspect(url: String, cancel: &Cancel) -> Result<Inspected> {
         Some(Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(pixels)])))
     });
     cancel.check()?;
-    Ok(Inspected { url, title: title.into(), duration, picture })
+    Ok(Inspected { url, title, duration, picture })
 }
 
 struct ImportFile { dir: PathBuf, path: PathBuf, id: String, keep: bool }

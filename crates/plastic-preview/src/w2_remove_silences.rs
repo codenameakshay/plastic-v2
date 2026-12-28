@@ -6,7 +6,7 @@ use std::io::Read as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-type Range = (Time, Time);
+pub(crate) type Range = (Time, Time);
 
 pub(crate) struct SilenceJob {
     cancel: Cancel,
@@ -20,13 +20,20 @@ impl Drop for SilenceJob {
 }
 
 fn analyze(path: &Path, range: Range, cancel: &Cancel) -> Result<Vec<Range>> {
+    analyze_with(path, range, -38.0, 0.4, 100, cancel)
+}
+
+pub(crate) fn analyze_with(
+    path: &Path, range: Range, threshold_db: f64, min_secs: f64, pad_ms: i64, cancel: &Cancel,
+) -> Result<Vec<Range>> {
     cancel.check()?;
     let len = range.1 - range.0;
+    let filter = format!("silencedetect=noise={threshold_db}dB:d={min_secs}");
     let mut child = Command::new("ffmpeg")
         .args(["-nostdin", "-hide_banner", "-nostats", "-ss", &range.0.secs().to_string(),
             "-t", &len.secs().to_string(), "-i"])
         .arg(path).args(["-map", "0:a:0", "-af",
-            "silencedetect=noise=-38dB:d=0.4", "-f", "null", "-"])
+            &filter, "-f", "null", "-"])
         .stdout(Stdio::null()).stderr(Stdio::piped()).spawn().context("start silence analysis")?;
     let mut stderr = child.stderr.take().expect("piped stderr");
     let read = std::thread::spawn(move || {
@@ -66,7 +73,7 @@ fn analyze(path: &Path, range: Range, cancel: &Cancel) -> Result<Vec<Range>> {
         }
     }
     silences.extend(from.map(|start| (start, len)));
-    let pad = Time::from_millis(100);
+    let pad = Time::from_millis(pad_ms);
     Ok(silences.into_iter().filter_map(|(start, end)| {
         let from = if start == Time::ZERO { start } else { start + pad };
         let to = if end == len { end } else { end - pad };
@@ -121,7 +128,7 @@ fn clip_segments(item: &Item, cuts: &[Range]) -> Result<Vec<Item>> {
     }).collect()
 }
 
-fn replace_silences(project: &mut Project, id: &str, cuts: &[Range]) -> Result<()> {
+pub(crate) fn replace_silences(project: &mut Project, id: &str, cuts: &[Range]) -> Result<()> {
     if cuts.is_empty() { return Ok(()); }
     let (row, index) = ops::find(project, id).context("selected clip is missing")?;
     let track = &project.tracks[row];

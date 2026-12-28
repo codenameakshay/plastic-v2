@@ -10,7 +10,7 @@ pub(crate) struct DeleteMedia {
     entries: BTreeMap<String, Media>,
 }
 
-fn delete_media_from_project(project: &mut plastic_core::model::Project, id: &str) -> Result<()> {
+pub(crate) fn delete_media_from_project(project: &mut plastic_core::model::Project, id: &str) -> Result<()> {
     let matte_user = project
         .tracks
         .iter()

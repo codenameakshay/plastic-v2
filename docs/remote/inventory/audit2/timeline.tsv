@@ -1,0 +1,197 @@
+id	state	evidence	gap
+timeline.tool-menu	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:137; crates/plastic-preview/src/pro_tools.rs:303	
+timeline.tool-select	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138; crates/plastic-preview/src/pro_tools.rs:326	
+timeline.tool-ripple	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138; ios/PlasticRemote/UI/TimelineView.swift:557; crates/plastic-preview/src/remote/timeline_tools.rs:568	Works on the selected clip only, so tap the clip first.
+timeline.tool-roll	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138; ios/PlasticRemote/UI/TimelineView.swift:577; crates/plastic-preview/src/remote/timeline_tools.rs:584	
+timeline.tool-slip	partial	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138; ios/PlasticRemote/UI/TimelineView.swift:578; ios/PlasticRemote/UI/TimelineView.swift:582; crates/plastic-preview/src/pro_tools.rs:390	With Slip on, a drag from 30 pt outside to 6 pt inside an edge of the selected clip trims it, because grip() asks hitTrimHandle before it looks at the tool. On the Mac every press on a clip slips.
+timeline.tool-hand	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138; ios/PlasticRemote/UI/TimelineView.swift:575; crates/plastic-preview/src/pro_tools.rs:404	
+timeline.tool-zoom	same-as		timeline.zoom-in: pinching needs no tool.
+timeline.tool-blade	partial	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:138; ios/PlasticRemote/UI/TimelineView.swift:646; ios/PlasticRemote/UI/TimelineView.swift:578; crates/plastic-preview/src/main.rs:3103	With Blade on, a drag on a handle of the selected clip still trims it or sets a fade. On the Mac Blade only cuts, and both handles are off.
+timeline.ripple-trim-start	partial	ios/PlasticRemote/UI/TimelineView.swift:557; ios/PlasticRemote/UI/TimelineView.swift:843; crates/plastic-preview/src/remote/timeline_tools.rs:568; ios/PlasticRemote/Model/Editor.swift:177	After a ripple that makes the clip shorter, the phone selects the last clip on the track and drops the clip that was trimmed. (The Mac also makes that last clip primary, but keeps the trimmed one selected.)
+timeline.ripple-trim-end	partial	ios/PlasticRemote/UI/TimelineView.swift:561; ios/PlasticRemote/UI/TimelineView.swift:843; crates/plastic-preview/src/remote/timeline_tools.rs:568; ios/PlasticRemote/Model/Editor.swift:177	Same as timeline.ripple-trim-start.
+timeline.roll-cut	works	ios/PlasticRemote/UI/TimelineView.swift:520; ios/PlasticRemote/UI/TimelineView.swift:848; crates/plastic-preview/src/remote/timeline_tools.rs:584	Reach is 16 pt instead of 8 px, for a finger.
+timeline.slip	works	ios/PlasticRemote/UI/TimelineView.swift:582; ios/PlasticRemote/UI/TimelineView.swift:852; crates/plastic-preview/src/remote/timeline_tools.rs:596	From the clip body. For the edges see timeline.tool-slip.
+timeline.marquee	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:159; ios/PlasticRemote/UI/TimelineView.swift:590; ios/PlasticRemote/UI/TimelineView.swift:881; crates/plastic-preview/src/pro_tools.rs:426	Multi on, hold an empty spot, then drag. It always adds to the selection; clear that first to replace it.
+timeline.hand-pan	works	ios/PlasticRemote/UI/TimelineView.swift:441; ios/PlasticRemote/UI/TimelineView.swift:575; crates/plastic-preview/src/pro_tools.rs:448	
+timeline.zoom-tool-in	same-as		timeline.zoom-in
+timeline.zoom-tool-out	same-as		timeline.zoom-out
+timeline.select-clip	partial	ios/PlasticRemote/UI/TimelineView.swift:652; ios/PlasticRemote/UI/Timeline/TimelineLayout.swift:137; crates/plastic-preview/src/timeline.rs:262	Where clips overlap, a tap takes the clip whose middle is nearest. The Mac takes the one drawn on top. The same test picks the clip to cut, slip, move and open.
+timeline.select-toggle	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:159; ios/PlasticRemote/UI/TimelineView.swift:656; ios/PlasticRemote/UI/TimelineView.swift:659; crates/plastic-preview/src/editing.rs:1108	
+timeline.select-range	works	ios/PlasticRemote/UI/TimelineView.swift:755; ios/PlasticRemote/UI/Timeline/TimelineStore.swift:508; crates/plastic-preview/src/editing.rs:1108	Multi on, then hold the second clip. Nothing on screen says so.
+timeline.select-all	works	ios/PlasticRemote/UI/Panels/TimelinePanel.swift:75; ios/PlasticRemote/UI/Panels/CommandPanel.swift:142; crates/plastic-preview/src/editing.rs:1098	
+timeline.lane-click	works	ios/PlasticRemote/UI/TimelineView.swift:667; crates/plastic-preview/src/main.rs:3134	
+timeline.below-tracks-click	works	ios/PlasticRemote/UI/TimelineView.swift:674; crates/plastic-preview/src/main.rs:3096	
+timeline.gap-select	works	ios/PlasticRemote/UI/TimelineView.swift:678; ios/PlasticRemote/UI/Timeline/TimelineLayout.swift:187; crates/plastic-preview/src/u3_track_edits.rs:7	
+timeline.clip-menu-open	works	ios/PlasticRemote/UI/TimelineView.swift:760; ios/PlasticRemote/UI/SelectionTools.swift:32; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:48; crates/plastic-preview/src/timeline_ui.rs:1515	A locked clip also opens the sheet, with Unlock only.
+timeline.clip-menu-close	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:38; crates/plastic-preview/src/timeline_ui.rs:1098	
+timeline.gap-menu-open	works	ios/PlasticRemote/UI/TimelineView.swift:761; crates/plastic-preview/src/timeline_ui.rs:1517	Holding a gap selects it and shows the Delete gap button; there is no menu with one item.
+timeline.gap-clear	works	ios/PlasticRemote/UI/TimelineView.swift:654; ios/PlasticRemote/UI/TimelineView.swift:671; crates/plastic-preview/src/w2_timeline_wiring.rs:179	
+timeline.move-clip	partial	ios/PlasticRemote/UI/TimelineView.swift:833; ios/PlasticRemote/UI/TimelineView.swift:899; crates/plastic-preview/src/remote/control.rs:169	An unsnapped drop lands on a whole frame (phone) instead of a whole millisecond (Mac). Safe to keep; no work needed.
+timeline.move-clip-track	partial	ios/PlasticRemote/UI/TimelineView.swift:906; ios/PlasticRemote/UI/TimelineView.swift:1015; crates/plastic-preview/src/remote/control.rs:169	An unsnapped drop lands on a whole frame (phone) instead of a whole millisecond (Mac). Safe to keep; no work needed. Track choice and the refusal for a locked track match.
+timeline.move-selection	partial	ios/PlasticRemote/UI/TimelineView.swift:586; ios/PlasticRemote/UI/TimelineView.swift:899; crates/plastic-preview/src/remote/control.rs:169	An unsnapped drop lands on a whole frame (phone) instead of a whole millisecond (Mac). Safe to keep; no work needed.
+timeline.nudge-left	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:140; ios/PlasticRemote/UI/Panels/CommandPanel.swift:152; crates/plastic-preview/src/remote/timeline_tools.rs:938	
+timeline.nudge-right	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:142; ios/PlasticRemote/UI/Panels/CommandPanel.swift:153; crates/plastic-preview/src/remote/timeline_tools.rs:938	
+timeline.trim-start	partial	ios/PlasticRemote/UI/TimelineView.swift:556; ios/PlasticRemote/UI/TimelineView.swift:835; crates/plastic-preview/src/remote/control.rs:169	On a clip with sound the top part of the trim handle starts a fade instead (see timeline.fade-in). An unsnapped trim lands on a whole frame, not a millisecond.
+timeline.trim-end	partial	ios/PlasticRemote/UI/TimelineView.swift:560; ios/PlasticRemote/UI/TimelineView.swift:835; crates/plastic-preview/src/remote/control.rs:169	Same as timeline.trim-start, at the right edge.
+timeline.trim-start-playhead	works	ios/PlasticRemote/UI/SelectionTools.swift:26; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:132; crates/plastic-preview/src/remote/timeline_tools.rs:648	
+timeline.trim-end-playhead	works	ios/PlasticRemote/UI/SelectionTools.swift:28; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:136; crates/plastic-preview/src/remote/timeline_tools.rs:648	
+timeline.blade-cut	works	ios/PlasticRemote/UI/TimelineView.swift:646; ios/PlasticRemote/UI/TimelineView.swift:682; crates/plastic-preview/src/remote/timeline_tools.rs:607	The cut goes to the nearest frame; the Mac takes the next one.
+timeline.split-playhead	works	ios/PlasticRemote/UI/SelectionTools.swift:23; ios/PlasticRemote/UI/Panels/CommandPanel.swift:147; crates/plastic-preview/src/remote/timeline_tools.rs:607	
+timeline.split-markers	partial	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:127; crates/plastic-preview/src/remote/timeline_tools.rs:634; ios/PlasticRemote/Model/Editor.swift:177; crates/plastic-preview/src/editing.rs:1039	Afterwards the phone selects one of the new pieces. The Mac keeps the selection as it was.
+timeline.snap	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:164; ios/PlasticRemote/UI/TimelineView.swift:734; crates/plastic-preview/src/timeline.rs:362	Reach is 9 pt instead of 8 px, and the start of the timeline is a snap point too.
+timeline.delete-selection	works	ios/PlasticRemote/UI/SelectionTools.swift:40; ios/PlasticRemote/UI/Panels/CommandPanel.swift:150; crates/plastic-preview/src/remote/timeline_tools.rs:667	
+timeline.clip-menu-delete	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:206; crates/plastic-preview/src/remote/timeline_tools.rs:667	
+timeline.ripple-delete	works	ios/PlasticRemote/UI/SelectionTools.swift:41; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:210; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:80; crates/plastic-preview/src/remote/timeline_tools.rs:686	The strip button says only "Ripple" and does not say that every track shifts; the sheet does.
+timeline.gap-delete	partial	ios/PlasticRemote/UI/SelectionTools.swift:18; ios/PlasticRemote/UI/TimelineView.swift:617; crates/plastic-preview/src/remote/timeline_tools.rs:705; ios/PlasticRemote/Model/Editor.swift:177; crates/plastic-preview/src/w2_timeline_wiring.rs:137	The gap closes, but then the last clip on that track becomes selected, often off screen. The next tap on Delete removes that clip. The Mac selects nothing.
+timeline.copy	works	ios/PlasticRemote/UI/SelectionTools.swift:33; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:77; crates/plastic-preview/src/remote/timeline_tools.rs:383	Better than the Mac: a copy can go to another project.
+timeline.cut	partial	ios/PlasticRemote/UI/Panels/TimelinePanel.swift:78; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:153; crates/plastic-preview/src/remote/timeline_tools.rs:719	If the connection drops before the answer, the repeated request finds the clips gone and shows an error, although the cut was made.
+timeline.paste	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:226; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:84; crates/plastic-preview/src/remote/timeline_tools.rs:833	
+timeline.paste-effects	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:159; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:88; crates/plastic-preview/src/remote/timeline_tools.rs:897	
+timeline.duplicate	works	ios/PlasticRemote/UI/SelectionTools.swift:34; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:154; crates/plastic-preview/src/remote/timeline_tools.rs:918	
+timeline.undo	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:77; ios/PlasticRemote/UI/Panels/CommandPanel.swift:135; crates/plastic-preview/src/remote/session.rs:176	Covers edits and jobs from phones. The Mac window has its own undo list. The list is empty again after the service restarts.
+timeline.redo	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:80; ios/PlasticRemote/UI/Panels/CommandPanel.swift:136; crates/plastic-preview/src/remote/session.rs:176	
+timeline.clip-hide	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:145; crates/plastic-preview/src/remote/timeline_tools.rs:1006	
+timeline.clip-label	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:102; crates/plastic-preview/src/remote/timeline_tools.rs:971	
+timeline.mute-clips	works	ios/PlasticRemote/UI/SelectionTools.swift:38; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:169; crates/plastic-preview/src/remote/timeline_tools.rs:951	
+timeline.detach-audio	partial	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:174; crates/plastic-preview/src/remote/timeline_tools.rs:961; ios/PlasticRemote/Model/Editor.swift:177; crates/plastic-preview/src/timeline_ui.rs:989	Afterwards the phone selects the new sound clip instead of the video clip that was selected. The Mac keeps the selection.
+timeline.fade-in	partial	ios/PlasticRemote/UI/TimelineView.swift:545; ios/PlasticRemote/UI/TimelineView.swift:856; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:496; crates/plastic-preview/src/remote/timeline_tools.rs:988	The round handle sits on the clip edge, over the top 22 pt of the trim handle, where the Mac puts it inside the clip. Letting go at the old value shows "This clip has no sound or the fade did not change."; the Mac does nothing.
+timeline.fade-out	partial	ios/PlasticRemote/UI/TimelineView.swift:546; ios/PlasticRemote/UI/TimelineView.swift:856; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:497; crates/plastic-preview/src/remote/timeline_tools.rs:988	Same as timeline.fade-in, at the right edge.
+timeline.remove-silences	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:179; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:501; ios/PlasticRemote/UI/Panels/CommandPanel.swift:155; crates/plastic-preview/src/remote/captions.rs:1638	Same defaults: -38 dB, 0.4 s, 100 ms. How it ends is not told: see timeline.readout-notice.
+timeline.clean-voice	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:505; crates/plastic-preview/src/remote/captions.rs:1582	How it ends is not told: see timeline.readout-notice.
+timeline.remove-music	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:509; crates/plastic-preview/src/remote/captions.rs:1582	How it ends is not told: see timeline.readout-notice.
+timeline.split-vocals	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:513; crates/plastic-preview/src/remote/captions.rs:1582	How it ends is not told: see timeline.readout-notice.
+timeline.job-cancel	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:521; ios/PlasticRemote/Model/JobStore.swift:65; crates/plastic-preview/src/remote/jobs.rs:208	In Volume, fades & cleanup, the Audio panel and Background Jobs.
+timeline.replace-open	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:196; ios/PlasticRemote/UI/Panels/CommandPanel.swift:182; ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:71; crates/plastic-preview/src/remote/timeline_tools.rs:473	
+timeline.replace-choose	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:55; crates/plastic-preview/src/remote/timeline_tools.rs:473	The first file is chosen already; the Mac waits for a choice.
+timeline.replace-in-point	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:135; crates/plastic-preview/src/remote/timeline_tools.rs:1098	
+timeline.replace-play-range	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:138; crates/plastic-preview/src/remote/viewer.rs:284	
+timeline.replace-player	partial	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:112; ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:118; ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:121; ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:127; crates/plastic-preview/src/remote/viewer.rs:284	No -1s and +1s buttons. The same player in Media has them.
+timeline.replace-confirm	works	ios/PlasticRemote/UI/Timeline/ReplaceClipSheet.swift:38; crates/plastic-preview/src/remote/timeline_tools.rs:1098	
+timeline.replace-cancel	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:38; crates/plastic-preview/src/remote/timeline_tools.rs:473	Done closes the sheet without a change.
+timeline.download-clip	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:201; ios/PlasticRemote/UI/Media/SaveToPhone.swift:88; crates/plastic-preview/src/remote/media.rs:1375	
+timeline.track-solo	works	ios/PlasticRemote/UI/TimelineView.swift:717; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:259; crates/plastic-preview/src/remote/timeline_tools.rs:1154	
+timeline.track-lock	works	ios/PlasticRemote/UI/TimelineView.swift:719; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:262; crates/plastic-preview/src/remote/timeline_tools.rs:1154	
+timeline.track-mute	works	ios/PlasticRemote/UI/TimelineView.swift:721; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:256; crates/plastic-preview/src/remote/timeline_tools.rs:1154	
+timeline.track-hide	works	ios/PlasticRemote/UI/TimelineView.swift:723; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:265; crates/plastic-preview/src/remote/timeline_tools.rs:1154	
+timeline.track-unlock-notice	works	ios/PlasticRemote/UI/TimelineView.swift:62; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:81; crates/plastic-preview/src/remote/timeline_tools.rs:1154	The button goes away with the notice, after 10 s.
+timeline.track-locked-notice	works	ios/PlasticRemote/UI/EditorView.swift:289; ios/PlasticRemote/UI/TimelineView.swift:688; crates/plastic-preview/src/timeline_ui.rs:1427	
+timeline.track-up	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:271; crates/plastic-preview/src/remote/timeline_tools.rs:1154	
+timeline.track-down	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:275; crates/plastic-preview/src/remote/timeline_tools.rs:1154	
+timeline.track-rename	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:248; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:251; crates/plastic-preview/src/remote/timeline_tools.rs:1154	
+timeline.track-layout-select	works	ios/PlasticRemote/UI/Panels/CanvasPanel.swift:232; crates/plastic-preview/src/remote/viewer.rs:243	Canvas lists the layout windows. A tap on a Layout track does not go there.
+timeline.track-menu-open	works	ios/PlasticRemote/UI/TimelineView.swift:711; ios/PlasticRemote/UI/TimelineView.swift:727; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:109; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:233; crates/plastic-preview/src/timeline_ui.rs:2030	
+timeline.track-menu-close	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:38; crates/plastic-preview/src/timeline_ui.rs:2090	
+timeline.track-delete-ask	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:283; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:295; crates/plastic-preview/src/timeline_ui.rs:2099	
+timeline.track-delete-confirm	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:296; crates/plastic-preview/src/remote/timeline_tools.rs:1184	
+timeline.track-delete-cancel	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:300; crates/plastic-preview/src/w2_timeline_wiring.rs:187	
+timeline.add-video-track	works	ios/PlasticRemote/UI/Panels/TimelinePanel.swift:131; ios/PlasticRemote/UI/Panels/CommandPanel.swift:174; crates/plastic-preview/src/remote/timeline_tools.rs:1132	
+timeline.add-audio-track	works	ios/PlasticRemote/UI/Panels/TimelinePanel.swift:135; ios/PlasticRemote/UI/Panels/CommandPanel.swift:175; crates/plastic-preview/src/remote/timeline_tools.rs:1132	
+timeline.empty-tracks	works	ios/PlasticRemote/UI/Panels/TimelinePanel.swift:108; crates/plastic-preview/src/timeline_ui.rs:1846	Every track is a full row and is in the list, also an empty one.
+timeline.track-size	works	ios/PlasticRemote/UI/Panels/TimelinePanel.swift:101; crates/plastic-preview/src/timeline_ui.rs:1811	Only in the Timeline panel.
+timeline.marker-add	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:201; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:144; crates/plastic-preview/src/remote/timeline_tools.rs:1204	
+timeline.marker-rename	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:340; crates/plastic-preview/src/remote/timeline_tools.rs:1223	
+timeline.marker-delete	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:354; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:168; crates/plastic-preview/src/remote/timeline_tools.rs:1246	
+timeline.marker-delete-all	works	ios/PlasticRemote/UI/Panels/TimelinePanel.swift:174; crates/plastic-preview/src/remote/timeline_tools.rs:1252	Asks first; the Mac does not.
+timeline.marker-menu	works	ios/PlasticRemote/UI/TimelineView.swift:986; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:326; crates/plastic-preview/src/timeline_ui.rs:1688	Hold a marker. Holding and dragging also moves it, which the Mac cannot do.
+timeline.marker-seek	works	ios/PlasticRemote/UI/TimelineView.swift:623; crates/plastic-preview/src/timeline_ui.rs:1696	
+timeline.marker-prev	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:199; ios/PlasticRemote/UI/EditorView.swift:677; crates/plastic-preview/src/remote/timeline_tools.rs:418	
+timeline.marker-next	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:203; ios/PlasticRemote/UI/EditorView.swift:691; crates/plastic-preview/src/remote/timeline_tools.rs:418	
+timeline.transition-playhead	works	ios/PlasticRemote/UI/Panels/CommandPanel.swift:156; ios/PlasticRemote/UI/Timeline/TimelineBar.swift:206; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:586; crates/plastic-preview/src/remote/timeline_tools.rs:1264	
+timeline.transition-drop	works	ios/PlasticRemote/UI/Panels/EffectsPanel.swift:98; ios/PlasticRemote/UI/Panels/EffectsPanel.swift:177; crates/plastic-preview/src/remote/media.rs:1038	Choose the cut from a list instead of dropping a card on it. A tap on the dot at a cut does nothing.
+timeline.transition-apply	partial	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:595; ios/PlasticRemote/UI/Panels/EffectsPanel.swift:177; crates/plastic-preview/src/remote/timeline_tools.rs:1287; crates/plastic-preview/src/remote/timeline_tools.rs:159	In the Transitions sheet a preset looks 12 pt around the playhead with no upper limit. With the whole edit on screen that is many seconds, so it can land on a cut far from the playhead. The Mac stops at 0.5 s, and so does Effects > Transitions.
+timeline.lanes-toggle	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:210; ios/PlasticRemote/UI/Panels/CommandPanel.swift:161; crates/plastic-preview/src/w2_keyframe_lanes.rs:128	
+timeline.lanes-track-toggle	works	ios/PlasticRemote/UI/TimelineView.swift:725; crates/plastic-preview/src/w2_keyframe_lanes.rs:115	
+timeline.lane-prev-key	works	ios/PlasticRemote/UI/TimelineView.swift:699; ios/PlasticRemote/UI/SelectionTools.swift:13; crates/plastic-preview/src/remote/timeline_tools.rs:418	
+timeline.lane-next-key	works	ios/PlasticRemote/UI/TimelineView.swift:699; ios/PlasticRemote/UI/SelectionTools.swift:14; crates/plastic-preview/src/remote/timeline_tools.rs:418	
+timeline.key-select	works	ios/PlasticRemote/UI/TimelineView.swift:630; crates/plastic-preview/src/w2_keyframe_lanes.rs:548	
+timeline.key-drag	works	ios/PlasticRemote/UI/TimelineView.swift:864; crates/plastic-preview/src/remote/timeline_tools.rs:1331; crates/plastic-preview/src/remote/timeline_tools.rs:506	
+timeline.key-nudge	works	ios/PlasticRemote/UI/SelectionTools.swift:11; ios/PlasticRemote/UI/SelectionTools.swift:12; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:721; crates/plastic-preview/src/remote/timeline_tools.rs:1331	
+timeline.key-delete	works	ios/PlasticRemote/UI/SelectionTools.swift:16; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:757; crates/plastic-preview/src/remote/timeline_tools.rs:1349	
+timeline.key-deselect	works	ios/PlasticRemote/UI/TimelineView.swift:655; ios/PlasticRemote/UI/TimelineView.swift:671; crates/plastic-preview/src/w2_keyframe_lanes.rs:621	
+timeline.lane-menu	works	ios/PlasticRemote/UI/TimelineView.swift:634; ios/PlasticRemote/UI/SelectionTools.swift:15; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:702; crates/plastic-preview/src/w2_keyframe_lanes.rs:438	Opens from a diamond only, not from an empty part of the lane.
+timeline.lane-ease	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:729; crates/plastic-preview/src/remote/timeline_tools.rs:1361	
+timeline.lane-linear	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:732; crates/plastic-preview/src/remote/timeline_tools.rs:1361	
+timeline.lane-copy	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:737; crates/plastic-preview/src/remote/timeline_tools.rs:393	
+timeline.lane-paste	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:750; crates/plastic-preview/src/remote/timeline_tools.rs:1372	
+timeline.key-add	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:144; ios/PlasticRemote/UI/Panels/CommandPanel.swift:160; crates/plastic-preview/src/remote/timeline_tools.rs:1311	
+timeline.keyed-property	works	ios/PlasticRemote/UI/Inspector/InspectorControls.swift:471; crates/plastic-preview/src/remote/inspector.rs:2055; crates/plastic-preview/src/remote/viewer.rs:363; crates/plastic-preview/src/remote/player.rs:285	
+timeline.play-pause	works	ios/PlasticRemote/UI/EditorView.swift:684; crates/plastic-preview/src/main.rs:1782	
+timeline.back-5s	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:194; ios/PlasticRemote/UI/EditorView.swift:675; crates/plastic-preview/src/timeline_ui.rs:803	
+timeline.forward-5s	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:195; ios/PlasticRemote/UI/EditorView.swift:689; crates/plastic-preview/src/timeline_ui.rs:823	
+timeline.frame-back	works	ios/PlasticRemote/UI/EditorView.swift:681; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:38; crates/plastic-preview/src/x2_binding_settings.rs:46	
+timeline.frame-forward	works	ios/PlasticRemote/UI/EditorView.swift:695; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:40; crates/plastic-preview/src/x2_binding_settings.rs:47	
+timeline.go-start	works	ios/PlasticRemote/UI/EditorView.swift:678; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:66; crates/plastic-preview/src/x2_binding_settings.rs:48	
+timeline.go-end	works	ios/PlasticRemote/UI/EditorView.swift:692; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:68; crates/plastic-preview/src/x2_binding_settings.rs:49	
+timeline.ruler-scrub	works	ios/PlasticRemote/UI/TimelineView.swift:436; ios/PlasticRemote/UI/TimelineView.swift:893; crates/plastic-preview/src/timeline_ui.rs:1537	The view moves under a fixed playhead. With Hand or Fit on, dragging the ruler moves the playhead.
+timeline.overview-scrub	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:43; crates/plastic-preview/src/timeline_ui.rs:1170	
+timeline.reveal-playhead	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:134; ios/PlasticRemote/UI/Timeline/TimelineStore.swift:554; crates/plastic-preview/src/timeline_ui.rs:1463	Also turns off Fit and the Hand tool.
+timeline.go-to-timecode	works	ios/PlasticRemote/UI/EditorView.swift:649; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:664; crates/plastic-preview/src/remote/timeline_tools.rs:406	The hint gives "1:02.15" as what the clock shows; the clock shows 00:01:02:15. Both are accepted.
+timeline.prev-edit	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:196; ios/PlasticRemote/UI/EditorView.swift:676; crates/plastic-preview/src/remote/timeline_tools.rs:418	
+timeline.next-edit	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:197; ios/PlasticRemote/UI/EditorView.swift:690; crates/plastic-preview/src/remote/timeline_tools.rs:418	
+timeline.jog-forward	works	ios/PlasticRemote/UI/EditorView.swift:698; ios/PlasticRemote/UI/Canvas/ViewerModel.swift:553; crates/plastic-preview/src/pro_transport.rs:198	
+timeline.jog-reverse	partial	ios/PlasticRemote/UI/EditorView.swift:670; ios/PlasticRemote/UI/Canvas/ViewerModel.swift:565; crates/plastic-preview/src/pro_transport.rs:198	Same steps (1, 2, 4), but it leaves a speed chosen in the speed menu as it is. The Mac sets 1x.
+timeline.jog-stop	partial	ios/PlasticRemote/UI/Panels/CommandPanel.swift:126; ios/PlasticRemote/UI/Canvas/ViewerModel.swift:580; crates/plastic-preview/src/pro_transport.rs:198	Goes back to 1x only after Shuttle forward was used. A speed from the menu stays. The other way round, Pause after a shuttle resets the speed, where Space on the Mac keeps it.
+timeline.rate-menu	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:179; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:47; crates/plastic-preview/src/playback_rate.rs:143	
+timeline.rate-set	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:181; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:47; crates/plastic-preview/src/playback_rate.rs:161	
+timeline.rate-faster	works	ios/PlasticRemote/UI/Panels/CommandPanel.swift:112; crates/plastic-preview/src/playback_rate.rs:80	
+timeline.rate-slower	works	ios/PlasticRemote/UI/Panels/CommandPanel.swift:113; crates/plastic-preview/src/playback_rate.rs:80	
+timeline.mark-in	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:169; ios/PlasticRemote/Model/Player.swift:247; crates/plastic-preview/src/pro_transport.rs:96	
+timeline.mark-out	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:170; ios/PlasticRemote/Model/Player.swift:253; crates/plastic-preview/src/pro_transport.rs:96	
+timeline.marks-clear	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:173; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:25; crates/plastic-preview/src/pro_transport.rs:233	
+timeline.play-range	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:172; ios/PlasticRemote/UI/Panels/CommandPanel.swift:131; ios/PlasticRemote/Model/Player.swift:266; crates/plastic-preview/src/pro_transport.rs:238	
+timeline.loop	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:175; ios/PlasticRemote/Model/Player.swift:27; crates/plastic-preview/src/pro_transport.rs:78	
+timeline.source-append	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:544; crates/plastic-preview/src/remote/viewer.rs:477	
+timeline.source-insert	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:536; crates/plastic-preview/src/remote/viewer.rs:477	
+timeline.source-overwrite	works	ios/PlasticRemote/UI/Canvas/SourcePlayerSheet.swift:540; crates/plastic-preview/src/remote/viewer.rs:477	
+timeline.add-title	works	ios/PlasticRemote/UI/Panels/CommandPanel.swift:190; ios/PlasticRemote/UI/Panels/TimelinePanel.swift:96; crates/plastic-preview/src/remote/timeline_tools.rs:1385	
+timeline.file-drop	mac-only	crates/plastic-preview/src/main.rs:2357	Drag from Finder. The phone uploads files under Media.
+timeline.zoom-out	works	ios/PlasticRemote/UI/TimelineView.swift:472; ios/PlasticRemote/UI/Panels/CommandPanel.swift:166; crates/plastic-preview/src/timeline.rs:173	
+timeline.zoom-in	works	ios/PlasticRemote/UI/TimelineView.swift:472; ios/PlasticRemote/UI/Panels/CommandPanel.swift:165; crates/plastic-preview/src/timeline.rs:173	
+timeline.zoom-slider	works	ios/PlasticRemote/UI/TimelineView.swift:472; crates/plastic-preview/src/timeline.rs:173	Pinch, over the same range (0.01 to 2000).
+timeline.zoom-scroll	works	ios/PlasticRemote/UI/TimelineView.swift:472; crates/plastic-preview/src/timeline_ui.rs:1564	
+timeline.fit	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:215; ios/PlasticRemote/UI/Timeline/TimelineStore.swift:530; crates/plastic-preview/src/timeline_ui.rs:869	
+timeline.scroll-time	works	ios/PlasticRemote/UI/TimelineView.swift:436; ios/PlasticRemote/UI/TimelineView.swift:441; crates/plastic-preview/src/timeline_ui.rs:1574	With Hand or Fit on. Otherwise a swipe also moves the playhead.
+timeline.scroll-tracks	works	ios/PlasticRemote/UI/TimelineView.swift:439; crates/plastic-preview/src/timeline_ui.rs:1571	
+timeline.timeline-resize	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:97; crates/plastic-preview/src/timeline_ui.rs:962	
+timeline.timeline-toggle	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:95; ios/PlasticRemote/UI/Panels/CommandPanel.swift:169; crates/plastic-preview/src/timeline_ui.rs:894	
+timeline.snapshot	works	ios/PlasticRemote/UI/EditorView.swift:434; ios/PlasticRemote/UI/Canvas/ViewerModel.swift:622; crates/plastic-preview/src/remote/viewer.rs:680	Ends in the share sheet.
+timeline.fullscreen	mac-only	crates/plastic-preview/src/timeline_ui.rs:887	Full screen of the Mac window. The phone has its own full-screen viewer.
+timeline.ui-zoom-in	mac-only	crates/plastic-preview/src/editor_zoom.rs:45	Size of the text and controls in the Mac window.
+timeline.ui-zoom-out	mac-only	crates/plastic-preview/src/editor_zoom.rs:46	Size of the text and controls in the Mac window.
+timeline.ui-zoom-reset	mac-only	crates/plastic-preview/src/editor_zoom.rs:47	Size of the text and controls in the Mac window.
+timeline.prompt-submit	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:250; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:342; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:669; crates/plastic-preview/src/editing.rs:791	
+timeline.prompt-cancel	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:38; crates/plastic-preview/src/editing.rs:790	
+timeline.prompt-type	works	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:248; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:664; crates/plastic-preview/src/editing.rs:373	
+timeline.color-apply	works	ios/PlasticRemote/UI/Inspector/InspectorControls.swift:468; crates/plastic-preview/src/remote/inspector.rs:46	
+timeline.color-format	works	ios/PlasticRemote/UI/Inspector/InspectorControls.swift:449; crates/plastic-preview/src/remote/inspector.rs:1890	
+timeline.color-sample	mac-only	crates/plastic-preview/src/editing.rs:969	Samples the Mac screen. The phone samples its own preview and has the iOS eyedropper.
+timeline.color-swatches	works	ios/PlasticRemote/UI/Inspector/InspectorControls.swift:420; ios/PlasticRemote/UI/Inspector/InspectorControls.swift:441; crates/plastic-preview/src/remote/inspector.rs:428	The iOS colour picker takes the place of the hue row and the tone grid.
+timeline.font-search	works	ios/PlasticRemote/UI/Inspector/InspectorControls.swift:592; crates/plastic-preview/src/remote/inspector.rs:2271	
+timeline.lut-path	works	ios/PlasticRemote/UI/Panels/InspectorPanel.swift:64; ios/PlasticRemote/UI/Panels/InspectorPanel.swift:360; crates/plastic-preview/src/remote/inspector.rs:1847	
+timeline.close-save	works	ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:205; crates/plastic-preview/src/remote/settings.rs:519	
+timeline.close-discard	works	ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:207; crates/plastic-preview/src/remote/settings.rs:519	
+timeline.close-keep	works	ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:210; crates/plastic-preview/src/remote/settings.rs:519	
+timeline.save	works	ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:155; ios/PlasticRemote/UI/Panels/CommandPanel.swift:208; crates/plastic-preview/src/remote/settings.rs:482	Phone edits are saved at once. This saves what the Mac window still holds.
+timeline.save-keep-yours	works	ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:227; crates/plastic-preview/src/remote/settings.rs:1203	
+timeline.take-theirs	works	ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:232; ios/PlasticRemote/UI/Settings/ProjectToolsSheets.swift:163; crates/plastic-preview/src/remote/settings.rs:496	Without a conflict, "Discard the window's edits" does the reload, and asks first.
+timeline.caption-words-key	works	ios/PlasticRemote/UI/Captions/CaptionWordsView.swift:51; crates/plastic-preview/src/remote/captions.rs:1045	
+timeline.caption-position-key	works	ios/PlasticRemote/UI/Captions/CaptionWordsView.swift:37; crates/plastic-preview/src/remote/captions.rs:1021	
+timeline.tsx-watch	mac-only	crates/plastic-preview/src/workflow.rs:661	The file is edited on the Mac. Its result reaches the phone like any other edit.
+timeline.readout-clock	works	ios/PlasticRemote/UI/EditorView.swift:652; crates/plastic-preview/src/pro_transport.rs:317	
+timeline.readout-meters	works	ios/PlasticRemote/UI/EditorView.swift:703; ios/PlasticRemote/UI/Canvas/StereoMetersView.swift:4; crates/plastic-preview/src/remote/viewer.rs:83	
+timeline.readout-ruler	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:421; ios/PlasticRemote/UI/Timeline/TimelineArt.swift:206; crates/plastic-preview/src/timeline_ui.rs:1581	
+timeline.readout-clip	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:248; crates/plastic-preview/src/remote/timeline_tools.rs:320	Hidden clips are dimmed and named "Hidden", clearer than on the Mac.
+timeline.readout-clip-art	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:365; ios/PlasticRemote/Model/ClipArt.swift:39; crates/plastic-preview/src/remote/media.rs:575; crates/plastic-preview/src/remote/media.rs:681	
+timeline.readout-badges	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:329; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:74; crates/plastic-preview/src/remote/timeline_tools.rs:320	The effect names are in the clip sheet.
+timeline.readout-guides	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:166; ios/PlasticRemote/UI/Timeline/TimelineArt.swift:206; crates/plastic-preview/src/timeline_ui.rs:1370	
+timeline.readout-range	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:151; ios/PlasticRemote/UI/Timeline/TimelineBar.swift:23; crates/plastic-preview/src/pro_transport.rs:327	
+timeline.readout-overview	works	ios/PlasticRemote/UI/Timeline/TimelineBar.swift:4; crates/plastic-preview/src/timeline_ui.rs:1151	
+timeline.readout-track	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:461; ios/PlasticRemote/UI/EditorView.swift:363; crates/plastic-preview/src/timeline_ui.rs:1871	
+timeline.readout-notice	partial	ios/PlasticRemote/UI/EditorView.swift:270; ios/PlasticRemote/UI/Timeline/TimelineStore.swift:365; crates/plastic-preview/src/remote/captions.rs:1582; crates/plastic-preview/src/remote/captions.rs:1638; crates/plastic-preview/src/chrome.rs:950	A job started from the clip sheet (silences, clean voice, remove music, split vocals) says only that it started. A failure and "No silences found" show nowhere except in Background Jobs. The Mac says how each one ended.
++timeline.readout-lane	partial	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:125; ios/PlasticRemote/UI/Timeline/TimelineArt.swift:538; ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:720; crates/plastic-preview/src/w2_keyframe_lanes.rs:402; crates/plastic-preview/src/w2_keyframe_lanes.rs:487	New: name of a keyframe lane and value of a key. The Mac names the clip and the property, and shows value and time of a diamond. The phone names only the property, so lanes of two clips look alike, and the value and time of a key are not shown.
++timeline.lane-curve-state	missing	ios/PlasticRemote/UI/Timeline/TimelineSheets.swift:729; crates/plastic-preview/src/w2_keyframe_lanes.rs:277	New: the lane menu ticks the curve in use (Ease in and out, or Linear). The phone shows two plain buttons.
++timeline.readout-cuts	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:220; crates/plastic-preview/src/timeline_ui.rs:1277	New: dot where two clips touch.
++timeline.readout-caption-at-playhead	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:234; crates/plastic-preview/src/timeline_ui.rs:1289	New: a caption too narrow to read shows its text beside it at the playhead.
++timeline.follow-playhead	works	ios/PlasticRemote/UI/TimelineView.swift:364; ios/PlasticRemote/UI/TimelineView.swift:376; crates/plastic-preview/src/timeline_ui.rs:376; crates/plastic-preview/src/main.rs:3389	New: the view follows playback and seeks, and scrolls to the track of the selected clip.
++timeline.readout-track-scroll	works	ios/PlasticRemote/UI/Timeline/TimelineArt.swift:197; crates/plastic-preview/src/timeline_ui.rs:1362	New: bar that shows more tracks above or below.
++timeline.notice-dismiss	works	ios/PlasticRemote/UI/EditorView.swift:289; crates/plastic-preview/src/chrome.rs:980	New: read all of a long notice, or close it.

@@ -1,0 +1,74 @@
+name: PlasticRemote
+options:
+  deploymentTarget: { iOS: "26.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    CODE_SIGN_STYLE: Automatic
+    # Signing is yours to choose: pass DEVELOPMENT_TEAM to xcodebuild, or set it in Xcode.
+    PRODUCT_BUNDLE_IDENTIFIER: com.codenameakshay.plasticremote
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "0.1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  PlasticRemote:
+    type: application
+    platform: iOS
+    sources: [PlasticRemote]
+    settings:
+      base:
+        # XcodeGen gives every iOS target iPhone and iPad unless the target itself says otherwise.
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: PlasticRemote/Info.plist
+      properties:
+        CFBundleDisplayName: Plastic
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleURLTypes: [{ CFBundleURLName: pair, CFBundleURLSchemes: [plastic] }]
+        # A portable copy of a project, so Files and Mail offer Plastic for it.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Plastic project
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.codenameakshay.plastic.project]
+          # Puts Plastic in the share sheet of Photos and Files.
+          - CFBundleTypeName: Footage
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie, public.image, public.audio]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.codenameakshay.plastic.project
+            UTTypeDescription: Plastic project
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification: { public.filename-extension: [plasticproj] }
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: { UIColorName: Page }
+        UIUserInterfaceStyle: Dark
+        UIBackgroundModes: [audio]
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).work.*"]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Scans the pairing code on your Mac and films clips for your projects.
+        NSMicrophoneUsageDescription: Records voice-over and the sound of the clips you film.
+        NSLocalNetworkUsageDescription: Finds and connects to Plastic on your Mac.
+        NSPhotoLibraryAddUsageDescription: Saves finished exports and the clips you film to Photos.
+        # Plastic checks your Mac's own certificate by its fingerprint, which is stricter than the public
+        # certificate check this setting turns off. Every connection is still TLS 1.3.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true }
+  PlasticRemoteTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: PlasticRemote }]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  PlasticRemote:
+    build: { targets: { PlasticRemote: all, PlasticRemoteTests: [test] } }
+    test: { targets: [PlasticRemoteTests] }

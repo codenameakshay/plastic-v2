@@ -1,6 +1,8 @@
 #!/bin/sh
 # Build Plastic.app with the CLI and runtime tools inside, and zip it for a GitHub release.
 # Usage: packaging/macos/release.sh [out-dir]   (run from the repo root on an Apple silicon Mac)
+# PLASTIC_CODESIGN="Apple Development: …" signs with your own certificate. macOS then remembers that the firewall
+# lets iPhones in. Without it every build is a stranger, and macOS asks again.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -35,7 +37,7 @@ cp "$root/tools/format-ids.mjs" "$res/tools/"
 mkdir -p "$res/tools/gui-proof" && cp "$root/tools/gui-proof/drive.swift" "$res/tools/gui-proof/"
 (cd "$res/tools/code-render" && npm ci --omit=dev --no-audit --no-fund --silent)
 
-codesign --force --deep -s - "$app"
+codesign --force --deep -s "${PLASTIC_CODESIGN:--}" "$app"
 codesign --verify --deep --strict "$app"
 
 zip="plastic-$version-macos-arm64.zip"

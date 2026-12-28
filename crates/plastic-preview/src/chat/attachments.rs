@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-pub(super) const LIMIT: usize = 8;
+pub(crate) const LIMIT: usize = 8;
 
 pub(super) fn add(files: &mut Vec<PathBuf>, paths: &[PathBuf]) {
     for path in paths {
@@ -15,11 +15,11 @@ pub(super) fn add(files: &mut Vec<PathBuf>, paths: &[PathBuf]) {
     }
 }
 
-pub(super) fn name(path: &Path) -> String {
+pub(crate) fn name(path: &Path) -> String {
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
-pub(super) fn image(path: &Path) -> bool {
+pub(crate) fn image(path: &Path) -> bool {
     path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
         ["png", "jpeg", "jpg", "webp", "gif"].iter().any(|image| ext.eq_ignore_ascii_case(image))
     })
@@ -31,11 +31,11 @@ fn local_absolute(path: &Path) -> bool {
     })
 }
 
-pub(super) fn local_file(path: &Path) -> bool {
+pub(crate) fn local_file(path: &Path) -> bool {
     local_absolute(path) && path.is_file()
 }
 
-pub(super) fn playable(path: &Path) -> bool {
+pub(crate) fn playable(path: &Path) -> bool {
     local_file(path) && path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
         ["mov", "mp4", "m4v", "mp3", "wav", "m4a", "aif", "aiff", "caf", "aac", "flac"]
             .iter().any(|kind| ext.eq_ignore_ascii_case(kind))
@@ -92,7 +92,7 @@ fn u4_quick_look_previews_unimported_media_only_on_request() {
     }
 }
 
-pub(super) fn linked_files(text: &str) -> impl Iterator<Item = (&str, &Path)> {
+pub(crate) fn linked_files(text: &str) -> impl Iterator<Item = (&str, &Path)> {
     let mut segments = text.split("](<").peekable();
     std::iter::from_fn(move || loop {
         let before = segments.next()?;

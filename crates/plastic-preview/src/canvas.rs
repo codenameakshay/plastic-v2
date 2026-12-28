@@ -35,12 +35,18 @@ pub struct Placed {
     pub movable: bool,
     /// Font size on the canvas for a text title, in canvas pixels.
     pub font: Option<f32>,
-    axes: u6d_crop::Axes,
+    pub(crate) axes: u6d_crop::Axes,
 }
 
 pub struct Painters {
     text: TextPainter,
     caption: CaptionPainter,
+}
+
+impl Painters {
+    pub fn new() -> Self {
+        Self { text: TextPainter::new(), caption: CaptionPainter::new() }
+    }
 }
 
 fn transformed_bounds(center: (f32, f32), size: (f32, f32), anim: motion::Animated, look: &Look) -> (Rect, Rect) {
@@ -189,7 +195,8 @@ pub enum Grip {
 
 const HANDLE: f32 = 9.;
 const SELECTION_KNOB: f32 = 8.;
-const SNAP: f32 = 6.;
+pub(crate) const SNAP: f32 = 6.;
+pub(crate) const SCALE: [f32; 2] = [0.05, 10.];
 
 fn selection_knob_axis(center: f32, extent: f32) -> Option<f32> {
     (extent >= SELECTION_KNOB && (-0.5..=extent + 0.5).contains(&center))
@@ -277,7 +284,7 @@ fn drag_commit(project: &Project, drag: CanvasDrag) -> Result<Option<Op>> {
 }
 
 /// Snaps a moved box's centre to the frame centre and its edges to the frame edges (canvas pixels).
-fn snap_axis(center: f32, half: f32, extent: f32, tolerance: f32) -> f32 {
+pub(crate) fn snap_axis(center: f32, half: f32, extent: f32, tolerance: f32) -> f32 {
     for (edge, target) in [
         (center, extent / 2.),
         (center - half, 0.),
@@ -314,7 +321,7 @@ pub fn drag_patch(d: &CanvasDrag, x: f32, y: f32) -> Option<serde_json::Value> {
             let (ox, oy) = (d.start.0 - d.full.cx, d.start.1 - d.full.cy);
             let (nx, ny) = (ox + dx, oy + dy);
             let ratio = (nx.hypot(ny) / ox.hypot(oy).max(1.)).max(0.01);
-            let scale = (t.scale * ratio).clamp(0.05, 10.);
+            let scale = (t.scale * ratio).clamp(SCALE[0], SCALE[1]);
             if !scale.is_finite() {
                 return None;
             }
@@ -384,7 +391,7 @@ impl Inline {
     }
 }
 
-fn text_patch(item: &Item, text: &str) -> Option<serde_json::Value> {
+pub(crate) fn text_patch(item: &Item, text: &str) -> Option<serde_json::Value> {
     match &item.content {
         Content::Caption { words, .. } => {
             let words = editing::retime_words(words, item.end - item.start, text);
@@ -394,8 +401,13 @@ fn text_patch(item: &Item, text: &str) -> Option<serde_json::Value> {
     }
 }
 
+/// What the picture shows while `text` is typed. Here it may be empty, but an empty text is never saved.
+pub(crate) fn text_draft(item: &Item, text: &str) -> Option<serde_json::Value> {
+    if text.trim().is_empty() { Some(serde_json::json!({"text": text})) } else { text_patch(item, text) }
+}
+
 /// The one clip that "Remove failed clip" may delete for the viewer error `detail` at `frame`.
-fn failed_clip(project: &Project, dir: &std::path::Path, frame: u64, detail: &str) -> Option<String> {
+pub(crate) fn failed_clip(project: &Project, dir: &std::path::Path, frame: u64, detail: &str) -> Option<String> {
     // A graphic's error can come from the machine, and can name the camera file it draws. Neither
     // means a clip is bad, so do not offer to delete one.
     if detail.starts_with("rendering graphic:") || detail.starts_with("preparing graphic:") {
@@ -778,12 +790,7 @@ impl Preview {
     fn inline_changed(&mut self) {
         let Some(edit) = &self.inline else { return };
         let (id, text) = (edit.item.clone(), edit.field.text.clone());
-        let set = if text.trim().is_empty() {
-            Some(serde_json::json!({"text": text}))
-        } else {
-            self.text_patch(&id, &text)
-        };
-        if let Some(set) = set {
+        if let Some(set) = item_in(&self.project, &id).and_then(|item| text_draft(item, &text)) {
             self.show_draft(&id, set);
         }
     }

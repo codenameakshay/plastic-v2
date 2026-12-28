@@ -39,8 +39,9 @@ const PRORES_422_HQ_MBPS_1080P30: f64 = 220.;
 
 /// Video bitrate in Mbps: the chosen quality for bitrate-driven codecs, Apple's ProRes 422 HQ rate scaled by pixels and frame rate otherwise.
 pub(crate) fn video_mbps(codec: Codec, quality_mbps: u32, (width, height): (u32, u32), fps: u32) -> f64 {
-    if codec == Codec::ProRes {
-        PRORES_422_HQ_MBPS_1080P30 * (f64::from(width) * f64::from(height)) / (1920. * 1080.) * f64::from(fps) / 30.
+    if matches!(codec, Codec::ProRes | Codec::ProRes4444) {
+        // Apple's rates at 1080p30 are 220 Mbit/s for 422 HQ and 330 for 4444.
+        PRORES_422_HQ_MBPS_1080P30 * if codec == Codec::ProRes { 1. } else { 1.5 } * (f64::from(width) * f64::from(height)) / (1920. * 1080.) * f64::from(fps) / 30.
     } else {
         f64::from(quality_mbps)
     }
@@ -49,7 +50,7 @@ pub(crate) fn video_mbps(codec: Codec, quality_mbps: u32, (width, height): (u32,
 /// Audio bitrate used by the export encoder. ProRes audio is stereo signed 16-bit PCM.
 pub(crate) fn audio_mbps(codec: Codec, sample_rate: u32) -> f64 {
     match codec {
-        Codec::ProRes => f64::from(sample_rate) * 2. * 16. / 1_000_000.,
+        Codec::ProRes | Codec::ProRes4444 => f64::from(sample_rate) * 2. * 16. / 1_000_000.,
         Codec::Vp9 => OPUS_MBPS,
         _ => AAC_MBPS,
     }
@@ -141,6 +142,7 @@ mod tests {
         assert_eq!(video_mbps(Codec::ProRes, 20, (3840, 2160), 60), 1760.);
         assert_eq!(video_mbps(Codec::H264, 10, (3840, 2160), 60), 10.);
         assert_eq!(audio_mbps(Codec::ProRes, 48_000), 1.536);
+        assert_eq!((video_mbps(Codec::ProRes4444, 20, (1920, 1080), 30), audio_mbps(Codec::ProRes4444, 48_000)), (330., 1.536));
         assert_eq!(audio_mbps(Codec::Vp9, 48_000), 0.160);
         assert_eq!(size_label(estimate_bytes(video_mbps(Codec::ProRes, 20, (1920, 1080), 30), audio_mbps(Codec::ProRes, 48_000), 33.)), "≈ 914 MB");
     }

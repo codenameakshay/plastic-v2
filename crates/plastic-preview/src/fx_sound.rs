@@ -39,7 +39,7 @@ pub(crate) fn speed_of(item: &Item) -> Option<&Speed> {
     }
 }
 
-fn slowed(speed: &Speed) -> bool {
+pub(crate) fn slowed(speed: &Speed) -> bool {
     speed.rate < 1. || speed.ramp.is_some_and(|keys| keys.as_slice().iter().any(|key| key.value < 1.))
 }
 
@@ -66,7 +66,11 @@ pub(crate) fn clear_ramp_edit(project: &Project, selection: &BTreeSet<String>, p
     Op::Batch { ops }
 }
 
-const RAMPS: [(&str, &str, &[(f64, f32)]); 4] = [
+/// The speeds with a button: target, label and rate.
+pub(crate) const SPEEDS: [(&str, &str, f32); 6] = [("fx_speed_025", "0.25×", 0.25), ("fx_speed_05", "0.5×", 0.5), ("fx_speed_1", "1×", 1.),
+    ("fx_speed_15", "1.5×", 1.5), ("fx_speed_2", "2×", 2.), ("fx_speed_4", "4×", 4.)];
+
+pub(crate) const RAMPS: [(&str, &str, &[(f64, f32)]); 4] = [
     ("fx_ramp_into_slow", "Ease into slow", &[(0., 1.), (0.35, 1.), (0.65, 0.3)]),
     ("fx_ramp_out_of_slow", "Ease out of slow", &[(0., 0.3), (0.35, 0.3), (0.65, 1.)]),
     ("fx_ramp_hero", "Hero", &[(0., 1.), (0.3, 1.), (0.45, 0.25), (0.6, 0.25), (0.75, 1.)]),
@@ -78,6 +82,8 @@ pub(crate) enum Pace {
     Constant(f32),
     /// An index in `RAMPS`.
     Ramp(usize),
+    /// Rates at times in the clip.
+    Custom(Keys<16>),
 }
 
 /// The patch that plays `item` at `pace`. The clip keeps its length and its first frame, so the
@@ -97,6 +103,10 @@ fn retimed(project: &Project, item: &Item, pace: Pace) -> Option<Op> {
             let keys: Vec<_> = RAMPS[n].2.iter()
                 .map(|&(at, value)| Keyframe { time: Time((len.0 as f64 * at).round() as i64), value, ease: None }).collect();
             next.ramp = Some(Keys::new(&keys).ok()?);
+            next.rate = next.mean_rate(len) as f32;
+        }
+        Pace::Custom(keys) => {
+            next.ramp = Some(keys);
             next.rate = next.mean_rate(len) as f32;
         }
     }
@@ -121,7 +131,7 @@ pub(crate) fn speed_edit(project: &Project, selection: &BTreeSet<String>, primar
     let ops = targets(project, selection, primary).filter(|item| speed_of(item).is_some())
         .map(|item| retimed(project, item, pace)).collect::<Option<Vec<_>>>();
     ops.map(|ops| Op::Batch { ops }).ok_or_else(|| {
-        let name = match pace { Pace::Constant(rate) => format!("{rate}×"), Pace::Ramp(n) => RAMPS[n].1.to_owned() };
+        let name = match pace { Pace::Constant(rate) => format!("{rate}×"), Pace::Ramp(n) => RAMPS[n].1.to_owned(), Pace::Custom(_) => "this ramp".into() };
         format!("Not enough footage for {name}. Shorten the clip or choose a slower speed.")
     })
 }
@@ -136,25 +146,25 @@ pub(crate) fn freeze_edit(project: &Project, selection: &BTreeSet<String>, prima
 }
 
 /// A hold of whole frames, at least one.
-fn hold_time(seconds: f64, fps: u32) -> Time {
+pub(crate) fn hold_time(seconds: f64, fps: u32) -> Time {
     Time::of_frame((seconds * f64::from(fps)).round().max(1.) as u64, fps)
 }
 
-const KINDS: [(BandKind, &str, &str); 5] = [
+pub(crate) const KINDS: [(BandKind, &str, &str); 5] = [
     (BandKind::HighPass, "highPass", "High-pass"),
     (BandKind::LowShelf, "lowShelf", "Low shelf"),
     (BandKind::Peak, "peak", "Peak"),
     (BandKind::HighShelf, "highShelf", "High shelf"),
     (BandKind::LowPass, "lowPass", "Low-pass"),
 ];
-const BANDS: [&str; 4] = ["Band 1", "Band 2", "Band 3", "Band 4"];
+pub(crate) const BANDS: [&str; 4] = ["Band 1", "Band 2", "Band 3", "Band 4"];
 const BAND_IDS: [[&str; 5]; 4] = [
     ["fx_eq_0_kind", "fx_eq_0_remove", "fx_eq_0_freq", "fx_eq_0_gain", "fx_eq_0_q"],
     ["fx_eq_1_kind", "fx_eq_1_remove", "fx_eq_1_freq", "fx_eq_1_gain", "fx_eq_1_q"],
     ["fx_eq_2_kind", "fx_eq_2_remove", "fx_eq_2_freq", "fx_eq_2_gain", "fx_eq_2_q"],
     ["fx_eq_3_kind", "fx_eq_3_remove", "fx_eq_3_freq", "fx_eq_3_gain", "fx_eq_3_q"],
 ];
-const BAND_PATHS: [[&[&str]; 4]; 4] = [
+pub(crate) const BAND_PATHS: [[&[&str]; 4]; 4] = [
     [&["sound", "fx", "eq", "0", "kind"], &["sound", "fx", "eq", "0", "freq"], &["sound", "fx", "eq", "0", "gainDb"], &["sound", "fx", "eq", "0", "q"]],
     [&["sound", "fx", "eq", "1", "kind"], &["sound", "fx", "eq", "1", "freq"], &["sound", "fx", "eq", "1", "gainDb"], &["sound", "fx", "eq", "1", "q"]],
     [&["sound", "fx", "eq", "2", "kind"], &["sound", "fx", "eq", "2", "freq"], &["sound", "fx", "eq", "2", "gainDb"], &["sound", "fx", "eq", "2", "q"]],
@@ -188,7 +198,7 @@ pub(crate) fn eq_remove(current: &Value, index: usize) -> Option<Value> {
     })
 }
 
-fn default_sound(effect: &str) -> Value {
+pub(crate) fn default_sound(effect: &str) -> Value {
     match effect {
         "deEsser" => json!(DeEss { amount: 0.5, freq: 6500. }),
         "reverb" => json!(Reverb { mix: 0.3, decay: 1.5, pre_delay: 0. }),
@@ -198,7 +208,7 @@ fn default_sound(effect: &str) -> Value {
 }
 
 /// A step that changes the second significant digit, so 80 Hz moves by 1 and 6500 Hz by 100.
-fn frequency_step(freq: f64) -> f64 {
+pub(crate) fn frequency_step(freq: f64) -> f64 {
     10f64.powf(freq.max(10.).log10().floor() - 1.)
 }
 
@@ -226,11 +236,9 @@ impl Preview {
         let speed = *speed_of(item)?;
         let disabled = self.fx_disabled(item);
         let pace = |pace: Pace| -> Action { Rc::new(move |this: &mut Preview| this.set_speed(pace)) };
-        let speeds = [("fx_speed_025", "0.25×", 0.25), ("fx_speed_05", "0.5×", 0.5), ("fx_speed_1", "1×", 1.), ("fx_speed_15", "1.5×", 1.5),
-            ("fx_speed_2", "2×", 2.), ("fx_speed_4", "4×", 4.)];
         let rate = field(if speed.ramp.is_some() { "Average" } else { "Speed" }, speed.rate.into(), 0.25, 0.05, 16., RATE);
         let mut section = crate::panels::section("Speed").child(self.chrome.measured.mark("fx_speed"))
-            .child(self.choice_row(None, speeds.into_iter().map(|(id, label, rate)| {
+            .child(self.choice_row(None, SPEEDS.into_iter().map(|(id, label, rate)| {
                 (id, label, speed.ramp.is_none() && speed.rate == rate, pace(Pace::Constant(rate)))
             }).collect(), disabled, cx))
             .child(self.numeric_row(item, rate, "fx_speed_rate", false, cx))

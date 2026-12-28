@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Choice {
+pub(crate) struct Choice {
     pub model: Option<String>,
     pub effort: Option<String>,
 }
@@ -33,7 +33,7 @@ impl Choice {
     }
 }
 
-pub(super) struct Catalog {
+pub(crate) struct Catalog {
     models: Vec<(String, Vec<String>)>,
     default_efforts: Vec<String>,
 }

@@ -329,3 +329,74 @@ fn invalid_app_chat_request_leaves_blank_conversation_blank() {
     assert!(blank.model.rows.is_empty());
     assert_eq!(blank.model.selected, Some(Provider::Claude));
 }
+
+#[test]
+fn two_editors_of_one_conversation_keep_each_others_messages() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    let mut window = exchange("First", "One");
+    window.rows.push(Row::Edits { count: 1, undo: EditUndo::Blocked(UndoBlock::OutsideChat) });
+    store.save(&mut window).unwrap();
+    let mut phone = store.open(window.conversation.unwrap()).unwrap();
+    assert!(!store.refresh(&mut phone).unwrap(), "nothing new");
+
+    // The phone's turn is saved while it runs, then grows.
+    phone.begin("From the phone".into());
+    phone.update(Provider::Claude, Update::Stream(stream::Event::Text("Tw".into())));
+    store.save(&mut phone).unwrap();
+    assert!(store.refresh(&mut window).unwrap());
+    phone.update(Provider::Claude, Update::Stream(stream::Event::Text("o".into())));
+    store.save(&mut phone).unwrap();
+
+    // The window did not look again before it saves its own turn.
+    window.begin("From the window".into());
+    window.update(Provider::Claude, Update::Stream(stream::Event::Text("Three".into())));
+    store.save(&mut window).unwrap();
+    assert!(matches!(&window.rows[window.turn_start], Row::Assistant { text, .. } if text == "Three"));
+    assert!(matches!(&window.rows[2], Row::Edits { undo: EditUndo::Blocked(_), .. }), "Undo belongs to the editor that ran the turn");
+
+    assert!(store.refresh(&mut phone).unwrap());
+    for model in [&window, &phone, &store.open(window.conversation.unwrap()).unwrap()] {
+        let texts: Vec<_> = model.rows.iter().filter_map(|row| match row {
+            Row::User(text) | Row::Assistant { text, .. } => Some(text.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(texts, ["First", "One", "From the phone", "Two", "From the window", "Three"]);
+    }
+}
+
+#[test]
+fn a_rename_keeps_undo_and_a_delete_does_not_lose_a_running_turn() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    let mut open = exchange("First", "One");
+    open.rows.push(Row::Edits { count: 1, undo: EditUndo::Blocked(UndoBlock::OutsideChat) });
+    store.save(&mut open).unwrap();
+    let id = open.conversation.unwrap();
+    store.rename(id, "New name").unwrap();
+    assert!(store.refresh(&mut open).unwrap());
+    assert!(matches!(open.rows[2], Row::Edits { undo: EditUndo::Blocked(_), .. }));
+
+    assert!(!store.deleted(id));
+    store.delete(id).unwrap();
+    assert!(store.deleted(id));
+    open.begin("Still here".into());
+    store.save(&mut open).unwrap();
+    assert_ne!(open.conversation, Some(id));
+    assert_eq!(store.open(open.conversation.unwrap()).unwrap().rows.len(), 4);
+}
+
+#[test]
+fn only_one_editor_runs_a_turn() {
+    let scratch = tests::Scratch::new();
+    let store = history::History::new(&scratch.0);
+    assert!(!store.turn_elsewhere());
+    let turn = store.claim_turn().unwrap();
+    assert!(turn.is_some());
+    assert!(store.turn_elsewhere());
+    assert!(store.claim_turn().is_err());
+    drop(turn);
+    assert!(!store.turn_elsewhere());
+    assert!(store.claim_turn().is_ok());
+    assert!(store.list().unwrap().is_empty(), "the lock is not a conversation");
+}

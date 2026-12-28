@@ -12,7 +12,7 @@ pub(crate) struct DraftRecovery {
     revision: String,
     project: Project,
     project_dir: Option<PathBuf>,
-    fingerprint: String,
+    pub(crate) fingerprint: String,
 }
 
 pub(crate) struct DraftFile {
@@ -91,7 +91,7 @@ impl DraftFile {
         Ok(())
     }
 
-    fn clear_matching(&mut self, fingerprint: &str) -> Result<()> {
+    pub(crate) fn clear_matching(&mut self, fingerprint: &str) -> Result<()> {
         self.safe_parent()?;
         match std::fs::read(&self.path) {
             Ok(bytes) if plastic_core::merge::revision(&bytes) == fingerprint => std::fs::remove_file(&self.path)?,
@@ -122,6 +122,24 @@ impl DraftRecovery {
             && saved != &self.project && self.project.problems().is_empty()
             && locked_items_unchanged(saved, &self.project)
     }
+
+    /// The draft on top of `current`, and the keys of what both sides changed; the draft wins those.
+    /// `usable` takes a draft only on the revision it began from. A phone may have edited since, so this
+    /// finds that revision in the history and merges, as the window does with an outside edit.
+    pub(crate) fn onto(&self, dir: &Path, current: &Project) -> Result<(Project, Vec<String>)> {
+        const CHANGED: &str = "The saved project changed too much since this draft.";
+        anyhow::ensure!(self.project_dir == dir.canonicalize().ok() && self.project.id == current.id,
+            "This draft belongs to another project.");
+        let revisions = plastic_core::history::list(dir)?.into_iter().map(|entry| dir.join(format!(".revs/{}.json", entry.rev)));
+        let base = std::iter::once(dir.join("project.json")).chain(revisions)
+            .filter_map(|path| std::fs::read(path).ok())
+            .find(|bytes| plastic_core::merge::revision(bytes) == self.revision).context(CHANGED)?;
+        let merged = plastic_core::merge::merge(&Project::from_bytes(&base)?, &self.project, current);
+        anyhow::ensure!(!merged.blocked && merged.project.problems().is_empty(), CHANGED);
+        anyhow::ensure!(locked_items_unchanged(current, &merged.project), "The draft changes a locked track. Unlock it first.");
+        anyhow::ensure!(merged.project != *current, "The draft holds nothing that is not saved.");
+        Ok((merged.project, merged.conflicts))
+    }
 }
 
 pub(crate) fn missing_media(project: &Project, dir: &Path) -> Result<BTreeSet<String>> {
@@ -143,7 +161,7 @@ pub(crate) fn missing_media(project: &Project, dir: &Path) -> Result<BTreeSet<St
     Ok(missing)
 }
 
-fn without_missing(project: &Project, missing: &BTreeSet<String>) -> Result<Project> {
+pub(crate) fn without_missing(project: &Project, missing: &BTreeSet<String>) -> Result<Project> {
     for (id, media) in &project.media {
         if let MediaKind::Code { assets, .. } = &media.kind
             && assets.values().any(|asset| missing.contains(asset.media()))

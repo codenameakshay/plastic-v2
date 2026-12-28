@@ -12,7 +12,7 @@ const AUTO: &str = "plasticCaptionMask";
 #[path = "gui3_subject_reports.rs"]
 mod gui3_subject_reports;
 
-fn underlays<'a>(
+pub(crate) fn underlays<'a>(
     project: &'a Project,
     caption_track: usize,
     caption: &Item,
@@ -173,9 +173,23 @@ fn failed_source(message: &str) -> Option<&str> {
     Some(id)
 }
 
+/// What the renderer said about the person behind this caption at `frame`.
+pub(crate) fn detection_label(
+    reports: &SubjectReports, project: &Project, item: &Item, frame: u64,
+) -> Option<(&'static str, &'static str)> {
+    reports.caption_status(&frame_matte_sources(project, item, frame))
+}
+
+/// Whether a preview error at `frame` is about the person mask that this caption needs.
+pub(crate) fn matte_failed(project: &Project, item: &Item, frame: u64, message: &str) -> bool {
+    failed_source(message).is_some_and(|source| {
+        frame_matte_sources(project, item, frame).iter().any(|(id, _)| *id == source)
+    })
+}
+
 impl Preview {
     pub fn caption_detection(&self, item: &Item) -> Option<(&'static str, &'static str)> {
-        self.subject_reports.caption_status(&frame_matte_sources(&self.project, item, self.target))
+        detection_label(&self.subject_reports, &self.project, item, self.target)
     }
 
     /// Report readiness for the actual picture requested, not other clips.
@@ -189,10 +203,7 @@ impl Preview {
     pub fn caption_matte_failed(&self, item: &Item) -> bool {
         !self.renderer_disconnected
             && self.error.as_ref().is_some_and(|(frame, message)| {
-                *frame == Some(self.target)
-                    && failed_source(message).is_some_and(|source| {
-                        frame_matte_sources(&self.project, item, self.target).iter().any(|(id, _)| *id == source)
-                    })
+                *frame == Some(self.target) && matte_failed(&self.project, item, self.target, message)
             })
     }
 

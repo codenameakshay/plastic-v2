@@ -7,7 +7,7 @@ use super::stream::Event;
 const ENDED_LIMIT: usize = 128;
 
 #[derive(Default)]
-pub(super) struct Activity {
+pub(crate) struct Activity {
     provider: BTreeMap<String, Running>,
     mcp: BTreeMap<String, Running>,
     ended: VecDeque<String>,
@@ -117,7 +117,7 @@ impl Activity {
         }
     }
 
-    pub(super) fn report(&self) -> Vec<Value> {
+    pub(crate) fn report(&self) -> Vec<Value> {
         let paired = |name: &str| {
             let mut mcp = self.mcp.values().filter(|tool| tool.name == name);
             let one = mcp.next()?;
@@ -143,7 +143,7 @@ pub(super) fn progress(params: &Value) -> Value {
     json!({"message": message, "progress": current, "total": total})
 }
 
-pub(super) fn label(tool: &Value) -> String {
+pub(crate) fn label(tool: &Value) -> String {
     let seconds = tool["elapsed_seconds"].as_u64().unwrap_or_default();
     let name = tool["name"].as_str().unwrap_or("Tool");
     let progress = &tool["progress"];

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 pub(crate) const CLOCK_W: f32 = 112.;
 const CLOCK_TEXT: f32 = if CLOCK_W >= 112. { 15. } else { 10. };
-const MAX_REVERSE: u32 = 4;
+pub(crate) const MAX_REVERSE: u32 = 4;
 
 type Marks = (Option<u64>, Option<u64>);
 
@@ -112,7 +112,7 @@ fn digits(text: &str) -> Option<u64> {
     (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())).then(|| text.parse().ok()).flatten()
 }
 
-fn parse_timecode(text: &str, current: u64, fps: u32, total: u64) -> Result<u64, String> {
+pub(crate) fn parse_timecode(text: &str, current: u64, fps: u32, total: u64) -> Result<u64, String> {
     let bad = || "Enter HH:MM:SS:FF, a frame number, or +n / -n frames.".to_owned();
     let text = text.trim();
     let fps = u64::from(fps.max(1));
@@ -142,7 +142,7 @@ fn parse_timecode(text: &str, current: u64, fps: u32, total: u64) -> Result<u64,
     Ok(frame.min(total.saturating_sub(1)))
 }
 
-fn edit_points(project: &Project, fps: u32, total: u64) -> Vec<u64> {
+pub(crate) fn edit_points(project: &Project, fps: u32, total: u64) -> Vec<u64> {
     let last = total.saturating_sub(1);
     let mut points: Vec<u64> = project.tracks.iter()
         .filter(|track| track.visible && !matches!(track.kind, TrackKind::Caption))
@@ -158,7 +158,7 @@ fn edit_points(project: &Project, fps: u32, total: u64) -> Vec<u64> {
     points
 }
 
-fn neighbor(points: &[u64], at: u64, forward: bool) -> Option<u64> {
+pub(crate) fn neighbor(points: &[u64], at: u64, forward: bool) -> Option<u64> {
     if forward {
         points.iter().copied().find(|point| *point > at)
     } else {

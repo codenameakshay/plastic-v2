@@ -19,9 +19,9 @@ pub(crate) enum MotionPreset {
 }
 
 impl MotionPreset {
-    const ALL: [Self; 4] = [Self::SlowPushIn, Self::SlowPullOut, Self::PunchIn, Self::RackFocusIn];
+    pub(crate) const ALL: [Self; 4] = [Self::SlowPushIn, Self::SlowPullOut, Self::PunchIn, Self::RackFocusIn];
 
-    fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Self::SlowPushIn => "motion_preset_slow_push_in",
             Self::SlowPullOut => "motion_preset_slow_pull_out",
@@ -30,7 +30,7 @@ impl MotionPreset {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::SlowPushIn => "Slow push in",
             Self::SlowPullOut => "Slow pull out",
@@ -39,16 +39,16 @@ impl MotionPreset {
         }
     }
 
-    fn property(self) -> KeyProp {
+    pub(crate) fn property(self) -> KeyProp {
         if self == Self::RackFocusIn { KeyProp::GaussianBlur } else { KeyProp::Scale }
     }
 }
 
-fn is_picture_clip(item: &Item) -> bool {
+pub(crate) fn is_picture_clip(item: &Item) -> bool {
     matches!(item.content, Content::Video { .. } | Content::Image { .. })
 }
 
-fn tooltip(item: &Item, preset: MotionPreset) -> &'static str {
+pub(crate) fn tooltip(item: &Item, preset: MotionPreset) -> &'static str {
     let replaces = look_of(item).is_some_and(|look| look.keyframes.iter().any(|k| k.property == preset.property() && !k.keyframes.is_empty()));
     match (replaces, preset) {
         (false, _) => "Adds keyframes you can edit.",

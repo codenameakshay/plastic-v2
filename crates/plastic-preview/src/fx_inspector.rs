@@ -217,6 +217,22 @@ pub(crate) fn field(label: &'static str, value: f64, step: f64, min: f64, max: f
     Field { label, value, step, min, max, path }
 }
 
+pub(crate) const CORNER_NOTE: &str = "Top-left, top-right, bottom-right and bottom-left corners, from the frame centre.";
+
+/// The eight numbers of a corner pin, with their control IDs.
+pub(crate) fn corner_fields(pin: &CornerPin) -> [(&'static str, Field); 8] {
+    const FIELDS: [(&str, &str, &[&str]); 8] = [
+        ("fx_pin_0_x", "TL X", &["look", "fx", "cornerPin", "corners", "0", "0"]), ("fx_pin_0_y", "TL Y", &["look", "fx", "cornerPin", "corners", "0", "1"]),
+        ("fx_pin_1_x", "TR X", &["look", "fx", "cornerPin", "corners", "1", "0"]), ("fx_pin_1_y", "TR Y", &["look", "fx", "cornerPin", "corners", "1", "1"]),
+        ("fx_pin_2_x", "BR X", &["look", "fx", "cornerPin", "corners", "2", "0"]), ("fx_pin_2_y", "BR Y", &["look", "fx", "cornerPin", "corners", "2", "1"]),
+        ("fx_pin_3_x", "BL X", &["look", "fx", "cornerPin", "corners", "3", "0"]), ("fx_pin_3_y", "BL Y", &["look", "fx", "cornerPin", "corners", "3", "1"]),
+    ];
+    std::array::from_fn(|n| {
+        let (id, label, path) = FIELDS[n];
+        (id, field(label, pin.corners[n / 2][n % 2], 10., -8000., 8000., path))
+    })
+}
+
 pub(crate) fn label_cell(label: &'static str) -> Div {
     div().w(px(72.)).flex_none().line_height(t::ui(13.)).text_color(rgb(t::SECONDARY)).child(label)
 }
@@ -471,18 +487,9 @@ impl Preview {
                 .child(self.numeric_row(item, field("K2", lens.k2, 0.01, -1., 1., &["look", "fx", "lensCorrection", "k2"]), "fx_lens_k2", true, cx));
         }
         if let Some(pin) = fx.corner_pin {
-            const CORNERS: [(&str, &str, &[&str], &[&str]); 4] = [
-                ("TL X", "TL Y", &["look", "fx", "cornerPin", "corners", "0", "0"], &["look", "fx", "cornerPin", "corners", "0", "1"]),
-                ("TR X", "TR Y", &["look", "fx", "cornerPin", "corners", "1", "0"], &["look", "fx", "cornerPin", "corners", "1", "1"]),
-                ("BR X", "BR Y", &["look", "fx", "cornerPin", "corners", "2", "0"], &["look", "fx", "cornerPin", "corners", "2", "1"]),
-                ("BL X", "BL Y", &["look", "fx", "cornerPin", "corners", "3", "0"], &["look", "fx", "cornerPin", "corners", "3", "1"]),
-            ];
-            const IDS: [[&str; 2]; 4] = [["fx_pin_0_x", "fx_pin_0_y"], ["fx_pin_1_x", "fx_pin_1_y"], ["fx_pin_2_x", "fx_pin_2_y"], ["fx_pin_3_x", "fx_pin_3_y"]];
-            section = section.child(meta_text("Top-left, top-right, bottom-right and bottom-left corners, from the frame centre."));
-            for (n, (x_label, y_label, x_path, y_path)) in CORNERS.into_iter().enumerate() {
-                section = section
-                    .child(self.numeric_row(item, field(x_label, pin.corners[n][0], 10., -8000., 8000., x_path), IDS[n][0], false, cx))
-                    .child(self.numeric_row(item, field(y_label, pin.corners[n][1], 10., -8000., 8000., y_path), IDS[n][1], false, cx));
+            section = section.child(meta_text(CORNER_NOTE));
+            for (id, field) in corner_fields(&pin) {
+                section = section.child(self.numeric_row(item, field, id, false, cx));
             }
         }
         if let Some(blur) = fx.motion_blur {

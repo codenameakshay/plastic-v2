@@ -14,7 +14,9 @@ use gpui::{
 use std::{collections::BTreeMap, path::PathBuf, process::Command, sync::Arc, time::SystemTime};
 
 #[path = "u5_settings.rs"]
-mod u5_settings;
+pub(crate) mod u5_settings;
+#[path = "u5_remote.rs"]
+mod u5_remote;
 #[path = "design_capture_dashboard.rs"]
 pub(crate) mod design_capture;
 
@@ -42,6 +44,7 @@ struct Dashboard {
     settings_scroll: gpui::ScrollHandle,
     settings_section: usize,
     agent_tools: u5_settings::AgentTools,
+    remote: u5_remote::RemotePanel,
     onboarding: u5_settings::Onboarding,
     onboarding_error: Option<String>,
     fonts: t::Fonts,
@@ -611,6 +614,7 @@ impl Render for Dashboard {
                 .child(t::keyboard_button(chrome::ghost_button("open-settings", "Settings"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.show_settings = true;
+                        this.watch_remote(cx);
                         this.library_menu = false;
                         this.check_providers(window, cx);
                     })))
@@ -704,7 +708,7 @@ impl Render for Dashboard {
     }
 }
 
-fn poster_palette(name: &str) -> (u32, u32) {
+pub(crate) fn poster_palette(name: &str) -> (u32, u32) {
     let index = name.bytes().fold(2_166_136_261u32, |seed, byte| (seed ^ u32::from(byte)).wrapping_mul(16_777_619));
     const PALETTES: [(u32, u32); 7] = [(0x252c44, 0x4c6281), (0x263d39, 0x3c6559),
         (0x44303a, 0x754a58), (0x352c48, 0x634f7d), (0x483823, 0x786043),
@@ -738,12 +742,13 @@ pub(crate) fn run(show_settings: bool) -> Result<()> {
                 selection_mode: false, thumbnails: Default::default(), thumbnail_loading: false,
                 project_scroll: Default::default(),
                 settings_scroll: Default::default(), settings_section: 0,
-                show_settings, agent_tools: Default::default(),
+                show_settings, agent_tools: Default::default(), remote: Default::default(),
                 onboarding, onboarding_error, agent_panel: None,
             };
             view.refresh();
             if show_settings {
                 view.check_providers(window, cx);
+                view.watch_remote(cx);
             }
             view
         })) {

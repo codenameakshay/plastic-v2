@@ -1,7 +1,7 @@
 use crate::{AudioOccurrence, anchor_word, mix_segments};
 use anyhow::{Context, Result, ensure};
 use plastic_core::model::{MediaKind, Project};
-use plastic_core::plan::{AudioSeg, audio_clips_with_solo, sample_count};
+use plastic_core::plan::{AudioSeg, audio_clips_with_solo};
 use plastic_core::time::Time;
 use plastic_core::transcript::{Heard, generated_stem};
 use plastic_media::whisper::{self, SpokenWord};
@@ -251,11 +251,16 @@ fn anchor_packed_word(spans: &[PackedSpan], source: &str, sr: f64, word: SpokenW
     })
 }
 
+/// The sound that can hold speech, or all of it when a project has nothing else, for example only a song.
+fn speech_segments(p: &Project) -> Vec<AudioSeg> {
+    audio_clips_with_solo(&crate::speech_or_all(p))
+}
+
 pub(super) fn transcribe_project(
     p: &Project, dir: &Path, language: &str,
     decode: impl FnMut(&Path, &str) -> Result<(Vec<SpokenWord>, String)>,
 ) -> Result<(Vec<Heard>, String)> {
-    transcribe_segments(p, dir, language, audio_clips_with_solo(p), decode)
+    transcribe_segments(p, dir, language, speech_segments(p), decode)
 }
 
 pub(super) fn fill_missing_sources(
@@ -273,7 +278,7 @@ pub(super) fn fill_missing_sources(
         .flat_map(|w| w.media.iter().chain(&w.aligned))
         .filter_map(|id| canonical(id))
         .collect();
-    let missing = audio_clips_with_solo(p).into_iter()
+    let missing = speech_segments(p).into_iter()
         .filter(|seg| canonical(&seg.media).is_none_or(|id| !known.contains(id)))
         .collect::<Vec<_>>();
     if missing.is_empty() {
@@ -311,7 +316,8 @@ fn transcribe_segments(
             seg.dst_start -= leading;
             seg.dst_end -= leading;
         }
-        let (_temp, wav) = mix_segments(p, dir, &recognition_mix, sample_count(p) - leading)?;
+        let end = recognition_mix.iter().map(|seg| seg.dst_end).max().unwrap_or(0);
+        let (_temp, wav) = mix_segments(p, dir, &recognition_mix, end)?;
         let (mut words, language) = decode(&wav, language)?;
         let offset = leading as f64 / f64::from(p.canvas.sample_rate);
         for word in &mut words {
@@ -386,6 +392,107 @@ mod tests {
         assert_eq!(source(0.95, 1.05), Some((0.95, 1.1)));
         assert_eq!(source(1.2, 1.3), Some((1.4, 1.5)));
         assert_eq!(source(1.3, 1.4), Some((2.05, 2.15)));
+    }
+
+    #[test]
+    fn music_is_not_transcribed_beside_speech() {
+        let end = Time::from_millis(1000);
+        let track = |id: &str, name: &str| serde_json::json!({"id": id, "name": name, "kind": "audio", "visible": true, "muted": false,
+            "items": [{"id": id, "name": id, "type": "audio", "media": id, "src_in": 0, "gain": plastic_core::model::Gain::UNITY, "start": 0, "end": end}]});
+        let mut p: Project = serde_json::from_value(serde_json::json!({
+            "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": 48000},
+            "media": {
+                "talk": {"name": "talk.wav", "type": "audio", "path": "talk.wav", "duration": end},
+                "song": {"name": "song.wav", "type": "audio", "path": "song.wav", "duration": end},
+            },
+            "tracks": [track("talk", "Audio"), track("song", "Music")],
+        })).unwrap();
+        let heard = |p: &Project| speech_segments(p).into_iter().map(|seg| seg.media).collect::<Vec<_>>();
+        assert_eq!(heard(&p), ["talk"]);
+
+        // A song that comes later does not make the recognizer listen again.
+        let word = Heard { text: "hi".into(), start: 0.1, end: 0.3, media: Some("talk".into()), src: Some((0.1, 0.3)), aligned: vec![] };
+        let changed = fill_missing_sources(&p, Path::new("/nonexistent"), "en", &mut vec![word], |_, _| panic!("nothing new was said"));
+        assert!(!changed.unwrap());
+
+        p.tracks.remove(0);
+        assert_eq!(heard(&p), ["song"], "a song on its own is still heard");
+    }
+
+    #[test]
+    fn speech_segments_keep_voiceover_on_music_track_and_respect_mute_and_solo() {
+        let end = Time::from_millis(1000);
+        let item = |id: &str, name: &str| serde_json::json!({
+            "id": id, "name": name, "type": "audio", "media": id, "src_in": 0,
+            "gain": plastic_core::model::Gain::UNITY, "start": 0, "end": end
+        });
+        let mut p: Project = serde_json::from_value(serde_json::json!({
+            "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": 48000},
+            "media": {
+                "talk": {"name": "talk.wav", "type": "audio", "path": "talk.wav", "duration": end},
+                "song": {"name": "song.wav", "type": "audio", "path": "song.wav", "duration": end},
+                "vo": {"name": "voiceover.wav", "type": "audio", "path": "voiceover.wav", "duration": end},
+            },
+            "tracks": [
+                {"id": "t1", "name": "Audio", "kind": "audio", "visible": true, "muted": false, "items": [item("talk", "talk")]},
+                {"id": "t2", "name": "Music", "kind": "audio", "visible": true, "muted": false, "items": [item("song", "song"), item("vo", "Voiceover")]},
+            ],
+        })).unwrap();
+        let heard = |p: &Project| speech_segments(p).into_iter().map(|seg| seg.media).collect::<Vec<_>>();
+        // Voiceover on the Music track is kept while the song on the same track is hidden.
+        assert_eq!(heard(&p), ["talk", "vo"]);
+
+        // Soloing Music keeps only the voiceover on it, not the song.
+        p.tracks[1].solo = true;
+        assert_eq!(heard(&p), ["vo"]);
+
+        // Without voiceover on the soloed Music track, the soloed song is heard.
+        p.tracks[1].items.retain(|i| i.id != "vo");
+        assert_eq!(heard(&p), ["song"]);
+
+        // Soloing Audio hears only Audio.
+        p.tracks[1].solo = false;
+        p.tracks[0].solo = true;
+        assert_eq!(heard(&p), ["talk"]);
+
+        // Muting Audio leaves only the audible song; muting both leaves nothing.
+        p.tracks[0].solo = false;
+        p.tracks[0].muted = true;
+        assert_eq!(heard(&p), ["song"]);
+        p.tracks[1].muted = true;
+        assert!(heard(&p).is_empty());
+    }
+
+    #[test]
+    fn transcribe_project_does_not_mix_trailing_silence_from_longer_hidden_music() {
+        let dir = crate::TempDir::new().unwrap();
+        let sr = 48_000u32;
+        let wav_path = dir.0.join("talk.wav");
+        let spec = hound::WavSpec { channels: 1, sample_rate: sr, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&wav_path, spec).unwrap();
+        for _ in 0..sr / 2 { w.write_sample(1000_i16).unwrap(); }
+        w.finalize().unwrap();
+        let song_end = Time::from_millis(10_000);
+        let talk_end = Time::from_millis(500);
+        let p: Project = serde_json::from_value(serde_json::json!({
+            "id": "p", "name": "p", "canvas": {"width": 64, "height": 64, "fps": 24, "sample_rate": sr},
+            "media": {
+                "talk": {"name": "talk.wav", "type": "audio", "path": "talk.wav", "duration": talk_end},
+                "song": {"name": "song.wav", "type": "audio", "path": "song.wav", "duration": song_end},
+            },
+            "tracks": [
+                {"id": "t1", "name": "Audio", "kind": "audio", "visible": true, "muted": false,
+                 "items": [{"id": "talk", "name": "talk", "type": "audio", "media": "talk", "src_in": 0, "gain": plastic_core::model::Gain::UNITY, "start": 0, "end": talk_end}]},
+                {"id": "t2", "name": "Music", "kind": "audio", "visible": true, "muted": false,
+                 "items": [{"id": "song", "name": "song", "type": "audio", "media": "song", "src_in": 0, "gain": plastic_core::model::Gain::UNITY, "start": 0, "end": song_end}]},
+            ],
+        })).unwrap();
+        let mut mixed_samples = 0u32;
+        transcribe_project(&p, &dir.0, "en", |wav, _| {
+            mixed_samples = hound::WavReader::open(wav).unwrap().duration();
+            Ok((vec![], "en".into()))
+        }).unwrap();
+        assert_eq!(mixed_samples, sr / 2, "must not pad recognition mix to the 10s hidden music track");
     }
 
     #[test]

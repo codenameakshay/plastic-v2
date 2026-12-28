@@ -51,7 +51,7 @@ impl ProjectRow {
     }
 }
 
-fn thumbnail_source(project: &Project, path: &Path) -> Option<PathBuf> {
+pub(crate) fn thumbnail_source(project: &Project, path: &Path) -> Option<PathBuf> {
     project.tracks.iter().flat_map(|track| &track.items).flat_map(|item| item.content.media_sources())
         .chain(project.media.keys().map(String::as_str))
         .filter(|id| project.media.get(*id).is_some_and(|media|
@@ -219,16 +219,18 @@ pub(crate) fn duplicate(root: &Path, path: &Path) -> Result<PathBuf> {
     stage.publish(&root, &format!("{stem} Copy"))
 }
 
-struct StagedBundle(PathBuf);
+pub(crate) struct StagedBundle(PathBuf);
 
 impl StagedBundle {
-    fn new(root: &Path) -> Result<Self> {
+    pub(crate) fn new(root: &Path) -> Result<Self> {
         let path = root.join(format!(".staged-project-{}", unique_suffix()));
         fs::create_dir(&path)?;
         Ok(Self(path))
     }
 
-    fn publish(self, root: &Path, name: &str) -> Result<PathBuf> {
+    pub(crate) fn path(&self) -> &Path { &self.0 }
+
+    pub(crate) fn publish(self, root: &Path, name: &str) -> Result<PathBuf> {
         for index in 1..=1000 {
             let suffix = if index == 1 { String::new() } else { format!(" {index}") };
             let path = root.join(format!("{name}{suffix}.plastic"));
@@ -301,7 +303,7 @@ pub(crate) fn storage(root: &Path) -> Result<Storage> {
     Ok(report)
 }
 
-fn disk_free(root: &Path) -> Result<u64> {
+pub(crate) fn disk_free(root: &Path) -> Result<u64> {
     let mut path = root;
     while !path.exists() {
         path = path.parent().context("No filesystem for the library")?;

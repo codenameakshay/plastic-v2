@@ -149,18 +149,18 @@ fn u6d_transition_catalog_applies_a_filtered_preset_only_to_its_cut() {
 }
 
 #[derive(Clone, Copy)]
-struct TitlePreset {
-    name: &'static str,
-    text: &'static str,
-    family: &'static str,
-    size: f32,
-    weight: u16,
-    y: f32,
-    background: Option<&'static str>,
-    search: &'static str,
+pub(crate) struct TitlePreset {
+    pub(crate) name: &'static str,
+    pub(crate) text: &'static str,
+    pub(crate) family: &'static str,
+    pub(crate) size: f32,
+    pub(crate) weight: u16,
+    pub(crate) y: f32,
+    pub(crate) background: Option<&'static str>,
+    pub(crate) search: &'static str,
 }
 
-const TITLES: &[TitlePreset] = &[
+pub(crate) const TITLES: &[TitlePreset] = &[
     TitlePreset { name: "Title", text: "Title", family: "Inter", size: 96., weight: 700, y: 0., background: None, search: "heading" },
     TitlePreset { name: "Lower Third", text: "Name · Role", family: "Inter", size: 54., weight: 600, y: 340., background: Some("#171717"), search: "caption name credits" },
     TitlePreset { name: "Label & Badge", text: "Label", family: "Inter", size: 52., weight: 650, y: 0., background: Some("#234E89"), search: "tag badge" },
@@ -247,7 +247,7 @@ fn tile_button(id: impl Into<gpui::ElementId>, label: &'static str) -> gpui::Sta
     t::keyboard_button(text_button(id, label).px(px(t::XS)).h(t::ui(22.)).text_size(t::ui(t::META)))
 }
 
-fn title_insert(project: &Project, at: Time, preset: TitlePreset) -> Op {
+pub(crate) fn title_insert(project: &Project, at: Time, preset: TitlePreset) -> Op {
     let end = at + Time::from_millis(3000);
     let mut ops = Vec::new();
     let track = project.tracks.iter().find(|track| {
@@ -393,22 +393,26 @@ impl CutThumbnails {
 }
 
 fn cut_thumbnail(key: &CutThumbKey) -> Result<Arc<RenderImage>> {
-    use plastic_render::gpu::{Compositor, DrawLayer, Pixels};
     const SIZE: (u32, u32) = (112, 64);
-    let mut source = plastic_media::video::VideoSource::open(&key.path)?;
-    let frame = source.frame_at(key.at)?;
-    let mut compositor = Compositor::new(SIZE.0, SIZE.1)?;
-    let rgba = compositor.render(&[DrawLayer {
-        key: "cut-endpoint", version: 0, fit: true, nudge_y: 0., alpha: 1.,
-        pixels: Pixels::video(source.width, source.height, &frame, source.hlg),
-        look: &Default::default(), fx: Default::default(),
-    }])?;
-    let image = image::RgbaImage::from_raw(SIZE.0, SIZE.1, to_bgra(rgba))
+    let image = image::RgbaImage::from_raw(SIZE.0, SIZE.1, to_bgra(&source_still(&key.path, key.at, SIZE)?))
         .context("invalid cut thumbnail pixels")?;
     Ok(Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(image)])))
 }
 
-fn fingerprint(path: &Path) -> (String, bool) {
+/// One source frame, fitted into `size`, as RGBA.
+pub(crate) fn source_still(path: &Path, at: Time, size: (u32, u32)) -> Result<Vec<u8>> {
+    use plastic_render::gpu::{Compositor, DrawLayer, Pixels};
+    let mut source = plastic_media::video::VideoSource::open(path)?;
+    let frame = source.frame_at(at)?;
+    let rgba = Compositor::new(size.0, size.1)?.render(&[DrawLayer {
+        key: "cut-endpoint", version: 0, fit: true, nudge_y: 0., alpha: 1.,
+        pixels: Pixels::video(source.width, source.height, &frame, source.hlg),
+        look: &Default::default(), fx: Default::default(),
+    }])?.to_vec();
+    Ok(rgba)
+}
+
+pub(crate) fn fingerprint(path: &Path) -> (String, bool) {
     let metadata = std::fs::metadata(path).ok();
     let mut input = format!(
         "{}:{:?}:{:?}",
@@ -726,7 +730,7 @@ impl Drop for MediaCache {
     }
 }
 
-fn place_browser_media(
+pub(crate) fn place_browser_media(
     project: &mut Project,
     id: &str,
     media: plastic_core::model::Media,
@@ -819,7 +823,7 @@ fn place_browser_media(
 
 type EffectLayer = Rc<dyn Fn(&Project, Time, Option<&str>) -> Option<(Op, Time, String)>>;
 
-fn color_grade_layer(project: &Project, at: Time) -> Option<Op> {
+pub(crate) fn color_grade_layer(project: &Project, at: Time) -> Option<Op> {
     let base = project.tracks.iter().enumerate()
         .filter(|(_, track)| track.visible)
         .flat_map(|(order, track)| track.items.iter().map(move |item| (order, item)))
@@ -1662,7 +1666,7 @@ impl Preview {
     }
 }
 
-fn media_order(kind: &MediaKind) -> u8 {
+pub(crate) fn media_order(kind: &MediaKind) -> u8 {
     match kind {
         MediaKind::Video { .. } => 0,
         MediaKind::Audio { .. } => 1,

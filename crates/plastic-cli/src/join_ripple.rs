@@ -636,6 +636,13 @@ pub(crate) fn delete_ranges(
     Ok(())
 }
 
+/// Cuts out what was said, or the pauses between it, and lets the music play on.
+pub(crate) fn cut_speech(project: &mut Project, ranges: &[(Time, Time)]) -> Result<()> {
+    ensure!(!ranges.iter().any(|&(from, _)| changes_locked_track(project, from)), "ripple delete would change a locked track");
+    plastic_core::edit::cut_speech(project, ranges);
+    Ok(())
+}
+
 pub(super) fn preserve_uncut_items(
     original: &Project, staged: &mut Project, cuts: &[(Time, Time)], removed: impl Fn(&str) -> bool,
 ) -> bool {

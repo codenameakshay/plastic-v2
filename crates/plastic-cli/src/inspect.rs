@@ -521,10 +521,7 @@ fn music_coverage(p: &Project, window: Option<&Range<Time>>, out: &mut Vec<Findi
     }
 }
 
-pub(crate) fn has_role(names: &[&str], roles: &[&str]) -> bool {
-    names.iter().flat_map(|name| name.split(|c: char| !c.is_alphanumeric()))
-        .any(|word| roles.iter().any(|role| word.eq_ignore_ascii_case(role)))
-}
+pub(crate) use plastic_core::edit::has_role;
 
 fn dialogue_or_fx(names: &[&str]) -> bool {
     has_role(names, &["dialogue", "dialog", "voice", "voiceover", "narration", "speech", "sfx", "soundfx"])

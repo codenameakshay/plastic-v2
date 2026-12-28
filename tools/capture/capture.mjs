@@ -1,11 +1,15 @@
 // Screenshot of a web page for `plastic capture`, in a headless Chromium browser.
 // node capture.mjs <url> <out.png|out.jpg> [--full-page] [--selector css] [--width 1440] [--height 900] [--scale 2]
-//                  [--theme light|dark|force-dark] [--wait seconds] [--fail-on-http-error]
+//                  [--theme light|dark|force-dark] [--wait seconds] [--fail-on-http-error] [--public-only]
 // With --fail-on-http-error, an HTTP >= 400 final page exits 4 and writes nothing.
+// With --public-only, the page and all that it loads can come only from public internet addresses.
 // Prints {"path","width","height","title","status"} as JSON.
 import { createRequire } from "node:module";
 import { existsSync, realpathSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { lookup } from "node:dns/promises";
+import { createServer, request } from "node:http";
+import { BlockList, connect, isIP } from "node:net";
 import { pathToFileURL } from "node:url";
 
 const renderer = new URL("../code-render/", import.meta.url);
@@ -65,10 +69,59 @@ const localResolver = new URL("browser.mjs", renderer);
 const resolver = existsSync(localResolver) ? localResolver
   : new URL("../browser.mjs", pathToFileURL(`${realpathSync(new URL("node_modules", renderer))}/`));
 const { resolveBrowser } = await import(resolver);
+/// A proxy that connects only to public addresses. The check is on the address it then uses, so a redirect, a
+/// picture in the page or a name that changes its address cannot reach this computer or its network.
+async function publicProxy() {
+  const closed = new BlockList();
+  for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+    ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15],
+    ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3]]) closed.addSubnet(net, bits);
+  const open6 = new BlockList();
+  open6.addSubnet("2000::", 3, "ipv6");
+  for (const [net, bits] of [["2001:db8::", 32], ["2001::", 32], ["2002::", 16]]) closed.addSubnet(net, bits, "ipv6");
+  const isPublic = (address) => isIP(address) === 4 ? !closed.check(address)
+    : open6.check(address, "ipv6") && !closed.check(address, "ipv6");
+  const find = async (host) => {
+    const found = await lookup(host.replace(/^\[|\]$/g, ""), { all: true });
+    const usable = found.find(({ address }) => isPublic(address));
+    if (!usable || found.some(({ address }) => !isPublic(address))) throw new Error(`${host} is not a public address`);
+    return usable.address;
+  };
+  const server = createServer(async (from, to) => {
+    try {
+      const target = new URL(from.url);
+      const host = await find(target.hostname);
+      const onward = request({ host, port: target.port || 80, method: from.method, path: target.pathname + target.search, headers: from.headers },
+        (answer) => { to.writeHead(answer.statusCode, answer.rawHeaders); answer.pipe(to); });
+      onward.on("error", () => to.destroy());
+      from.pipe(onward);
+    } catch { to.writeHead(403).end(); }
+  });
+  server.on("connect", async (from, socket, head) => {
+    socket.on("error", () => {});
+    try {
+      const [, host, port] = from.url.match(/^(.*):(\d+)$/);
+      const onward = connect(Number(port), await find(host), () => {
+        socket.write("HTTP/1.1 200 OK\r\n\r\n");
+        onward.write(head);
+        onward.pipe(socket).pipe(onward);
+      });
+      onward.on("error", () => socket.destroy());
+      socket.on("close", () => onward.destroy());
+    } catch { socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  server.unref();
+  // Without this rule the browser goes to its own computer directly.
+  return { server: `http://127.0.0.1:${server.address().port}`, bypass: "<-loopback>" };
+}
+
+const publicOnly = args.includes("--public-only");
 browser = await chromium.launch({
   executablePath: resolveBrowser().path,
   headless: true,
-  args: ["--mute-audio", "--hide-scrollbars"],
+  args: ["--mute-audio", "--hide-scrollbars", ...(publicOnly ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"] : [])],
+  ...(publicOnly ? { proxy: await publicProxy() } : {}),
 });
 
 async function settle(page, delay, budget = 3000) {
@@ -297,6 +350,9 @@ try {
 } catch (err) {
   if (err instanceof PageStatusError) {
     console.error(err.message);
+    process.exitCode = 4;
+  } else if (publicOnly && !timedOut) {
+    console.error(`Could not open ${url} on the public internet.`);
     process.exitCode = 4;
   } else if (!timedOut) throw err;
 } finally {

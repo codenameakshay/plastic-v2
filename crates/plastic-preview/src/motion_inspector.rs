@@ -10,14 +10,14 @@ use plastic_core::model::{Content, Item, MediaKind, Project, TextAnimation};
 use serde_json::{Value, json};
 
 #[path = "../../../tools/code-render/motion/templates/catalog.rs"]
-mod templates;
+pub(crate) mod templates;
 
 #[cfg(test)]
 #[path = "m5_motion_inspector.rs"]
 mod tests;
 
 type AnimationGroup = (&'static str, &'static [(&'static str, &'static str)]);
-const TITLE_ANIMATIONS: &[AnimationGroup] = &[
+pub(crate) const TITLE_ANIMATIONS: &[AnimationGroup] = &[
     ("Basics", &[("none", "None"), ("fade", "Fade"), ("blur", "Blur In")]),
     ("Reveal", &[("typewriter", "Typewriter"), ("per-word", "Word by Word"), ("per-letter", "Letter by Letter"),
         ("tracking-in", "Tracking In"), ("scramble", "Scramble"), ("glitch", "Glitch")]),
@@ -28,31 +28,31 @@ const TITLE_ANIMATIONS: &[AnimationGroup] = &[
 ];
 
 #[derive(Clone, Copy)]
-enum TitleEdge { In, Out }
+pub(crate) enum TitleEdge { In, Out }
 
 impl TitleEdge {
-    fn current(self, item: &Item) -> Option<&TextAnimation> {
+    pub(crate) fn current(self, item: &Item) -> Option<&TextAnimation> {
         let Content::Text { style, .. } = &item.content else { return None };
         match self { Self::In => style.animation.as_ref(), Self::Out => style.animation_out.as_deref() }
     }
 
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self { Self::In => "animation", Self::Out => "animation_out" }
     }
 
-    fn fields(self) -> [&'static [&'static str]; 2] {
+    pub(crate) fn fields(self) -> [&'static [&'static str]; 2] {
         match self {
             Self::In => [&["style", "animation", "duration"], &["style", "animation", "delay"]],
             Self::Out => [&["style", "animation_out", "duration"], &["style", "animation_out", "delay"]],
         }
     }
 
-    fn patch(self, item: &Item, value: Value) -> ops::Op {
+    pub(crate) fn patch(self, item: &Item, value: Value) -> ops::Op {
         let key = self.key();
         ops::Op::Patch { item: item.id.clone(), set: json!({"style":{key:value}}) }
     }
 
-    fn preset(self, item: &Item, preset: &str) -> ops::Op {
+    pub(crate) fn preset(self, item: &Item, preset: &str) -> ops::Op {
         if preset == "none" { return self.patch(item, Value::Null); }
         let mut next = self.current(item).cloned().unwrap_or_else(|| TextAnimation {
             preset: String::new(), time: 0., delay: 0., duration: Some(0.6), extras: Default::default(),
@@ -151,7 +151,7 @@ fn u6d_title_animation_saves_independent_entry_and_exit() {
     assert_eq!(TitleEdge::In.current(title).unwrap().preset, "fade");
 }
 
-fn composition<'a>(project: &'a Project, item: &Item) -> Option<(&'a str, &'a str)> {
+pub(crate) fn composition<'a>(project: &'a Project, item: &Item) -> Option<(&'a str, &'a str)> {
     let Content::Code { media, .. } = &item.content else {
         return None;
     };
@@ -174,7 +174,24 @@ pub(super) fn fields(view: &Preview, item: &Item, cx: &Context<Preview>) -> Opti
     })
 }
 
-fn prepare_change(
+/// A template value as text to edit, whether that text has lines, and a short form to show.
+pub(crate) fn field_text(schema: &Value, value: &Value) -> (String, bool, String) {
+    let text = value.as_str().map_or_else(
+        || if value.is_array() { serde_json::to_string_pretty(value).expect("JSON list") } else { value.to_string() },
+        str::to_owned,
+    );
+    let multiline = schema["widget"] == "code" || schema["type"] == "array";
+    let summary = match value.as_array() {
+        Some(list) if list.iter().all(Value::is_number) => value.to_string(),
+        Some(list) => format!("{} entries", list.len()),
+        None if multiline => format!("{} lines", text.split('\n').count()),
+        None if text.is_empty() => "Empty".into(),
+        None => text.clone(),
+    };
+    (text, multiline, summary)
+}
+
+pub(crate) fn prepare_change(
     project: &Project,
     item: &str,
     base: &Value,
@@ -346,17 +363,7 @@ impl RenderOnce for Fields {
         for (key, schema) in self.template.fields() {
             let value = &self.data["params"][key];
             let description = schema["description"].as_str().unwrap_or_default();
-            let edit_text = value.as_str().map_or_else(
-                || {
-                    if value.is_array() {
-                        serde_json::to_string_pretty(value).expect("JSON list")
-                    } else {
-                        value.to_string()
-                    }
-                },
-                str::to_owned,
-            );
-            let multiline = schema["widget"] == "code" || schema["type"] == "array";
+            let (edit_text, multiline, summary) = field_text(schema, value);
             let title = div().text_color(rgb(t::SECONDARY)).child(key.clone());
             let mut row = div()
                 .id(gpui::SharedString::from(format!("motion-field:{key}")))
@@ -376,19 +383,6 @@ impl RenderOnce for Fields {
             {
                 row = row.child(field_editor(draft, &state, &target, cx));
             } else {
-                let summary = if let Some(list) = value.as_array() {
-                    if list.iter().all(Value::is_number) {
-                        value.to_string()
-                    } else {
-                        format!("{} entries", list.len())
-                    }
-                } else if multiline {
-                    format!("{} lines", edit_text.split('\n').count())
-                } else if edit_text.is_empty() {
-                    "Empty".into()
-                } else {
-                    edit_text.clone()
-                };
                 let summary = div().min_w(px(0.)).truncate().child(summary);
                 if self.locked {
                     row = row.child(summary);

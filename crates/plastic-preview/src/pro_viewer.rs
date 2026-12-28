@@ -4,7 +4,7 @@ use gpui::{AnyElement, Bounds, Pixels, point, size};
 use serde_json::{Value, json};
 use std::{cell::Cell, rc::Rc};
 
-const ZOOMS: [(&str, Option<f32>); 4] = [("Fit", None), ("50%", Some(0.5)), ("100%", Some(1.)), ("200%", Some(2.))];
+pub(crate) const ZOOMS: [(&str, Option<f32>); 4] = [("Fit", None), ("50%", Some(0.5)), ("100%", Some(1.)), ("200%", Some(2.))];
 const GUIDE: u32 = 0xffffff40;
 const DOCK_W: f32 = 264.;
 

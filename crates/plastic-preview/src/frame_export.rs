@@ -99,7 +99,7 @@ pub(crate) fn frame_pixels(frame: &RenderImage) -> Result<(&[u8], (u32, u32))> {
     Ok((bgra, (size.width.into(), size.height.into())))
 }
 
-fn write_frame_png(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<()> {
+pub(crate) fn write_frame_png(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<()> {
     let encode = |file| -> Result<()> {
         image::codecs::png::PngEncoder::new(file).write_image(
             &to_bgra(pixels),

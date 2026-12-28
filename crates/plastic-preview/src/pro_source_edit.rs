@@ -47,25 +47,25 @@ fn set_mark(marks: Marks, at: Time, out: bool) -> Marks {
 }
 
 /// With no In the clip starts at 0, with no Out it runs to its end. None when shorter than `min`.
-fn source_range(marks: Marks, duration: Time, min: Time) -> Option<(Time, Time)> {
+pub(crate) fn source_range(marks: Marks, duration: Time, min: Time) -> Option<(Time, Time)> {
     let start = marks.0.unwrap_or(Time::ZERO).max(Time::ZERO);
     let end = marks.1.unwrap_or(duration).min(duration);
     (end - start >= min).then_some((start, end))
 }
 
-fn target_track(project: &Project, selected: Option<usize>, kind: TrackKind) -> Option<usize> {
+pub(crate) fn target_track(project: &Project, selected: Option<usize>, kind: TrackKind) -> Option<usize> {
     selected
         .filter(|n| project.tracks[*n].kind == kind)
         .or_else(|| project.tracks.iter().position(|track| track.kind == kind))
 }
 
-fn track_end(project: &Project, track: &str) -> Time {
+pub(crate) fn track_end(project: &Project, track: &str) -> Time {
     project.tracks.iter().find(|t| t.id == track)
         .and_then(|t| t.items.iter().map(|item| item.end).max()).unwrap_or(Time::ZERO)
 }
 
 /// The source range as a timeline item of the same length, still unplaced.
-fn clip_item(id: &str, media: &Media, from: Time, to: Time) -> Option<Item> {
+pub(crate) fn clip_item(id: &str, media: &Media, from: Time, to: Time) -> Option<Item> {
     let content = match media.kind {
         MediaKind::Video { has_audio, .. } => Content::Video {
             audio_source: None, media: id.into(), src_in: from,
@@ -82,13 +82,13 @@ fn clip_item(id: &str, media: &Media, from: Time, to: Time) -> Option<Item> {
     })
 }
 
-fn placed(item: &Item, at: Time) -> Item {
+pub(crate) fn placed(item: &Item, at: Time) -> Item {
     Item { start: at, end: at + (item.end - item.start), ..item.clone() }
 }
 
 /// Splits what crosses `at`, moves everything from `at` on to the right (last first, so nothing
 /// overlaps on the way), then inserts the clip.
-fn insert_ops(project: &Project, track: &str, at: Time, item: &Item) -> Result<Vec<Op>> {
+pub(crate) fn insert_ops(project: &Project, track: &str, at: Time, item: &Item) -> Result<Vec<Op>> {
     let len = item.end - item.start;
     let mut scratch = project.clone();
     let ti = scratch.tracks.iter().position(|t| t.id == track).ok_or_else(|| anyhow::anyhow!("no track {track}"))?;
@@ -109,7 +109,7 @@ fn insert_ops(project: &Project, track: &str, at: Time, item: &Item) -> Result<V
 }
 
 /// Deletes what the clip covers, trims what it half covers, splits what it sits inside.
-fn overwrite_ops(project: &Project, track: &str, at: Time, item: &Item) -> Result<Vec<Op>> {
+pub(crate) fn overwrite_ops(project: &Project, track: &str, at: Time, item: &Item) -> Result<Vec<Op>> {
     let end = at + (item.end - item.start);
     let min = Time::of_frame(1, project.canvas.fps);
     let mut ops = Vec::new();

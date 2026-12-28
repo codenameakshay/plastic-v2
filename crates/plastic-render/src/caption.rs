@@ -1732,6 +1732,43 @@ mod tests {
             assert_eq!(red_halves(&after), [0, 0], "highlight survived final word end at {time}ms");
         }
     }
+
+    #[test]
+    fn bundled_caption_fonts_are_not_replaced_when_weight_or_italic_differs() {
+        let mut painter = CaptionPainter::new();
+        for (family, weight, italic) in [
+            ("Anton", 600, false),
+            ("Anton", 400, true),
+            ("Oswald", 700, false),
+            ("Manrope", 800, false),
+            ("Manrope", 850, false),
+            ("Caveat", 700, false),
+            ("Rubik", 900, false),
+            ("Rubik", 900, true),
+            ("Playfair Display", 600, true),
+            ("Playfair Display", 600, false),
+            ("Inter", 900, false),
+            ("Inter", 700, true),
+        ] {
+            let font = Font { family, weight, italic, lh: 1.0, ls: 0.0 };
+            let (shaped, _) = painter.shape_runs(&[Run::new("Hello", ([255, 255, 255], 1.0), 1.0, 0.0)], &font, 60.0);
+            for glyph in shaped[0].buffer.layout_runs().next().unwrap().glyphs {
+                let info = painter.font_system.db().face(glyph.font_id).unwrap();
+                assert!(
+                    info.families.iter().any(|(name, _)| name == family),
+                    "{family} w={weight} italic={italic} fell back to {:?}",
+                    info.families
+                );
+            }
+        }
+        let mut s_up = style("hero-world-wall", CaptionPosition::Center, "");
+        s_up.overrides.italic = Some(false);
+        let mut s_it = style("hero-world-wall", CaptionPosition::Center, "");
+        s_it.overrides.italic = Some(true);
+        let up = paint_at(&mut painter, "Hello", &[], &s_up, 500, (1920, 1080)).unwrap().raster.rgba.clone();
+        let it = paint_at(&mut painter, "Hello", &[], &s_it, 500, (1920, 1080)).unwrap().raster.rgba.clone();
+        assert_ne!(up, it, "italic Anton caption must slant");
+    }
 }
 
 #[cfg(test)]

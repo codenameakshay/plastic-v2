@@ -12,13 +12,13 @@ use std::path::Path;
 #[path = "design_capture_insights.rs"]
 pub(crate) mod design_capture;
 
-struct Segment {
-    from: f64,
-    to: f64,
-    text: String,
+pub(crate) struct Segment {
+    pub(crate) from: f64,
+    pub(crate) to: f64,
+    pub(crate) text: String,
 }
 
-fn segments(words: &[SpokenWord]) -> Vec<Segment> {
+pub(crate) fn segments(words: &[SpokenWord]) -> Vec<Segment> {
     whisper::group_captions(words, 12, 0.65).into_iter().filter_map(|range| {
         let words = words.get(range)?;
         let (from, to) = (words.first()?.start, words.last()?.end);
@@ -28,7 +28,7 @@ fn segments(words: &[SpokenWord]) -> Vec<Segment> {
     }).collect()
 }
 
-fn visual_segments(segments: Vec<VisualSegment>) -> Vec<Segment> {
+pub(crate) fn visual_segments(segments: Vec<VisualSegment>) -> Vec<Segment> {
     segments.into_iter().map(|segment| Segment {
         from: segment.from,
         to: segment.to,

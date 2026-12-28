@@ -36,7 +36,7 @@ impl Destination {
         matches!(self, Self::FinalCut | Self::Premiere)
     }
 
-    fn import_steps(self) -> &'static [(&'static str, &'static str)] {
+    pub(crate) fn import_steps(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::FinalCut => &[
                 ("Export Timeline", "Save the FCPXML file."),
@@ -205,9 +205,9 @@ impl ExportMode {
     }
 }
 
-pub(super) type VideoFormat = (&'static str, &'static [(&'static str, Codec, Option<ExtraVideo>)]);
+pub(crate) type VideoFormat = (&'static str, &'static [(&'static str, Codec, Option<ExtraVideo>)]);
 
-pub(super) const VIDEO_FORMATS: [VideoFormat; 4] = [
+pub(crate) const VIDEO_FORMATS: [VideoFormat; 4] = [
     ("MP4", &[("H.264", Codec::H264, None), ("HEVC", Codec::Hevc, None),
         ("AV1", Codec::H264, Some(ExtraVideo::Av1Mp4)), ("Auto", Codec::H264, None)]),
     ("MOV", &[("H.264", Codec::H264Mov, None), ("ProRes", Codec::ProRes, None),

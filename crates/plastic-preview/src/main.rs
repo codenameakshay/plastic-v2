@@ -52,6 +52,7 @@ mod project_menus;
 #[cfg(unix)]
 mod proof_input;
 mod relink;
+mod remote;
 mod shader_ui;
 mod source_preview;
 mod text_commands;
@@ -431,7 +432,9 @@ fn smoke_json(rendered: u64, shown: Option<u64>, avg_ms: f64, error: Option<&str
     )
 }
 
-fn validate_fps(fps: u32) -> Result<()> {
+pub(crate) const CANVAS_FPS_RATES: [u32; 6] = [24, 25, 30, 48, 50, 60];
+
+pub(crate) fn validate_fps(fps: u32) -> Result<()> {
     anyhow::ensure!(
         fps > 0 && plastic_core::time::FLICKS_PER_SEC % fps as i64 == 0,
         "invalid project fps: {fps}; fps must be nonzero and divide the timebase"
@@ -564,7 +567,7 @@ type RendererPorts = (
 /// Shared with the window so a cached frame is shown even while the renderer is busy restarting a decoder.
 type SharedAhead = Arc<std::sync::Mutex<Lookahead>>;
 
-fn repo_root() -> PathBuf {
+pub(crate) fn repo_root() -> PathBuf {
     plastic_media::code::runtime_root()
 }
 
@@ -1222,7 +1225,7 @@ struct Preview {
 
 fn read_only_command_blocked(command: &app::Command) -> bool {
     !matches!(command,
-        app::Command::Close | app::Command::Snapshot | app::Command::Reload
+        app::Command::Close | app::Command::DiscardClose | app::Command::Snapshot | app::Command::Reload
             | app::Command::EditorAction(app::EditorAction::Close))
 }
 
@@ -1258,17 +1261,17 @@ enum DialogEdit {
 
 /// One editable number in the inspector: label, current value, step, and how to patch it.
 #[derive(Clone, Copy)]
-struct Field {
-    label: &'static str,
-    value: f64,
-    step: f64,
-    min: f64,
-    max: f64,
-    path: &'static [&'static str],
+pub(crate) struct Field {
+    pub(crate) label: &'static str,
+    pub(crate) value: f64,
+    pub(crate) step: f64,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+    pub(crate) path: &'static [&'static str],
 }
 
 /// The numeric properties of an item the inspector can change.
-fn fields_of(item: &plastic_core::model::Item) -> Vec<Field> {
+pub(crate) fn fields_of(item: &plastic_core::model::Item) -> Vec<Field> {
     use plastic_core::model::Content;
     use plastic_core::time::Time;
     let mut out = Vec::new();
@@ -1413,7 +1416,7 @@ fn fields_of(item: &plastic_core::model::Item) -> Vec<Field> {
 }
 
 /// `{"a": {"b": value}}` from a path.
-fn nested(path: &[&str], value: serde_json::Value) -> serde_json::Value {
+pub(crate) fn nested(path: &[&str], value: serde_json::Value) -> serde_json::Value {
     path.iter()
         .rev()
         .fold(value, |acc, key| serde_json::json!({ *key: acc }))
@@ -1458,6 +1461,17 @@ struct ExportJob {
 struct ExportReport {
     result: Result<PathBuf, String>,
     diagnostics: export_progress::Diagnostics,
+}
+
+/// Refuses an export that would replace media of any project.
+fn check_export_destinations(project: &Project, dir: &std::path::Path, outputs: &[PathBuf]) -> Result<()> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME is required to protect project media")?;
+    let sources = plastic_render::delivery::DeliverySources::discover(&home, dir, project)?;
+    for path in outputs {
+        plastic_render::export::ensure_output_does_not_replace_sources(project, dir, path, sources.paths())?;
+        anyhow::ensure!(!path.is_dir(), "{} is a directory", path.display());
+    }
+    Ok(())
 }
 
 fn append_verify_warnings(diagnostics: &mut export_progress::Diagnostics, warnings: &[String]) {
@@ -1515,8 +1529,32 @@ impl Drop for ExportJob {
     }
 }
 
+pub(crate) fn run_export_mode(
+    mut project: Project,
+    dir: PathBuf,
+    opts: plastic_render::export::ExportOptions,
+    replace: bool,
+    mode: u7b_export_dialog::ExportMode,
+    progress: Arc<Mutex<export_progress::Progress>>,
+) -> (Result<PathBuf, String>, export_progress::Diagnostics) {
+    let out = opts.out.clone();
+    audio_out::apply_solo(&mut project);
+    let diary = export_progress::Diary::new();
+    let encoder = mode.encoder_label(opts.codec);
+    let (r, stats, warnings) = mode.publish(&project, &dir, opts, replace, &progress, &diary);
+    let diagnostics = export_progress::Diagnostics::write_with_warnings(&dir, &out, &r, stats, encoder, diary, warnings);
+    let result = r.map(|_| out).map_err(|e| {
+        if plastic_media::cancel::is_cancelled(&e) {
+            "export cancelled".to_string()
+        } else {
+            format!("export failed: {e:#}")
+        }
+    });
+    (result, diagnostics)
+}
+
 impl ExportJob {
-    fn start(mut project: Project, dir: PathBuf, opts: plastic_render::export::ExportOptions, replace: bool, mode: u7b_export_dialog::ExportMode) -> Self {
+    fn start(project: Project, dir: PathBuf, opts: plastic_render::export::ExportOptions, replace: bool, mode: u7b_export_dialog::ExportMode) -> Self {
         let out = opts.out.clone();
         let job_out = out.clone();
         let fps = opts.fps.unwrap_or(project.canvas.fps);
@@ -1528,21 +1566,9 @@ impl ExportJob {
         let cancel = opts.cancel.clone();
         let progress = Arc::new(Mutex::new(export_progress::Progress::new(Instant::now())));
         let (tx, rx) = channel();
-        audio_out::apply_solo(&mut project);
         let worker_progress = progress.clone();
         let worker = std::thread::spawn(move || {
-            let diary = export_progress::Diary::new();
-            let codec = opts.codec;
-            let encoder = mode.encoder_label(codec);
-            let (r, stats, warnings) = mode.publish(&project, &dir, opts, replace, &worker_progress, &diary);
-            let diagnostics = export_progress::Diagnostics::write_with_warnings(&dir, &out, &r, stats, encoder, diary, warnings);
-            let result = r.map(|_| out).map_err(|e| {
-                if plastic_media::cancel::is_cancelled(&e) {
-                    "export cancelled".to_string()
-                } else {
-                    format!("export failed: {e:#}")
-                }
-            });
+            let (result, diagnostics) = run_export_mode(project, dir, opts, replace, mode, worker_progress);
             let _ = tx.send(ExportReport { result, diagnostics });
         });
         Self { out: job_out, interval, cancelable, cancel, progress, result: rx, worker: Some(worker) }
@@ -2415,26 +2441,30 @@ impl Preview {
                 .project
                 .tracks
                 .iter()
-                .find(|t| t.kind == want)
+                .find(|t| t.kind == want && !t.locked)
                 .map(|t| t.id.clone())
             {
                 Some(t) => t,
                 None => {
-                    let id = if want == TrackKind::Audio {
+                    let stem = if want == TrackKind::Audio {
                         "audio"
                     } else {
                         "video"
                     };
+                    let id = std::iter::once(stem.to_owned())
+                        .chain((2..).map(|n| format!("{stem}-{n}")))
+                        .find(|id| !self.project.tracks.iter().any(|t| &t.id == id))
+                        .expect("free track id");
                     let _ = ops::apply(
                         &mut self.project,
                         &Op::AddTrack {
-                            id: id.into(),
-                            name: id.into(),
+                            id: id.clone(),
+                            name: stem.into(),
                             kind: want,
                             index: usize::MAX,
                         },
                     );
-                    id.into()
+                    id
                 }
             };
             let at = self.playhead();
@@ -2662,9 +2692,8 @@ impl Preview {
     }
 
     fn cycle_canvas_fps(&mut self) {
-        const RATES: [u32; 6] = [24, 25, 30, 48, 50, 60];
         let current = self.project.canvas.fps;
-        let next = RATES[(RATES.iter().position(|fps| *fps == current).unwrap_or(0) + 1) % RATES.len()];
+        let next = CANVAS_FPS_RATES[(CANVAS_FPS_RATES.iter().position(|fps| *fps == current).unwrap_or(0) + 1) % CANVAS_FPS_RATES.len()];
         if next == current {
             return;
         }
@@ -2691,16 +2720,7 @@ impl Preview {
     }
 
     fn validate_export_destinations(&mut self, outputs: &[PathBuf]) -> bool {
-        let safe_destination = (|| -> Result<()> {
-            let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME is required to protect project media")?;
-            let sources = plastic_render::delivery::DeliverySources::discover(&home, &self.dir, &self.project)?;
-            for path in outputs {
-                plastic_render::export::ensure_output_does_not_replace_sources(&self.project, &self.dir, path, sources.paths())?;
-                anyhow::ensure!(!path.is_dir(), "{} is a directory", path.display());
-            }
-            Ok(())
-        })();
-        if let Err(error) = safe_destination {
+        if let Err(error) = check_export_destinations(&self.project, &self.dir, outputs) {
             let outcome = panels::ExportOutcome::Failed(format!("Export blocked: {error:#}"));
             self.note = Some(outcome.status());
             self.export_outcome = Some(outcome);
@@ -3392,12 +3412,13 @@ impl Preview {
     }
 
     fn mailbox_close_blocker(&self) -> Option<&'static str> {
+        let discard = self.app.discard_close;
         if self.read_only() {
-            return self.read_only_has_unsaved_work().then_some(
+            return (!discard && self.read_only_has_unsaved_work()).then_some(
                 "This read-only window has unsaved edits. Discard them or keep editing before closing.",
             );
         }
-        if self.dirty || self.inline.is_some() || self.draft.is_some() {
+        if !discard && (self.dirty || self.inline.is_some() || self.draft.is_some()) {
             Some("The window has unsaved edits. Save or discard them in the editor first.")
         } else if self.is_exporting() || self.graphic_edit.is_some() || self.chrome.storage.moving()
             || self.transcription.is_some() || self.chat.as_ref().is_some_and(chat::Chat::reconciling_disk)
@@ -3406,6 +3427,27 @@ impl Preview {
         } else {
             None
         }
+    }
+
+    /// Reports a mailbox save once its result is known. A save of changed graphics waits for their check.
+    fn settle_mailbox_save(&mut self) {
+        if !self.app.saving || (self.graphic_edit.is_some() && !self.read_only()) { return; }
+        self.app.saving = false;
+        if self.dirty {
+            self.app.command_error = Some(self.note.clone().unwrap_or_else(|| "The window could not save.".into()));
+        }
+    }
+
+    /// Takes the saved version of each conflicting item. Unlike ⌘R it never reloads the whole project,
+    /// because nobody at the phone sees which edits that drops.
+    fn mailbox_take_theirs(&mut self) -> Result<()> {
+        self.sync_disk(PictureDiskCheck::BeforeReply)?;
+        if self.conflicts.is_empty() { return Ok(()); }
+        anyhow::ensure!(!self.merge_blocked,
+            "These changes cannot be merged. Discard all unsaved edits of the window, or settle them on your Mac.");
+        self.take_theirs();
+        anyhow::ensure!(self.conflicts.is_empty(), "{}", self.note.as_deref().unwrap_or("The conflict is still open."));
+        Ok(())
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3426,9 +3468,13 @@ impl Preview {
         if matches!(self.mailbox_close, MailboxClose::Published)
             && let Some(_permit) = self.app.close_permit()
         {
-            if let Some(reason) = self.mailbox_close_blocker() {
+            let reason = self.mailbox_close_blocker().map(str::to_owned).or_else(|| {
+                (self.app.discard_close && !self.read_only()).then(|| self.clear_recovery_draft().err()).flatten()
+                    .map(|error| format!("Could not discard recovery draft: {error:#}"))
+            });
+            if let Some(reason) = reason {
                 self.mailbox_close = MailboxClose::Idle;
-                self.app.command_error = Some(reason.into());
+                self.app.command_error = Some(reason);
             } else {
                 window.remove_window();
                 return;
@@ -3528,14 +3574,15 @@ impl Preview {
                 self.app.command_error = Some("Resolve the startup dialog first.".into());
             }
             Ok(Some(ref command)) if self.editor_modal_open() && !matches!(command,
-                app::Command::Close | app::Command::ChatStop | app::Command::EditorAction(app::EditorAction::Close
+                app::Command::Close | app::Command::DiscardClose | app::Command::ChatStop | app::Command::EditorAction(app::EditorAction::Close
                     | app::EditorAction::ActivateControl { .. }))
                 && !(self.chrome.replacement.is_some() && matches!(command,
                     app::Command::ProofTimeline(app::ProofTimeline::ReplacementSeek(_)))) => {
                 self.app.command_error = Some("Resolve the open editor dialog first.".into());
             }
-            Ok(Some(app::Command::Close)) => {
+            Ok(Some(command @ (app::Command::Close | app::Command::DiscardClose))) => {
                 self.command_renders = self.renders;
+                self.app.discard_close = command == app::Command::DiscardClose;
                 if let Some(reason) = self.mailbox_close_blocker() {
                     self.app.command_error = Some(reason.into());
                 } else {
@@ -3622,7 +3669,18 @@ impl Preview {
                         // Merge the latest saved edit without discarding local changes.
                         self.app.command_error = self.sync_disk(PictureDiskCheck::BeforeReply).err().map(|error| format!("{error:#}"));
                     }
-                    app::Command::Reload => self.reload(),
+                    app::Command::Reload => {
+                        self.reload();
+                        if self.dirty { self.app.command_error = self.note.clone(); }
+                    }
+                    app::Command::Save | app::Command::KeepYours => {
+                        self.commit_inline();
+                        self.save(command == app::Command::KeepYours);
+                        self.app.saving = true;
+                    }
+                    app::Command::TakeTheirs => {
+                        self.app.command_error = self.mailbox_take_theirs().err().map(|error| format!("{error:#}"));
+                    }
                     app::Command::EditorAction(action) => {
                         self.note.take_if(|note| note.starts_with("editor action rejected:"));
                         let result = if matches!(&action, app::EditorAction::DiscardChanges)
@@ -3658,8 +3716,9 @@ impl Preview {
                 }
                 cx.notify();
             }
+            Ok(Some(_)) => self.app.command_error = Some(self.note.clone().unwrap_or_else(|| "The window could not wake up.".into())),
             Err(e) => self.note = Some(format!("app command rejected: {e:#}")),
-            _ => {}
+            Ok(None) => {}
         }
         if self.read_only() {
             self.stop_read_only_workers(window);
@@ -3681,6 +3740,7 @@ impl Preview {
             if self.poll_library_insights() { cx.notify(); }
             if self.poll_reference_link() { cx.notify(); }
         }
+        self.settle_mailbox_save();
         self.notify_read_only_transition(cx);
         if !self.read_only() && self.close_prompt.settle(self.graphic_edit.is_some()) {
             window.remove_window();
@@ -3729,7 +3789,13 @@ impl Preview {
             state["pro"] = serde_json::json!({"transport": self.transport.proof(), "tool": self.tools.proof(), "meters": self.meters.proof(), "viewer": self.viewer.proof(), "workspace": self.workspace_mode.proof(), "source": self.source_marks.proof()});
             self.publish_rate_proof(&mut state, audio);
             state["command_error"] = serde_json::json!(self.app.command_error);
+            state["conflicts"] = serde_json::json!(self.conflicts);
+            state["conflict_count"] = serde_json::json!(self.conflicts.len());
+            state["merge_blocked"] = serde_json::json!(self.merge_blocked);
             state["closing"] = serde_json::json!(!matches!(self.mailbox_close, MailboxClose::Idle));
+            state["saving"] = serde_json::json!(self.app.saving);
+            state["startup"] = serde_json::json!(if self.chrome.recovery.is_some() { Some("recovery") }
+                else { self.chrome.open_missing.is_some().then_some("missing") });
             state["project"] = serde_json::json!(self.dir);
             state["name"] = serde_json::json!(self.project.name);
             state["active"] = serde_json::json!(active_editor);
@@ -4583,6 +4649,9 @@ fn main() -> Result<()> {
         std::process::exit(chat::supervisor::run(raw_args)?);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == remote::MODE) {
+        return remote::run(&args[1..]);
+    }
     if design_capture_hook::chat_fixture(&args)? {
         return Ok(());
     }
@@ -6687,11 +6756,14 @@ mod tests {
             assert!(!read_only_key_is_close_or_discard(key, false), "{key} must be inert");
         }
         for command in [app::Command::Snapshot, app::Command::Reload,
-            app::Command::Close, app::Command::EditorAction(app::EditorAction::Close)]
+            app::Command::Close, app::Command::DiscardClose, app::Command::EditorAction(app::EditorAction::Close)]
         {
             assert!(!read_only_command_blocked(&command));
         }
         assert!(read_only_command_blocked(&app::Command::Seek(0.5)));
+        for command in [app::Command::Save, app::Command::KeepYours, app::Command::TakeTheirs] {
+            assert!(read_only_command_blocked(&command));
+        }
     }
 
     #[test]
