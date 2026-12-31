@@ -729,7 +729,7 @@ fn look(project: &Path, args: &Value) -> Result<Value> {
     let sheet = against.as_ref().map(|_| tmp.0.join("against.jpg"));
     let result = super::run(Cmd::Look { project: project.to_path_buf(), at, fresh, out: Some(frames_out.clone().unwrap_or_else(|| tmp.0.clone())), range, every,
         width: if frames_out.is_some() && sheet.is_none() { explicit_width } else { None }, format: "png".into(), sheet: sheet.clone(), stats: false, compare: false, reference: None,
-        against, against_offset: against_offset.unwrap_or(0.0) });
+        against, against_offset: against_offset.unwrap_or(0.0), throwaway: frames_out.is_none() });
     let r = result?;
     if to_files && sheet.is_none() {
         let rows: Vec<_> = r["frames"].as_array().into_iter().flatten().collect();
@@ -1298,6 +1298,23 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn throwaway_look_frames_differ_only_in_compression() {
+        let project = project();
+        let tmp = crate::TempDir::new().unwrap();
+        let frame = |throwaway: bool| {
+            let out = tmp.0.join(throwaway.to_string());
+            let r = crate::run(Cmd::Look { project: project.clone(), at: vec![0.5], fresh: true, out: Some(out), width: None, format: "png".into(), range: vec![], every: 0.5,
+                sheet: None, stats: false, compare: false, reference: None, against: None, against_offset: 0.0, throwaway }).unwrap();
+            let path = PathBuf::from(r["frames"][0]["frame"].as_str().unwrap());
+            (std::fs::read(&path).unwrap(), downscaled_png(&path, 100).unwrap())
+        };
+        let ((kept, shown), (fast, fast_shown)) = (frame(false), frame(true));
+        assert_ne!(kept, fast, "a throwaway frame is written fast");
+        assert_eq!(shown, fast_shown);
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
     #[test]

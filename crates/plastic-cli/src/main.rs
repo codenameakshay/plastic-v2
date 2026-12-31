@@ -128,6 +128,9 @@ enum Cmd {
         /// Seconds added to each timeline time to get the reference time.
         #[arg(long, default_value_t = 0.0, allow_negative_numbers = true, requires = "against")]
         against_offset: f64,
+        /// The frames are read once and deleted: write them fast instead of small.
+        #[arg(skip)]
+        throwaway: bool,
     },
     /// Export the project (or a time range of it) to MP4.
     Render {
@@ -2904,7 +2907,7 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                 "unsupported": p.unsupported_count(),
             }))
         }
-        Cmd::Look { project, mut at, fresh, out, width, format, range, every, sheet, stats, compare, reference, against, against_offset } => {
+        Cmd::Look { project, mut at, fresh, out, width, format, range, every, sheet, stats, compare, reference, against, against_offset, throwaway } => {
             match range[..] {
                 [] => {}
                 [a, b] => at.extend(inspect::range_times(a, b, every)?),
@@ -3004,7 +3007,11 @@ fn run(cmd: Cmd) -> Result<serde_json::Value> {
                     eprintln!("look {t:.3}s: skipped graphic {} ({}): {}", warning.graphic, warning.item, warning.error);
                 }
                 row["warnings"] = json!(warnings);
-                agent_cli::look_frame(&path, p.canvas, width, &rgba)?;
+                if throwaway && width.is_none() && format == "png" {
+                    write_temp_png(&path, p.canvas.width, p.canvas.height, &rgba)?;
+                } else {
+                    agent_cli::look_frame(&path, p.canvas, width, &rgba)?;
+                }
                 if let Some(against) = &against {
                     let pair = against.pair(snapped, p.canvas, width, &rgba, out, &name);
                     if let Some(error) = pair.report["error"].as_str() {
@@ -4802,7 +4809,7 @@ mod tests {
         p.save(&dir).unwrap();
         for at in [f64::NAN, f64::INFINITY, -1.0, 1e20] {
             let out = dir.join("frames");
-            let result = run(Cmd::Look { project: dir.clone(), at: vec![at], fresh: false, out: Some(out.clone()), width: None, format: "png".into(), range: vec![], every: 0.5, sheet: None, stats: false, compare: false, reference: None, against: None, against_offset: 0.0 });
+            let result = run(Cmd::Look { project: dir.clone(), at: vec![at], fresh: false, out: Some(out.clone()), width: None, format: "png".into(), range: vec![], every: 0.5, sheet: None, stats: false, compare: false, reference: None, against: None, against_offset: 0.0, throwaway: false });
             assert!(result.is_err(), "invalid time {at} was accepted");
             assert!(!out.exists(), "invalid time created an output directory");
         }
