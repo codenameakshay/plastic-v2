@@ -93,7 +93,7 @@ fn post_apply_narrowing_and_undo_restore_captions_and_their_video_mattes() {
     })).unwrap());
     let mut project = base.clone();
     let mut selected = Some("second".into());
-    let (mut history, mut future) = (Vec::new(), Vec::new());
+    let (mut history, mut future) = (UndoSteps::default(), UndoSteps::default());
     let (op, count) = preset_edit(&project, "second", true, "landmark");
     let mut next = prepare_project_edit(&project, &op).unwrap();
     next.selected.clone_from(&selected);

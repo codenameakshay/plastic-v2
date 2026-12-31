@@ -1,5 +1,5 @@
 use super::*;
-use crate::{HistoryState, commit_history, commit_project_edit};
+use crate::{HistoryState, UndoSteps, commit_history, commit_project_edit};
 use plastic_core::model::{Canvas, Look, Media, Track, TrackKind};
 use plastic_core::time::Time;
 use plastic_media::cancel::Cancel;
@@ -79,8 +79,8 @@ fn m5_motion_field_edit_undo_redo_is_one_step_and_does_not_change_a_copy() -> Re
     let (_, data) = templates::restore(&before).unwrap();
     let mut project = base.clone();
     let mut selected = Some("first".into());
-    let mut history = Vec::new();
-    let mut future = Vec::new();
+    let mut history = UndoSteps::default();
+    let mut future = UndoSteps::default();
 
     let path = std::env::temp_dir().join(format!("plastic-m5-inspector-{}", std::process::id()));
     std::fs::create_dir(&path)?;

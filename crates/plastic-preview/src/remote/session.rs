@@ -69,8 +69,8 @@ struct Open {
     project: Arc<Project>,
     revision: String,
     stamp: Option<(SystemTime, u64)>,
-    undo: Vec<HistoryState>,
-    redo: Vec<HistoryState>,
+    undo: UndoSteps,
+    redo: UndoSteps,
     /// The batch of files whose edits the newest undo step covers.
     batch: Option<String>,
     done: VecDeque<(String, Value)>,
@@ -113,7 +113,7 @@ impl Session {
         Ok(Self {
             id: id.into(), dir: dir.into(),
             state: Mutex::new(Open {
-                project: Arc::new(project), revision, stamp, undo: vec![], redo: vec![], batch: None, done, version: 1,
+                project: Arc::new(project), revision, stamp, undo: Default::default(), redo: Default::default(), batch: None, done, version: 1,
                 last_window, unreadable: None,
             }),
             pictures: Default::default(),
@@ -251,10 +251,10 @@ impl Session {
                 .context(if back { "Nothing to undo." } else { "Nothing to redo." })?;
             anyhow::ensure!(locked_items_unchanged(&open.project, &state.project),
                 "That would change a locked track. Unlock it first.");
-            Ok((state.project.clone(), state.selected.clone(), Value::Null))
+            Ok((state.project, state.selected, Value::Null))
         }, |open, before| {
             let (from, to) = if back { (&mut open.undo, &mut open.redo) } else { (&mut open.redo, &mut open.undo) };
-            from.pop();
+            from.drop_last();
             open.batch = None;
             to.push(before);
         })
@@ -269,9 +269,9 @@ impl Session {
             let state = open.undo.last().context("Nothing to undo.")?;
             anyhow::ensure!(locked_items_unchanged(&open.project, &state.project),
                 "That would change a locked track. Unlock it first.");
-            Ok((state.project.clone(), state.selected.clone(), Value::Null))
+            Ok((state.project, state.selected, Value::Null))
         }, |open, before| {
-            open.undo.pop();
+            open.undo.drop_last();
             open.batch = None;
             open.redo.push(before);
         })
@@ -389,7 +389,7 @@ impl Open {
     /// Adds an undo step.
     fn remember(&mut self, before: HistoryState) {
         self.undo.push(before);
-        if self.undo.len() > UNDO_STEPS { self.undo.remove(0); }
+        if self.undo.len() > UNDO_STEPS { self.undo.drop_oldest(); }
         self.redo.clear();
         self.batch = None;
     }

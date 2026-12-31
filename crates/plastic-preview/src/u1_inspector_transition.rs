@@ -39,7 +39,7 @@ fn u1_inspector_apply_all_updates_both_edges_and_preserves_gaps_and_locks() {
     let mut next = prepare_project_edit(&project, &after).unwrap();
     let mut selected = Some("b".into());
     next.selected.clone_from(&selected);
-    let (mut history, mut future) = (Vec::new(), Vec::new());
+    let (mut history, mut future) = Default::default();
     assert!(commit_project_edit(&mut project, &mut selected, &mut history, &mut future, next));
     let look = |i| look_of(&project.tracks[0].items[i]).unwrap();
     assert_eq!(look(0).transition_out.as_ref(), Some(&transition));

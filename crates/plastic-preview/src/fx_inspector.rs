@@ -613,7 +613,7 @@ pub(crate) mod tests {
     pub(crate) fn commit(project: &Project, op: &Op) -> Project {
         let mut current = project.clone();
         let mut selected = None;
-        let (mut history, mut future) = (Vec::new(), Vec::new());
+        let (mut history, mut future) = Default::default();
         let next = prepare_project_edit(&current, op).unwrap();
         assert!(commit_project_edit(&mut current, &mut selected, &mut history, &mut future, next), "the edit changed nothing");
         assert_eq!(history.len(), 1, "one edit is one undo step");

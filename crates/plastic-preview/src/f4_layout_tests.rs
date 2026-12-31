@@ -94,9 +94,9 @@ fn f4_library_slot_fill_and_clear_render_after_reopen_and_history() {
     let fill = fill_slot(&base, &target(), "camera").unwrap().unwrap();
     let mut project = base.clone();
     let mut selection = Some("split".into());
-    let mut undo = Vec::new();
-    let mut redo = Vec::new();
-    let commit = |project: &mut Project, selection: &mut Option<String>, undo: &mut Vec<_>, redo: &mut Vec<_>, op| {
+    let mut undo = UndoSteps::default();
+    let mut redo = UndoSteps::default();
+    let commit = |project: &mut Project, selection: &mut Option<String>, undo: &mut UndoSteps, redo: &mut UndoSteps, op| {
         let next = HistoryState { project: apply(project, op), selected: selection.clone() };
         assert!(commit_project_edit(project, selection, undo, redo, next));
     };
@@ -189,8 +189,8 @@ fn f4_dynamic_zoom_changes_framing_in_preview_and_export_through_undo_redo() {
     let original = apply(&base, &fill);
     let mut project = original.clone();
     let mut selected = Some("split".into());
-    let mut undo = Vec::new();
-    let mut redo = Vec::new();
+    let mut undo = UndoSteps::default();
+    let mut redo = UndoSteps::default();
     let time = Time::from_millis(1500);
     let (zoom, sample) = LayoutChoice::DynamicZoom.edit(&project, time).unwrap();
     assert_eq!(sample, Time::from_millis(2500));

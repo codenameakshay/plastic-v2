@@ -451,8 +451,8 @@ mod tests {
         assert_eq!(project.media["media"].path, old);
         project.tracks[0].locked = false;
 
-        let mut history = Vec::new();
-        let mut future = Vec::new();
+        let mut history = UndoSteps::default();
+        let mut future = UndoSteps::default();
         let mut selected = None;
         let next = HistoryState {
             project: relink_snapshot(&project, replacements).unwrap(),

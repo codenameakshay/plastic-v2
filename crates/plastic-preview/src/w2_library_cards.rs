@@ -401,8 +401,8 @@ mod tests {
             },
         );
         let mut selected = None;
-        let mut history = Vec::new();
-        let mut future = Vec::new();
+        let mut history = UndoSteps::default();
+        let mut future = UndoSteps::default();
         let mut next = project.clone();
         delete_media_from_project(&mut next, "unused").unwrap();
         assert!(crate::commit_project_edit(

@@ -158,7 +158,7 @@ fn bf8_undo_and_redo_repaint_a_warm_gap_in_both_directions() -> Result<()> {
     results.recv_timeout(Duration::from_secs(10))?.map_err(|e| anyhow::anyhow!(e.message))?;
     let stable = warm(&ahead, GAP + 2)?;
     assert!(!green(&warm(&ahead, GAP)?));
-    let (mut selected, mut history, mut future) = (None, Vec::new(), Vec::new());
+    let (mut selected, mut history, mut future) = (None, UndoSteps::default(), UndoSteps::default());
     let next = HistoryState { project: extend(&project), selected: None };
     assert!(commit_project_edit(&mut project, &mut selected, &mut history, &mut future, next));
     for (generation, visible) in [(2, true), (3, false), (4, true)] {

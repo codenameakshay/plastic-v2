@@ -558,7 +558,7 @@ impl Preview {
                 let next = HistoryState { project, selected: self.selected.clone() };
                 if commit_project_edit(&mut self.project, &mut self.selected, &mut self.history, &mut self.future, next) {
                     if self.history.len() > UNDO_DEPTH {
-                        self.history.remove(0);
+                        self.history.drop_oldest();
                     }
                     self.after_edit();
                 }

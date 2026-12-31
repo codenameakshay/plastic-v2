@@ -195,7 +195,7 @@ fn playhead_transition_does_not_offer_a_dissolve_into_a_code_clip() {
 
 #[test]
 fn timeline_actions_save_and_restore_exact_projects_after_an_unsaved_edit() -> anyhow::Result<()> {
-    use crate::{HistoryState, commit_history, commit_project_edit, prepare_project_edit, save_valid_project_if_revision};
+    use crate::{HistoryState, UndoSteps, commit_history, commit_project_edit, prepare_project_edit, save_valid_project_if_revision};
     use crate::timeline::clip_edits::{detach_op, mute_op};
     use plastic_core::model::Gain;
     use std::{path::PathBuf, time::SystemTime};
@@ -226,8 +226,8 @@ fn timeline_actions_save_and_restore_exact_projects_after_an_unsaved_edit() -> a
     let mut working = disk.clone();
     let mut selected = Some("clip".to_owned());
     let ids = ["clip".into()];
-    let mut history = Vec::new();
-    let mut future = Vec::new();
+    let mut history = UndoSteps::default();
+    let mut future = UndoSteps::default();
     let save = |expected: &Project| -> anyhow::Result<()> {
         let (_, revision) = Project::load_revision(&dir.0)?;
         assert!(save_valid_project_if_revision(expected, &dir.0, &revision)?);
