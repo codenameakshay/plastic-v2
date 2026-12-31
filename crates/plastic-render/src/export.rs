@@ -80,7 +80,8 @@ pub struct Frames {
     preview_scale: f64,
     preview_repairs: HashSet<PathBuf>,
     captions: CaptionPainter,
-    texts: TextPainter,
+    /// Made for the first title: it scans every font on the computer.
+    texts: Option<TextPainter>,
     text_cache: HashMap<String, Arc<TextRaster>>,
     luts: HashMap<u64, Arc<Vec<f32>>>,
     project_height: u32,
@@ -134,7 +135,7 @@ impl Frames {
             preview_scale: FULL_PREVIEW_SCALE,
             preview_repairs: HashSet::new(),
             captions: CaptionPainter::new(),
-            texts: TextPainter::new(),
+            texts: None,
             text_cache: HashMap::new(),
             luts: HashMap::new(),
             skip_missing_code: false,
@@ -1193,7 +1194,7 @@ impl Frames {
                     let raster = match self.text_cache.get(&cache_key) {
                         Some(r) => r.clone(),
                         None => {
-                            let r = Arc::new(self.texts.paint(&resolved_text, style, cw, ch, options));
+                            let r = Arc::new(self.texts.get_or_insert_with(TextPainter::new).paint(&resolved_text, style, cw, ch, options));
                             self.text_cache.insert(cache_key.clone(), r.clone());
                             r
                         }
@@ -3549,6 +3550,7 @@ mod tests {
         assert_eq!(prerender_code(&mut frames, 0..31, &root, 1, &cancel).unwrap(), 1);
         let first = frames.render(0).unwrap().to_vec();
         let second = frames.render(15).unwrap().to_vec();
+        assert!(frames.texts.is_none(), "no title, so no fonts to load");
         if let Content::Video { look, .. } = &mut project.tracks[0].items[0].content {
             look.matte.as_mut().unwrap().first = Time::from_millis(250);
         }
