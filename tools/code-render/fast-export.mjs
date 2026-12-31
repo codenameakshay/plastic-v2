@@ -11,7 +11,7 @@ import { build, transform } from "esbuild";
 import { chromium } from "playwright-core";
 import { resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
-import { serveUserFonts, userFontFaces } from "./user-fonts.mjs";
+import { userFonts } from "./user-fonts.mjs";
 import { LEGACY_SCOPE } from "../format-ids.mjs";
 import {
   IDENTITY_MAT,
@@ -772,16 +772,17 @@ ${tr.code}`,
           }
         }
         const js = res.outputFiles[0].text;
+        const fonts = userFonts(clip.source);
         const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
-${userFontFaces(clip.source)}
+${fonts.css}
 html,body{margin:0;background:transparent;width:${width}px;height:${height}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #stage{width:${width}px;height:${height}px;position:relative}#stage>*{box-sizing:border-box}
 </style></head><body><div id="stage"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 
         const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-        await page.route("**/*", serveUserFonts);
+        await page.route("**/*", fonts.serve);
         await page.setContent(html);
         await page.evaluate(async () => {
           await document.fonts.load("500 16px Inter");
@@ -1180,7 +1181,7 @@ async function run(manifest) {
   // 0. Instant whole-plan / segment-plan resume cache check (<200ms when exact same export jobs + clips + atlases exist!)
   // Fonts from `plastic fonts install` that the graphics name, as render.mjs registers them. Their
   // bytes are in the salt, so installing or replacing one never reuses atlases drawn without it.
-  const fontFacesCss = userFontFaces(clips.map((c) => c.source).join("\n"));
+  const { css: fontFacesCss, serve: serveFonts } = userFonts(clips.map((c) => c.source).join("\n"));
   const browserSalt = sha256Hex(`${RENDERER_SALT}|${width}x${height}|${quantizePx}|${exactMode ? "exact" : "q25"}|${browserPath}|${browserVersionTag(browserPath)}|${fileSig(fontPath)}|${sha256Hex(fontFacesCss)}`).slice(0, 12);
   const planHasher = createHash("sha256");
   planHasher.update(`${browserSalt}|${FPS}|${clips.length}|${jobs.length}|`);
@@ -1505,7 +1506,7 @@ async function run(manifest) {
         const pages = (await Promise.all(browsers.map((b) =>
           Promise.all(Array.from({ length: 2 }, async () => {
             const p = await b.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-            await p.route("**/*", serveUserFonts);
+            await p.route("**/*", serveFonts);
             const cdp = await p.context().newCDPSession(p);
             await cdp.send("Emulation.setDeviceMetricsOverride", {
               width,
@@ -1637,7 +1638,7 @@ async function run(manifest) {
     const pages = (await Promise.all(browsers.map((b) =>
       Promise.all(Array.from({ length: poolPagesPerBrowser }, async () => {
         const p = await b.newPage({ viewport: { width: atlasWidth, height: atlasHeight }, deviceScaleFactor: 1 });
-        await p.route("**/*", serveUserFonts);
+        await p.route("**/*", serveFonts);
         const cdp = await p.context().newCDPSession(p);
         await cdp.send("Emulation.setDeviceMetricsOverride", {
           width: atlasWidth,

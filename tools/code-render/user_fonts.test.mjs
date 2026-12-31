@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveBrowser } from "./capture.mjs";
-import { serveUserFonts, userFontFaces } from "./user-fonts.mjs";
+import { userFontFaces, userFonts } from "./user-fonts.mjs";
 
 test("installed fonts named in the source become web fonts", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "plastic-user-fonts-"));
@@ -43,25 +43,29 @@ test("installed fonts named in the source become web fonts", async () => {
   }
 });
 
-const answer = (url) => {
+const answer = (serve, url) => {
   let result = "aborted";
-  serveUserFonts({ request: () => ({ url: () => url }), abort: () => {}, fulfill: (r) => { result = r; } });
+  serve({ request: () => ({ url: () => url }), abort: () => {}, fulfill: (r) => { result = r; } });
   return result;
 };
 
 test("only the addresses in the font rules are answered, with the bytes the rules were written for", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "plastic-user-fonts-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const address = () => /url\((.*?)\)/.exec(userFontFaces(`"Poppins"`, dir))[1];
+  const load = () => {
+    const { css, serve } = userFonts(`"Poppins"`, dir);
+    return { url: /url\((.*?)\)/.exec(css)[1], serve };
+  };
   await writeFile(path.join(dir, "plastic-Poppins-600.ttf"), "first");
-  const first = address();
+  const first = load();
   await writeFile(path.join(dir, "plastic-Poppins-600.ttf"), "OTTO second");
-  const second = address();
-  assert.notEqual(second, first, "a replaced font must change the rules, which are part of the export cache key");
-  assert.equal(answer(first).body.toString(), "first");
-  assert.equal(answer(second).body.toString(), "OTTO second");
-  assert.equal(answer(second).contentType, "font/otf");
-  assert.equal(answer("https://example.com/font.ttf"), "aborted");
+  const second = load();
+  assert.notEqual(second.url, first.url, "a replaced font must change the rules, which are part of the export cache key");
+  assert.equal(answer(first.serve, first.url).body.toString(), "first");
+  assert.equal(answer(second.serve, second.url).body.toString(), "OTTO second");
+  assert.equal(answer(second.serve, second.url).contentType, "font/otf");
+  assert.equal(answer(second.serve, first.url), "aborted");
+  assert.equal(answer(second.serve, "https://example.com/font.ttf"), "aborted");
 });
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -110,5 +114,60 @@ export default ({ time }) => <div style={{ fontFamily: "Inter, sans-serif", widt
     assert.notEqual(prompt[1], fallback[1]);
     assert.deepEqual(prompt.slice(0, 2), prompt.slice(2));
     assert.deepEqual(slow, prompt);
+  });
+}
+
+// Long-lived workers must not retain font buffers from evicted or closed clips.
+for (const script of ["render.mjs", "preview.mjs"]) {
+  test(`${script} releases font bytes when clips are evicted or closed`, { timeout: 120_000 }, async (t) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "plastic-font-memory-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const home = path.join(dir, "home");
+    const fontDir = path.join(home, "Library", "Fonts");
+    mkdirSync(fontDir, { recursive: true });
+    const probe = "data:text/javascript," + encodeURIComponent(
+      `const report = (tag) => {
+         globalThis.gc(); globalThis.gc();
+         process.stderr.write(tag + ":" + process.memoryUsage().arrayBuffers + "\\n");
+       };
+       process.on("SIGUSR2", () => report("OPEN"));
+       const exit = process.exit;
+       process.exit = (code) => { report("CLOSED"); return exit.call(process, code); };`,
+    );
+    const child = spawn(process.execPath, ["--expose-gc", "--import", probe, path.join(here, script)], {
+      env: { ...process.env, HOME: home, PLASTIC_CHROME: resolveBrowser().path },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    t.after(() => child.kill());
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const next = async () => {
+      const res = JSON.parse((await lines.next()).value);
+      assert.equal(res.ok, true, res.error);
+    };
+    const ask = (req) => (child.stdin.write(JSON.stringify(req) + "\n"), next());
+    await next();
+    const payload = Buffer.alloc(8 * 1024 * 1024);
+    for (let i = 0; i < 6; i++) {
+      payload[0] = i + 1;
+      await writeFile(path.join(fontDir, `plastic-MemFont${i}-400.ttf`), payload);
+      const source = `export default ({ width }) => <div style={{ width: 64, height: 64, fontFamily: "MemFont${i}, sans-serif" }}>x</div>;`;
+      await ask({ op: "open", source, width: 64, height: 64, assets: {}, previewKey: `k-${i}` });
+    }
+    child.kill("SIGUSR2");
+    for (let i = 0; i < 50 && !/OPEN:\d+/.test(stderr); i++) await new Promise((r) => setTimeout(r, 20));
+    await ask({ op: "close" });
+    child.stdin.end();
+    await new Promise((resolve) => child.once("exit", resolve));
+    const openMatch = /OPEN:(\d+)/.exec(stderr);
+    const closedMatch = /CLOSED:(\d+)/.exec(stderr);
+    assert.ok(openMatch && closedMatch, `missing memory probe output:\n${stderr}`);
+    const whileOpen = Number(openMatch[1]);
+    const afterClose = Number(closedMatch[1]);
+    // render.mjs closes replaced pages asynchronously and preview.mjs keeps two pages, so at most
+    // two clips' buffers may still be live before close, never all six.
+    assert.ok(whileOpen < 3 * payload.length, `retained ${(whileOpen / 1048576).toFixed(1)} MiB of font buffers while open`);
+    assert.ok(afterClose < payload.length, `retained ${(afterClose / 1048576).toFixed(1)} MiB of font buffers after close`);
   });
 }
