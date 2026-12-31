@@ -1,7 +1,9 @@
 use anyhow::{Context, Result, bail};
 use plastic_core::model::{Content, Item, MediaKind, Project};
 use plastic_core::time::Time;
-use plastic_render::code_check::{DrawCheck, DrawOrder, changed_draws, check_draws};
+use plastic_render::code_check::{
+    DrawCheck, DrawOrder, changed_draws, check_draws, check_env, has_passed, lint_key, remember_passes,
+};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
@@ -109,23 +111,63 @@ pub(crate) fn verify_in(p: &Project, dir: &Path, range: Option<&Range<Time>>, me
 fn checked_findings<'a>(
     p: &Project, dir: &Path, lint_ids: impl IntoIterator<Item = &'a str>, mut checks: Vec<DrawCheck>, order: DrawOrder,
 ) -> Result<Vec<Finding>> {
+    let root = crate::repo_root();
+    let lint_ids: Vec<_> = lint_ids.into_iter().filter(|id| code_source(p, id).is_some()).collect();
+    // Saving checks changed graphics only, and compares pixels. That always runs in full.
+    let env = (order == DrawOrder::Forward && !(lint_ids.is_empty() && checks.is_empty())).then(|| check_env(&root)).flatten();
+    let env = env.as_deref();
+    let mut passed = Vec::new();
     let mut out = Vec::new();
     for id in lint_ids {
+        let key = env.zip(code_source(p, id)).map(|(env, source)| lint_key(env, source));
+        if key.as_deref().is_some_and(has_passed) {
+            continue;
+        }
         let found = findings(p, [id])?;
-        if !found.is_empty() {
+        if found.is_empty() {
+            passed.extend(key);
+        } else {
             checks.retain(|check| check.media != id);
             out.extend(found);
         }
     }
-    out.extend(check_draws(p, dir, &crate::repo_root(), &checks, order, &plastic_media::cancel::Cancel::new())?.into_iter().map(|(index, error)| {
-        let check = &checks[index];
-        Finding {
+    let key = |check: &DrawCheck| check.key(env?, p, dir);
+    // Items that show the same graphic at the same times share one draw.
+    let mut draws: Vec<(Option<String>, Vec<&DrawCheck>)> = Vec::new();
+    for check in &checks {
+        let key = key(check);
+        if key.as_deref().is_some_and(has_passed) {
+            continue;
+        }
+        match draws.iter_mut().find(|(other, _)| key.is_some() && *other == key) {
+            Some((_, same)) => same.push(check),
+            None => draws.push((key, vec![check])),
+        }
+    }
+    let first: Vec<_> = draws.iter().map(|(_, same)| same[0].clone()).collect();
+    let errors: HashMap<_, _> = check_draws(p, dir, &root, &first, order, &plastic_media::cancel::Cancel::new())?.into_iter().collect();
+    let mut failed = Vec::new();
+    for (index, (before, same)) in draws.into_iter().enumerate() {
+        if let Some(error) = errors.get(&index) {
+            // The outer context names the item that was drawn.
+            let reason = error.chain().skip(1).map(ToString::to_string).collect::<Vec<_>>().join(": ");
+            failed.extend(same.into_iter().map(|check| (check, reason.clone())));
+        } else if before.is_some() && key(same[0]) == before {
+            passed.extend(before);
+        }
+    }
+    if !passed.is_empty() && check_env(&root).as_deref() == env {
+        remember_passes(&passed);
+    }
+    for check in &checks {
+        let Some((_, reason)) = failed.iter().find(|(other, _)| std::ptr::eq(*other, check)) else { continue };
+        out.push(Finding {
             severity: "error",
             item: check.item.clone(),
-            message: format!("{error:#}"),
+            message: format!("{}: {reason}", check.label()),
             fix: format!("fix the draw of {}", check.media),
-        }
-    }));
+        });
+    }
     Ok(out)
 }
 
