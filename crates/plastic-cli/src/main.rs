@@ -4421,6 +4421,29 @@ fn write_temp_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Level 4 takes less than half the time of the usual 6. It makes video frames about 5% larger, but smooth
+/// gradients up to 60%, so compare both on a few rows first.
+fn png_level(w: u32, h: u32, rgba: &[u8]) -> u8 {
+    let (row, h) = (w as usize * 4, h as usize);
+    let rows = h.min(12);
+    let sample: Vec<u8> = (0..4).flat_map(|n| {
+        let y = (h - rows) * (2 * n + 1) / 8;
+        &rgba[y * row..(y + rows) * row]
+    }).copied().collect();
+    let size = |level| -> Result<usize, png::EncodingError> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w, 4 * rows as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_deflate_compression(png::DeflateCompression::Level(level));
+        enc.write_header()?.write_image_data(&sample)?;
+        Ok(out.len())
+    };
+    match (size(4), size(6)) {
+        (Ok(quick), Ok(usual)) if quick * 10 <= usual * 11 => 4,
+        _ => 6,
+    }
+}
+
 fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let expected = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4));
@@ -4442,6 +4465,7 @@ fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
         let mut enc = png::Encoder::new(&mut file, w, h);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
+        enc.set_deflate_compression(png::DeflateCompression::Level(png_level(w, h, rgba)));
         let mut writer = enc.write_header().with_context(|| format!("write PNG header {}", tmp.display()))?;
         writer.write_image_data(rgba).with_context(|| format!("write PNG pixels {}", tmp.display()))?;
         writer.finish().with_context(|| format!("finish PNG {}", tmp.display()))?;
@@ -4797,6 +4821,37 @@ mod tests {
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         assert_eq!(&bytes[16..24], &[0, 0, 0, 1, 0, 0, 0, 1]);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn png_takes_the_quick_level_only_where_the_file_stays_small() {
+        let dir = test_dir("png-level");
+        let out = dir.join("frame.png");
+        let (w, h) = (320u32, 180u32);
+        let mut seed = 17u32;
+        let video: Vec<u8> = (0..w * h * 4).map(|i| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            if i % 4 == 3 { 255 } else { 90 + (seed >> 27) as u8 }
+        }).collect();
+        let gradient: Vec<u8> = (0..w * h).flat_map(|i| {
+            let step = (i.wrapping_mul(2654435761) >> 29) as u8;
+            [(i % w / 2) as u8 + step, (i / w) as u8 + step, 90 + step, 255]
+        }).collect();
+        for (name, px, quick) in [("video", video, true), ("gradient", gradient, false)] {
+            write_png(&out, w, h, &px).unwrap();
+            let bytes = std::fs::read(&out).unwrap();
+            let mut usual = Vec::new();
+            let mut enc = png::Encoder::new(&mut usual, w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.write_header().unwrap().write_image_data(&px).unwrap();
+            assert_eq!(bytes != usual, quick, "{name}");
+            assert!(bytes.len() * 5 <= usual.len() * 6, "{name}: {} against {} bytes", bytes.len(), usual.len());
+            let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
+            let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut decoded).unwrap();
+            assert_eq!(decoded, px, "{name}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
