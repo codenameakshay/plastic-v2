@@ -1814,6 +1814,7 @@ pub fn prerender_code(frames: &mut Frames, range: std::ops::Range<u64>, repo_roo
 
 /// `prerender_code` for frame `k` while its videos are read, so that `render(k)` finds them decoded.
 pub fn prerender_code_and_videos(frames: &mut Frames, k: u64, repo_root: &Path, cancel: &Cancel) -> Result<usize> {
+    cancel.check()?;
     let p = frames.project.clone();
     // Authored masks change what a frame reads and are only known in `render`.
     let requests = if frames.has_source_mattes || !plan_code_frame(&p, k).iter().any(|l| matches!(l.source, Source::Code { .. })) {
@@ -3590,6 +3591,12 @@ mod tests {
         let mut no_graphic = open(&plain)?;
         prerender_code_and_videos(&mut no_graphic, 30, &root, &cancel)?;
         assert!(no_graphic.videos.is_empty(), "nothing to wait for, so nothing to read ahead");
+
+        let cancelled = Cancel::new();
+        cancelled.cancel();
+        let mut aborted = open(&project)?;
+        assert!(prerender_code_and_videos(&mut aborted, 30, &root, &cancelled).is_err());
+        assert!(aborted.videos.is_empty(), "a cancelled read-ahead must not open or decode videos");
 
         std::fs::remove_file(&video)?;
         let (mut one_by_one, mut together) = (open(&project)?, open(&project)?);
