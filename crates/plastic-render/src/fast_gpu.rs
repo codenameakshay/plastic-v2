@@ -175,6 +175,8 @@ struct SimpleLayerUniform {
     s0: [f32; 4],
     s1: [f32; 4],
     s2: [f32; 4],
+    uv_x: [f32; 4],
+    uv_y: [f32; 4],
 }
 
 const _: () = {
@@ -613,6 +615,8 @@ pub struct FastVideoLayer<'a> {
     pub nv12: &'a [u8],
     pub look: &'a Look,
     pub sliders: Option<&'a Sliders>,
+    /// Layer UV to source UV of a stabilized frame.
+    pub source_uv: Option<[[f32; 3]; 2]>,
 }
 
 /// One hoisted `VideoHole` bound to its decoded NV12 source frame.
@@ -1101,7 +1105,11 @@ impl SegmentCompositor {
         // Push the videos under code first, and keep the ones over code for after it.
         let mut over_code: Vec<DrawCmd<'_>> = Vec::new();
         for v in &ops.v1_videos {
-            let u = build_simple_uniform(cw, ch, (v.width, v.height), v.look, true, true, v.sliders);
+            let mut u = build_simple_uniform(cw, ch, (v.width, v.height), v.look, true, true, v.sliders);
+            if let Some([x, y]) = v.source_uv {
+                u.uv_x = [x[0], x[1], x[2], 1.0];
+                u.uv_y = [y[0], y[1], y[2], 0.0];
+            }
             let off = slot_idx * UNIFORM_STRIDE;
             self.uniform_staging[off..off + std::mem::size_of::<SimpleLayerUniform>()]
                 .copy_from_slice(bytemuck::bytes_of(&u));
@@ -2027,6 +2035,8 @@ fn build_simple_uniform(
         s0: [sl.exposure, sl.gamma, sl.brightness, sl.contrast],
         s1: [sl.highlights, sl.shadows, sl.temperature, sl.tint],
         s2: [sl.saturation, sl.vibrance, 0.0, 0.0],
+        uv_x: [0.0; 4],
+        uv_y: [0.0; 4],
     }
 }
 

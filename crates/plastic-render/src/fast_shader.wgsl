@@ -528,6 +528,8 @@ struct SimpleLayerUniform {
     s0: vec4<f32>,            // [exposure, gamma, brightness, contrast]
     s1: vec4<f32>,            // [highlights, shadows, temperature, tint]
     s2: vec4<f32>,            // [saturation, vibrance, 0, 0]
+    uv_x: vec4<f32>,          // layer UV to source UV of a stabilized video, first row; w turns it on
+    uv_y: vec4<f32>,          // second row
 };
 
 @group(0) @binding(0) var<uniform> SL: SimpleLayerUniform;
@@ -598,9 +600,14 @@ fn sl_sliders(c0: vec3<f32>) -> vec3<f32> {
 @fragment
 fn sl_fs(v: SlOut) -> @location(0) vec4<f32> {
     var c: vec4<f32>;
+    // The similarity case of `stabilized_uv` in shader.wgsl.
+    var uv = v.uv;
+    if (SL.uv_x.w > 0.5) {
+        uv = vec2<f32>(dot(SL.uv_x.xyz, vec3<f32>(v.uv, 1.0)), dot(SL.uv_y.xyz, vec3<f32>(v.uv, 1.0)));
+    }
     if (SL.rad_op_nv12_sl.z > 0.5) {
-        let y = (textureSampleLevel(sl_a, sl_samp, v.uv, 0.0).r * 255.0 - 16.0) / 219.0;
-        let cbcr = (textureSampleLevel(sl_b, sl_samp, v.uv, 0.0).rg * 255.0 - vec2<f32>(128.0)) / 224.0;
+        let y = (textureSampleLevel(sl_a, sl_samp, uv, 0.0).r * 255.0 - 16.0) / 219.0;
+        let cbcr = (textureSampleLevel(sl_b, sl_samp, uv, 0.0).rg * 255.0 - vec2<f32>(128.0)) / 224.0;
         let rgb = clamp(vec3<f32>(
             y + 1.5748 * cbcr.y,
             y - 0.1873 * cbcr.x - 0.4681 * cbcr.y,
@@ -608,7 +615,7 @@ fn sl_fs(v: SlOut) -> @location(0) vec4<f32> {
         ), vec3<f32>(0.0), vec3<f32>(1.0));
         c = vec4<f32>(rgb, 1.0);
     } else {
-        c = textureSampleLevel(sl_a, sl_samp, v.uv, 0.0);
+        c = textureSampleLevel(sl_a, sl_samp, uv, 0.0);
     }
     var rgb = select(vec3<f32>(0.0), c.rgb / c.a, c.a > 0.0);
     if (SL.rad_op_nv12_sl.w > 0.5) {
