@@ -272,3 +272,53 @@ fn a_copied_source_keeps_its_transcribed_windows_and_language() {
     let changed = edit.cli("verify", &[], true).to_string();
     assert!(changed.contains("could not check retakes"), "{changed}");
 }
+
+#[test]
+fn unreadable_right_source_is_still_reported_when_left_cannot_repeat() {
+    let edit = Edit::new(true);
+    let right = edit.root.0.join("right.wav");
+    fs::copy(edit.root.0.join("voice.wav"), &right).unwrap();
+    fs::set_permissions(&right, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut project = edit.saved();
+    project.media.insert("right".into(), Media {
+        name: "right".into(), path: right.clone(),
+        kind: MediaKind::Audio { duration: Time::from_millis(8000) },
+    });
+    let [left, next] = &mut project.tracks[0].items[..] else { panic!("expected two clips") };
+    // 1.5 s (24000 samples) yields only one word ("aside"), so left cannot repeat.
+    left.end = Time::from_millis(1500);
+    next.start = Time::from_millis(1500);
+    next.end = Time::from_millis(3000);
+    let Content::Audio { media, src_in, .. } = &mut next.content else { panic!("expected sound") };
+    *media = "right".into();
+    *src_in = Time::ZERO;
+    project.save(&edit.path).unwrap();
+
+    let report = edit.cli("verify", &[], false).to_string();
+    fs::set_permissions(&right, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(report.contains("could not check retakes for right"), "{report}");
+}
+
+#[test]
+fn read_only_project_does_not_transcribe_skipped_window_twice() {
+    let edit = Edit::new(true);
+    let mut project = edit.saved();
+    let [earlier, right] = &mut project.tracks[0].items[..] else { panic!("expected two clips") };
+    earlier.end = Time::from_millis(4000);
+    right.start = Time::from_millis(4000);
+    right.end = Time::from_millis(5500);
+    let Content::Audio { src_in, .. } = &mut right.content else { panic!("expected sound") };
+    *src_in = Time::from_millis(6000);
+    project.save(&edit.path).unwrap();
+
+    fs::set_permissions(&edit.path, fs::Permissions::from_mode(0o555)).unwrap();
+    let _ = fs::remove_file(edit.root.0.join("bin/pieces.log"));
+    let report = edit.cli("verify", &[], false);
+    fs::set_permissions(&edit.path, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(duplicate_findings(&report).len(), 1, "{report}");
+    let pieces = fs::read_to_string(edit.root.0.join("bin/pieces.log")).unwrap();
+    // 2s left_window (32000), 2s skipped (32000), 1.5s right_window (24000), 4s left_context (64000).
+    let counts = pieces.lines().count();
+    assert_eq!(counts, 4, "expected 4 window reads without duplicating skipped: {pieces}");
+}

@@ -80,8 +80,7 @@ pub(super) fn content_digest(dir: &Path, path: &Path) -> Result<String> {
         return Ok(source_content(path)?.1);
     }
     let slot = hex::encode(Sha256::digest(format!("{stamp:?}")));
-    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(digest) = read.get(&slot) {
+    if let Some(digest) = READ.lock().unwrap_or_else(PoisonError::into_inner).get(&slot) {
         return Ok(digest.clone());
     }
     let saved = dir.join(TRANSCRIPTS).join(format!("content-{slot}.txt"));
@@ -94,6 +93,10 @@ pub(super) fn content_digest(dir: &Path, path: &Path) -> Result<String> {
             digest
         }
     };
+    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+    if read.len() >= 1024 {
+        read.clear();
+    }
     read.insert(slot, digest.clone());
     Ok(digest)
 }
@@ -118,12 +121,15 @@ fn decode_window_words(
 ) -> Result<BTreeMap<SourceWindow, Vec<SpokenWord>>> {
     let identity = || Ok::<_, anyhow::Error>((file_stamp(source)?, file_stamp(model)?));
     let stamp = identity()?;
+    ensure!(fs::metadata(source)?.is_file(), "source is not a regular file");
+    fs::File::open(source)?;
     let windows = windows.into_iter().collect::<Vec<_>>();
     if windows.is_empty() {
         return Ok(BTreeMap::new());
     }
     let decoder = if padded { whisper::PADDED_WINDOW_DECODER_REVISION } else { whisper::WINDOW_DECODER_REVISION };
     let key = format!("{decoder}\0{}\0{}\0{language}", content_digest(dir, source)?, content_digest(dir, model)?);
+    ensure!(identity()? == stamp, "source or model changed during join transcription; retry");
     // Results saved before the key followed the content.
     let stamped = format!("{decoder}\0{stamp:?}\0{language}");
     let mut words = BTreeMap::new();
@@ -138,8 +144,14 @@ fn decode_window_words(
         let cache = file(&key);
         let cached = read(&cache).or_else(|| {
             let old = file(&stamped);
-            let cached = read(&old)?;
-            let _ = fs::rename(old, &cache);
+            let bytes = fs::read(&old).ok()?;
+            let cached = serde_json::from_slice(&bytes).ok()?;
+            // Keep the old path for concurrent runs and older Plastic builds.
+            if let Err(error) = fs::hard_link(&old, &cache)
+                && error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                let _ = crate::agent_install::atomic_write(&cache, &bytes);
+            }
             Some(cached)
         });
         if let Some(cached) = cached {
@@ -417,11 +429,12 @@ mod tests {
         // A result from before the key followed the content.
         let stamp = (file_stamp(&source).unwrap(), file_stamp(&model).unwrap());
         let key = format!("{}\0{stamp:?}\0en\0{}\0{}", whisper::WINDOW_DECODER_REVISION, window.0.0, window.1.0);
-        fs::write(saved.join(format!("window-{}.json", hex::encode(Sha256::digest(key)))),
-            serde_json::to_vec(&words).unwrap()).unwrap();
+        let old = saved.join(format!("window-{}.json", hex::encode(Sha256::digest(key))));
+        fs::write(&old, serde_json::to_vec(&words).unwrap()).unwrap();
         // Not a real sound: a window that is not saved fails to decode.
         let read = |language| window_words(&dir.0, &source, &model, language, [window]);
         assert_eq!(read("en").unwrap()[&window], words);
+        assert!(old.is_file(), "old stamped window must remain for older Plastic builds");
         assert!(read("fr").is_err());
 
         for file in [&source, &model] {
@@ -441,11 +454,22 @@ mod tests {
             fs::write(file, original).unwrap();
             assert_eq!(read("en").unwrap()[&window], words);
         }
-        for entry in fs::read_dir(&saved).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|ext| ext == "txt") { fs::write(path, "damaged").unwrap(); }
-        }
-        assert_eq!(read("en").unwrap()[&window], words);
+        // A fresh stamp whose saved digest file is damaged must still recompute from disk.
+        let fresh = dir.0.join("fresh-model.bin");
+        fs::write(&fresh, fs::read(&model).unwrap()).unwrap();
+        let fresh_slot = hex::encode(Sha256::digest(format!("{:?}", file_stamp(&fresh).unwrap())));
+        fs::write(saved.join(format!("content-{fresh_slot}.txt")), "damaged").unwrap();
+        assert_eq!(window_words(&dir.0, &source, &fresh, "en", [window]).unwrap()[&window], words);
+
+        // Even an empty window request must still reject a directory or unreadable source.
+        assert!(window_words(&dir.0, &saved, &model, "en", []).is_err());
+        let locked = dir.0.join("locked.wav");
+        fs::write(&locked, "sound").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let locked_err = window_words(&dir.0, &locked, &model, "en", []);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(locked_err.is_err(), "unreadable source must be rejected even with no windows");
     }
 
     fn segment(src_start: u64, dst_start: u64, len: u64, rate: f32) -> AudioSeg {

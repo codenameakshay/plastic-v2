@@ -466,6 +466,45 @@ fn source_language(dir: &Path, media: &str, path: &Path) -> String {
     crate::agent_audio::content_language(dir, media, path).ok().flatten().unwrap_or_else(|| "auto".into())
 }
 
+fn stage_retake_windows<'a>(
+    joins: &[JoinWindows<'a>],
+    words: &BTreeMap<&'a str, BTreeMap<SourceWindow, Vec<SpokenWord>>>,
+    follow_up: bool,
+) -> BTreeMap<&'a str, BTreeSet<SourceWindow>> {
+    let mut needed: BTreeMap<&'a str, BTreeSet<SourceWindow>> = BTreeMap::new();
+    let get = |media: &'a str, window| {
+        words.get(media).and_then(|decoded| decoded.get(&window)).map(Vec::as_slice).unwrap_or_default()
+    };
+    let need = |needed: &mut BTreeMap<&'a str, BTreeSet<SourceWindow>>, media: &'a str, window| {
+        if !words.get(media).is_some_and(|decoded| decoded.contains_key(&window)) {
+            needed.entry(media).or_default().insert(window);
+        }
+    };
+    for join in joins {
+        let left = join.left.media;
+        if !follow_up {
+            // The ending of a short clip is its whole context, so it decides on the skipped source too.
+            let skipped = join.skipped.filter(|_| join.left_window != join.left_context);
+            for window in [join.left_window].into_iter().chain(skipped) {
+                need(&mut needed, left, window);
+            }
+            // Report an unreadable source even when none of its windows is needed.
+            needed.entry(join.right.media).or_default();
+            continue;
+        }
+        if can_repeat(get(left, join.left_window)) {
+            need(&mut needed, join.right.media, join.right_window);
+            if let Some(window) = join.skipped {
+                need(&mut needed, left, window);
+            }
+        }
+        if join.skipped.is_some_and(|window| can_repeat(get(left, window))) {
+            need(&mut needed, left, join.left_context);
+        }
+    }
+    needed
+}
+
 pub(crate) fn retakes_at_joins_in(project: &Project, dir: &Path, range: Option<&Range<Time>>) -> RetakeScan {
     let mut report = RetakeScan::default();
     let model = whisper::model_path();
@@ -478,57 +517,54 @@ pub(crate) fn retakes_at_joins_in(project: &Project, dir: &Path, range: Option<&
         .filter(|join| range.is_none_or(|range| range.contains(&join.right.item.start)))
         .collect::<Vec<_>>();
     let mut words = BTreeMap::<&str, BTreeMap<SourceWindow, Vec<SpokenWord>>>::new();
-    let mut audio = BTreeMap::new();
-    let get = |words: &BTreeMap<&str, BTreeMap<SourceWindow, Vec<SpokenWord>>>, media, window| {
-        words.get(media).and_then(|decoded| decoded.get(&window)).cloned().unwrap_or_default()
-    };
+    let mut audio = BTreeMap::<&str, RetakeAudio<'_>>::new();
     // Each window costs a recognizer pass, whatever its length. Read the played ending and the
     // skipped source first, then only the windows that can still complete a match.
     for follow_up in [false, true] {
-        let mut needed: BTreeMap<&str, BTreeSet<SourceWindow>> = BTreeMap::new();
-        for join in &joins {
-            let left = join.left.media;
-            if !follow_up {
-                // The ending of a short clip is its whole context, so it decides on the skipped source too.
-                let skipped = join.skipped.filter(|_| join.left_window != join.left_context);
-                needed.entry(left).or_default().extend([join.left_window].into_iter().chain(skipped));
-                // Report an unreadable source even when none of its windows is needed.
-                needed.entry(join.right.media).or_default();
+        for (media, windows) in stage_retake_windows(&joins, &words, follow_up) {
+            if report.errors.contains_key(media) {
                 continue;
             }
-            if can_repeat(&get(&words, left, join.left_window)) {
-                needed.entry(join.right.media).or_default().insert(join.right_window);
-                needed.entry(left).or_default().extend(join.skipped);
-            }
-            if join.skipped.is_some_and(|window| can_repeat(&get(&words, left, window))) {
-                needed.entry(left).or_default().insert(join.left_context);
-            }
-        }
-        for (media, windows) in needed {
             let decoded = (|| -> Result<_> {
-                let path = project.media_path(dir, media).context("source file is missing")?;
-                let language = source_language(dir, media, &path);
+                let (path, language) = match audio.get(media) {
+                    Some(saved) => (saved.path.clone(), saved.language.clone()),
+                    None => {
+                        let path = project.media_path(dir, media).context("source file is missing")?;
+                        let language = if windows.is_empty() {
+                            String::new()
+                        } else {
+                            source_language(dir, media, &path)
+                        };
+                        (path, language)
+                    }
+                };
+                let has_windows = !windows.is_empty();
                 let decoded = transcription::window_words(dir, &path, &model, &language, windows)?;
-                Ok((decoded, RetakeAudio { dir, path, model: &model, language }))
+                Ok((decoded, has_windows.then_some(RetakeAudio { dir, path, model: &model, language })))
             })();
             match decoded {
-                Ok((decoded, timing)) if !report.errors.contains_key(media) => {
+                Ok((decoded, timing)) => {
                     words.entry(media).or_default().extend(decoded);
-                    audio.insert(media, timing);
+                    if let Some(timing) = timing {
+                        audio.entry(media).or_insert(timing);
+                    }
                 }
-                Ok(_) => {}
                 Err(error) => {
                     words.remove(media);
+                    audio.remove(media);
                     report.errors.insert(media.to_owned(), format!("{error:#}"));
                 }
             }
         }
     }
+    let get = |media, window| {
+        words.get(media).and_then(|decoded| decoded.get(&window)).map(Vec::as_slice).unwrap_or_default()
+    };
     report.matches = joins.iter().filter_map(|join| join.repeated(
-        &get(&words, join.left.media, join.left_window),
-        &get(&words, join.right.media, join.right_window),
-        &get(&words, join.left.media, join.left_context),
-        &join.skipped.map(|window| get(&words, join.left.media, window)).unwrap_or_default(),
+        get(join.left.media, join.left_window),
+        get(join.right.media, join.right_window),
+        get(join.left.media, join.left_context),
+        join.skipped.map_or(&[][..], |window| get(join.left.media, window)),
         |later, gap, before| match audio.get(join.left.media)?.align_edges(later, gap, before) {
             Ok(aligned) => aligned,
             Err(error) => {
@@ -2830,4 +2866,158 @@ fn jumpcut_and_verify_agree_on_sfx_and_music_tracks() {
     project.tracks[0].name = "SFX".into();
     let sfx_report = Scan::new(&project, &dir.0).confirm_restorations(false).report_in(None);
     assert!(!sfx_report.joins.iter().any(|j| j.message.contains("IN_MID")), "SFX track must not trigger IN_MID: {:?}", sfx_report.joins);
+}
+
+#[cfg(test)]
+#[test]
+fn staged_retake_windows_match_full_reading_on_random_word_lists() {
+    let mut seed = 0x51a9_ed17_c0de_f00du64;
+    let next = |seed: &mut u64, limit: usize| -> usize {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        (*seed as usize) % limit
+    };
+    let vocab = [
+        "a", "to", "the", "of", "in", "it", "is", "no", "hi.", "...", "!",
+        "plan", "goal", "goal.", "take?", "word!", "camera", "sound", "focus", "frame",
+    ];
+    let random_words = |seed: &mut u64, window: SourceWindow, base: Option<&[SpokenWord]>| -> Vec<SpokenWord> {
+        let len = next(seed, 9);
+        let mut out = Vec::with_capacity(len);
+        let mut cursor = window.0.secs();
+        let span = (window.1 - window.0).secs().max(0.2);
+        let step = span / (len.max(1) as f64 + 1.0);
+        for _ in 0..len {
+            let text = if let Some(src) = base.filter(|s| !s.is_empty() && next(seed, 2) == 0) {
+                src[next(seed, src.len())].text.clone()
+            } else {
+                vocab[next(seed, vocab.len())].to_owned()
+            };
+            let pause = if next(seed, 5) == 0 { 1.1 } else { 0.02 };
+            cursor += pause;
+            let end = if next(seed, 12) == 0 { cursor } else { cursor + step * 0.5 };
+            out.push(SpokenWord { text, start: cursor, end });
+            cursor = end;
+        }
+        // Frequently inject a matching 3-word suffix/prefix so both AcrossJoin and SkippedSource fire often.
+        if let Some(src) = base.filter(|s| s.len() >= 3 && next(seed, 3) == 0) {
+            let at = if next(seed, 2) == 0 { src.len() - 3 } else { next(seed, src.len() - 2) };
+            let mut cursor = window.0.secs() + 0.05;
+            out.clear();
+            for word in &src[at..at + 3] {
+                out.push(SpokenWord { text: word.text.clone(), start: cursor, end: cursor + 0.2 });
+                cursor += 0.22;
+            }
+        }
+        out
+    };
+    let mut across_hits = 0usize;
+    let mut skipped_hits = 0usize;
+    for case in 0..3000 {
+        let same_media = next(&mut seed, 3) != 0;
+        let long_left = next(&mut seed, 2) == 0;
+        let has_skipped = same_media && next(&mut seed, 3) != 0;
+        let left_len = if long_left { 2500 + next(&mut seed, 4500) as i64 } else { 400 + next(&mut seed, 1600) as i64 };
+        let gap_len = if has_skipped { 500 + next(&mut seed, 3000) as i64 } else { 0 };
+        let right_len = 500 + next(&mut seed, 3000) as i64;
+        let left_in = next(&mut seed, 2000) as i64;
+        let left_out = left_in + left_len;
+        let right_in = if same_media {
+            if has_skipped { left_out + gap_len } else { next(&mut seed, left_out as usize + 1) as i64 }
+        } else {
+            next(&mut seed, 2000) as i64
+        };
+        let dur = Time::from_millis((left_out + gap_len + right_len + 5000).max(right_in + right_len + 1000));
+        let make_item = |id: &str, media: &str, start, end, src_in| Item {
+            id: id.into(), name: id.into(),
+            start: Time::from_millis(start), end: Time::from_millis(end),
+            content: Content::Audio {
+                media: media.into(), src_in: Time::from_millis(src_in),
+                gain: Gain::UNITY, speed: Default::default(),
+            },
+            hidden: false, z_index: 0.0, unsupported: Default::default(),
+        };
+        let right_media = if same_media { "a" } else { "b" };
+        let project = Project {
+            id: "p".into(), name: "p".into(),
+            canvas: plastic_core::model::Canvas { width: 32, height: 32, fps: 30, sample_rate: 48_000 },
+            media: ["a", "b"].into_iter().map(|id| (id.into(), plastic_core::model::Media {
+                name: id.into(), path: format!("{id}.wav").into(),
+                kind: MediaKind::Audio { duration: dur },
+            })).collect(),
+            tracks: vec![plastic_core::model::Track {
+                id: "t".into(), name: "Dialogue".into(), kind: TrackKind::Audio,
+                items: vec![
+                    make_item("left", "a", 0, left_len, left_in),
+                    make_item("right", right_media, left_len, left_len + right_len, right_in),
+                ],
+                visible: true, muted: false, locked: false, solo: false, unsupported: Default::default(),
+            }],
+            provenance: None, markers: Vec::new(),
+        };
+        let mut audible = clips(&project);
+        audible.sort_unstable_by_key(|c| (c.track, c.item.start, c.item.id.as_str()));
+        let joins = plan_retake_windows(&project, &audible);
+        let Some(join) = joins.first() else { continue };
+        let mut full: BTreeMap<&str, BTreeMap<SourceWindow, Vec<SpokenWord>>> = BTreeMap::new();
+        let left_words = random_words(&mut seed, join.left_window, None);
+        let context_words = if join.left_context == join.left_window {
+            left_words.clone()
+        } else {
+            let mut ctx = random_words(&mut seed, join.left_context, Some(&left_words));
+            // Occasionally keep the same tail words in the longer context window.
+            if next(&mut seed, 2) == 0 {
+                ctx.extend(left_words.iter().cloned());
+            }
+            ctx
+        };
+        let right_words = random_words(&mut seed, join.right_window, Some(&left_words));
+        full.entry(join.left.media).or_default().insert(join.left_window, left_words);
+        full.entry(join.left.media).or_default().insert(join.left_context, context_words.clone());
+        full.entry(join.right.media).or_default().insert(join.right_window, right_words);
+        if let Some(skipped) = join.skipped {
+            let skipped_words = random_words(&mut seed, skipped, Some(&context_words));
+            full.entry(join.left.media).or_default().insert(skipped, skipped_words);
+        }
+
+        let mut staged: BTreeMap<&str, BTreeMap<SourceWindow, Vec<SpokenWord>>> = BTreeMap::new();
+        for follow_up in [false, true] {
+            for (media, windows) in stage_retake_windows(&joins, &staged, follow_up) {
+                for window in windows {
+                    assert!(
+                        !staged.get(media).is_some_and(|m| m.contains_key(&window)),
+                        "case {case}: window {window:?} requested twice",
+                    );
+                    let decoded = full[media][&window].clone();
+                    staged.entry(media).or_default().insert(window, decoded);
+                }
+            }
+        }
+        let eval = |source: &BTreeMap<&str, BTreeMap<SourceWindow, Vec<SpokenWord>>>| {
+            let get = |m, w| source.get(m).and_then(|d| d.get(&w)).map(Vec::as_slice).unwrap_or_default();
+            join.repeated(
+                get(join.left.media, join.left_window),
+                get(join.right.media, join.right_window),
+                get(join.left.media, join.left_context),
+                join.skipped.map_or(&[][..], |w| get(join.left.media, w)),
+                |_, _, _| None,
+            ).map(|take| (
+                serde_json::to_value(&take).unwrap(),
+                take.concern,
+                take.first_bounds,
+                take.last_bounds,
+                take.last_timeline,
+            ))
+        };
+        let expected = eval(&full);
+        let actual = eval(&staged);
+        assert_eq!(actual, expected, "case {case} diverged between full and staged reading");
+        match expected.as_ref().and_then(|item| item.0["evidence"].as_str()) {
+            Some("across_join") => across_hits += 1,
+            Some("skipped_source") => skipped_hits += 1,
+            _ => {}
+        }
+    }
+    assert!(across_hits > 25 && skipped_hits > 25, "property test hit too few matches: across={across_hits}, skipped={skipped_hits}");
 }
