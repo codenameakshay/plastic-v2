@@ -216,3 +216,19 @@ fn a_window_that_closes_during_the_request_cleans_up_the_reply() {
         assert!(!editor.join().unwrap().exists());
     });
 }
+
+#[test]
+fn a_quick_reply_is_seen_quickly() {
+    let fixture = Fixture::new();
+    fixture.state(Value::Null);
+    // The best of a few tries: a busy computer can delay any one of them.
+    let fastest = (0..8).map(|_| {
+        let start = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| fixture.state(json!(fixture.receive("pause"))));
+            live_look::command(&fixture.0, json!({"cmd":"pause"})).unwrap();
+        });
+        start.elapsed()
+    }).min().unwrap();
+    assert!(fastest < Duration::from_millis(45), "{fastest:?}");
+}
