@@ -659,7 +659,7 @@ fn remove_if_owned(path: &Path, stamp: FileStamp, sources: &[FileStamp], removed
     }
 }
 
-fn valid_digest(digest: &str) -> bool {
+pub(crate) fn valid_digest(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -668,7 +668,7 @@ pub(crate) fn source_stamp(path: &Path) -> Option<FileStamp> {
     metadata.is_file().then(|| FileStamp::new(&metadata))
 }
 
-fn source_content(path: &Path) -> Result<(FileStamp, String)> {
+pub(crate) fn source_content(path: &Path) -> Result<(FileStamp, String)> {
     ensure!(source_stamp(path).is_some(), "source is not a regular file");
     let mut file = fs::File::open(path)?;
     let stamp = FileStamp::new(&file.metadata()?);

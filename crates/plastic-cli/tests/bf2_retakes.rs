@@ -58,20 +58,25 @@ while (( $# )); do
   case "$1" in
     -m|-l|-ml|--max-context|--entropy-thold|--logprob-thold|--no-speech-thold|--temperature|--temperature-inc)
       shift ;;
+    -f) ;;
+    -of) whole=$2; shift ;;
     *.wav)
       samples=$(ffprobe -v error -select_streams a:0 -show_entries stream=duration_ts -of csv=p=0 "$1")
       case "$samples" in
         32000) words=$(phrase 350) ;;
         64000) words="$(phrase 250),$(phrase 2400)" ;;
+        32800) words=$(phrase 350) ;; # The whole source, without its pauses.
         24000) words='{"text":"aside","offsets":{"from":200,"to":1000}}' ;;
         *) echo "unexpected recognizer window: $samples samples" >&2; exit 9 ;;
       esac
-      printf '{"result":{"language":"en"},"transcription":[%s]}\n' "$words" > "$1.json" ;;
+      printf '{"result":{"language":"en"},"transcription":[%s]}\n' "$words" > "$1.json"
+      last=$1 ;;
     -sow|-ojf|-np|--suppress-nst) ;;
     *) echo "unexpected recognizer arg: $1" >&2; exit 9 ;;
   esac
   shift
 done
+if [[ -n "${whole:-}" ]]; then cp "$last.json" "$whole.json"; fi
 "#).unwrap();
         fs::set_permissions(file("bin/whisper-cli"), fs::Permissions::from_mode(0o755)).unwrap();
         let item = |id: &str, start, end, src_in| Item {
@@ -103,6 +108,10 @@ done
     }
 
     fn cli(&self, command: &str, args: &[&str], cache_only: bool) -> Value {
+        self.run(&[command], args, cache_only)
+    }
+
+    fn run(&self, command: &[&str], args: &[&str], cache_only: bool) -> Value {
         let path = std::env::join_paths(std::iter::once(self.root.0.join("bin")).chain(
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
         )).unwrap();
@@ -112,7 +121,7 @@ done
             .env("HOME", self.root.0.join("home")).env("PLASTIC_LIBRARY", self.root.0.join("library"))
             .env("TMPDIR", &self.root.0).env("PATH", path)
             .env("BF2_REJECT_WINDOW_READ", if cache_only { "1" } else { "0" })
-            .args(["--json", command]).arg(&self.path).args(args).output().unwrap()))
+            .arg("--json").args(command).arg(&self.path).args(args).output().unwrap()))
     }
 
     fn saved(&self) -> Project {
@@ -218,4 +227,25 @@ fn bf2_selects_the_latest_complete_take_in_a_forward_gap() {
     assert!(after.duration() < before.duration());
     edit.cli("undo", &[], false);
     assert_eq!(edit.saved(), before);
+}
+
+#[test]
+fn a_copied_source_keeps_its_transcribed_windows_and_language() {
+    let edit = Edit::new(false);
+    let voice = edit.root.0.join("voice.wav");
+    edit.run(&["audio", "transcribe"], &["voice"], false);
+    let first = edit.cli("verify", &[], false);
+    assert_eq!(duplicate_findings(&first).len(), 1, "{first}");
+    let copy = edit.root.0.join("copy.wav");
+    fs::write(&copy, fs::read(&voice).unwrap()).unwrap();
+    fs::rename(&copy, &voice).unwrap();
+    assert_eq!(edit.cli("verify", &[], true), first);
+
+    // Other sound in a file of the same length is not the same source.
+    let mut bytes = fs::read(&voice).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(&voice, bytes).unwrap();
+    let changed = edit.cli("verify", &[], true).to_string();
+    assert!(changed.contains("could not check retakes"), "{changed}");
 }

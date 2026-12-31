@@ -455,10 +455,7 @@ pub(crate) fn retakes_at_joins(project: &Project, dir: &Path) -> RetakeScan {
 }
 
 fn source_language(dir: &Path, media: &str, path: &Path) -> String {
-    match crate::agent_audio::cached_language(dir, media, path) {
-        Ok(crate::agent_audio::CachedLanguage::Ready(language)) => language,
-        _ => "auto".into(),
-    }
+    crate::agent_audio::content_language(dir, media, path).ok().flatten().unwrap_or_else(|| "auto".into())
 }
 
 pub(crate) fn retakes_at_joins_in(project: &Project, dir: &Path, range: Option<&Range<Time>>) -> RetakeScan {

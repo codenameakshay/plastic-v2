@@ -100,6 +100,22 @@ pub(crate) fn cached_language(project: &Path, id: &str, source: &Path) -> Result
     })
 }
 
+/// `cached_language`, but it also accepts a source that was copied or touched since. It can read
+/// the whole source, so a status query must not use it.
+pub(crate) fn content_language(project: &Path, id: &str, source: &Path) -> Result<Option<String>> {
+    let ready = matches!(cached_language(project, id, source)?, CachedLanguage::Ready(_));
+    let Ok(bytes) = fs::read(transcript_cache(project, id)) else { return Ok(None) };
+    let entry: Recognition = serde_json::from_slice(&bytes)?;
+    let digest = |path: &Path| transcription::content_digest(project, path);
+    let content = format!("{}\n{}", digest(source)?, digest(&whisper::model_path())?);
+    let saved = project.join(".plastic/transcripts").join(format!("language-{}.txt", entry.0));
+    let known = fs::read_to_string(&saved).is_ok_and(|saved| saved == content);
+    if ready && !known {
+        let _ = crate::agent_install::atomic_write(&saved, content.as_bytes());
+    }
+    Ok((ready || known).then_some(entry.2))
+}
+
 fn transcript_identity(path: &Path, model: &Path, requested: &str) -> Result<(PathBuf, String)> {
     let stamp = |meta: fs::Metadata| {
         // No device number: macOS can renumber an APFS volume across a reboot.
