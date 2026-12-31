@@ -195,6 +195,15 @@ fn phrase_words(words: &[SpokenWord]) -> Vec<Token<'_>> {
     }).collect()
 }
 
+fn is_long((_, token): &Token<'_>) -> bool {
+    token.chars().count() >= 4
+}
+
+/// `JoinWindows::repeated` matches at least three words in a row, one of them long.
+fn can_repeat(words: &[SpokenWord]) -> bool {
+    phrase_words(words).windows(3).any(|words| words.iter().any(is_long))
+}
+
 fn word_token(text: &str) -> String {
     text.chars().filter(|ch| ch.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -354,8 +363,7 @@ impl JoinWindows<'_> {
         let left = phrase_words(left);
         let right = phrase_words(right);
         let same_text = |a: &[Token<'_>], b: &[Token<'_>]| {
-            a.iter().zip(b).all(|(a, b)| a.1 == b.1)
-                && a.iter().any(|(_, w)| w.chars().count() >= 4)
+            a.iter().zip(b).all(|(a, b)| a.1 == b.1) && a.iter().any(is_long)
         };
         let make = |played: &[Token<'_>], later: &[Token<'_>], before: f64, bounds, evidence| {
             let first = played[0].0;
@@ -469,37 +477,58 @@ pub(crate) fn retakes_at_joins_in(project: &Project, dir: &Path, range: Option<&
     let joins = plan_retake_windows(project, &audible).into_iter()
         .filter(|join| range.is_none_or(|range| range.contains(&join.right.item.start)))
         .collect::<Vec<_>>();
-    let mut needed: BTreeMap<&str, BTreeSet<SourceWindow>> = BTreeMap::new();
-    for join in &joins {
-        needed.entry(join.left.media).or_default().extend(
-            [join.left_window, join.left_context].into_iter().chain(join.skipped),
-        );
-        needed.entry(join.right.media).or_default().insert(join.right_window);
-    }
-    let mut words = BTreeMap::new();
+    let mut words = BTreeMap::<&str, BTreeMap<SourceWindow, Vec<SpokenWord>>>::new();
     let mut audio = BTreeMap::new();
-    for (media, windows) in needed {
-        let decoded = (|| -> Result<_> {
-            let path = project.media_path(dir, media).context("source file is missing")?;
-            let language = source_language(dir, media, &path);
-            let decoded = transcription::window_words(dir, &path, &model, &language, windows)?;
-            Ok((decoded, RetakeAudio { dir, path, model: &model, language }))
-        })();
-        match decoded {
-            Ok((decoded, timing)) => {
-                words.insert(media, decoded);
-                audio.insert(media, timing);
+    let get = |words: &BTreeMap<&str, BTreeMap<SourceWindow, Vec<SpokenWord>>>, media, window| {
+        words.get(media).and_then(|decoded| decoded.get(&window)).cloned().unwrap_or_default()
+    };
+    // Each window costs a recognizer pass, whatever its length. Read the played ending and the
+    // skipped source first, then only the windows that can still complete a match.
+    for follow_up in [false, true] {
+        let mut needed: BTreeMap<&str, BTreeSet<SourceWindow>> = BTreeMap::new();
+        for join in &joins {
+            let left = join.left.media;
+            if !follow_up {
+                // The ending of a short clip is its whole context, so it decides on the skipped source too.
+                let skipped = join.skipped.filter(|_| join.left_window != join.left_context);
+                needed.entry(left).or_default().extend([join.left_window].into_iter().chain(skipped));
+                // Report an unreadable source even when none of its windows is needed.
+                needed.entry(join.right.media).or_default();
+                continue;
             }
-            Err(error) => { report.errors.insert(media.to_owned(), format!("{error:#}")); }
+            if can_repeat(&get(&words, left, join.left_window)) {
+                needed.entry(join.right.media).or_default().insert(join.right_window);
+                needed.entry(left).or_default().extend(join.skipped);
+            }
+            if join.skipped.is_some_and(|window| can_repeat(&get(&words, left, window))) {
+                needed.entry(left).or_default().insert(join.left_context);
+            }
+        }
+        for (media, windows) in needed {
+            let decoded = (|| -> Result<_> {
+                let path = project.media_path(dir, media).context("source file is missing")?;
+                let language = source_language(dir, media, &path);
+                let decoded = transcription::window_words(dir, &path, &model, &language, windows)?;
+                Ok((decoded, RetakeAudio { dir, path, model: &model, language }))
+            })();
+            match decoded {
+                Ok((decoded, timing)) if !report.errors.contains_key(media) => {
+                    words.entry(media).or_default().extend(decoded);
+                    audio.insert(media, timing);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    words.remove(media);
+                    report.errors.insert(media.to_owned(), format!("{error:#}"));
+                }
+            }
         }
     }
-    let get = |media, window| words.get(media).and_then(|decoded| decoded.get(&window))
-        .map(Vec::as_slice).unwrap_or_default();
     report.matches = joins.iter().filter_map(|join| join.repeated(
-        get(join.left.media, join.left_window),
-        get(join.right.media, join.right_window),
-        get(join.left.media, join.left_context),
-        join.skipped.map_or(&[][..], |window| get(join.left.media, window)),
+        &get(&words, join.left.media, join.left_window),
+        &get(&words, join.right.media, join.right_window),
+        &get(&words, join.left.media, join.left_context),
+        &join.skipped.map(|window| get(&words, join.left.media, window)).unwrap_or_default(),
         |later, gap, before| match audio.get(join.left.media)?.align_edges(later, gap, before) {
             Ok(aligned) => aligned,
             Err(error) => {

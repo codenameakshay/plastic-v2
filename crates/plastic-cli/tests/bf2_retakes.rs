@@ -70,6 +70,7 @@ while (( $# )); do
         *) echo "unexpected recognizer window: $samples samples" >&2; exit 9 ;;
       esac
       printf '{"result":{"language":"en"},"transcription":[%s]}\n' "$words" > "$1.json"
+      echo "$samples" >> "${0%/*}/pieces.log"
       last=$1 ;;
     -sow|-ojf|-np|--suppress-nst) ;;
     *) echo "unexpected recognizer arg: $1" >&2; exit 9 ;;
@@ -227,6 +228,28 @@ fn bf2_selects_the_latest_complete_take_in_a_forward_gap() {
     assert!(after.duration() < before.duration());
     edit.cli("undo", &[], false);
     assert_eq!(edit.saved(), before);
+}
+
+#[test]
+fn a_longer_context_is_read_only_after_the_skipped_source_repeats_words() {
+    let edit = Edit::new(true);
+    let check = |gap_end| {
+        let mut project = edit.saved();
+        let [earlier, right] = &mut project.tracks[0].items[..] else { panic!("expected two clips") };
+        earlier.end = Time::from_millis(4000);
+        right.start = Time::from_millis(4000);
+        right.end = Time::from_millis(5500);
+        let Content::Audio { src_in, .. } = &mut right.content else { panic!("expected sound") };
+        *src_in = Time::from_millis(gap_end);
+        project.save(&edit.path).unwrap();
+        let _ = fs::remove_file(edit.root.0.join("bin/pieces.log"));
+        let findings = duplicate_findings(&edit.cli("verify", &[], false)).len();
+        let pieces = fs::read_to_string(edit.root.0.join("bin/pieces.log")).unwrap();
+        (findings, pieces.lines().any(|samples| samples == "64000"))
+    };
+    // The skipped second and a half holds other words, so four seconds of context cannot matter.
+    assert_eq!(check(5500), (0, false));
+    assert_eq!(check(6000), (1, true));
 }
 
 #[test]
