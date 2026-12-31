@@ -602,8 +602,10 @@ struct RgbaSlot {
     sl_bg: wgpu::BindGroup,
 }
 
-/// One V1 video layer for `SegmentCompositor`.
+/// One timeline video layer for `SegmentCompositor`.
 pub struct FastVideoLayer<'a> {
+    /// Drawn over the code frame instead of under it.
+    pub above_code: bool,
     pub slot_key: &'a str,
     pub version: u64,
     pub width: u32,
@@ -625,6 +627,8 @@ pub struct FastVideoHoleDraw<'a> {
 
 /// One premultiplied RGBA overlay (caption, text, or fallback full-frame code PNG).
 pub struct FastRgbaOverlay<'a> {
+    /// The code frame itself, as a whole-frame PNG. It comes first, and videos above code cover it.
+    pub is_code: bool,
     pub slot_key: &'a str,
     pub version: u64,
     pub width: u32,
@@ -638,13 +642,14 @@ pub struct FastRgbaOverlay<'a> {
 pub struct FastFrameOps<'a> {
     /// Background clear color (premultiplied RGBA 0..1); defaults to opaque black.
     pub clear_rgba: [f32; 4],
-    /// V1 camera layers underneath code (skipped completely when `opaque_bg` occludes V1!).
+    /// Timeline videos, bottom to top, under or over the code frame. The caller leaves out the ones
+    /// that `opaque_bg` hides.
     pub v1_videos: Vec<FastVideoLayer<'a>>,
     /// Hoisted video holes (merged with `atlas_layers` in unified ascending `z_order`).
     pub video_holes: Vec<FastVideoHoleDraw<'a>>,
     /// Shelf-packed atlas sub-rect draws (merged with `video_holes` in ascending `z_order`).
     pub atlas_layers: &'a [AtlasLayerDraw],
-    /// Optional full-frame overlays drawn above code (e.g., fallback PNGs, captions).
+    /// The fallback code PNG, then the images, texts and captions, which are drawn above every video.
     pub overlays: Vec<FastRgbaOverlay<'a>>,
 }
 
@@ -1093,13 +1098,15 @@ impl SegmentCompositor {
         let mut slot_idx = 0usize;
         let (cw, ch) = (self.width as f32, self.height as f32);
 
-        // Push V1 layers first (underneath code).
+        // Push the videos under code first, and keep the ones over code for after it.
+        let mut over_code: Vec<DrawCmd<'_>> = Vec::new();
         for v in &ops.v1_videos {
             let u = build_simple_uniform(cw, ch, (v.width, v.height), v.look, true, true, v.sliders);
             let off = slot_idx * UNIFORM_STRIDE;
             self.uniform_staging[off..off + std::mem::size_of::<SimpleLayerUniform>()]
                 .copy_from_slice(bytemuck::bytes_of(&u));
-            cmds.push(DrawCmd::V1 { offset: off as u32, slot_key: v.slot_key });
+            let group = if v.above_code { &mut over_code } else { &mut cmds };
+            group.push(DrawCmd::V1 { offset: off as u32, slot_key: v.slot_key });
             slot_idx += 1;
         }
 
@@ -1174,8 +1181,11 @@ impl SegmentCompositor {
             }
         }
 
-        // Push overlays (captions, fallback code frames) on top.
+        // Push the fallback code frame, the videos over code, then the other overlays on top.
         for ov in &ops.overlays {
+            if !ov.is_code {
+                cmds.append(&mut over_code);
+            }
             let u = build_simple_uniform(cw, ch, (ov.width, ov.height), ov.look, ov.fit, false, None);
             let off = slot_idx * UNIFORM_STRIDE;
             self.uniform_staging[off..off + std::mem::size_of::<SimpleLayerUniform>()]
@@ -1183,6 +1193,7 @@ impl SegmentCompositor {
             cmds.push(DrawCmd::Overlay { offset: off as u32, slot_key: ov.slot_key });
             slot_idx += 1;
         }
+        cmds.append(&mut over_code);
 
         if let Some(buf_idx) = upload_slot_idx {
             // Pack ALL changed NV12 planes, RGBA overlays, and dynamic uniforms into ONE pre-mapped

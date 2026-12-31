@@ -2384,6 +2384,14 @@ pub fn render_review_segment(
         .map(|result| result.stats)
 }
 
+/// Always the full compositor, for tests that compare the fast one with it.
+#[cfg(test)]
+pub(crate) fn export_without_fast_path(p: &Project, dir: &Path, opts: &ExportOptions, code_cache: PathBuf) -> Result<ExportStats> {
+    render_file(p, dir, opts, &mut |_, _, _| {}, &|_| {}, None,
+        RenderMode { code_cache: Some(code_cache), ..RenderMode::new(RasterOptions::default()) })
+        .map(|result| result.stats)
+}
+
 struct RenderMode {
     raster: RasterOptions,
     features: ExportFeatures,

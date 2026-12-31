@@ -161,10 +161,10 @@ pub fn is_eligible(
     true
 }
 
-/// The fast compositor paints, per frame: videos, then one code frame, then images/texts/captions,
-/// and drops videos and images under an opaque code background. That matches the timeline only when
-/// at most one code item shows at a time, no video or image sits above code, and no image, text or
-/// caption sits below code.
+/// The fast compositor paints, per frame: the videos below code, one code frame, the videos above it,
+/// then images/texts/captions, and drops videos below an opaque code background and every image shown
+/// with one. That matches the timeline only when at most one code item shows at a time, no image shows
+/// with code, no text or caption sits below code, and no image, text or caption sits below a video.
 fn code_layering_supported(
     tracks: &[plastic_core::model::Track],
     fps: u32,
@@ -190,7 +190,7 @@ fn code_layering_supported(
             })
             .is_gt()
     };
-    // Videos are painted first, so nothing else may sit below one.
+    // Videos are painted before everything but code, so nothing else may sit below one.
     let is_video = |item: &plastic_core::model::Item| matches!(item.content, Content::Video { .. });
     for &under in others.iter().filter(|(_, item)| !is_video(item)) {
         if others.iter().any(|&video| is_video(video.1) && overlaps(under, video) && above(video, under)) {
@@ -202,11 +202,9 @@ fn code_layering_supported(
             return false;
         }
         for &(to, o) in others.iter().filter(|&&o| overlaps((tc, c), o)) {
-            let o_above = above((to, o), (tc, c));
             let bad = match &o.content {
-                Content::Video { .. } => o_above,
                 Content::Image { .. } => true,
-                Content::Text { .. } | Content::Caption { .. } => !o_above,
+                Content::Text { .. } | Content::Caption { .. } => above((tc, c), (to, o)),
                 _ => false,
             };
             if bad {
@@ -237,6 +235,9 @@ fn has_complex_look(look: &Look) -> bool {
         || !look.keyframes.iter().all(|track| matches!(track.property,
             KeyProp::X | KeyProp::Y | KeyProp::Scale | KeyProp::Rotation | KeyProp::Opacity | KeyProp::BorderRadius))
 }
+
+/// Compositor slot of a code frame that Chrome rendered as one whole PNG.
+const CODE_FALLBACK: &str = "code_fallback";
 
 /// Per-segment on-demand atlas PNG decoder (zero duplicate CPU cache: decoded RGBA is uploaded
 /// straight into `FastGpuShared`'s GPU LRU texture cache and then dropped).
@@ -1096,6 +1097,7 @@ fn prepare_fast_code_request(
     let mut last_pushed_k: Option<u64> = None;
     let mut last_cam_idx: Option<i64> = None;
     let mut prev_frame_spec: Option<(u64, usize, f64)> = None;
+    let mut videos_over_code: std::collections::HashSet<&str> = std::collections::HashSet::new();
 
     for k in range.clone() {
         cancel.check()?;
@@ -1184,6 +1186,12 @@ fn prepare_fast_code_request(
                     last_pushed_k = Some(k);
                 }
                 prev_frame_spec = Some((k, clip_idx, at.secs()));
+            } else if let Source::Video { media, .. } = layer.source
+                && active_media.is_some()
+                && videos_over_code.insert(media)
+            {
+                // Always decoded, so report a missing file now and not after Chrome drew every graphic.
+                ensure!(video_path(p, dir, media, false).is_some_and(|path| path.is_file()), "the file of video {media} is missing");
             }
         }
         if active_media.is_none() {
@@ -1328,8 +1336,8 @@ fn run_segment_worker(
         cancel.check()?;
         let t = Time::of_frame(k, fps);
         let plan = plan_at(p, t);
-        let has_code_layer = plan.iter().any(|l| matches!(l.source, Source::Code { .. }));
-        let code_frame_cow: Option<std::borrow::Cow<'_, FastCodeFrame>> = if !has_code_layer {
+        let code_layer = plan.iter().position(|l| matches!(l.source, Source::Code { .. }));
+        let code_frame_cow: Option<std::borrow::Cow<'_, FastCodeFrame>> = if code_layer.is_none() {
             None
         } else if let Some(cf) = code_frames.get(&k) {
             Some(std::borrow::Cow::Borrowed(cf))
@@ -1341,8 +1349,9 @@ fn run_segment_worker(
         let code_frame: Option<&FastCodeFrame> = code_frame_cow.as_deref();
         let v1_occluded = code_frame.is_some_and(|cf| cf.opaque_bg.is_some());
 
-        // 1. Collect V1 video (skipped under an opaque code background)
+        // 1. Collect the timeline videos (skipped under an opaque code background)
         struct ResolvedVideo {
+            above_code: bool,
             slot_key: String,
             version: u64,
             width: u32,
@@ -1352,40 +1361,43 @@ fn run_segment_worker(
             sliders: Option<plastic_core::color::Sliders>,
         }
         let mut resolved_v1: Vec<ResolvedVideo> = Vec::new();
-        if !v1_occluded {
-            for (n, layer) in plan.iter().enumerate() {
-                if let Source::Video { media, at } = layer.source {
-                    let path = video_path(p, dir, media, false)
-                        .with_context(|| format!("unknown video media {media}"))?;
-                    let t_dec = Instant::now();
-                    let src = match videos.get_mut(&path) {
-                        Some(s) => s,
-                        None => {
-                            let opened = VideoSource::open_for_export(&path)?;
-                            videos.entry(path.clone()).or_insert(opened)
-                        }
-                    };
-                    let (src_idx, nv12) = src.frame_at_with_index(at)?;
-                    local_decode_us += t_dec.elapsed().as_micros() as u64;
-                    let base = layer.look.cloned().unwrap_or_default();
-                    let anim = motion::animate(&base, layer.local);
-                    let mut look = base.clone();
-                    look.transform.x = anim.x;
-                    look.transform.y = anim.y;
-                    look.transform.scale = anim.scale;
-                    look.transform.rotation = anim.rotation;
-                    look.opacity = anim.opacity;
-                    look.radius_px = anim.radius;
-                    resolved_v1.push(ResolvedVideo {
-                        slot_key: format!("v1:{media}:{n}"),
-                        version: src_idx as u64,
-                        width: src.width,
-                        height: src.height,
-                        nv12,
-                        look,
-                        sliders: base.color.sliders.clone(),
-                    });
-                }
+        for (n, layer) in plan.iter().enumerate() {
+            let above_code = code_layer.is_some_and(|code| n > code);
+            if v1_occluded && !above_code {
+                continue;
+            }
+            if let Source::Video { media, at } = layer.source {
+                let path = video_path(p, dir, media, false)
+                    .with_context(|| format!("unknown video media {media}"))?;
+                let t_dec = Instant::now();
+                let src = match videos.get_mut(&path) {
+                    Some(s) => s,
+                    None => {
+                        let opened = VideoSource::open_for_export(&path)?;
+                        videos.entry(path.clone()).or_insert(opened)
+                    }
+                };
+                let (src_idx, nv12) = src.frame_at_with_index(at)?;
+                local_decode_us += t_dec.elapsed().as_micros() as u64;
+                let base = layer.look.cloned().unwrap_or_default();
+                let anim = motion::animate(&base, layer.local);
+                let mut look = base.clone();
+                look.transform.x = anim.x;
+                look.transform.y = anim.y;
+                look.transform.scale = anim.scale;
+                look.transform.rotation = anim.rotation;
+                look.opacity = anim.opacity;
+                look.radius_px = anim.radius;
+                resolved_v1.push(ResolvedVideo {
+                    above_code,
+                    slot_key: format!("v1:{media}:{n}"),
+                    version: src_idx as u64,
+                    width: src.width,
+                    height: src.height,
+                    nv12,
+                    look,
+                    sliders: base.color.sliders.clone(),
+                });
             }
         }
 
@@ -1481,7 +1493,7 @@ fn run_segment_worker(
                 }
             };
             resolved_overlays.push(ResolvedOverlay {
-                slot_key: "code_fallback".into(),
+                slot_key: CODE_FALLBACK.into(),
                 version: cf.state_hash,
                 width: fw,
                 height: fh,
@@ -1630,6 +1642,7 @@ fn run_segment_worker(
             let mut h = std::collections::hash_map::DefaultHasher::new();
             v1_occluded.hash(&mut h);
             for v in &resolved_v1 {
+                v.above_code.hash(&mut h);
                 v.slot_key.hash(&mut h);
                 v.version.hash(&mut h);
                 hash_look(&v.look, &mut h);
@@ -1685,6 +1698,7 @@ fn run_segment_worker(
             v1_videos: resolved_v1
                 .iter()
                 .map(|v| FastVideoLayer {
+                    above_code: v.above_code,
                     slot_key: &v.slot_key,
                     version: v.version,
                     width: v.width,
@@ -1709,6 +1723,7 @@ fn run_segment_worker(
             overlays: resolved_overlays
                 .iter()
                 .map(|ov| FastRgbaOverlay {
+                    is_code: ov.slot_key == CODE_FALLBACK,
                     slot_key: &ov.slot_key,
                     version: ov.version,
                     width: ov.width,
@@ -2185,17 +2200,34 @@ mod tests {
         // Code above camera: supported.
         let ok = base(vec![track("t0", vec![item("c", 0, 2000, code("gfx"))]), track("t1", vec![item("v", 0, 2000, video("cam"))])]);
         assert!(elig(&ok, &o));
-        // Camera above code would be drawn under it.
-        let p = base(vec![track("t0", vec![item("v", 0, 2000, video("cam"))]), track("t1", vec![item("c", 0, 2000, code("gfx"))])]);
-        assert!(!elig(&p, &o));
-        // ...unless they never overlap in time.
-        let p = base(vec![track("t0", vec![item("v", 0, 1000, video("cam"))]), track("t1", vec![item("c", 1050, 2000, code("gfx"))])]);
-        assert!(elig(&p, &o));
-        // A cut on a frame: `plan_at` still shows the video on frame 60, above the code.
-        let p = base(vec![track("t0", vec![item("v", 0, 1000, video("cam"))]), track("t1", vec![item("c", 1000, 2000, code("gfx"))])]);
-        assert!(!elig(&p, &o));
-        // Code held on its end frame over text below it.
+        // Every order of the kinds, top to bottom. Videos may sit on either side of code, but text and
+        // captions are always painted last, and images never together with code.
         let txt = |s, e| item("x", s, e, Content::Text { text: "hi".into(), style: Default::default(), look: Look::default() });
+        let stack = |kinds: &str| base(kinds.chars().enumerate().map(|(i, kind)| {
+            let content = match kind {
+                'v' => video("cam"),
+                'c' => code("gfx"),
+                'i' => Content::Image { media: "img".into(), look: Look::default() },
+                't' => txt(0, 1).content,
+                _ => Content::Caption { text: "hi".into(), words: Vec::new(), style: plastic_core::model::CaptionStyle {
+                    preset: "classic".into(), position: None, transform: None, opacity: 1.0, segments: Vec::new(),
+                    highlight: "#FFFFFF".into(), overrides: Default::default(),
+                } },
+            };
+            track(&format!("t{i}"), vec![item(&format!("{kind}{i}"), 0, 2000, content)])
+        }).collect());
+        for order in ["vc", "vvc", "vcv", "tvc", "svc", "stvvcv", "sc", "tiv", "si"] {
+            assert!(elig(&stack(order), &o), "{order}");
+        }
+        for refused in [
+            ["ct", "cs", "vct", "vcs", "tvcs"], // a title or caption under code
+            ["vt", "vs", "vtc", "vsc", "vi"],   // a title, caption or image under a video
+            ["ic", "ci", "ivc", "vic", "vci"],  // an image together with code
+            ["cc", "vcc", "cvc", "ccv", "tcc"], // two code items at once
+        ].as_flattened() {
+            assert!(!elig(&stack(refused), &o), "{refused}");
+        }
+        // Code held on its end frame over text below it.
         let p = base(vec![track("t0", vec![item("c", 0, 1000, code("gfx"))]), track("t1", vec![txt(1000, 2000)])]);
         assert!(!elig(&p, &o));
         // No hold when the code's own track continues at the cut.
@@ -2204,10 +2236,13 @@ mod tests {
             track("t1", vec![txt(1000, 2000)]),
         ]);
         assert!(elig(&p, &o));
-        // z_index outranks track order.
-        let mut p = ok.clone();
-        p.tracks[1].items[0].z_index = 1.0;
-        assert!(!elig(&p, &o));
+        // z_index outranks track order: the title drops under the code, or under the video.
+        for (order, lifted) in [("tc", 1), ("tvc", 1)] {
+            let mut p = stack(order);
+            assert!(elig(&p, &o), "{order}");
+            p.tracks[lifted].items[0].z_index = 1.0;
+            assert!(!elig(&p, &o), "{order}");
+        }
         // Images overlapping code are dropped or misordered in either position.
         for (top, bottom) in [("img", "c"), ("c", "img")] {
             let mk = |id: &str| if id == "img" {
@@ -2373,7 +2408,10 @@ mod tests {
         std::fs::File::open(&held)?.set_modified(now - Duration::from_secs(48 * 3600))?;
         prune_resume_dirs(&root, &root.join("active"));
         drop(lock);
-        assert!(lock_resume_dir(&held).is_ok());
+        // A process that another test is just starting can keep the released lock for a few milliseconds.
+        assert!((0..200).any(|_| {
+            lock_resume_dir(&held).map_err(|_| std::thread::sleep(Duration::from_millis(10))).is_ok()
+        }));
         let mut left: Vec<String> = std::fs::read_dir(&root)?
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
@@ -2465,6 +2503,80 @@ mod tests {
         assert_ne!(key1, compute_export_key(&p, &dir, &(0..120), &o, audio, true), "edited source media must not resume");
 
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn videos_over_and_under_code_match_the_full_compositor() -> Result<()> {
+        use plastic_core::model::{KeyProp, Keyframe, KeyframeTrack};
+        use std::process::Command;
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        if !fast_bridge::fast_h264_is_available() || !fast_bridge::fast_code_export_available(&root) {
+            return Ok(());
+        }
+        let dir = std::env::temp_dir().join(format!("plastic-fast-layers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let _cleanup = crate::export::TemporaryPath { path: dir.clone(), directory: true };
+        let cam = dir.join("cam.mp4");
+        let status = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=60:duration=2",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast"])
+            .arg(&cam)
+            .status()?;
+        assert!(status.success(), "ffmpeg failed to synthesize test video");
+
+        // Every clip shows the camera frame of its timeline moment.
+        let clip = |id: &str, start: i64, end: i64, look: Look| item(id, start, end, Content::Video {
+            media: "cam".into(), src_in: Time::from_millis(start), audio: None, audio_source: None, look, speed: Speed::default(),
+        });
+        // A fast round picture that ends on a frame, so it is held for one more frame.
+        let mut circle = Look { radius_px: 999.0, opacity: 0.8, ..Look::default() };
+        circle.transform.scale = 0.6;
+        (circle.crop.left, circle.crop.right) = (25.0, 25.0);
+        circle.keyframes = vec![KeyframeTrack { property: KeyProp::X, ease_in_out: true, repeat: None, keyframes: vec![
+            Keyframe { time: Time::ZERO, value: -600.0, ease: None },
+            Keyframe { time: Time::from_millis(400), value: 600.0, ease: None },
+        ] }];
+        let mut inset = Look::default();
+        inset.transform.scale = 0.5;
+        inset.transform.y = 200.0;
+        let mut p = project(vec![
+            track("circle", vec![clip("a", 500, 1500, circle)]),
+            track("inset", vec![clip("b", 0, 1000, inset)]),
+            track("code", vec![item("opaque", 0, 750, code("gfx")), item("png", 800, 1700, code("gfx2"))]),
+            track("full", vec![clip("c", 0, 2000, Look::default())]),
+        ], cam);
+        p.media.remove("img");
+        let graphic = |source: &str| Media { name: String::new(), path: PathBuf::new(), kind: MediaKind::Code {
+            source: source.into(), width: 320, height: 180, assets: BTreeMap::new(),
+        } };
+        // The first hides everything under it; the second is see-through, and reaches the compositor as whole PNGs.
+        p.media.insert("gfx".into(), graphic("export default ({time}) => <div style={{position: 'absolute', inset: 0, background: '#204060'}}><div style={{position: 'absolute', left: time * 200, top: 40, width: 60, height: 100, background: '#e08020'}} /></div>"));
+        p.media.insert("gfx2".into(), graphic("export default ({time}) => <svg width={320} height={180}><foreignObject x={time * 100} y={20} width={150} height={140}><div style={{width: 150, height: 140, background: '#a02060'}} /></foreignObject></svg>"));
+
+        let decode = |out: &Path| -> Result<Vec<Vec<u8>>> {
+            let raw = Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-i"]).arg(out)
+                .args(["-an", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"]).output()?;
+            ensure!(raw.status.success(), "{}", String::from_utf8_lossy(&raw.stderr));
+            Ok(raw.stdout.chunks(320 * 180 * 3 / 2).map(<[u8]>::to_vec).collect())
+        };
+        let options = |name: &str| ExportOptions { bitrate_mbps: 40, repo_root: root.clone(), ..opts(dir.join(name)) };
+        let (slow, fast) = (options("slow.mp4"), options("fast.mp4"));
+        assert!(is_eligible(&p, &fast, RasterOptions::default(), &ExportFeatures::default(), false));
+        crate::export::export_without_fast_path(&p, &dir, &slow, dir.join("slow-cache"))?;
+        run_fast_export_in(&p, 60, 180, &dir, &fast, ExportFeatures::default(), &dir.join("fast-cache"), &mut |_, _, _| {})?;
+        let (slow, fast) = (decode(&slow.out)?, decode(&fast.out)?);
+        assert_eq!((slow.len(), fast.len()), (120, 120));
+        for (k, (a, b)) in slow.iter().zip(&fast).enumerate() {
+            let error = a.iter().zip(b).map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2)).sum::<f64>() / a.len() as f64;
+            assert!(error < 4.0, "frame {k}: mean squared difference {error:.2}");
+        }
+        // A missing camera file is reported before any graphic is drawn.
+        p.media.get_mut("cam").unwrap().path = dir.join("gone.mp4");
+        let request = prepare_fast_code_request(&p, &dir, &(0..120), &Cancel::new(), vec![[0, 120]], 1, 60);
+        assert!(request.is_err_and(|e| e.to_string().contains("missing")));
         Ok(())
     }
 
