@@ -321,7 +321,7 @@ struct SegmentCheckpointMeta {
 }
 
 /// Bump when segment checkpoint contents change meaning, so older checkpoints are never reused.
-const FAST_EXPORT_SCHEMA: u32 = 2;
+const FAST_EXPORT_SCHEMA: u32 = 3;
 
 /// Computes a stable content key for resumable segment checkpoints. It covers the project, every
 /// referenced media file's `(path, len, mtime)`, the build version and the checkpoint schema.
@@ -2055,6 +2055,7 @@ fn hash_look(look: &Look, h: &mut impl Hasher) {
     look.transform.scale.to_bits().hash(h);
     look.transform.rotation.to_bits().hash(h);
     look.transform.flip_x.hash(h);
+    look.anchor.map(|a| (a.x.to_bits(), a.y.to_bits())).hash(h);
     look.crop.left.to_bits().hash(h);
     look.crop.top.to_bits().hash(h);
     look.crop.right.to_bits().hash(h);
@@ -2644,5 +2645,91 @@ mod tests {
         };
         assert!(order([&back, &front]));
         assert!(!order([&front, &back]));
+    }
+
+    #[test]
+    fn anchor_change_across_same_source_frame_is_not_dup_skipped() -> Result<()> {
+        use plastic_core::model::TransformAnchor;
+        use std::process::Command;
+
+        if !fast_bridge::fast_h264_is_available() {
+            return Ok(());
+        }
+        let fp = |anchor: Option<TransformAnchor>| {
+            let mut look = Look { anchor, ..Look::default() };
+            look.transform.scale = 0.5;
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            hash_look(&look, &mut h);
+            h.finish()
+        };
+        let a = Some(TransformAnchor { x: 0.5, y: 0.5 });
+        let b = Some(TransformAnchor { x: -0.5, y: -0.5 });
+        assert_ne!(fp(a), fp(b));
+        assert_ne!(fp(None), fp(a));
+
+        let dir = std::env::temp_dir().join(format!("plastic-fast-anchor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let _cleanup = crate::export::TemporaryPath { path: dir.clone(), directory: true };
+        let cam = dir.join("cam.mp4");
+        let status = Command::new("ffmpeg")
+            .args([
+                "-nostdin", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=1",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+            ])
+            .arg(&cam)
+            .status()?;
+        assert!(status.success(), "ffmpeg failed to synthesize test video");
+
+        // 30 fps source on a 60 fps canvas: frame 14 and frame 15 sample the same source frame,
+        // while the cut at frame 15 changes only `look.anchor`.
+        let cut = Time::of_frame(15, 60);
+        let clip = |id: &str, start: Time, end: Time, src_in: Time, anchor: TransformAnchor| {
+            let mut look = Look { anchor: Some(anchor), ..Look::default() };
+            look.transform.scale = 0.5;
+            Item {
+                id: id.into(),
+                name: id.into(),
+                start,
+                end,
+                content: Content::Video {
+                    media: "cam".into(),
+                    src_in,
+                    audio: None,
+                    audio_source: None,
+                    look,
+                    speed: Speed::default(),
+                },
+                hidden: false,
+                z_index: 0.0,
+                unsupported: BTreeMap::new(),
+            }
+        };
+        let mut p = project(vec![track("v1", vec![
+            clip("a1", Time::ZERO, cut, Time::ZERO, TransformAnchor { x: 0.5, y: 0.5 }),
+            clip("a2", cut, Time::from_millis(500), Time::of_frame(14, 60), TransformAnchor { x: -0.5, y: -0.5 }),
+        ])], cam);
+        p.media.retain(|id, _| id == "cam");
+
+        let options = |name: &str| ExportOptions { bitrate_mbps: 40, ..opts(dir.join(name)) };
+        let (slow, fast) = (options("slow.mp4"), options("fast.mp4"));
+        assert!(is_eligible(&p, &fast, RasterOptions::default(), &ExportFeatures::default(), false));
+        crate::export::export_without_fast_path(&p, &dir, &slow, dir.join("slow-cache"))?;
+        run_fast_export_in(&p, 60, 180, &dir, &fast, ExportFeatures::default(), &dir.join("fast-cache"), &mut |_, _, _| {})?;
+
+        let decode = |out: &Path| -> Result<Vec<Vec<u8>>> {
+            let raw = Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-i"]).arg(out)
+                .args(["-an", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"]).output()?;
+            ensure!(raw.status.success(), "{}", String::from_utf8_lossy(&raw.stderr));
+            Ok(raw.stdout.chunks(320 * 180 * 3 / 2).map(<[u8]>::to_vec).collect())
+        };
+        let (slow_frames, fast_frames) = (decode(&slow.out)?, decode(&fast.out)?);
+        assert_eq!((slow_frames.len(), fast_frames.len()), (30, 30));
+        for (k, (a, b)) in slow_frames.iter().zip(&fast_frames).enumerate() {
+            let mse = a.iter().zip(b).map(|(x, y)| (f64::from(*x) - f64::from(*y)).powi(2)).sum::<f64>() / a.len() as f64;
+            assert!(mse < 8.0, "frame {k}: mean squared difference {mse:.2}");
+        }
+        Ok(())
     }
 }
