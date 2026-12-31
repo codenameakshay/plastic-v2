@@ -774,16 +774,19 @@ pub(crate) fn fragment_findings(project: &Project, dir: &Path, range: Option<&Ra
             let last = (clip.item.end + context).min(project.duration()).sample_ceil(sr);
             let seconds = (last - first) as f64 / f64::from(sr);
             let (_scratch, audio) = signal::mix_comparison(project, dir, [with_clip, &omitted], first..last)?;
-            let decoded = whisper::transcribe_windows(&audio, &model, &language, &[0.0..seconds, seconds..2.0 * seconds])?;
+            let half = Time::of_sample(last - first, sr);
+            let pair = [(Time::ZERO, half), (half, half + half)];
+            let decoded = transcription::window_words(dir, &audio, &model, &language, pair)?;
+            let decoded = pair.map(|window| decoded.get(&window).map(Vec::as_slice).unwrap_or_default());
             let offset = first as f64 / f64::from(sr);
             let span = (clip.item.start.secs() - offset)..(clip.item.end.secs() - offset);
-            if fragment_changes_edit(&decoded[0], &decoded[1], &span, seconds, &token) {
+            if fragment_changes_edit(decoded[0], decoded[1], &span, seconds, &token) {
                 return Ok(true);
             }
             // Whisper can extend a different word across this clip, even when
             // it is absent. Require an independent acoustic cut into the body
             // of the source word before treating that case as a fragment.
-            Ok(interior && fragment_masked_by_context(&decoded[0], &decoded[1], &span, seconds, &token)
+            Ok(interior && fragment_masked_by_context(decoded[0], decoded[1], &span, seconds, &token)
                 && signal.speech_rises_at(from.secs())?)
         };
         match check() {
