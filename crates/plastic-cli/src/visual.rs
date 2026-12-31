@@ -57,14 +57,14 @@ pub(crate) fn render_look_frame(
 ) -> anyhow::Result<(Vec<u8>, Vec<LookWarning>)> {
     use plastic_core::plan::{Source, plan_code_frame};
     use plastic_media::cancel::Cancel;
-    use plastic_render::export::prerender_code;
+    use plastic_render::export::{prerender_code, prerender_code_and_videos};
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;
 
     let cancel = Cancel::new();
     plastic_render::export::prerender_retime(frames, frame..frame + 1, &cancel)?;
     let warm = |frames: &mut _| prerender_code(frames, frame..frame + 1, root, 1, &cancel);
-    if warm(frames).is_ok() {
+    if prerender_code_and_videos(frames, frame, root, &cancel).is_ok() {
         return Ok((frames.render(frame)?.to_vec(), Vec::new()));
     }
     let original = frames.project.clone();

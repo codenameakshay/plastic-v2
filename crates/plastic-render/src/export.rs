@@ -161,7 +161,25 @@ impl Frames {
                 }
             }
         }
-        // A source owns its pipes: read its requests in layer order, concurrently with other sources.
+        let mut jobs = self.video_jobs(requests);
+        let fetch = |job: &mut VideoJob<'a>| job.fetch(&self.project, &self.dir, self.exporting, self.gpu.is_hdr());
+        let results = std::thread::scope(|scope| {
+            let Some((last, others)) = jobs.split_last_mut() else { return Vec::new() };
+            let workers: Vec<_> = others.iter_mut().map(|job| scope.spawn(|| fetch(job))).collect();
+            let last = fetch(last);
+            workers.into_iter().map(|worker| worker.join().unwrap()).chain([last]).collect::<Vec<_>>()
+        });
+        let mut frames = HashMap::new();
+        // Restore every source before returning a decode error; the caller may retry.
+        self.restore_videos(jobs);
+        for result in results {
+            frames.extend(result?);
+        }
+        Ok(frames)
+    }
+
+    /// A source owns its pipes: read its requests in layer order, concurrently with other sources.
+    fn video_jobs<'a>(&mut self, requests: Vec<VideoRequest<'a>>) -> Vec<VideoJob<'a>> {
         let mut jobs: Vec<VideoJob<'_>> = Vec::new();
         for (media, at) in requests {
             if let Some(job) = jobs.iter_mut().find(|job| job.media == media) {
@@ -173,32 +191,21 @@ impl Frames {
                     Some((key, source)) => (key, Some(source)),
                     None => (media.to_owned(), None),
                 };
-                jobs.push(VideoJob { media, key, times: vec![at], source });
+                let use_original = self.stabilized_media.contains(media);
+                let proxies = self.editing_proxies && !self.exporting && !use_original;
+                let proxy = self.review_proxies.get(media).filter(|_| !use_original).cloned();
+                jobs.push(VideoJob { media, key, times: vec![at], source, proxies, proxy });
             }
         }
-        let fetch = |job: &mut VideoJob<'a>| {
-            let use_original = self.stabilized_media.contains(job.media);
-            let proxies = self.editing_proxies && !self.exporting && !use_original;
-            let proxy = self.review_proxies.get(job.media).filter(|_| !use_original);
-            job.fetch(&self.project, &self.dir, self.exporting, self.gpu.is_hdr(), proxies, proxy)
-        };
-        let results = std::thread::scope(|scope| {
-            let Some((last, others)) = jobs.split_last_mut() else { return Vec::new() };
-            let workers: Vec<_> = others.iter_mut().map(|job| scope.spawn(|| fetch(job))).collect();
-            let last = fetch(last);
-            workers.into_iter().map(|worker| worker.join().unwrap()).chain([last]).collect::<Vec<_>>()
-        });
-        let mut frames = HashMap::new();
-        // Restore every source before returning a decode error; the caller may retry.
+        jobs
+    }
+
+    fn restore_videos(&mut self, jobs: Vec<VideoJob<'_>>) {
         for job in jobs {
             if let Some(source) = job.source {
                 self.videos.insert(job.key, source);
             }
         }
-        for result in results {
-            frames.extend(result?);
-        }
-        Ok(frames)
     }
 
     fn image(&mut self, media: &str) -> Result<(u32, u32, Arc<Vec<u8>>)> {
@@ -487,14 +494,34 @@ struct VideoJob<'a> {
     key: String,
     times: Vec<Time>,
     source: Option<VideoSource>,
+    proxies: bool,
+    proxy: Option<PathBuf>,
+}
+
+/// Every source frame that these layers read, in layer order.
+fn video_requests<'a: 'l, 'l>(layers: impl Iterator<Item = &'l plastic_core::plan::Layer<'a>>) -> Result<Vec<VideoRequest<'a>>> {
+    let mut requests = Vec::new();
+    for layer in layers {
+        if let Source::Video { media, at } = layer.source {
+            requests.push((media, at));
+            if let Some(m) = layer.matte.filter(|_| layer.source_mask.is_none()) {
+                requests.push((m.media.as_str(), matte_time(at, m.first)?));
+            }
+        }
+        if matches!(layer.source, Source::Image { .. }) && layer.source_mask.is_none() && let Some(m) = layer.matte {
+            requests.push((m.media.as_str(), Time::ZERO));
+        }
+    }
+    Ok(requests)
 }
 
 impl<'a> VideoJob<'a> {
-    fn fetch(&mut self, project: &Project, dir: &Path, exporting: bool, hdr: bool, proxies: bool, proxy: Option<&PathBuf>) -> Result<Vec<(VideoRequest<'a>, VideoFrame)>> {
+    fn fetch(&mut self, project: &Project, dir: &Path, exporting: bool, hdr: bool) -> Result<Vec<(VideoRequest<'a>, VideoFrame)>> {
+        let proxies = self.proxies;
         let src = match &mut self.source {
             Some(src) => src,
             None => {
-                let path = proxy.cloned().or_else(|| video_path(project, dir, self.media, proxies))
+                let path = self.proxy.clone().or_else(|| video_path(project, dir, self.media, proxies))
                     .with_context(|| format!("unknown media {}", self.media))?;
                 self.source.insert(open_video_source(
                     &path,
@@ -909,21 +936,8 @@ impl Frames {
         let mut live_code_stills = HashSet::new();
         let mut live_videos = HashSet::new();
         let mut live_texts = HashSet::new();
-        let mut video_requests = Vec::new();
-        for (_, layer, ..) in &layers {
-            if let Source::Video { media, at } = layer.source {
-                live_videos.insert(media);
-                video_requests.push((media, at));
-                if let Some(m) = layer.matte.filter(|_| layer.source_mask.is_none()) {
-                    live_videos.insert(m.media.as_str());
-                    video_requests.push((m.media.as_str(), matte_time(at, m.first)?));
-                }
-            }
-            if matches!(layer.source, Source::Image { .. }) && layer.source_mask.is_none() && let Some(m) = layer.matte {
-                live_videos.insert(m.media.as_str());
-                video_requests.push((m.media.as_str(), Time::ZERO));
-            }
-        }
+        let video_requests = video_requests(layers.iter().map(|(_, layer, ..)| layer))?;
+        live_videos.extend(video_requests.iter().map(|&(media, _)| media));
         let mut stills = HashMap::new();
         if self.preview_code {
             for (_, layer, ..) in &layers {
@@ -1796,6 +1810,28 @@ pub fn prerender_code(frames: &mut Frames, range: std::ops::Range<u64>, repo_roo
     let p = frames.project.clone();
     let plan = plan_code_jobs(frames, &p, range, repo_root, cancel, Time::ZERO)?;
     prerender_code_with_events(&plan, repo_root, workers, cancel, CodePrerenderEvents::default(), frames.exporting)
+}
+
+/// `prerender_code` for frame `k` while its videos are read, so that `render(k)` finds them decoded.
+pub fn prerender_code_and_videos(frames: &mut Frames, k: u64, repo_root: &Path, cancel: &Cancel) -> Result<usize> {
+    let p = frames.project.clone();
+    // Authored masks change what a frame reads and are only known in `render`.
+    let requests = if frames.has_source_mattes || !plan_code_frame(&p, k).iter().any(|l| matches!(l.source, Source::Code { .. })) {
+        Vec::new()
+    } else {
+        video_requests(plan_at(&p, Time::of_frame(k, p.canvas.fps)).iter()).unwrap_or_default()
+    };
+    let mut jobs = frames.video_jobs(requests);
+    let (dir, exporting, hdr) = (frames.dir.clone(), frames.exporting, frames.gpu.is_hdr());
+    let rendered = std::thread::scope(|scope| {
+        for job in &mut jobs {
+            // `render` reads again after an error, and reports it.
+            scope.spawn(|| job.fetch(&p, &dir, exporting, hdr).map(drop));
+        }
+        prerender_code(frames, k..k + 1, repo_root, 1, cancel)
+    });
+    frames.restore_videos(jobs);
+    rendered
 }
 
 fn plan_code_jobs<'a>(
@@ -3512,6 +3548,56 @@ mod tests {
         let mut unprepared = original;
         unprepared.tracks[0].visible = false;
         assert!(export(&unprepared, &dir, &opts, &mut |_, _, _| {}).unwrap_err().to_string().contains("cannot render yet"));
+    }
+
+    #[test]
+    fn videos_are_read_while_the_graphics_of_their_frame_prerender() -> Result<()> {
+        let dir = unique_sibling(&std::env::temp_dir().join("plastic-read-ahead"), "test");
+        std::fs::create_dir(&dir)?;
+        let _cleanup = TemporaryPath { path: dir.clone(), directory: true };
+        let video = dir.join("video.mp4");
+        assert!(Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=16x16:r=60:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+            .arg(&video).status()?.success());
+        let plain = video_project(&video);
+        let mut project = plain.clone();
+        let mut graphic = code_project();
+        let MediaKind::Code { source, .. } = &mut graphic.media.get_mut("code").unwrap().kind else { unreachable!() };
+        *source = "export default ({height}) => <div style={{width:8,height,background:'#ff0000'}} />".into();
+        project.media.extend(graphic.media);
+        let mut overlay = graphic.tracks.remove(0);
+        overlay.id = "graphic".into();
+        overlay.items[0].id = "graphic".into();
+        project.tracks.insert(0, overlay);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cancel = Cancel::new();
+        let open = |project: &Project| -> Result<Frames> {
+            let mut frames = Frames::new(Arc::new(project.clone()), &dir, 16, 16)?;
+            frames.code_cache = dir.join("cache");
+            Ok(frames)
+        };
+
+        let (mut one_by_one, mut together) = (open(&project)?, open(&project)?);
+        for k in [30, 31, 5] {
+            prerender_code(&mut one_by_one, k..k + 1, &root, 1, &cancel)?;
+            prerender_code_and_videos(&mut together, k, &root, &cancel)?;
+            let read = together.restarts();
+            assert!(read > 0, "frame {k}: the video was not read ahead");
+            assert_eq!(together.render(k)?, one_by_one.render(k)?, "frame {k}");
+            assert_eq!(together.restarts(), read, "frame {k}: the video was read twice");
+        }
+
+        let mut no_graphic = open(&plain)?;
+        prerender_code_and_videos(&mut no_graphic, 30, &root, &cancel)?;
+        assert!(no_graphic.videos.is_empty(), "nothing to wait for, so nothing to read ahead");
+
+        std::fs::remove_file(&video)?;
+        let (mut one_by_one, mut together) = (open(&project)?, open(&project)?);
+        prerender_code(&mut one_by_one, 30..31, &root, 1, &cancel)?;
+        prerender_code_and_videos(&mut together, 30, &root, &cancel)?;
+        let error = |frames: &mut Frames| format!("{:#}", frames.render(30).unwrap_err());
+        assert_eq!(error(&mut together), error(&mut one_by_one), "a missing video reads the same");
+        Ok(())
     }
 
     #[test]
