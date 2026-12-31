@@ -518,11 +518,15 @@ impl Memory {
 
     /// Whether the command succeeded, how many graphics it linted, how many renderers it started, and what it said.
     fn run(&self, args: &[&str], env: &[(&str, &str)]) -> (bool, usize, usize, String) {
+        self.run_bin(env!("CARGO_BIN_EXE_plastic"), args, env)
+    }
+
+    fn run_bin(&self, bin: &str, args: &[&str], env: &[(&str, &str)]) -> (bool, usize, usize, String) {
         let log = self.f.0.join("node-log");
         std::fs::write(&log, "").unwrap();
         let real_path = std::env::var_os("PATH").unwrap();
         let path = std::env::join_paths(std::iter::once(self.f.0.join("bin")).chain(std::env::split_paths(&real_path))).unwrap();
-        let output = self.f.command().args(args)
+        let output = Command::new(bin).current_dir(&self.f.0).env("PLASTIC_CODE_CACHE", self.f.0.join("cache")).args(args)
             .env("PATH", path).env("REAL_PATH", &real_path).env("NODE_LOG", &log).env("PLASTIC_CODE_WORKERS", "1")
             .env("PLASTIC_HOME", self.f.0.join("root")).env("HOME", self.f.0.join("home")).env("PLASTIC_CHROME", &self.chrome)
             .envs(env.iter().copied()).output().unwrap();
@@ -641,6 +645,47 @@ fn saving_always_checks_a_changed_graphic_in_full() {
         assert_eq!((saved.0, saved.1, saved.2), (true, 1, 1), "{}", saved.3);
     }
     m.expect("still remembered by verify", 0, 0);
+}
+
+#[test]
+fn verify_skips_cache_for_external_esbuild_node_path_and_other_binaries() {
+    let m = Memory::new();
+    m.f.save(&placed(GOOD));
+
+    // A replaced ESBUILD_BINARY_PATH at the same path must never get a stale pass.
+    let esbuild_src = std::fs::read_dir(m.f.0.join("root/tools/code-render/node_modules/@esbuild"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path().join("bin/esbuild"))
+        .find(|path| path.is_file())
+        .expect("bundled esbuild binary");
+    let esbuild_copy = m.f.0.join("my-esbuild");
+    std::fs::copy(&esbuild_src, &esbuild_copy).unwrap();
+    let esbuild_str = esbuild_copy.to_str().unwrap();
+    let first = m.run(&["verify", "edit.plastic", "--json"], &[("ESBUILD_BINARY_PATH", esbuild_str)]);
+    assert_eq!((first.0, first.1, first.2), (true, 1, 1), "{}", first.3);
+    std::fs::write(&esbuild_copy, "#!/bin/sh\necho broken-esbuild >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&esbuild_copy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let broken = m.run(&["verify", "edit.plastic", "--json"], &[("ESBUILD_BINARY_PATH", esbuild_str)]);
+    assert!(!broken.0, "expected replaced ESBUILD_BINARY_PATH to fail: {}", broken.3);
+
+    // Non-empty NODE_PATH disables caching rather than trusting unstamped directories.
+    let node_path = m.f.0.join("extra-modules");
+    std::fs::create_dir(&node_path).unwrap();
+    let node_path_str = node_path.to_str().unwrap();
+    for _ in 0..2 {
+        let res = m.run(&["verify", "edit.plastic", "--json"], &[("NODE_PATH", node_path_str)]);
+        assert_eq!((res.0, res.1, res.2), (true, 1, 1), "{}", res.3);
+    }
+
+    // A different plastic executable (e.g. a plastic-cli-only rebuild with the same BUILD_ID)
+    // must not reuse passes stored by another binary.
+    m.expect("original binary cold", 1, 1);
+    m.expect("original binary warm", 0, 0);
+    let copy_bin = m.f.0.join("bin/plastic-copy");
+    std::fs::copy(env!("CARGO_BIN_EXE_plastic"), &copy_bin).unwrap();
+    let other = m.run_bin(copy_bin.to_str().unwrap(), &["verify", "edit.plastic", "--json"], &[]);
+    assert_eq!((other.0, other.1, other.2), (true, 1, 1), "{}", other.3);
 }
 
 #[test]

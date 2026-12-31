@@ -276,10 +276,15 @@ fn key_of(parts: &[&str]) -> String {
 
 /// Everything besides a graphic that can change its lint or draw result, or `None` when that cannot be known.
 pub fn check_env(root: &Path) -> Option<String> {
-    // NODE_OPTIONS can load any module into the checker.
-    if std::env::var_os("NODE_OPTIONS").is_some_and(|options| !options.is_empty()) {
+    // External module hooks, search paths or esbuild binaries are not stamped here.
+    if ["NODE_OPTIONS", "NODE_PATH", "ESBUILD_BINARY_PATH"]
+        .into_iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
         return None;
     }
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute())?;
+    let exe = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
     let tools = fs::canonicalize(root.join("tools/code-render")).ok()?;
     // esbuild obeys the nearest one, and the files that one extends.
     if tools.ancestors().any(|dir| dir.join("tsconfig.json").exists() || dir.join("jsconfig.json").exists()) {
@@ -290,10 +295,9 @@ pub fn check_env(root: &Path) -> Option<String> {
         "const { browserSelection } = await import(process.argv[1]); const { present, path } = browserSelection(); \
          if (present) console.log(process.execPath + '\\n' + path);"])
         .arg(tools.join("capture.mjs")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute())?;
     let mut env = format!("{BUILD_ID}\n");
-    for name in ["HOME", "PLASTIC_CHROME", "PLAYWRIGHT_BROWSERS_PATH", "PLASTIC_DRAW_CHECK_MAX_SECS", "NODE_PATH",
-        "ESBUILD_BINARY_PATH", "TZ", "LANG", "LC_ALL"] {
+    for name in ["HOME", "PLASTIC_CHROME", "PLAYWRIGHT_BROWSERS_PATH", "PLASTIC_DRAW_CHECK_MAX_SECS",
+        "TZ", "LANG", "LC_ALL"] {
         env += &format!("{name}={:?}\n", std::env::var_os(name));
     }
     // The renderer with its npm packages, and the fonts a graphic can name.
@@ -304,7 +308,7 @@ pub fn check_env(root: &Path) -> Option<String> {
     }
     let node = node.wait_with_output().ok().filter(|output| output.status.success())?;
     let (node, browser) = std::str::from_utf8(&node.stdout).ok()?.trim_end().split_once('\n')?;
-    for file in [Path::new(node), &root.join("tools/format-ids.mjs"), &root.join("assets/fonts/InterVariable.woff2")] {
+    for file in [&exe, Path::new(node), &root.join("tools/format-ids.mjs"), &root.join("assets/fonts/InterVariable.woff2")] {
         env += &stamp(file)?;
     }
     // The files a browser loads are next to its program, or anywhere in a macOS app.
