@@ -11,7 +11,7 @@ import { build, transform } from "esbuild";
 import { chromium } from "playwright-core";
 import { resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
-import { userFontFaces } from "./user-fonts.mjs";
+import { serveUserFonts, userFontFaces } from "./user-fonts.mjs";
 import { LEGACY_SCOPE } from "../format-ids.mjs";
 import {
   IDENTITY_MAT,
@@ -781,7 +781,7 @@ body{font-family:Inter,sans-serif;color:white}
 </style></head><body><div id="stage"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 
         const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-        await page.route("**/*", (r) => r.abort());
+        await page.route("**/*", serveUserFonts);
         await page.setContent(html);
         await page.evaluate(async () => {
           await document.fonts.load("500 16px Inter");
@@ -1505,7 +1505,7 @@ async function run(manifest) {
         const pages = (await Promise.all(browsers.map((b) =>
           Promise.all(Array.from({ length: 2 }, async () => {
             const p = await b.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-            await p.route("**/*", (r) => r.abort());
+            await p.route("**/*", serveUserFonts);
             const cdp = await p.context().newCDPSession(p);
             await cdp.send("Emulation.setDeviceMetricsOverride", {
               width,
@@ -1637,7 +1637,7 @@ async function run(manifest) {
     const pages = (await Promise.all(browsers.map((b) =>
       Promise.all(Array.from({ length: poolPagesPerBrowser }, async () => {
         const p = await b.newPage({ viewport: { width: atlasWidth, height: atlasHeight }, deviceScaleFactor: 1 });
-        await p.route("**/*", (r) => r.abort());
+        await p.route("**/*", serveUserFonts);
         const cdp = await p.context().newCDPSession(p);
         await cdp.send("Emulation.setDeviceMetricsOverride", {
           width: atlasWidth,

@@ -13,7 +13,7 @@ import { chromium } from "playwright-core";
 import { captureSession, captureWithRetry, captureWithin, resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
 import { warmImageMips } from "./image-mips.mjs";
-import { userFontFaces } from "./user-fonts.mjs";
+import { serveUserFonts, userFontFaces } from "./user-fonts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
@@ -185,7 +185,7 @@ async function loadPage({ width, height, assets, matteAssets, html, previewKey }
   let cdp;
   next.on("pageerror", (err) => pageErrors.push(err.message));
   try {
-    await next.route("**/*", (r) => r.abort());
+    await next.route("**/*", serveUserFonts);
     await next.setContent(html);
     await next.evaluate(async () => {
       await document.fonts.load("500 16px Inter");

@@ -2,6 +2,7 @@
 // A Chromium that was already running does not see fonts installed after it started, so each
 // page registers the ones its source names as web fonts. Pages open per graphic, so a font
 // installed mid-session reaches the next graphic without restarting the editor.
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -23,6 +24,17 @@ function installed(dir) {
   }
 }
 
+// Served from memory, so a page that reopens gets the bytes its rules were written for.
+const served = new Map();
+
+// Page route handler: answers the font addresses from userFontFaces and blocks everything else.
+export function serveUserFonts(route) {
+  const font = served.get(route.request().url());
+  if (!font) return route.abort();
+  // The page has an opaque origin, and font loads are always CORS requests.
+  return route.fulfill({ ...font, headers: { "access-control-allow-origin": "*" } });
+}
+
 const squash = (name) => name.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
 
 function collectFamilies(text, pattern, target) {
@@ -39,6 +51,8 @@ function collectFamilies(text, pattern, target) {
 
 // @font-face rules for every installed family whose name (ignoring spaces and case) appears
 // as a quoted string in `source`. Explicit fontFamily properties take precedence over other strings.
+// The page must be routed through serveUserFonts and load every face before its first frame. The
+// address is the file's hash, so the rules change with the bytes.
 export function userFontFaces(source, dir = userFontsDir()) {
   const text = String(source);
   const preferred = new Map();
@@ -59,7 +73,9 @@ export function userFontFaces(source, dir = userFontsDir()) {
     const opentype = bytes.subarray(0, 4).toString("latin1") === "OTTO";
     const mime = opentype ? "font/otf" : "font/ttf";
     const format = opentype ? "opentype" : "truetype";
-    rules.push(`@font-face{font-family:${JSON.stringify(family)};src:url(data:${mime};base64,${bytes.toString("base64")}) format("${format}");` +
+    const url = `https://fonts.invalid/${createHash("sha256").update(bytes).digest("hex")}`;
+    served.set(url, { body: bytes, contentType: mime });
+    rules.push(`@font-face{font-family:${JSON.stringify(family)};src:url(${url}) format("${format}");` +
       `font-weight:${weight};font-style:${italic ? "italic" : "normal"}}`);
   }
   return rules.join("\n");

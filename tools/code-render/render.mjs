@@ -10,7 +10,7 @@ import { build, transform } from "esbuild";
 import { chromium, errors } from "playwright-core";
 import { captureSession, captureWithin, captureWithRetry, resolveBrowser, retryTimeouts } from "./capture.mjs";
 import { warmImageMips } from "./image-mips.mjs";
-import { userFontFaces } from "./user-fonts.mjs";
+import { serveUserFonts, userFontFaces } from "./user-fonts.mjs";
 import { analyze } from "./lint.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -199,7 +199,7 @@ async function loadPage(spec, signal) {
   try {
     signal?.throwIfAborted();
     signal?.addEventListener("abort", () => discardPage(next), { once: true });
-    await next.route("**/*", (r) => r.abort());
+    await next.route("**/*", serveUserFonts);
     await next.setContent(html, signal ? { timeout: 0 } : undefined);
     await next.evaluate(async () => {
       await document.fonts.load("500 16px Inter");
