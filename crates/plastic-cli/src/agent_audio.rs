@@ -82,6 +82,14 @@ pub(crate) enum CachedLanguage {
     Ready(String),
 }
 
+fn recognition_ready(entry: &Recognition, source: &Path, model: &Path) -> bool {
+    if entry.1.is_empty() || entry.2.is_empty() {
+        return false;
+    }
+    let matches = |requested| transcript_identity(source, model, requested).is_ok_and(|(_, key)| key == entry.0);
+    entry.3.as_deref().map_or_else(|| matches("auto") || matches(&entry.2), matches)
+}
+
 pub(crate) fn cached_language(project: &Path, id: &str, source: &Path) -> Result<CachedLanguage> {
     let cache = transcript_cache(project, id);
     let bytes = match fs::read(cache) {
@@ -91,13 +99,36 @@ pub(crate) fn cached_language(project: &Path, id: &str, source: &Path) -> Result
     };
     let entry: Recognition = serde_json::from_slice(&bytes)?;
     let model = whisper::model_path();
-    let matches = |requested| transcript_identity(source, &model, requested).is_ok_and(|(_, key)| key == entry.0);
-    let valid = entry.3.as_deref().map_or_else(|| matches("auto") || matches(&entry.2), matches);
-    Ok(if valid && !entry.1.is_empty() && !entry.2.is_empty() {
+    Ok(if recognition_ready(&entry, source, &model) {
         CachedLanguage::Ready(entry.2)
     } else {
         CachedLanguage::Stale
     })
+}
+
+/// `cached_language`, but it also accepts a source that was copied or touched since. It can read
+/// the whole source, so a status query must not use it.
+pub(crate) fn content_language(project: &Path, id: &str, source: &Path) -> Result<Option<String>> {
+    let Ok(bytes) = fs::read(transcript_cache(project, id)) else { return Ok(None) };
+    let entry: Recognition = serde_json::from_slice(&bytes)?;
+    if entry.1.is_empty() || entry.2.is_empty() {
+        return Ok(None);
+    }
+    let model = whisper::model_path();
+    let ready = recognition_ready(&entry, source, &model);
+    let saved = project.join(".plastic/transcripts").join(format!("language-{}.txt", entry.0));
+    if !ready && !saved.is_file() {
+        return Ok(None);
+    }
+    let digest = |path: &Path| transcription::content_digest(project, path);
+    let content = format!("{}\n{}", digest(source)?, digest(&model)?);
+    let known = fs::read_to_string(&saved).is_ok_and(|saved| saved == content);
+    // Confirm the source and model did not change while hashing before binding this content.
+    let ready = ready && recognition_ready(&entry, source, &model);
+    if ready && !known {
+        let _ = crate::agent_install::atomic_write(&saved, content.as_bytes());
+    }
+    Ok((ready || known).then_some(entry.2))
 }
 
 fn transcript_identity(path: &Path, model: &Path, requested: &str) -> Result<(PathBuf, String)> {

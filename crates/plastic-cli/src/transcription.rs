@@ -1,3 +1,4 @@
+use crate::media_tools::{source_content, valid_digest};
 use crate::{AudioOccurrence, anchor_word, mix_segments};
 use anyhow::{Context, Result, ensure};
 use plastic_core::model::{MediaKind, Project};
@@ -55,8 +56,50 @@ pub(super) fn prefer_largest_word_fragments(
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 pub(super) type SourceWindow = (Time, Time);
+
+const TRANSCRIPTS: &str = ".plastic/transcripts";
+const SMALL: u64 = 16 << 20;
+
+/// Inode, length, mtime and ctime. No device number: macOS can renumber an APFS volume across a reboot.
+pub(super) fn file_stamp(path: &Path) -> Result<(u64, u64, i64, i64, i64, i64)> {
+    let meta = fs::metadata(path)?;
+    Ok((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()))
+}
+
+/// The SHA-256 of a file, which a copied project or a touched file keeps. Saved under the file's
+/// stamp, so that each version of the file is read once. A small one is as quick to read again, and
+/// a mix made for one comparison would only leave its stamp behind.
+pub(super) fn content_digest(dir: &Path, path: &Path) -> Result<String> {
+    // For a project that cannot be written to.
+    static READ: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+    let stamp = file_stamp(path)?;
+    if stamp.1 < SMALL {
+        return Ok(source_content(path)?.1);
+    }
+    let slot = hex::encode(Sha256::digest(format!("{stamp:?}")));
+    if let Some(digest) = READ.lock().unwrap_or_else(PoisonError::into_inner).get(&slot) {
+        return Ok(digest.clone());
+    }
+    let saved = dir.join(TRANSCRIPTS).join(format!("content-{slot}.txt"));
+    let digest = match fs::read_to_string(&saved) {
+        Ok(digest) if valid_digest(&digest) => digest,
+        _ => {
+            let (_, digest) = source_content(path)?;
+            ensure!(file_stamp(path)? == stamp, "source or model changed during join transcription; retry");
+            let _ = crate::agent_install::atomic_write(&saved, digest.as_bytes());
+            digest
+        }
+    };
+    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+    if read.len() >= 1024 {
+        read.clear();
+    }
+    read.insert(slot, digest.clone());
+    Ok(digest)
+}
 
 /// Use the bundle's transcription cache, in a separate namespace from whole
 /// source recognitions. A time-filtered full transcript cannot answer these reads.
@@ -76,25 +119,42 @@ fn decode_window_words(
     dir: &Path, source: &Path, model: &Path, language: &str, windows: impl IntoIterator<Item = SourceWindow>,
     padded: bool,
 ) -> Result<BTreeMap<SourceWindow, Vec<SpokenWord>>> {
-    let identity = || -> Result<_> {
-        let stamp = |path: &Path| -> Result<_> {
-            let meta = fs::metadata(path)?;
-            // No device number: macOS can renumber an APFS volume across a reboot.
-            Ok((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()))
-        };
-        Ok((stamp(source)?, stamp(model)?))
-    };
+    let identity = || Ok::<_, anyhow::Error>((file_stamp(source)?, file_stamp(model)?));
     let stamp = identity()?;
+    ensure!(fs::metadata(source)?.is_file(), "source is not a regular file");
+    fs::File::open(source)?;
+    let windows = windows.into_iter().collect::<Vec<_>>();
+    if windows.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let decoder = if padded { whisper::PADDED_WINDOW_DECODER_REVISION } else { whisper::WINDOW_DECODER_REVISION };
-    let key = format!("{decoder}\0{stamp:?}\0{language}");
-    let cache = dir.join(".plastic/transcripts");
+    let key = format!("{decoder}\0{}\0{}\0{language}", content_digest(dir, source)?, content_digest(dir, model)?);
+    ensure!(identity()? == stamp, "source or model changed during join transcription; retry");
+    // Results saved before the key followed the content.
+    let stamped = format!("{decoder}\0{stamp:?}\0{language}");
     let mut words = BTreeMap::new();
     let mut misses = Vec::new();
     for window in windows {
         let (from, to) = window;
-        let hash = Sha256::digest(format!("{key}\0{}\0{}", from.0, to.0));
-        let cache = cache.join(format!("window-{}.json", hex::encode(hash)));
-        if let Some(cached) = fs::read(&cache).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()) {
+        let file = |key: &str| {
+            let hash = Sha256::digest(format!("{key}\0{}\0{}", from.0, to.0));
+            dir.join(TRANSCRIPTS).join(format!("window-{}.json", hex::encode(hash)))
+        };
+        let read = |path: &Path| serde_json::from_slice(&fs::read(path).ok()?).ok();
+        let cache = file(&key);
+        let cached = read(&cache).or_else(|| {
+            let old = file(&stamped);
+            let bytes = fs::read(&old).ok()?;
+            let cached = serde_json::from_slice(&bytes).ok()?;
+            // Keep the old path for concurrent runs and older Plastic builds.
+            if let Err(error) = fs::hard_link(&old, &cache)
+                && error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                let _ = crate::agent_install::atomic_write(&cache, &bytes);
+            }
+            Some(cached)
+        });
+        if let Some(cached) = cached {
             words.insert(window, cached);
         } else {
             misses.push((window, cache));
@@ -354,6 +414,63 @@ fn transcribe_segments(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_windows_follow_the_sound_and_not_the_file() {
+        let dir = crate::TempDir::new().unwrap();
+        let (source, model) = (dir.0.join("voice.wav"), dir.0.join("model.bin"));
+        fs::write(&source, "sound").unwrap();
+        fs::write(&model, "weights").unwrap();
+        fs::File::options().write(true).open(&model).unwrap().set_len(SMALL).unwrap();
+        let saved = dir.0.join(TRANSCRIPTS);
+        fs::create_dir_all(&saved).unwrap();
+        let window = (Time::ZERO, Time::from_millis(2000));
+        let words = vec![SpokenWord { text: "hello".into(), start: 0.5, end: 1.0 }];
+        // A result from before the key followed the content.
+        let stamp = (file_stamp(&source).unwrap(), file_stamp(&model).unwrap());
+        let key = format!("{}\0{stamp:?}\0en\0{}\0{}", whisper::WINDOW_DECODER_REVISION, window.0.0, window.1.0);
+        let old = saved.join(format!("window-{}.json", hex::encode(Sha256::digest(key))));
+        fs::write(&old, serde_json::to_vec(&words).unwrap()).unwrap();
+        // Not a real sound: a window that is not saved fails to decode.
+        let read = |language| window_words(&dir.0, &source, &model, language, [window]);
+        assert_eq!(read("en").unwrap()[&window], words);
+        assert!(old.is_file(), "old stamped window must remain for older Plastic builds");
+        assert!(read("fr").is_err());
+
+        for file in [&source, &model] {
+            let before = file_stamp(file).unwrap();
+            let copy = dir.0.join("copy");
+            fs::write(&copy, fs::read(file).unwrap()).unwrap();
+            fs::rename(&copy, file).unwrap();
+            assert_ne!(file_stamp(file).unwrap(), before);
+            assert_eq!(read("en").unwrap()[&window], words);
+        }
+        for file in [&source, &model] {
+            let modified = fs::metadata(file).unwrap().modified().unwrap();
+            let original = fs::read(file).unwrap();
+            fs::write(file, original.to_ascii_uppercase()).unwrap();
+            fs::File::options().write(true).open(file).unwrap().set_modified(modified).unwrap();
+            assert!(read("en").is_err(), "other content must not reuse the words");
+            fs::write(file, original).unwrap();
+            assert_eq!(read("en").unwrap()[&window], words);
+        }
+        // A fresh stamp whose saved digest file is damaged must still recompute from disk.
+        let fresh = dir.0.join("fresh-model.bin");
+        fs::write(&fresh, fs::read(&model).unwrap()).unwrap();
+        let fresh_slot = hex::encode(Sha256::digest(format!("{:?}", file_stamp(&fresh).unwrap())));
+        fs::write(saved.join(format!("content-{fresh_slot}.txt")), "damaged").unwrap();
+        assert_eq!(window_words(&dir.0, &source, &fresh, "en", [window]).unwrap()[&window], words);
+
+        // Even an empty window request must still reject a directory or unreadable source.
+        assert!(window_words(&dir.0, &saved, &model, "en", []).is_err());
+        let locked = dir.0.join("locked.wav");
+        fs::write(&locked, "sound").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let locked_err = window_words(&dir.0, &locked, &model, "en", []);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(locked_err.is_err(), "unreadable source must be rejected even with no windows");
+    }
 
     fn segment(src_start: u64, dst_start: u64, len: u64, rate: f32) -> AudioSeg {
         AudioSeg {

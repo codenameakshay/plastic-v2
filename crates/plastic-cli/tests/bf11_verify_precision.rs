@@ -315,6 +315,8 @@ fn fragment_project(f: &Fixture, contiguous: bool, rising: bool) {
 }
 
 fn fragment_verification(f: &Fixture, case: &str) -> Value {
+    // This recognizer answers differently for the same sound, so no saved answer may stand in.
+    let _ = fs::remove_dir_all(f.project.join(".plastic/transcripts"));
     let path = recognizer(f, r#"#!/bin/bash
 set -euo pipefail
 for input in "$@"; do

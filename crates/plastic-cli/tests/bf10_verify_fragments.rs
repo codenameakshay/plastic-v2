@@ -95,12 +95,18 @@ done
     )).unwrap();
     let executable = std::env::var_os("PLASTIC_BF10_TEST_BIN")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_plastic").into());
-    let output = Command::new(executable)
-        .env("HOME", file("home")).env("PLASTIC_LIBRARY", file("library"))
-        .env("TMPDIR", &root.0).env("PATH", path).env("BF10_SPEECH", kind)
-        .args(["verify", "--json"]).arg(&bundle).output().unwrap();
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("could not check fragment"), "{output:?}");
-    let report = parse_json(&passed(output));
+    let check = || {
+        let output = Command::new(&executable)
+            .env("HOME", file("home")).env("PLASTIC_LIBRARY", file("library"))
+            .env("TMPDIR", &root.0).env("PATH", &path).env("BF10_SPEECH", kind)
+            .args(["verify", "--json"]).arg(&bundle).output().unwrap();
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("could not check fragment"), "{output:?}");
+        parse_json(&passed(output))
+    };
+    let report = check();
+    // An unchanged edit is not transcribed again.
+    fs::write(&whisper, "#!/bin/bash\nexit 7\n").unwrap();
+    assert_eq!(check()["findings"], report["findings"]);
     assert_eq!(Project::load(&bundle).unwrap(), project);
     report["findings"].as_array().unwrap().iter().filter(|finding| {
         finding["message"].as_str().unwrap().starts_with("fragment plays part of a word")
