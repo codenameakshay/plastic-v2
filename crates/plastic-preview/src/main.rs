@@ -88,6 +88,7 @@ mod w2_reference_link;
 mod w2_remove_silences;
 mod w2_replace_clip;
 mod w2_timeline_wiring;
+mod undo_steps;
 mod workflow;
 #[cfg(test)]
 mod bf8_live_cache;
@@ -110,6 +111,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use timeline::{Drag, DragMode, View};
+use undo_steps::UndoSteps;
 
 struct Rendered {
     missing_graphics: bool,
@@ -145,13 +147,13 @@ struct HistoryState {
 fn commit_history(
     project: &mut Project,
     selected: &mut Option<String>,
-    from: &mut Vec<HistoryState>,
-    to: &mut Vec<HistoryState>,
+    from: &mut UndoSteps,
+    to: &mut UndoSteps,
 ) -> bool {
     if let Some(previous) = from.last()
         && locked_items_unchanged(project, &previous.project)
     {
-        let previous = from.pop().expect("history state was just checked");
+        from.drop_last();
         to.push(HistoryState {
             project: std::mem::replace(project, previous.project),
             selected: std::mem::replace(selected, previous.selected),
@@ -338,7 +340,7 @@ fn displayed_playhead(has_image: bool, shown: u64, fps: u32, preview_failed: boo
     (has_image && shown != u64::MAX && !preview_failed).then(|| shown as f64 / f64::from(fps))
 }
 
-fn rebase_states(states: &mut Vec<HistoryState>, base: &Project, disk: &Project) {
+fn rebase_states(states: &mut UndoSteps, base: &Project, disk: &Project) {
     states.retain_mut(|state| {
         let merged = plastic_core::merge::merge(base, &state.project, disk);
         if !merged.conflicts.is_empty() {
@@ -390,8 +392,8 @@ fn prepare_project_edit(before: &Project, op: &Op) -> Result<HistoryState> {
 fn commit_project_edit(
     project: &mut Project,
     selected: &mut Option<String>,
-    history: &mut Vec<HistoryState>,
-    future: &mut Vec<HistoryState>,
+    history: &mut UndoSteps,
+    future: &mut UndoSteps,
     next: HistoryState,
 ) -> bool {
     if *project == next.project {
@@ -1135,9 +1137,9 @@ struct Preview {
     timeline_scrub: Option<timeline::Scrub>,
     selected: Option<String>,
     layout_track: Option<String>,
-    history: Vec<HistoryState>,
+    history: UndoSteps,
     selection: std::collections::BTreeSet<String>,
-    future: Vec<HistoryState>,
+    future: UndoSteps,
     dirty: bool,
     note: Option<String>,
     blocked_edit: Option<(String, String)>,
@@ -1875,7 +1877,7 @@ impl Preview {
             this.notice_details = None;
             if changed {
                 if this.history.len() > UNDO_DEPTH {
-                    this.history.remove(0);
+                    this.history.drop_oldest();
                 }
                 this.after_edit();
             }
@@ -1895,7 +1897,7 @@ impl Preview {
         let next = HistoryState { project, selected: self.selected.clone() };
         if commit_project_edit(&mut self.project, &mut self.selected, &mut self.history, &mut self.future, next) {
             if self.history.len() > UNDO_DEPTH {
-                self.history.remove(0);
+                self.history.drop_oldest();
             }
             self.after_edit();
         }
@@ -4949,8 +4951,8 @@ fn main() -> Result<()> {
                         selected: None,
                         layout_track: None,
                         selection: Default::default(),
-                        history: Vec::new(),
-                        future: Vec::new(),
+                        history: Default::default(),
+                        future: Default::default(),
                         dirty: false,
                         note: recovery_note,
                         blocked_edit: None,
@@ -5097,8 +5099,8 @@ mod tests {
     fn apply_project_edit(
         project: &mut Project,
         selected: &mut Option<String>,
-        history: &mut Vec<HistoryState>,
-        future: &mut Vec<HistoryState>,
+        history: &mut UndoSteps,
+        future: &mut UndoSteps,
         op: &Op,
     ) -> Result<bool> {
         let next = prepare_project_edit(project, op)?;
@@ -5109,8 +5111,8 @@ mod tests {
     fn restore_history(
         project: &mut Project,
         selected: &mut Option<String>,
-        from: &mut Vec<HistoryState>,
-        to: &mut Vec<HistoryState>,
+        from: &mut UndoSteps,
+        to: &mut UndoSteps,
     ) -> bool {
         from.last().is_some_and(|next| {
             locked_items_unchanged(project, &next.project)
@@ -5233,7 +5235,7 @@ mod tests {
         let mut legacy = p.clone();
         let Content::Shader(shader) = &mut legacy.tracks[0].items[0].content else { unreachable!() };
         shader.source = bad.into();
-        let (mut selected, mut history, mut future) = (Some("clip".into()), Vec::new(), Vec::new());
+        let (mut selected, mut history, mut future) = (Some("clip".into()), UndoSteps::default(), UndoSteps::default());
         let patch = Op::Patch { item: "clip".into(), set: json!({"source":bad}) };
         let clip = editing::copy_items(&legacy, &ids);
         let paste = editing::paste_op(&p, &clip, Time::from_millis(2_000)).unwrap();
@@ -5260,7 +5262,7 @@ mod tests {
         assert_eq!(legacy, base);
         assert_eq!(selected.as_deref(), Some("clip"));
         assert_eq!(history.len(), 1);
-        assert_eq!(history[0].project, legacy_before);
+        assert_eq!(history.last().unwrap().project, legacy_before);
         assert!(future.is_empty());
     }
 
@@ -5353,8 +5355,8 @@ mod tests {
             ] {
                 let mut p = base.clone();
                 let mut selected = Some("clip".into());
-                let mut history = Vec::new();
-                let mut future = vec![HistoryState { project: base.clone(), selected: None }];
+                let mut history = UndoSteps::default();
+                let mut future = UndoSteps::of(HistoryState { project: base.clone(), selected: None });
                 let result = apply_project_edit(&mut p, &mut selected, &mut history, &mut future, &op);
                 if let Some(error) = error {
                     let err = format!("{:#}", result.unwrap_err());
@@ -5380,8 +5382,8 @@ mod tests {
         let mut p = graphic_project(GOOD_GRAPHIC);
         let before = p.clone();
         let mut selected = Some("clip".into());
-        let mut from = vec![HistoryState { project: graphic_project(BAD_GRAPHIC), selected: None }];
-        let mut to = Vec::new();
+        let mut from = UndoSteps::of(HistoryState { project: graphic_project(BAD_GRAPHIC), selected: None });
+        let mut to = UndoSteps::default();
         assert!(!restore_history(&mut p, &mut selected, &mut from, &mut to), "history restored invalid source");
         assert_eq!(p, before);
         assert_eq!(selected.as_deref(), Some("clip"));
@@ -5404,8 +5406,8 @@ mod tests {
         assets.insert("plate".into(), AssetRef::new("image", 0., false));
         let mut selected = Some("clip".into());
         let before = p.clone();
-        let mut history = vec![HistoryState { project: asset_only, selected: selected.clone() }];
-        let mut future = Vec::new();
+        let mut history = UndoSteps::of(HistoryState { project: asset_only, selected: selected.clone() });
+        let mut future = UndoSteps::default();
         assert!(!restore_history(&mut p, &mut selected, &mut history, &mut future));
         assert_eq!(p, before);
         assert_eq!(history.len(), 1);
@@ -5619,8 +5621,8 @@ mod tests {
     fn canvas_fps_changes_are_undoable_project_edits() {
         let mut current = project();
         let mut selected = None;
-        let mut undo = Vec::new();
-        let mut redo = Vec::new();
+        let mut undo = UndoSteps::default();
+        let mut redo = UndoSteps::default();
         let mut changed = current.clone();
         changed.canvas.fps = 30;
         assert!(commit_project_edit(
@@ -5660,21 +5662,14 @@ mod tests {
         local.tracks[0].items[0].name = "Local".into();
         let mut conflicting = local.clone();
         conflicting.tracks[0].items[1].name = "Old local edit".into();
-        let mut states = vec![
-            HistoryState {
-                project: local,
-                selected: Some("clip".into()),
-            },
-            HistoryState {
-                project: conflicting,
-                selected: None,
-            },
-        ];
+        let mut states = UndoSteps::of(HistoryState { project: local, selected: Some("clip".into()) });
+        states.push(HistoryState { project: conflicting, selected: None });
         rebase_states(&mut states, &base, &disk);
         assert_eq!(states.len(), 1);
-        assert_eq!(states[0].project.tracks[0].items[0].name, "Local");
-        assert_eq!(states[0].project.tracks[0].items[1].name, "External");
-        assert_eq!(states[0].selected.as_deref(), Some("clip"));
+        let state = states.last().unwrap();
+        assert_eq!(state.project.tracks[0].items[0].name, "Local");
+        assert_eq!(state.project.tracks[0].items[1].name, "External");
+        assert_eq!(state.selected.as_deref(), Some("clip"));
     }
 
     #[test]
@@ -5795,8 +5790,8 @@ mod tests {
         project.save(&dir)?;
         let (_, rev) = Project::load_revision(&dir)?;
         let mut selected = Some("zoom".into());
-        let mut history = Vec::new();
-        let mut future = Vec::new();
+        let mut history = UndoSteps::default();
+        let mut future = UndoSteps::default();
         let op = Op::Patch { item: "zoom".into(), set: panels::LayoutField::Amount.patch("175")? };
         assert!(apply_project_edit(&mut project, &mut selected, &mut history, &mut future, &op)?);
         let value = |p: &Project| match p.tracks[0].items[0].content {
@@ -5820,7 +5815,7 @@ mod tests {
         use plastic_core::plan::audio_segments_with_solo;
 
         let mut p = project();
-        let (mut selected, mut history, mut future) = (None, Vec::new(), Vec::new());
+        let (mut selected, mut history, mut future) = (None, UndoSteps::default(), UndoSteps::default());
         let t = Time::from_millis;
         p.media.insert("media".into(), Media { name: "camera.mov".into(), path: "camera.mov".into(),
             kind: MediaKind::Video { width: 32, height: 32, duration: t(4000), has_audio: false } });
@@ -5864,11 +5859,11 @@ mod tests {
     fn undoing_a_split_restores_the_selected_item_and_redo_restores_the_right_half() {
         let mut project = project();
         let mut selected = Some("clip".to_owned());
-        let mut history = vec![HistoryState {
+        let mut history = UndoSteps::of(HistoryState {
             project: project.clone(),
             selected: selected.clone(),
-        }];
-        let mut future = Vec::new();
+        });
+        let mut future = UndoSteps::default();
         selected = ops::apply(
             &mut project,
             &Op::Split {
@@ -5892,11 +5887,11 @@ mod tests {
     fn undoing_a_delete_restores_the_deleted_selection() {
         let mut project = project();
         let mut selected = Some("clip".to_owned());
-        let mut history = vec![HistoryState {
+        let mut history = UndoSteps::of(HistoryState {
             project: project.clone(),
             selected: selected.clone(),
-        }];
-        let mut future = Vec::new();
+        });
+        let mut future = UndoSteps::default();
         let delete = delete_op(&selected).unwrap();
         assert_eq!(selected.as_deref(), Some("clip"));
         selected = ops::apply(&mut project, &delete).unwrap();
@@ -5912,8 +5907,8 @@ mod tests {
     fn undo_and_redo_do_not_change_items_on_a_locked_track() {
         let mut project = project();
         let mut selected = Some("clip".to_owned());
-        let mut history = Vec::new();
-        let mut future = Vec::new();
+        let mut history = UndoSteps::default();
+        let mut future = UndoSteps::default();
         let move_op = Op::Move {
             item: "clip".into(),
             start: Time::from_millis(500),
@@ -6039,8 +6034,8 @@ mod tests {
             },
         );
         let mut selected = Some("clip".to_owned());
-        let mut history = Vec::new();
-        let mut future = Vec::new();
+        let mut history = UndoSteps::default();
+        let mut future = UndoSteps::default();
 
         let mut changed_source = project.clone();
         let MediaKind::Code { source, .. } = &mut changed_source.media.get_mut("graphic").unwrap().kind else {
@@ -6061,7 +6056,7 @@ mod tests {
 
         let mut changed_asset = project.clone();
         changed_asset.media.get_mut("asset").unwrap().path = "other.png".into();
-        future[0].project = changed_asset;
+        future = UndoSteps::of(HistoryState { project: changed_asset, selected: selected.clone() });
         assert!(!restore_history(
             &mut project,
             &mut selected,
@@ -6072,7 +6067,7 @@ mod tests {
 
         let mut changed_matte = project.clone();
         changed_matte.media.get_mut("matte").unwrap().path = "other-matte.mov".into();
-        future[0].project = changed_matte;
+        future = UndoSteps::of(HistoryState { project: changed_matte, selected: selected.clone() });
         assert!(!restore_history(
             &mut project,
             &mut selected,
@@ -6508,8 +6503,8 @@ mod tests {
         let mut project = project();
         let mut saved = project.clone();
         let mut selected = Some("clip".to_owned());
-        let mut history = Vec::new();
-        let mut future = Vec::new();
+        let mut history = UndoSteps::default();
+        let mut future = UndoSteps::default();
         let move_op = Op::Move {
             item: "clip".into(),
             start: Time::from_millis(500),
@@ -6774,7 +6769,7 @@ mod tests {
         plastic_core::compat::check_project(&project)?;
 
         let mut selected = Some("clip".into());
-        let (mut history, mut future) = (Vec::new(), Vec::new());
+        let (mut history, mut future) = (UndoSteps::default(), UndoSteps::default());
         let changed = apply_project_edit(&mut project, &mut selected, &mut history, &mut future,
             &Op::SetTrack { track: "video".into(), name: Some("Renamed".into()), visible: None,
                 muted: None, locked: None, solo: None, index: None })?;

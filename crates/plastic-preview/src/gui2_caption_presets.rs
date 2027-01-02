@@ -106,20 +106,20 @@ impl Preview {
     }
 }
 
-fn keep_only_selected(project: &mut Project, history: &mut Vec<HistoryState>, receipt: &Receipt) -> bool {
-    let Some(base) = history.last().map(|entry| &entry.project) else {
+fn keep_only_selected(project: &mut Project, history: &mut UndoSteps, receipt: &Receipt) -> bool {
+    let Some(base) = history.last().map(|entry| entry.project) else {
         return false;
     };
-    let (op, _) = preset_edit(base, &receipt.item, false, &receipt.preset);
-    let Ok(next) = prepare_project_edit(base, &op) else {
+    let (op, _) = preset_edit(&base, &receipt.item, false, &receipt.preset);
+    let Ok(next) = prepare_project_edit(&base, &op) else {
         return false;
     };
     if !locked_items_unchanged(project, &next.project) {
         return false;
     }
     // Replace this edit instead of adding a second undo step.
-    if next.project == *base {
-        history.pop();
+    if next.project == base {
+        history.drop_last();
     }
     *project = next.project;
     true

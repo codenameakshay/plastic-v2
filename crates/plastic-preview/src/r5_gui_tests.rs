@@ -28,8 +28,8 @@ fn r5_gui_relink_history_changes_the_rendered_source() -> Result<()> {
     let before = project.clone();
     let next = relink::relink_snapshot(&project, [("picture".into(), replacement.clone())])?;
     let mut selected = None;
-    let mut history = Vec::new();
-    let mut future = Vec::new();
+    let mut history = UndoSteps::default();
+    let mut future = UndoSteps::default();
     assert!(commit_project_edit(&mut project, &mut selected, &mut history, &mut future,
         HistoryState { project: next, selected: None }));
     assert!(relink::missing_export_media(&project, dir).is_empty());

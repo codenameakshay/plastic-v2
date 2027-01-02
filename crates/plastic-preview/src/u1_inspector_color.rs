@@ -85,7 +85,7 @@ fn u1_inspector_paste_grade_replaces_the_destination_look_only() {
     let mut next = prepare_project_edit(&project, &op).unwrap();
     let mut selected = Some("destination".into());
     next.selected.clone_from(&selected);
-    let (mut history, mut future) = (Vec::new(), Vec::new());
+    let (mut history, mut future) = Default::default();
     assert!(commit_project_edit(&mut project, &mut selected, &mut history, &mut future, next));
     let pasted = project.clone();
     destination.color = source.color;
@@ -277,7 +277,7 @@ fn u1_inspector_imported_cube_changes_pixels_on_both_sides_of_the_wheels() {
     let mut next = prepare_project_edit(&project, &replace_lut("still", Some(lut))).unwrap();
     let mut selected = Some("still".into());
     next.selected.clone_from(&selected);
-    let (mut history, mut future) = (Vec::new(), Vec::new());
+    let (mut history, mut future) = Default::default();
     assert!(commit_project_edit(&mut project, &mut selected, &mut history, &mut future, next));
     let imported = project.clone();
     assert!(commit_history(&mut project, &mut selected, &mut history, &mut future));

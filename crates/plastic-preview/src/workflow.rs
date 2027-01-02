@@ -709,7 +709,7 @@ impl Preview {
                     this.adopt_merge(live, disk);
                     this.history.push(previous);
                     if this.history.len() > UNDO_DEPTH {
-                        this.history.remove(0);
+                        this.history.drop_oldest();
                     }
                     this.future.clear();
                     if let Some(chat) = &mut this.chat { chat.editor_saved(); }
