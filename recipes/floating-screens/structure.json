@@ -1,0 +1,144 @@
+{
+  "name": "Floating screens launch film",
+  "aspect": "any (16:9 or 9:16)",
+  "frame": ["<W>", "<H>"],
+  "fps": "<FPS>",
+  "sourceDuration": 31.041666667,
+  "durationRange": [15, 35],
+  "note": "A sunlit live-action launch film (15 to 35 s; 31.04 s default example) where an app leaves the phone or laptop and hangs in the air of a real place. Real people in natural light, glass app screens, plain cropped app captures (`kind: \"raw\"`), timeline/caption/chart cards, and a typing prompt field pinned via Apple Vision tracking (`plastic track`) with people matted in front (`behind-subject-compositing`). Works at any <W>x<H> (tall stock for 9:16, wide for 16:9) and any <FPS>. Follow `plastic docs editing-principles`. from/to are fractions of total film length D.",
+  "palette": {
+    "voidBlack": "#000000",
+    "dotGrid": "#1E1E1E",
+    "sunTint": "#FFF1D6",
+    "whiteInk": "#FFFFFF",
+    "glassDark": "rgba(18, 22, 28, 0.78)",
+    "accent": "brand accent hex (CONFIG.accent; active clips, ripples, highlights, caption tags, glow rims and accent end text derive automatically via color-mix())"
+  },
+  "fonts": ["CONFIG.fontSans (example: Plus Jakarta Sans)", "CONFIG.fontUi (example: Inter)"],
+  "safeAreaPortrait": {
+    "x": [0.08, 0.86],
+    "y": [0.12, 0.78],
+    "note": "Keep important cards, buttons, marks and text inside this 9:16 region."
+  },
+  "scenes": [
+    {
+      "id": "hook-pullback",
+      "from": 0.0,
+      "to": 0.17,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "brandName", "accent", "lightAngle", "lightColor", "cameraStartScale", "cameraEndScale", "cameraMoveStart", "cameraMoveEnd", "cards"],
+      "rules": ["pull-back", "carry-motion", "lead-with-one-color", "frame-with-first-shot"],
+      "events": [
+        { "at": 0.0, "to": 0.12, "what": "Opens tight on one hero floating screen or raw app capture over real-world light" },
+        { "at": 0.12, "to": 0.55, "what": "Camera pulls smoothly back with MotionBlur to reveal people outdoors with the screen hanging behind cutout subjects" },
+        { "at": 0.48, "to": 1.0, "what": "Optional secondary cards drift in with soft lens DoF around the hero screen" }
+      ]
+    },
+    {
+      "id": "tactile-cause",
+      "from": 0.17,
+      "to": 0.196,
+      "template": [],
+      "configKeys": [],
+      "rules": ["land-on-the-beat", "show-click-before-result", "sound-with-move"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Macro tap or click (trackpad, phone screen, or physical button) with click SFX landing right before cutting to black" }
+      ]
+    },
+    {
+      "id": "reveal-intermission",
+      "from": 0.196,
+      "to": 0.275,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "brandName", "introLabel", "tagline", "accent", "markPath", "markViewBox", "markFillRule", "markAsset", "fontSans", "fontUi", "fontFaceCss", "bgColor", "dotColor", "cursor", "cards"],
+      "rules": ["land-on-the-beat", "keep-material", "lead-with-one-color", "keep-one-beat", "hold-the-big-word"],
+      "events": [
+        { "at": 0.0, "to": 0.25, "what": "Up to 8 tilted 3D cards (raw app captures, phone frames, or UI cards) orbit in over a pure black dot-grid around the brand mark, intro label and wordmark" },
+        { "at": 0.25, "to": 1.0, "what": "Tagline settles, cards drift softly, and optional cursor glides to click a featured card" }
+      ]
+    },
+    {
+      "id": "context-vignettes",
+      "from": 0.275,
+      "to": 0.51,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "accent", "lightAngle", "lightColor", "driftAmp", "cards"],
+      "rules": ["cut-to-key-steps", "pull-back", "carry-motion", "lead-with-one-color", "keep-one-beat", "sound-with-move"],
+      "events": [
+        { "at": 0.0, "to": 0.4, "what": "Vignette A: real-world group or solo shot with floating product cards behind cutout subjects" },
+        { "at": 0.4, "to": 0.72, "what": "Whip-pan transition into Vignette B: raw/phone app screen and supporting card floating with soft DoF" },
+        { "at": 0.72, "to": 1.0, "what": "Whip-pan transition into Vignette C: wide sunlit context with subtle HUD/curve card and hero preview" }
+      ]
+    },
+    {
+      "id": "scale-ring",
+      "from": 0.51,
+      "to": 0.558,
+      "optional": true,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "ringCount", "ringRadiusX", "ringHeightRows", "ringRotateDeg", "ringTiltX", "ringCardTitles", "ringAssets", "lightColor"],
+      "rules": ["pull-back", "keep-material", "keep-one-beat"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Back-view subject with arms raised against bright sky as a curved ring of floating screens rotates gently behind the cutout silhouette" }
+      ]
+    },
+    {
+      "id": "quiet-breath",
+      "from": 0.558,
+      "to": 0.585,
+      "template": [],
+      "configKeys": [],
+      "rules": ["silence-before-reveal", "hold-the-big-word"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Close-up calm detail (e.g. eye looking up) with a 0.4–0.8 s music dip before the interactive prompt reveal" }
+      ]
+    },
+    {
+      "id": "hand-touch-prompt",
+      "from": 0.585,
+      "to": 0.666,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "accent", "lightColor", "cards"],
+      "rules": ["land-on-the-beat", "show-click-before-result", "lead-with-one-color", "silence-before-reveal", "sound-with-move"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Subject reaches toward open space; frosted prompt pill pinned via `plastic track` reacts at touchAt (glow, scale pulse), expands, and types a short line" }
+      ]
+    },
+    {
+      "id": "payoff-click",
+      "from": 0.666,
+      "to": 0.83,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "accent", "cursor", "cards"],
+      "rules": ["show-click-before-result", "match-position-across-cut", "keep-material", "sound-with-move"],
+      "events": [
+        { "at": 0.0, "to": 0.35, "what": "Typed prompt pill carries across the cut in matching position" },
+        { "at": 0.3, "to": 1.0, "what": "Floating result screen (preview or raw app capture) reveals; cursor or touch triggers the primary action highlight" }
+      ]
+    },
+    {
+      "id": "calm-wide-close",
+      "from": 0.83,
+      "to": 0.935,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "accent", "cards"],
+      "rules": ["frame-with-first-shot", "hold-the-big-word"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Wide calm shot in matching daylight with a single serene floating screen behind cutout people before settling to black" }
+      ]
+    },
+    {
+      "id": "short-endcard",
+      "from": 0.935,
+      "to": 1.0,
+      "maxSeconds": 2.0,
+      "template": ["air-screens.tsx"],
+      "configKeys": ["mode", "brandName", "accent", "markPath", "markViewBox", "markFillRule", "markAsset", "fontSans", "fontFaceCss", "endMode", "endLine", "endWords", "endWordStart", "endWordStep", "endFinalColor"],
+      "rules": ["land-on-the-beat", "pin-and-swap", "frame-with-first-shot", "hold-the-big-word"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Pure black dot-grid lockup (<= 2.0 s for social reels): brand mark and wordmark held center with either one calm held line (endMode: \"hold\", recommended) or optional word swap (endMode: \"swap\")" }
+      ]
+    }
+  ],
+  "export": { "size": "<W>x<H>", "fps": "<FPS>", "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

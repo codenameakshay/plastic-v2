@@ -1,0 +1,63 @@
+{
+  "name": "Typed story",
+  "aspect": "16:9",
+  "frame": [1920, 1080],
+  "fps": 30,
+  "sourceDuration": 48.0,
+  "note": "A flexible-length quiet film (6 s short cut to 60 s full story; 48.0 s 16:9 example) telling a life or product story purely through what someone types or speaks into one input field. Accepts any <W>x<H>, <FPS>, and <D> (end card at most 2.0 s). Words are shot close like faces; per-entry `light` presets shift atmosphere in both light and dark modes with pure code shadows. Supports `replace` tail-backspace edits, `markViewBox` / non-square `markAsset`, brand fonts, plain true-aspect `screenAsset` captures, 9:16 phone safe zone (8%-86% W, 12%-78% H), and dark or white composer cards. `build_audio.py` extracts CONFIG directly from TSX and builds exact-sync stereo audio using generic `musicDip` / `musicBloom` / `slow` flags and arbitrary `<cue>.(wav|mp3)` files. from/to are fractions of <D>.",
+  "palette": {
+    "rainNight": "#E6EBF1",
+    "cold2am": "#E4E9F2",
+    "morningSun": "#FBF5E8",
+    "warmLamp": "#F6EFE2",
+    "afternoon": "#F4F6F1",
+    "winterGrey": "#E8EBEE",
+    "darkGround": "#0B0C10",
+    "accent": "brand accent hex from CONFIG.accent (all shades, glows, highlighter, mic orb, pin, and underlines derive automatically)"
+  },
+  "fonts": ["Fraunces", "Plus Jakarta Sans", "JetBrains Mono"],
+  "scripts": ["build_audio.py"],
+  "scenes": [
+    {
+      "id": "typed-story-main",
+      "from": 0.0,
+      "to": 0.9625,
+      "template": ["typed-story.tsx"],
+      "configKeys": [
+        "mode", "composerStyle", "cardStyle", "composerLeadingIcon", "voiceMode", "thinkingGlowColors",
+        "safeArea", "name", "tagline", "accent", "theme", "ground", "ending", "endingDuration",
+        "showEndingInside", "showDateHint", "showSuggestions", "fontDisplay", "fontSans", "fontMono",
+        "markAsset", "markRadius", "markViewBox", "markPaths", "inputPlaceholder", "composerPlaceholder",
+        "composerButtonLabel", "composerHeader", "resultShowLine", "duration", "story"
+      ],
+      "rules": [
+        "Beat sync", "Product demos", "Camera pull-back and push-in", "Match cuts",
+        "Speed ramps (slow down to read)", "Lead with one colour", "Silence before reveal",
+        "Rhythm across uneven cuts", "Sound bridges", "Callbacks", "Hold a shot"
+      ],
+      "events": [
+        { "at": 0.0, "to": 0.12, "what": "Hook: macro opening tracking caret in opening light; pulls back with MotionBlur into first hesitation/result" },
+        { "at": 0.12, "to": 0.26, "what": "Early hesitation & light joke: cut without submit, then first wide beat for comedic payoff" },
+        { "at": 0.26, "to": 0.52, "what": "Warmth & growth: shifting daylight/lamp presets; optional map pin card or screen capture" },
+        { "at": 0.52, "to": 0.72, "what": "Turn / wobble: light drains cooler; tail-replace or full-delete hesitation before gentler retype" },
+        { "at": 0.72, "to": 0.85, "what": "Held breath (musicDip: true): macro close-up, 1.0 s+ quiet caret & light, piano drops to hush" },
+        { "at": 0.85, "to": 0.9625, "what": "Callback / payoff (musicBloom: true): opening light returns with echoing suggestion or result as piano resolves" }
+      ]
+    },
+    {
+      "id": "end-card",
+      "from": 0.9625,
+      "to": 1.0,
+      "template": ["end-card.tsx"],
+      "configKeys": [
+        "name", "accent", "theme", "light", "ground", "ending", "fontDisplay", "fontSans",
+        "markAsset", "markRadius", "markViewBox", "markPaths", "duration"
+      ],
+      "rules": ["Silence before reveal", "Callbacks", "Hold a shot"],
+      "events": [
+        { "at": 0.9625, "to": 1.0, "what": "Ending (at most 2.0 s): matching light ground (including dark rain streaks), mark, wordmark, and one held closing line" }
+      ]
+    }
+  ],
+  "export": { "size": "<W>x<H>", "fps": "<FPS>", "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

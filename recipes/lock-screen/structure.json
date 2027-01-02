@@ -1,0 +1,77 @@
+{
+  "name": "Lock screen launch",
+  "aspect": "1:1",
+  "frame": [1080, 1080],
+  "fps": 30,
+  "sourceDuration": 12.0,
+  "note": "A ~12 s square launch reel or any-length 9:16 stack film built around frosted-glass notifications and accelerating lock-screen swaps. Launch mode opens with two light pills (on 9:16 or startWithPhone=true, screen starts immediately and first pill lands within 0.4 s), snaps into the generic lock screen with streak-free lens bend, swaps 16-23 unique wallpapers and clock styles while one frosted pill stays locked and changes copy once, then expands that pill from its exact screen position into the calm end card (<= 2.0 s). Stack mode defaults to frame='full' on 9:16 (no phone outline or ground, safe area 8%-86% width / 12%-78% height), pure-function spring rows, fade past 4 pills, per-message wallpaper/clock/clockTime/widget jumps, silent=true world-swap beats, kind='app'|'chat', optional bold right amount, hero=true locked pill, and run={from, frames, endAt?, endBeforeMsg?}. Follow `plastic docs editing-principles`.",
+  "palette": {
+    "bgColor": "#0e0629",
+    "bgPattern": "grid | plain",
+    "bgGlow": true,
+    "accent": "brand accent hex (default #6D4AFF; woven grid glow, icon gradient, and end-card bloom derive from CONFIG.accent)",
+    "ink": "#FFFFFF",
+    "clockColor": "per-look hex sampled from each wallpaper photo for high contrast"
+  },
+  "fonts": [
+    "Plus Jakarta Sans",
+    "Inter",
+    "Unbounded",
+    "Archivo Black",
+    "Bebas Neue",
+    "Anton",
+    "Space Grotesk",
+    "Fraunces",
+    "Silkscreen",
+    "Caveat",
+    "Playfair Display",
+    "Bungee",
+    "Orbitron",
+    "Cinzel",
+    "Fredoka",
+    "JetBrains Mono",
+    "Pacifico",
+    "Syne"
+  ],
+  "scenes": [
+    {
+      "id": "opening-pills",
+      "from": 0.0,
+      "to": 0.1722,
+      "template": ["lock-screen.tsx"],
+      "configKeys": ["mode", "frame", "startWithPhone", "notifTitle", "bgColor", "bgPattern", "bgGlow", "accent", "markPath", "markViewBox", "openingPills", "pill1At", "pill2At", "dropAt"],
+      "rules": ["Beat sync", "Colour", "Sound bridges"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Light frosted pill pops centered on deep ground (skipped on 9:16 or startWithPhone=true where screen starts immediately and first pill lands within 0.4 s)" },
+        { "at": 1.0, "to": 2.067, "what": "Second rounder pill pops below with spring weight and pushes pill 1 upward; brief pre-drop anticipation tuck" }
+      ]
+    },
+    {
+      "id": "lock-screen-montage",
+      "from": 0.1722,
+      "to": 0.8333,
+      "template": ["lock-screen.tsx", "lens-fx.glsl", "timeline.example.tsx"],
+      "configKeys": ["clockTime", "dateText", "runCopy", "copySwapIndex", "cameraPushAmount", "looks", "stackMessages", "run", "runLooks", "dropAt", "endCardAt"],
+      "rules": ["Pacing", "Beat sync", "Camera", "Match cuts", "Speed ramps", "Colour", "Rhythm", "Sound bridges"],
+      "events": [
+        { "at": 2.067, "to": 5.833, "what": "Generic lock screen snaps in with streak-free lens-fx.glsl concave pinch; wallpapers, 16+ clock styles, and widgets accelerate with haptic thuds" },
+        { "at": 5.833, "to": 9.133, "what": "Copy swaps once at copySwapIndex; behind-subject depth clocks tuck numerals behind cutouts; stack mode supports silent=true time jumps and bounded run={from, frames, endAt|endBeforeMsg}" },
+        { "at": 9.133, "to": 10.0, "what": "Final hold with gentle camera push; music drops to silence for 0.38 s before the pill-morph ending" }
+      ]
+    },
+    {
+      "id": "end-card",
+      "from": 0.8333,
+      "to": 1.0,
+      "template": ["lock-screen.tsx", "end-card.tsx"],
+      "configKeys": ["brandName", "tagline", "cta", "bgColor", "bgPattern", "bgGlow", "accent", "ink", "markPath", "markViewBox", "wordmarkFont", "taglineAt", "markAt", "showEndMark", "duration"],
+      "rules": ["Motion design", "Silence", "Callbacks", "Hold a shot"],
+      "events": [
+        { "at": 10.0, "to": 10.4, "what": "Last locked/hero pill expands from its exact scaled screen position (cross-dissolving fill into backdrop) while wordmark blooms from center" },
+        { "at": 10.4, "to": 10.8, "what": "Calm one-line tagline rises smoothly underneath" },
+        { "at": 10.8, "to": 12.0, "what": "Brand mark icon tile pops below and holds cleanly (2.00 s ending; long 16.9 s launch optional via CONFIG)" }
+      ]
+    }
+  ],
+  "export": { "size": "1080x1080", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

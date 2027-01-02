@@ -1,0 +1,86 @@
+{
+  "name": "Two lives splitscreen",
+  "aspect": "9:16 or 16:9",
+  "frame": [1080, 1920],
+  "fps": 25,
+  "sourceDuration": 38.8,
+  "note": "A silent-voice splitscreen film of any length D (12 to 45 s) in either 9:16 (top/bottom split, default over-footage large opening names) or 16:9 (left/right split, default tiny on-black opening names). Zero dividing line between halves. Every pair uses two distinct real Pexels videos aligned within 6 px across first, middle, and last frame (graded >= 8/10 on a 960 px guide sheet). Gentle warm vs cool tones converge from ~0.60 D onward; optional unsaid-text.tsx adds keyframed 4-corner typed/deleted phone text; optional seam-effect.tsx phone-bridge displays a real 1206x2622 capture with tap ripple across the seam; one half goes dark and silent before the split disappears into one unsplit frame; optional <= 2.0 s branded closing holds mark, name, and one line inside the 8%-86% W / 12%-78% H safe zone. Follow `plastic docs editing-principles`. from/to are fractions of any length D.",
+  "palette": {
+    "bgBlack": "#000000",
+    "ink": "#F4F2EE",
+    "accentA": "gentle warm side tint hex (default #D8A673; left in 16:9, top in 9:16)",
+    "accentB": "gentle cool side tint hex (default #6F97B8; right in 16:9, bottom in 9:16)",
+    "unifiedClose": "color-mix(in srgb, CONFIG.accentA 76%, CONFIG.accentB 24%)"
+  },
+  "fonts": ["Josefin Sans", "Inter"],
+  "scenes": [
+    {
+      "id": "hook-open",
+      "from": 0.0,
+      "to": 0.06,
+      "template": ["opening-names.tsx"],
+      "configKeys": ["placeA", "placeB", "accentA", "accentB", "ink", "bgColor", "fontFamily", "orientation", "style", "scrimOpacity", "showEdgeDots", "duration", "revealStart", "revealEnd", "holdEnd", "fadeOutEnd"],
+      "rules": ["Lead the eye with one colour", "Hold a shot"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "At 9:16 (style auto -> over-footage), live pair 1 plays from frame 0 with large names inside the safe zone and soft scrim (zero black bars). At 16:9 (on-black), tiny tracked labels reveal on black and fade into pair 1." }
+      ]
+    },
+    {
+      "id": "mirror-daily",
+      "from": 0.06,
+      "to": 0.27,
+      "template": ["seam-effect.tsx"],
+      "configKeys": ["mode", "orientation", "slideBars", "bgColor", "accentA", "accentB", "fontFamily", "darkSide", "lagFrames", "duration", "moveStart", "moveDuration"],
+      "rules": ["Beat sync", "Match cuts", "Lead the eye with one colour", "Sound bridges"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "2 to 4 calm paired moments sharing one straight-on or top-down shape; optional lead-lag offsets side B by 4 frames. At 9:16 slide-open uses a soft veil with no black bars." }
+      ]
+    },
+    {
+      "id": "motion-travel",
+      "from": 0.27,
+      "to": 0.54,
+      "template": ["seam-effect.tsx"],
+      "configKeys": ["mode", "orientation", "accentA", "accentB", "duration", "moveStart", "moveDuration"],
+      "rules": ["Pacing", "Camera", "Match cuts", "Speed ramps"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Paired geometry carrying forward momentum (vertical tracks, straight roads, mirror reflections, full circles); warm/cool contrast begins drifting closer." }
+      ]
+    },
+    {
+      "id": "hesitation-and-phone",
+      "from": 0.54,
+      "to": 0.7,
+      "template": ["unsaid-text.tsx", "seam-effect.tsx"],
+      "configKeys": ["fontFamily", "orientation", "duration", "cardWidth", "cardHeight", "borderRadius", "sides", "mode", "phoneWidthRatio", "phoneLabel", "tapAt", "tapX", "tapY", "tapColor"],
+      "rules": ["Product demos", "Match cuts", "Motion design", "Sound bridges"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Halves talk across the seam: optional unsaid-text.tsx types, pauses, deletes, retypes, and sends via 4 keyframed corner points; optional phone-bridge shows a real 1206x2622 portrait capture straddling the seam with tap ripple." }
+      ]
+    },
+    {
+      "id": "rule-break",
+      "from": 0.7,
+      "to": 0.8,
+      "template": ["seam-effect.tsx"],
+      "configKeys": ["mode", "darkSide", "duration", "moveStart", "moveDuration", "holdUntil", "reopenDuration", "vignetteStrength"],
+      "rules": ["Beat sync", "Silence", "Sound bridges", "Hold a shot"],
+      "events": [
+        { "at": 0.0, "to": 1.0, "what": "Music cuts cleanly to silence; one half goes dark and silent while the other waits, then gently reopens." }
+      ]
+    },
+    {
+      "id": "reunion-and-close",
+      "from": 0.8,
+      "to": 1.0,
+      "template": ["seam-effect.tsx", "closing-merge.tsx"],
+      "configKeys": ["mode", "accentA", "accentB", "bgColor", "ink", "fontFamily", "markPath", "markViewBox", "markColor", "markSizeRatio", "brandName", "closingText", "duration", "seamFadeDuration", "fadeOutStart", "fadeOutEnd", "vignetteStrength", "warmGlowOpacity"],
+      "rules": ["Match cuts", "Motion design", "Silence", "Sound bridges", "Callbacks", "Hold a shot"],
+      "events": [
+        { "at": 0.0, "to": 0.75, "what": "Split disappears with merge veil and 0.45 s dissolve into one unsplit shared frame; stereo audio collapses to center." },
+        { "at": 0.75, "to": 1.0, "what": "Optional <= 2.0 s closing stack (mark + brandName + one short closingText) centered inside 8%-86% W / 12%-78% H, fading gently to bgColor." }
+      ]
+    }
+  ],
+  "export": { "size": "1080x1920", "fps": 25, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}

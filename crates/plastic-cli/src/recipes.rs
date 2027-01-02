@@ -248,6 +248,43 @@ fn kit(id: &str) -> &'static [(&'static str, &'static str)] {
             "templates/product-pages.tsx", "templates/room-showcase.tsx", "templates/split-canvas.tsx",
             "templates/swatch-fan.tsx", "templates/vase-landing-endcard.tsx",
         ),
+        "launch.status-morph" => files!("status-morph":
+            "STYLE.md", "structure.json", "templates/status-morph.tsx",
+        ),
+        "reel.typed-story" => files!("typed-story":
+            "STYLE.md", "structure.json", "build_audio.py", "templates/end-card.tsx", "templates/typed-story.tsx",
+        ),
+        "launch.lock-screen" => files!("lock-screen":
+            "STYLE.md", "structure.json", "templates/end-card.tsx", "templates/lens-fx.glsl",
+            "templates/lock-screen.tsx", "templates/timeline.example.tsx",
+        ),
+        "launch.floating-screens" => files!("floating-screens":
+            "STYLE.md", "structure.json", "templates/air-screens.tsx",
+        ),
+        "reel.nature-documentary" => files!("nature-documentary":
+            "STYLE.md", "structure.json", "templates/captions-overlay.tsx", "templates/foreground-overlay.tsx",
+            "templates/specimen-label.tsx", "templates/title-card.tsx",
+        ),
+        "reel.fair-share" => files!("fair-share":
+            "STYLE.md", "structure.json", "bake.mjs", "build-scene.mjs", "synth-audio.mjs",
+            "templates/fair-share.tsx",
+        ),
+        "reel.two-lives" => files!("two-lives":
+            "STYLE.md", "structure.json", "templates/closing-merge.tsx", "templates/opening-names.tsx",
+            "templates/seam-effect.tsx", "templates/unsaid-text.tsx",
+        ),
+        "reel.endless-zoom" => files!("endless-zoom":
+            "STYLE.md", "structure.json", "build_audio.py", "check_joins.py", "corner-grid.py",
+            "templates/endless-zoom.tsx",
+        ),
+        "launch.noise-to-calm" => files!("noise-to-calm":
+            "STYLE.md", "structure.json", "templates/card-counter.tsx", "templates/end-card.tsx",
+            "templates/glitch-headline.tsx", "templates/reel-column.tsx",
+        ),
+        "reel.paper-hands" => files!("paper-hands":
+            "STYLE.md", "structure.json", "templates/align-close.tsx", "templates/blueprint-tunnel.tsx",
+            "templates/fold-and-tear.tsx", "templates/opening-fold.tsx",
+        ),
         _ => &[],
     }
 }
@@ -621,14 +658,14 @@ mod tests {
 
     #[test]
     fn every_local_recipe_composes_a_prompt_and_installs_its_kit() {
-        assert_eq!(catalog().len(), 40);
+        assert_eq!(catalog().len(), 50);
         let listing = run(RecipesCmd::List).unwrap();
-        assert_eq!(listing["recipes"].as_array().unwrap().len(), 40);
+        assert_eq!(listing["recipes"].as_array().unwrap().len(), 50);
         let ids = catalog()
             .iter()
             .map(|r| &r.id)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(ids.len(), 40);
+        assert_eq!(ids.len(), 50);
         for recipe in catalog() {
             let root = crate::TempDir::new().unwrap();
             let path = project(&root.0);
@@ -730,6 +767,16 @@ mod tests {
             ("launch.story-film", "story-film"),
             ("launch.centered-mark", "centered-mark"),
             ("launch.dark-orbit", "dark-orbit"),
+            ("reel.paper-hands", "paper-hands"),
+            ("launch.noise-to-calm", "noise-to-calm"),
+            ("reel.endless-zoom", "endless-zoom"),
+            ("reel.two-lives", "two-lives"),
+            ("reel.fair-share", "fair-share"),
+            ("reel.nature-documentary", "nature-documentary"),
+            ("launch.floating-screens", "floating-screens"),
+            ("launch.lock-screen", "lock-screen"),
+            ("reel.typed-story", "typed-story"),
+            ("launch.status-morph", "status-morph"),
             ("launch.living-catalogue", "living-catalogue"),
             ("launch.chat-story", "chat-story"),
             ("launch.name-parade", "name-parade"),
@@ -754,7 +801,8 @@ mod tests {
             serde_json::from_str::<Value>(kit_file(id, "structure.json")).unwrap();
             assert!(kit_file(id, "STYLE.md").contains("plastic docs editing-principles"), "{id}");
             for (name, content) in kit(id) {
-                assert!(!name.ends_with(".tsx") || content.contains("export default function"), "{id} {name}");
+                let entry = if name.ends_with(".example.tsx") { "<timeline" } else { "export default function" };
+                assert!(!name.ends_with(".tsx") || content.contains(entry), "{id} {name}");
             }
             let mentioned = recipe.prompt.split_whitespace()
                 .filter_map(|word| word.split_once("templates/")?.1.split_once(".tsx"))
@@ -762,6 +810,81 @@ mod tests {
                 .filter(|name| !name.contains('*'));
             for name in mentioned { assert!(shipped.contains(&name), "{id} prompt names {name}"); }
         }
+    }
+
+    const VIDEO_STYLES: [&str; 10] = ["launch.status-morph", "reel.typed-story", "launch.lock-screen",
+        "launch.floating-screens", "reel.nature-documentary", "reel.fair-share", "reel.two-lives",
+        "reel.endless-zoom", "launch.noise-to-calm", "reel.paper-hands"];
+
+    #[test]
+    fn every_config_key_of_the_video_styles_does_something() {
+        for id in VIDEO_STYLES {
+            for (name, content) in kit(id).iter().filter(|(name, _)| name.starts_with("templates/")) {
+                let Some((_, rest)) = content.split_once("CONFIG = {\n") else { continue };
+                let (config, code) = rest.split_once("\n  }").unwrap();
+                for line in config.lines() {
+                    let Some(key) = line.strip_prefix("    ").and_then(|line| line.split_once(':')).map(|(key, _)| key)
+                        .filter(|key| key.chars().all(|c| c.is_ascii_alphanumeric())) else { continue };
+                    // `duration` may only tell the reader how long the clip is
+                    let used = code.match_indices(&format!(".{key}"))
+                        .any(|(at, hit)| !code[at + hit.len()..].starts_with(|c: char| c.is_ascii_alphanumeric()));
+                    assert!(used || key == "duration", "{id} {name}: nothing reads CONFIG.{key}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn video_style_prompts_give_commands_that_run_on_any_mac_and_frame_rate() {
+        for id in VIDEO_STYLES {
+            let texts = std::iter::once(find(id).unwrap().prompt.as_str())
+                .chain(kit(id).iter().filter(|(name, _)| name.ends_with(".md")).map(|(_, text)| *text));
+            for text in texts {
+                assert!(!text.contains("plastic cutout --subject"), "{id}: a photo needs `plastic media cutout <file> -o <png>`");
+                assert!(!text.contains("PLASTIC_CODE_CACHE"), "{id}: a recipe must not delete the shared cache");
+                assert!(!text.contains("0/<FPS>`") && !text.contains("2/<FPS>`"), "{id}: a time in seconds must not change with the frame rate");
+            }
+        }
+        let lock = kit_file("launch.lock-screen", "templates/lock-screen.tsx");
+        assert!(lock.contains("const f = Math.floor(time * 30 + 0.001);"), "cutFrame counts 1/30 s");
+        assert!(!lock.contains("cutFrame) / fps"));
+    }
+
+    #[test]
+    fn video_style_scripts_keep_user_files_and_explain_bad_input() {
+        let root = crate::TempDir::new().unwrap();
+        let folder = root.0.join("my film");
+        fs::create_dir_all(folder.join("sounds")).unwrap();
+        let script = |id, name: &str| {
+            let path = folder.join(name);
+            fs::write(&path, kit_file(id, name)).unwrap();
+            path
+        };
+        let run = |program: &str, script: PathBuf, args: &[&str]| {
+            std::process::Command::new(program).arg(script).args(args).current_dir(&folder).output().unwrap()
+        };
+
+        // A new output folder, an emoji and empty fields
+        fs::write(folder.join("story.json"),
+            r#"{"duration":1,"story":[{"text":"hi 🎉","typos":null,"result":null,"sound":null}]}"#).unwrap();
+        let audio = run("python3", script("reel.typed-story", "build_audio.py"),
+            &["--config", "story.json", "--assets", "sounds", "--out", "new folder/master.wav", "--total", "1"]);
+        assert!(audio.status.success(), "{}", String::from_utf8_lossy(&audio.stderr));
+        assert!(folder.join("new folder/master.wav").exists());
+        let schedule: Value = serde_json::from_slice(&fs::read(folder.join("new folder/master.schedule.json")).unwrap()).unwrap();
+        assert_eq!(schedule["entries"][0]["keys"].as_array().unwrap().len(), 4, "an emoji is one key press");
+
+        crate::write_png(&folder.join("photo.png"), 2, 2, &[255; 16]).unwrap();
+        let photo = fs::read(folder.join("photo.png")).unwrap();
+        let grid = run("python3", script("reel.endless-zoom", "corner-grid.py"), &["photo.png", "--out", "./photo.png"]);
+        assert!(!grid.status.success());
+        assert_eq!(fs::read(folder.join("photo.png")).unwrap(), photo, "the source photo must stay as it was");
+
+        fs::write(folder.join("shares.json"),
+            r##"{"shares":[{"label":"A","count":"20","color":"#fff"},{"label":"B","count":5,"color":"#000"}]}"##).unwrap();
+        let bake = run("node", script("reel.fair-share", "bake.mjs"), &["--config", "shares.json", "--out", "baked.json"]);
+        assert!(!bake.status.success() && !folder.join("baked.json").exists());
+        assert!(String::from_utf8_lossy(&bake.stderr).contains("whole number of balls"));
     }
 
     fn kit_file(id: &str, name: &str) -> &'static str {

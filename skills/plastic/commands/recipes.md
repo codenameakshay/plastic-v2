@@ -51,6 +51,16 @@ follow [editing principles](../techniques/editing-principles.md).
 | `launch.name-parade` | A 30 s launch that shows one name as more than 100 logos. | `name`, `smallprint`, `colours`, `final_mark` |
 | `launch.chat-story` | A 15 s launch told in a phone chat on pure white. | `product`, `messages`, `icon`, `ending` |
 | `launch.living-catalogue` | A voiced 38 to 40 s brand film where color panels open onto products. | `brand`, `products`, `script`, `palette` |
+| `launch.status-morph` | One glossy 3D icon that melts from shape to shape while an assistant reports each task. 6 to 30 s, black ground. | `tasks`, `mark`, `colours`, `ending` |
+| `reel.typed-story` | A story told only by what someone types, as searches or as messages they rewrite. 6 to 60 s. | `story`, `mode`, `name`, `accent`, `ending` |
+| `launch.lock-screen` | A phone lock screen whose photo changes while notifications tell the story. About 12 s. | `name`, `icon`, `notifications`, `photos`, `colour`, `ending` |
+| `launch.floating-screens` | App screens that leave the phone and hang in a real sunlit room. 15 to 35 s. | `footage`, `screens`, `lines`, `name`, `light` |
+| `reel.nature-documentary` | Ordinary people filmed and narrated like wild animals, in full seriousness. 18 to 60 s, voiced. | `subject`, `habitat`, `script`, `footage`, `ending` |
+| `reel.fair-share` | Glass vessels that fill with colored balls to show how one whole is divided. 3D physics, 10 to 28 s. | `whole`, `shares`, `colours`, `vessel`, `room`, `ending` |
+| `reel.two-lives` | Two people in a split screen whose shots match, until the split disappears. 12 to 45 s, no voice. | `person_a`, `person_b`, `moments`, `footage`, `ending` |
+| `reel.endless-zoom` | One zoom through picture after picture that ends where it began. 12 to 40 s, loops. | `worlds`, `loop`, `words`, `mood` |
+| `launch.noise-to-calm` | Glowing labels crowd the screen, fall away, and leave one calm app screen. 15 to 35 s. | `headline`, `noise`, `line`, `calm`, `name`, `mark`, `colours` |
+| `reel.paper-hands` | Hands on a desk fold and tear paper through a whole journey, in stop motion. 15 to 45 s. | `hero`, `route`, `styles`, `ending` |
 
 ```sh
 plastic project create "Launch" --out ./launch.plastic --width 1920 --height 1080 --fps 60

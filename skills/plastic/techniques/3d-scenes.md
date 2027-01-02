@@ -41,7 +41,7 @@ Use Three.js when the editor needs to change a shape, material, or camera move. 
 
 Plastic applies camera props on each frame. Use `lookAt` to point the camera at a position. Without `lookAt` or `rotation`, the camera faces the origin. Put all motion in props derived from `time`. Plastic owns `frameloop` and `dpr`; do not set them or use `useFrame`.
 
-If many meshes share geometry and material, use an `instancedMesh` with a column-major matrix per instance. Make each data array inside the graphic. Use `dataTexture` with a typed array for procedural textures. Use `TypedArray.from` to build a fresh array for each frame.
+If many meshes share geometry and material, use an `instancedMesh` with a column-major matrix per instance. Make each data array inside the graphic. Use `dataTexture` with a typed array for procedural textures. Use `TypedArray.from` to build a fresh array for each frame. Set `frustumCulled={false}` on it: Three.js measures only the base mesh, so all instances vanish when the origin leaves the picture.
 
 Start with a [scene template](3d-scene-templates.md) if the shot needs a full set or a lighting rig.
 

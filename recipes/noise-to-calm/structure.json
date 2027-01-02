@@ -1,0 +1,89 @@
+{
+  "name": "Noise to calm launch",
+  "aspect": "9:16",
+  "frame": [1080, 1920],
+  "altFrame": [1920, 1080],
+  "fps": 30,
+  "sourceDuration": 26.5,
+  "durationRange": [15.0, 35.0],
+  "note": "A 15 to 35 s (26.5 s default) three-act product contrast film designed natively for 9:16 (1080x1920 hero mobile shape, content inside 8%..86% W and 12%..78% H) and 16:9 (1920x1080). Act 1 tears four giant words across a dark scrolling feed and accelerates a full-height column of loud labels (optionally rolling from frame 1) into a dead stop followed by 0.5 s of true black silence. Act 2 uses act2='auto' ('field' at 9:16: dark rounded input field with scattered falling labels, no card or counter, growing straight into Act 3 sunrise light; 'card' at 16:9: close-up card with word-synced knockout counter). Act 3 brings back the exact same full-height column over rising sunrise light and flips each loud label in real 3D into its calm twin (zero duplicates when lists are short), with living drawings, optional overlapping die-cut stickers with landing wobble, and an optional drawer opening one calm label into a real portrait screen capture (84% W, held 1.5 s). Ending is at most 2.0 s and morphs the final calm label straight into the brand mark (any viewBox via markViewBox, or raster assets.mark). from/to are fractions of total length D.",
+  "palette": {
+    "chaosBg": "#151517",
+    "chaosHeadline": "#FAFAF7",
+    "rgbLeft": "#FF2A4F",
+    "rgbRight": "#18F0E8",
+    "chaosPills": ["#C83D0A", "#AD0635", "#5E3209", "#5A5A60", "#43284A", "#705E14", "#C2121F", "#8C1E58", "#4C441B", "#7A1214", "#9C540A", "#3A2D46"],
+    "voidBlack": "#000000",
+    "fieldBg": "#111113",
+    "cardBg": "#FAF0DC",
+    "accent": "#E05A33",
+    "sunriseTop": "#FAF2E4",
+    "sunriseMid": "#F7D3A6",
+    "sunriseHorizon": "#E88D5A",
+    "calmPills": ["#F2B06E", "#EFA08E", "#EBC37A", "#9FD1B5", "#D9B09A", "#F4D186", "#E6A999", "#B7C9AE", "#D8C292", "#E9B596", "#B8D0B4", "#EFA97E"],
+    "endBgTop": "#FBF8EC",
+    "endBgMid": "#F8F3DA",
+    "endBgBottom": "#F4E9BB",
+    "endInk": "#23211E"
+  },
+  "fonts": ["Archivo", "Space Grotesk", "Inter", "Newsreader", "JetBrains Mono"],
+  "scenes": [
+    {
+      "id": "act1-chaos",
+      "act": 1,
+      "from": 0.0,
+      "to": 0.2717,
+      "template": ["reel-column.tsx", "glitch-headline.tsx"],
+      "configKeys": ["mode", "accent", "lines", "fontFamily", "items", "darkStrips", "bursts", "rollFromStart", "initialVelocity", "noDuplicates", "snapStart", "snapInterval", "rollStart", "rollEnd", "deadStopAt", "monoFont"],
+      "rules": ["Pacing", "Beat sync", "Camera", "Match cuts", "Speed ramps", "Colour", "Rhythm"],
+      "events": [
+        { "at": 0.0, "to": 0.086, "what": "Four giant uppercase words tear across dark feed with horizontal slices, restrained RGB split, and at most one brief bar flash" },
+        { "at": 0.10, "to": 0.22, "what": "Full-height column of loud labels rolls (or snaps in) with dynamic MotionBlur over dim unbranded dark strips" },
+        { "at": 0.22, "to": 1.0, "what": "Accelerating slot roll zooms in with chromatic edge tear and cuts dead to pure black" }
+      ]
+    },
+    {
+      "id": "act2-turn",
+      "act": 2,
+      "from": 0.2717,
+      "to": 0.5434,
+      "template": ["card-counter.tsx"],
+      "configKeys": ["act2", "cardMode", "name", "accent", "bg", "cardBg", "cardInk", "mutedInk", "fieldBg", "fieldInk", "glowColor", "titleFont", "bodyFont", "segments", "knockoutLabels", "counterPrefix", "sunriseLight", "sunriseWarm", "fadeInStart", "typeStart", "typeEnd", "openStart", "openEnd"],
+      "rules": ["Silence", "Product demos", "Motion design", "Colour", "J-cut"],
+      "events": [
+        { "at": 0.0, "to": 0.097, "what": "At least 0.5 s of true black and silence between Act 1 and Act 2" },
+        { "at": 0.097, "to": 0.80, "what": "act2='field' (9:16 default): rounded glowing input field with no card/counter; scattered loud labels tip and fall off-frame as words type. act2='card' (16:9 default): close-up card (>= 5% H text) knocking out dimmed labels and counting up (auto-cascades leftovers)" },
+        { "at": 0.80, "to": 1.0, "what": "On send / last word, warm sunrise light grows straight out of the field or open card into Act 3 with zero grey flash" }
+      ]
+    },
+    {
+      "id": "act3-calm-flip",
+      "act": 3,
+      "from": 0.5434,
+      "to": 0.9283,
+      "template": ["reel-column.tsx"],
+      "configKeys": ["mode", "calmMediaMode", "accent", "calmFont", "sunriseTop", "sunriseMid", "sunriseHorizon", "sunriseGlow", "items", "sunriseDur", "flipStart", "flipStep", "flipDur", "calmRollStart", "calmRollEnd", "isolateStart", "isolateEnd", "stickerOverlap", "stickerScale", "drawer"],
+      "rules": ["Camera", "Match cuts", "Speed ramps", "Motion design", "Colour", "Sound bridges", "Callbacks", "Hold a shot"],
+      "events": [
+        { "at": 0.0, "to": 0.14, "what": "Warm sunrise sky and glowing sun disk rise behind the exact same full-height column geometry as Act 1" },
+        { "at": 0.07, "to": 0.42, "what": "Each loud label flips in real 3D (rotateX) on the beat into its calm twin (zero duplicates when list is shorter than column), with kind labels only, living drawings, or overlapping die-cut stickers with landing wobble" },
+        { "at": 0.44, "to": 0.80, "what": "Optional drawer opens one calm label into a real portrait screen capture (84% W, held 1.5 s); slow roll lands final hero label dead-center" },
+        { "at": 0.85, "to": 0.96, "what": "Outer labels fade into warm cream, isolating the final label for the pill-to-mark morph" }
+      ]
+    },
+    {
+      "id": "end-card",
+      "act": 3,
+      "from": 0.9283,
+      "to": 1.0,
+      "template": ["end-card.tsx"],
+      "configKeys": ["name", "tagline", "lastLabel", "pillColor", "footnote", "accent", "markPath", "markViewBox", "bgTop", "bgMid", "bgBottom", "ink", "wordmarkFont", "taglineFont", "morphStart", "morphEnd", "textInStart", "textInEnd"],
+      "rules": ["Motion design", "Colour", "Sound bridges", "Callbacks", "Hold a shot"],
+      "events": [
+        { "at": 0.0, "to": 0.41, "what": "Final calm label contracts smoothly into the rounded icon tile while markPath (using markViewBox) or assets.mark blooms from center" },
+        { "at": 0.33, "to": 1.0, "what": "Wordmark and single tagline settle cleanly inside <= 2.0 s ending" }
+      ]
+    }
+  ],
+  "export": { "size": "1080x1920", "fps": 30, "bitrate": 12, "lufs": -14, "truePeakMax": -1.0 }
+}
