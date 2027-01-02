@@ -2,6 +2,7 @@
 // A Chromium that was already running does not see fonts installed after it started, so each
 // page registers the ones its source names as web fonts. Pages open per graphic, so a font
 // installed mid-session reaches the next graphic without restarting the editor.
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -38,14 +39,18 @@ function collectFamilies(text, pattern, target) {
 }
 
 // @font-face rules for every installed family whose name (ignoring spaces and case) appears
-// as a quoted string in `source`. Explicit fontFamily properties take precedence over other strings.
-export function userFontFaces(source, dir = userFontsDir()) {
+// as a quoted string in `source`, and a page route handler that answers those addresses from
+// memory and blocks everything else. Each call owns its font bytes, so evicted or closed clips
+// release memory while a reopened page still gets the bytes its rules were written for. The
+// address is the file's hash, so the rules change with the bytes.
+export function userFonts(source, dir = userFontsDir()) {
   const text = String(source);
   const preferred = new Map();
   const fallback = new Map();
   collectFamilies(text, FONT_PROP, preferred);
   collectFamilies(text, QUOTED, fallback);
   const rules = [];
+  const served = new Map();
   for (const [file, [, stem, weight, italic]] of installed(dir)) {
     const key = stem.toLowerCase();
     const family = preferred.get(key) ?? fallback.get(key);
@@ -59,9 +64,21 @@ export function userFontFaces(source, dir = userFontsDir()) {
     const opentype = bytes.subarray(0, 4).toString("latin1") === "OTTO";
     const mime = opentype ? "font/otf" : "font/ttf";
     const format = opentype ? "opentype" : "truetype";
-    rules.push(`@font-face{font-family:${JSON.stringify(family)};src:url(data:${mime};base64,${bytes.toString("base64")}) format("${format}");` +
+    const url = `https://fonts.invalid/${createHash("sha256").update(bytes).digest("hex")}`;
+    served.set(url, { body: bytes, contentType: mime });
+    rules.push(`@font-face{font-family:${JSON.stringify(family)};src:url(${url}) format("${format}");` +
       `font-weight:${weight};font-style:${italic ? "italic" : "normal"}}`);
   }
-  return rules.join("\n");
+  return {
+    css: rules.join("\n"),
+    serve(route) {
+      const font = served.get(route.request().url());
+      if (!font) return route.abort();
+      // The page has an opaque origin, and font loads are always CORS requests.
+      return route.fulfill({ ...font, headers: { "access-control-allow-origin": "*" } });
+    },
+  };
 }
+
+export const userFontFaces = (source, dir = userFontsDir()) => userFonts(source, dir).css;
 

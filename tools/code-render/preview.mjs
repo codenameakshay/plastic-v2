@@ -13,7 +13,7 @@ import { chromium } from "playwright-core";
 import { captureSession, captureWithRetry, captureWithin, resolveBrowser } from "./capture.mjs";
 import { lint } from "./lint.mjs";
 import { warmImageMips } from "./image-mips.mjs";
-import { userFontFaces } from "./user-fonts.mjs";
+import { userFonts } from "./user-fonts.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fontPath = path.join(here, "..", "..", "assets", "fonts", "InterVariable.woff2");
@@ -167,25 +167,26 @@ async function open({ source, width, height, assets, previewKey }) {
     };
   }
 
+  const fonts = userFonts(source);
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
-${userFontFaces(source)}
+${fonts.css}
 html,body{margin:0;background:transparent;width:${width}px;height:${height}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #stage{width:${width}px;height:${height}px;position:relative}
 #stage>*{box-sizing:border-box}
 </style></head><body><div id="stage"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 
-  await loadPage({ width, height, assets: assetMap, matteAssets, html, previewKey });
+  await loadPage({ width, height, assets: assetMap, matteAssets, html, serveFonts: fonts.serve, previewKey });
 }
 
-async function loadPage({ width, height, assets, matteAssets, html, previewKey }) {
+async function loadPage({ width, height, assets, matteAssets, html, serveFonts, previewKey }) {
   const next = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   const pageErrors = [];
   let cdp;
   next.on("pageerror", (err) => pageErrors.push(err.message));
   try {
-    await next.route("**/*", (r) => r.abort());
+    await next.route("**/*", serveFonts);
     await next.setContent(html);
     await next.evaluate(async () => {
       await document.fonts.load("500 16px Inter");
@@ -204,7 +205,7 @@ async function loadPage({ width, height, assets, matteAssets, html, previewKey }
   const previous = previewPages.get(previewKey);
   if (previous) void previous.page.close().catch(() => {});
   page = next;
-  clip = { page, width, height, assets, matteAssets, pageErrors, cdp, html, previewKey };
+  clip = { page, width, height, assets, matteAssets, pageErrors, cdp, html, serveFonts, previewKey };
   previewPages.set(previewKey, clip);
   if (previewPages.size > 2) {
     const oldest = previewPages.keys().next().value;

@@ -10,7 +10,7 @@ import { build, transform } from "esbuild";
 import { chromium, errors } from "playwright-core";
 import { captureSession, captureWithin, captureWithRetry, resolveBrowser, retryTimeouts } from "./capture.mjs";
 import { warmImageMips } from "./image-mips.mjs";
-import { userFontFaces } from "./user-fonts.mjs";
+import { userFonts } from "./user-fonts.mjs";
 import { analyze } from "./lint.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -178,16 +178,17 @@ async function prepareClip({ source, width, height, assets }) {
     };
   }
 
+  const fonts = userFonts(source);
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Inter;src:url(data:font/woff2;base64,${fontB64}) format("woff2");font-weight:100 900}
-${userFontFaces(source)}
+${fonts.css}
 html,body{margin:0;background:transparent;width:${width}px;height:${height}px;overflow:hidden}
 body{font-family:Inter,sans-serif;color:white}
 #stage{width:${width}px;height:${height}px;position:relative}
 #stage>*{box-sizing:border-box}
 </style></head><body><div id="stage"></div><script>${js.replace(/<\/script/gi, "<\\/script")}</script></body></html>`;
 
-  return { width, height, assets: assetMap, matteAssets, html, drawInputsComparable };
+  return { width, height, assets: assetMap, matteAssets, html, serveFonts: fonts.serve, drawInputsComparable };
 }
 
 async function loadPage(spec, signal) {
@@ -199,7 +200,7 @@ async function loadPage(spec, signal) {
   try {
     signal?.throwIfAborted();
     signal?.addEventListener("abort", () => discardPage(next), { once: true });
-    await next.route("**/*", (r) => r.abort());
+    await next.route("**/*", spec.serveFonts);
     await next.setContent(html, signal ? { timeout: 0 } : undefined);
     await next.evaluate(async () => {
       await document.fonts.load("500 16px Inter");
