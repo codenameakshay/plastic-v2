@@ -1022,10 +1022,20 @@ pub(crate) fn project_scenes(project: &Path, file: &Path, threshold: f64) -> Res
 
 /// Writes one frame of `file` at `at` seconds to `out` (png or jpg by extension), `width` px wide (0 keeps the source size).
 pub fn grab(file: &Path, at: f64, out: &Path, width: u32) -> Result<()> {
-    grab_frame(file, at, out, width, None)
+    grab_frame(file, at, out, width, None, &[])
 }
 
-fn grab_frame(file: &Path, at: f64, out: &Path, width: u32, still: Option<bool>) -> Result<()> {
+/// Scales or converts one RGBA picture, with the same result as `grab` on a PNG of it.
+pub fn write_rgba(rgba: &[u8], (w, h): (u32, u32), out: &Path, width: u32) -> Result<()> {
+    ensure!(w > 0 && h > 0 && rgba.len() as u64 == u64::from(w) * u64::from(h) * 4, "invalid RGBA dimensions for {}", out.display());
+    let temp = crate::TempDir::new()?;
+    let raw = temp.0.join("full.rgba");
+    std::fs::write(&raw, rgba).with_context(|| format!("write {}", raw.display()))?;
+    let size = format!("{w}x{h}");
+    grab_frame(&raw, 0.0, out, width, Some(true), &["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size])
+}
+
+fn grab_frame(file: &Path, at: f64, out: &Path, width: u32, still: Option<bool>, input: &[&str]) -> Result<()> {
     if !at.is_finite() || at < 0.0 {
         bail!("time {at} must be finite and nonnegative");
     }
@@ -1048,6 +1058,7 @@ fn grab_frame(file: &Path, at: f64, out: &Path, width: u32, still: Option<bool>)
                 args.extend(["-ss".into(), seek.into()]);
             }
         }
+        args.extend(input.iter().map(Into::into));
         args.extend(["-i".into(), file.into(), "-an".into(), "-frames:v".into(), "1".into()]);
         if width > 0 {
             args.extend(["-vf".into(), format!("scale={width}:-2").into()]);
@@ -1121,7 +1132,7 @@ pub fn filmstrip(file: &Path, count: Option<usize>, every: Option<f64>, at: Vec<
     let tmp = &scratch.0;
     let result = (|| {
         for (i, t) in times.iter().enumerate() {
-            grab_frame(file, *t, &tmp.join(format!("f{i:03}.png")), width, Some(still))?;
+            grab_frame(file, *t, &tmp.join(format!("f{i:03}.png")), width, Some(still), &[])?;
         }
         let ext = out.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
         let part = partial_sibling(out, &ext);
@@ -1145,6 +1156,22 @@ fn partial_sibling(out: &Path, ext: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn write_rgba_gives_the_bytes_that_grab_gives_for_a_png() {
+        let dir = crate::TempDir::new().unwrap();
+        let (w, h) = (101, 57);
+        let px: Vec<u8> = (0..w * h * 4).map(|i: u32| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+        let png = dir.0.join("full.png");
+        crate::write_png(&png, w, h, &px).unwrap();
+        for (name, width) in [("a.jpg", 0), ("b.jpg", 40), ("c.png", 40), ("d.png", 0)] {
+            let (want, got) = (dir.0.join(format!("want-{name}")), dir.0.join(format!("got-{name}")));
+            grab(&png, 0.0, &want, width).unwrap();
+            write_rgba(&px, (w, h), &got, width).unwrap();
+            assert_eq!(std::fs::read(got).unwrap(), std::fs::read(want).unwrap(), "{name}");
+        }
+        assert!(write_rgba(&px[4..], (w, h), &dir.0.join("short.jpg"), 0).is_err());
+    }
+
     #[test]
     fn grabs_the_first_frame_of_a_still_image() {
         let temp = crate::TempDir::new().unwrap();
@@ -1332,7 +1359,7 @@ mod tests {
         assert_eq!(filmstrip(&photo, None, Some(1.0), vec![], None, &out, 32).unwrap(), vec![0.0]);
         assert_eq!(filmstrip(&photo, None, None, vec![0.5, 1.5], None, &out, 32).unwrap(), vec![0.0]);
         let direct = temp.0.join("direct.png");
-        grab_frame(&photo, 0.02, &direct, 32, Some(true)).unwrap();
+        grab_frame(&photo, 0.02, &direct, 32, Some(true), &[]).unwrap();
         assert!(fs::metadata(&direct).unwrap().len() > 0);
     }
 }

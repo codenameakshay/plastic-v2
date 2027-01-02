@@ -1225,10 +1225,7 @@ pub fn look_frame(path: &Path, canvas: Canvas, width: Option<u32>, rgba: &[u8]) 
     if width.is_none_or(|w| w == canvas.width) && path.extension().is_some_and(|ext| ext == "png") {
         return crate::write_png(path, canvas.width, canvas.height, rgba);
     }
-    let temp = TempDir::new()?;
-    let full = temp.0.join("full.png");
-    crate::write_temp_png(&full, canvas.width, canvas.height, rgba)?;
-    media_tools::grab(&full, 0.0, path, width.unwrap_or(0))
+    media_tools::write_rgba(rgba, (canvas.width, canvas.height), path, width.unwrap_or(0))
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, clap::ValueEnum)]

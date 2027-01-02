@@ -148,8 +148,11 @@ fn exchange(project: &Path, mut cmd: Value, snapshot: bool, limit: Option<Instan
         return Err(error);
     }
     let ack = (|| {
+        let sent = Instant::now();
         while Instant::now() < deadline {
-            std::thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
+            // Look often at first: an editor answers within a few ms to a few hundred ms.
+            let wait = (sent.elapsed() / 8).clamp(Duration::from_millis(1), POLL);
+            std::thread::sleep(wait.min(deadline.saturating_duration_since(Instant::now())));
             let state = read_state(project)?;
             ensure!(
                 state["pid"] == pid,
