@@ -16,8 +16,8 @@
 use crate::caption::CaptionPainter;
 use crate::export::{
     AudioExportOptions, ExportAudioReport, ExportFeatureReport, ExportFeatures, ExportOptions,
-    ExportStats, RasterFormat, RasterOptions, clip_for, decode_png_premultiplied,
-    ensure_output_does_not_replace_project_input, require_no_placeholders, video_path,
+    ExportStats, RasterFormat, RasterOptions, StabilizeCache, clip_for, decode_png_premultiplied,
+    ensure_output_does_not_replace_project_input, require_no_placeholders, stabilized, stabilized_media, video_path,
 };
 use crate::fast_bridge::{
     self, FastAssetSpec, FastClipSpec, FastCodeExportPlan, FastCodeExportRequest, FastCodeFrame,
@@ -32,6 +32,7 @@ use anyhow::{Context, Result, bail, ensure};
 use plastic_core::model::{BlendMode, Look, MediaKind, Project};
 use plastic_core::motion;
 use plastic_core::plan::{Source, audio_segments, frame_count, plan_at, plan_code_frame};
+use plastic_core::stabilize::StabilizeModel;
 use plastic_core::time::{FLICKS_PER_SEC, Time};
 use plastic_media::cancel::Cancel;
 use plastic_media::code::cache_dir;
@@ -228,6 +229,8 @@ fn has_complex_look(look: &Look) -> bool {
         opacity: look.opacity,
         nits: look.nits,
         color: ColorWork { sliders: look.color.sliders.clone(), ..Default::default() },
+        // The shader has no perspective and no rolling-shutter correction.
+        stabilize: look.stabilize.filter(|s| s.model == StabilizeModel::Similarity && s.rolling_shutter.is_none()),
         keyframes: look.keyframes.clone(),
         ..Look::default()
     };
@@ -321,10 +324,11 @@ struct SegmentCheckpointMeta {
 }
 
 /// Bump when segment checkpoint contents change meaning, so older checkpoints are never reused.
-const FAST_EXPORT_SCHEMA: u32 = 3;
+const FAST_EXPORT_SCHEMA: u32 = 4;
 
 /// Computes a stable content key for resumable segment checkpoints. It covers the project, every
-/// referenced media file's `(path, len, mtime)`, the build version and the checkpoint schema.
+/// referenced media file's and motion analysis's `(path, len, mtime)`, the build version and the
+/// checkpoint schema.
 fn compute_export_key(
     p: &Project,
     dir: &Path,
@@ -341,8 +345,9 @@ fn compute_export_key(
     if let Ok(json) = serde_json::to_vec(p) {
         hasher.update(&json);
     }
-    for id in p.media.keys() {
-        let Some(path) = p.media_path(dir, id) else { continue };
+    let motion = stabilized_media(p).into_iter().collect::<std::collections::BTreeSet<_>>().into_iter()
+        .filter_map(|id| plastic_media::stabilize::cache_file(dir, &p.media_path(dir, &id)?).ok());
+    for path in p.media.keys().filter_map(|id| p.media_path(dir, id)).chain(motion) {
         hasher.update(path.as_os_str().as_encoded_bytes());
         if let Ok(meta) = std::fs::metadata(&path) {
             hasher.update(&meta.len().to_le_bytes());
@@ -613,8 +618,10 @@ fn run_fast_export_inner(
         1
     };
 
+    let mut stabilize = StabilizeCache::new();
     let (code_req, code_frames_rendered, clip_video_assets) =
-        prepare_fast_code_request(&p, dir, &range, &opts.cancel, segment_bounds, code_stride, project_fps)?;
+        prepare_fast_code_request(&p, dir, &range, &opts.cancel, segment_bounds, code_stride, project_fps, &mut stabilize)?;
+    let stabilize = Mutex::new(stabilize);
     let clip_video_assets = Arc::new(clip_video_assets);
 
     let cores = std::thread::available_parallelism().map_or(8, usize::from);
@@ -684,6 +691,7 @@ fn run_fast_export_inner(
             let queue_state = queue_state.clone();
             let queue_cv = queue_cv.clone();
             let seg_ranges = &seg_ranges;
+            let stabilize = &stabilize;
 
             handles.push(scope.spawn(move || -> Result<Vec<(usize, FastSegmentInfo)>> {
                 let mut done_segs: Vec<(usize, FastSegmentInfo)> = Vec::new();
@@ -739,6 +747,7 @@ fn run_fast_export_inner(
                             seg_gpu.clone(),
                             seg_plan,
                             &clip_video_assets,
+                            stabilize,
                             &enc_cfg,
                             &resume_dir,
                             &cancel,
@@ -1071,6 +1080,7 @@ fn run_fast_export_inner(
 /// Video-asset binding metadata per code media id: `media_id -> asset_name -> (path, offset_secs, duration_secs, looping)`.
 type ClipVideoAssetMap = HashMap<String, HashMap<String, (PathBuf, f64, f64, bool)>>;
 
+#[allow(clippy::too_many_arguments)]
 fn prepare_fast_code_request(
     p: &Project,
     dir: &Path,
@@ -1079,6 +1089,7 @@ fn prepare_fast_code_request(
     segments: Vec<[u64; 2]>,
     code_stride: u64,
     project_fps: u32,
+    stabilize: &mut StabilizeCache,
 ) -> Result<(FastCodeExportRequest, usize, ClipVideoAssetMap)> {
     let mut clip_indices: HashMap<String, usize> = HashMap::new();
     let mut clips: Vec<FastClipSpec> = Vec::new();
@@ -1186,12 +1197,15 @@ fn prepare_fast_code_request(
                     last_pushed_k = Some(k);
                 }
                 prev_frame_spec = Some((k, clip_idx, at.secs()));
-            } else if let Source::Video { media, .. } = layer.source
-                && active_media.is_some()
-                && videos_over_code.insert(media)
-            {
-                // Always decoded, so report a missing file now and not after Chrome drew every graphic.
-                ensure!(video_path(p, dir, media, false).is_some_and(|path| path.is_file()), "the file of video {media} is missing");
+            } else if let Source::Video { media, at } = layer.source {
+                if active_media.is_some() && videos_over_code.insert(media) {
+                    // Always decoded, so report a missing file now and not after Chrome drew every graphic.
+                    ensure!(video_path(p, dir, media, false).is_some_and(|path| path.is_file()), "the file of video {media} is missing");
+                }
+                // Loads the motion data once for all workers, and reports a missing analysis just as early.
+                if let Some(settings) = layer.look.and_then(|look| look.stabilize) {
+                    stabilized(stabilize, dir, p, media, settings, at)?;
+                }
             }
         }
         if active_media.is_none() {
@@ -1245,6 +1259,7 @@ fn run_segment_worker(
     shared_gpu: Arc<FastGpuShared>,
     code_plan: FastCodeExportPlan,
     clip_video_assets: &ClipVideoAssetMap,
+    stabilize: &Mutex<StabilizeCache>,
     enc_cfg: &FastH264Config,
     resume_dir: &Path,
     cancel: &Cancel,
@@ -1359,6 +1374,7 @@ fn run_segment_worker(
             nv12: Nv12,
             look: Look,
             sliders: Option<plastic_core::color::Sliders>,
+            source_uv: Option<[[f32; 3]; 2]>,
         }
         let mut resolved_v1: Vec<ResolvedVideo> = Vec::new();
         for (n, layer) in plan.iter().enumerate() {
@@ -1380,6 +1396,10 @@ fn run_segment_worker(
                 let (src_idx, nv12) = src.frame_at_with_index(at)?;
                 local_decode_us += t_dec.elapsed().as_micros() as u64;
                 let base = layer.look.cloned().unwrap_or_default();
+                let source_uv = base.stabilize
+                    .map(|settings| stabilized(&mut stabilize.lock().unwrap(), dir, p, media, settings, at))
+                    .transpose()?
+                    .map(|sample| sample.uv);
                 let anim = motion::animate(&base, layer.local);
                 let mut look = base.clone();
                 look.transform.x = anim.x;
@@ -1397,6 +1417,7 @@ fn run_segment_worker(
                     nv12,
                     look,
                     sliders: base.color.sliders.clone(),
+                    source_uv,
                 });
             }
         }
@@ -1649,6 +1670,7 @@ fn run_segment_worker(
                 if let Some(sl) = &v.sliders {
                     hash_sliders(sl, &mut h);
                 }
+                v.source_uv.map(|uv| uv.map(|row| row.map(f32::to_bits))).hash(&mut h);
             }
             for vh in &resolved_holes {
                 vh.slot_key.hash(&mut h);
@@ -1706,6 +1728,7 @@ fn run_segment_worker(
                     nv12: &v.nv12,
                     look: &v.look,
                     sliders: v.sliders.as_ref(),
+                    source_uv: v.source_uv,
                 })
                 .collect(),
             video_holes: resolved_holes
@@ -2576,7 +2599,7 @@ mod tests {
         }
         // A missing camera file is reported before any graphic is drawn.
         p.media.get_mut("cam").unwrap().path = dir.join("gone.mp4");
-        let request = prepare_fast_code_request(&p, &dir, &(0..120), &Cancel::new(), vec![[0, 120]], 1, 60);
+        let request = prepare_fast_code_request(&p, &dir, &(0..120), &Cancel::new(), vec![[0, 120]], 1, 60, &mut StabilizeCache::new());
         assert!(request.is_err_and(|e| e.to_string().contains("missing")));
         Ok(())
     }
@@ -2633,6 +2656,123 @@ mod tests {
         let mut shaken = Look::default();
         shaken.fx.shake = Some(plastic_core::fx::Shake { amount: 9.0, frequency: 8.0, rotation: 0.0, decay: 0.0, seed: 0.0, offset: 0.0 });
         assert!(has_complex_look(&shaken) && has_complex_look(&Look { blur: 1.0, ..Look::default() }));
+    }
+
+    #[test]
+    fn only_plain_similarity_stabilization_is_eligible() {
+        use plastic_core::stabilize::{Stabilize, StabilizeMode, StabilizeZoom};
+        let steady = |settings| Look { stabilize: Some(settings), radius_px: 8.0, ..Look::default() };
+        let smooth = Stabilize { mode: StabilizeMode::Smooth, strength: 0.4, zoom: StabilizeZoom::Manual, max_zoom: 1.5, ..Default::default() };
+        assert!(!has_complex_look(&steady(Stabilize::default())) && !has_complex_look(&steady(smooth)));
+        assert!(has_complex_look(&steady(Stabilize { model: StabilizeModel::Perspective, ..Default::default() })));
+        for readout in [0.0, 0.5] {
+            assert!(has_complex_look(&steady(Stabilize { rolling_shutter: Some(readout), ..Default::default() })));
+        }
+
+        if !fast_bridge::fast_h264_is_available() {
+            return;
+        }
+        let eligible = |speed: Speed| {
+            let Content::Video { media, src_in, audio, audio_source, .. } = video("cam") else { unreachable!() };
+            let content = Content::Video { media, src_in, audio, audio_source, look: steady(Stabilize::default()), speed };
+            let p = project(vec![track("v", vec![item("v", 0, 1000, content)])], PathBuf::from("cam.mp4"));
+            is_eligible(&p, &opts(PathBuf::from("out.mp4")), RasterOptions::default(), &ExportFeatures::default(), false)
+        };
+        assert!(eligible(Speed::default()));
+        assert!(!eligible(Speed { rate: 2.0, ..Speed::default() }));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn stabilized_clips_match_the_full_compositor() -> Result<()> {
+        use plastic_core::model::{KeyProp, Keyframe, KeyframeTrack};
+        use plastic_core::stabilize::{Stabilize, StabilizeZoom};
+        use std::process::Command;
+
+        if !fast_bridge::fast_h264_is_available() {
+            return Ok(());
+        }
+        let dir = std::env::temp_dir().join(format!("plastic-fast-steady-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let _cleanup = crate::export::TemporaryPath { path: dir.clone(), directory: true };
+        // A still picture filmed by an unsteady hand, at half the frame rate of the canvas.
+        let cam = dir.join("cam.mp4");
+        let status = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                "testsrc2=size=360x220:rate=30:duration=1,trim=end_frame=1,loop=loop=29:size=1,setpts=N/30/TB,crop=320:180:x='20+9*sin(n*0.9)':y='20+8*sin(n*1.3)'",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "12"])
+            .arg(&cam)
+            .status()?;
+        assert!(status.success(), "ffmpeg failed to synthesize test video");
+
+        // Frames 14 and 15 show the same source frame, and the cut between them changes only the settings.
+        let cut = Time::of_frame(15, 60);
+        let mut boxed = Look { stabilize: Some(Stabilize::default()), radius_px: 20.0, ..Look::default() };
+        boxed.transform.scale = 0.9;
+        boxed.crop.left = 10.0;
+        let zoomed = Look { stabilize: Some(Stabilize { zoom: StabilizeZoom::Manual, max_zoom: 1.6, ..Default::default() }), ..boxed.clone() };
+        let mut turning = Look { stabilize: Some(Stabilize::default()), ..Look::default() };
+        turning.transform.flip_x = true;
+        turning.keyframes = vec![KeyframeTrack { property: KeyProp::Rotation, ease_in_out: true, repeat: None, keyframes: vec![
+            Keyframe { time: Time::ZERO, value: -12.0, ease: None },
+            Keyframe { time: Time::from_millis(400), value: 12.0, ease: None },
+        ] }];
+        let clip = |id: &str, start: Time, end: Time, src_in: Time, look: &Look| Item {
+            start, end, ..item(id, 0, 0, Content::Video {
+                media: "cam".into(), src_in, audio: None, audio_source: None, look: look.clone(), speed: Speed::default(),
+            })
+        };
+        let half = Time::from_millis(500);
+        let mut p = project(vec![track("v", vec![
+            clip("a", Time::ZERO, cut, Time::ZERO, &boxed),
+            clip("b", cut, half, Time::of_frame(14, 60), &zoomed),
+            clip("c", half, Time::from_millis(900), half, &turning),
+        ])], cam.clone());
+        p.media.retain(|id, _| id == "cam");
+
+        let options = |name: &str| ExportOptions { bitrate_mbps: 40, ..opts(dir.join(name)) };
+        let export = |p: &Project, out: &ExportOptions| {
+            run_fast_export_in(p, 60, 180, &dir, out, ExportFeatures::default(), &dir.join("fast-cache"), &mut |_, _, _| {})
+        };
+        let (slow, fast, shaky) = (options("slow.mp4"), options("fast.mp4"), options("shaky.mp4"));
+        let missing = export(&p, &fast).unwrap_err();
+        assert!(format!("{missing:#}").contains("No current stabilization analysis"), "{missing:#}");
+
+        let audio = AudioExportOptions::default();
+        let key = || compute_export_key(&p, &dir, &(0..54), &fast, audio, true);
+        let before = key();
+        plastic_media::stabilize::analyze(&dir, &cam, false, &Cancel::new(), |_, _| {})?;
+        let analyzed = key();
+        assert_ne!(before, analyzed);
+        std::fs::File::options().write(true).open(plastic_media::stabilize::cache_file(&dir, &cam)?)?
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))?;
+        assert_ne!(analyzed, key(), "segments from an older analysis must not resume");
+
+        assert!(is_eligible(&p, &fast, RasterOptions::default(), &ExportFeatures::default(), false));
+        crate::export::export_without_fast_path(&p, &dir, &slow, dir.join("slow-cache"))?;
+        export(&p, &fast)?;
+        for item in p.tracks.iter_mut().flat_map(|t| &mut t.items) {
+            if let Content::Video { look, .. } = &mut item.content {
+                look.stabilize = None;
+            }
+        }
+        export(&p, &shaky)?;
+
+        let decode = |out: &Path| -> Result<Vec<Vec<u8>>> {
+            let raw = Command::new("ffmpeg").args(["-nostdin", "-v", "error", "-i"]).arg(out)
+                .args(["-an", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"]).output()?;
+            ensure!(raw.status.success(), "{}", String::from_utf8_lossy(&raw.stderr));
+            Ok(raw.stdout.chunks(320 * 180 * 3 / 2).map(<[u8]>::to_vec).collect())
+        };
+        let (slow, fast, shaky) = (decode(&slow.out)?, decode(&fast.out)?, decode(&shaky.out)?);
+        assert_eq!((slow.len(), fast.len(), shaky.len()), (54, 54, 54));
+        let error = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2)).sum::<f64>() / a.len() as f64;
+        for (k, a) in slow.iter().enumerate() {
+            let (same, off) = (error(a, &fast[k]), error(a, &shaky[k]));
+            assert!(same < 8.0 && off > 4.0 * same, "frame {k}: mean squared difference {same:.2}, without stabilization {off:.2}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub struct Frames {
     gpu: Compositor,
     has_layout: bool,
     videos: HashMap<String, VideoSource>,
-    stabilize: HashMap<(PathBuf, String), plastic_media::stabilize::Prepared>,
+    stabilize: StabilizeCache,
     tracking: crate::fx::pin::Tracking,
     stabilized_media: HashSet<String>,
     retime: crate::fx::retime::Retime,
@@ -1355,8 +1355,11 @@ impl Frames {
     }
 }
 
-fn stabilized(
-    cache: &mut HashMap<(PathBuf, String), plastic_media::stabilize::Prepared>, dir: &Path, project: &Project,
+/// Prepared motion data per source file and settings.
+pub(crate) type StabilizeCache = HashMap<(PathBuf, String), plastic_media::stabilize::Prepared>;
+
+pub(crate) fn stabilized(
+    cache: &mut StabilizeCache, dir: &Path, project: &Project,
     media: &str, settings: plastic_core::stabilize::Stabilize, at: Time,
 ) -> Result<plastic_media::stabilize::Sample> {
     let source = project.media_path(dir, media).with_context(|| format!("unknown media {media}"))?;
