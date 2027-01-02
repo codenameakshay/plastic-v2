@@ -1,17 +1,21 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, ensure};
+use plastic_core::external_writer::BUILD_ID;
 use plastic_core::model::{Content, Item, MediaKind, Project, Track};
 use plastic_core::time::{FLICKS_PER_SEC, Time};
 use plastic_media::cancel::Cancel;
-use plastic_media::code::{CodeClip, CodeRenderer};
+use plastic_media::code::{CodeClip, CodeRenderer, cache_dir, clip_key};
 
 use crate::export::{
     AssetSources, TemporaryPath, interactive_code_workers, clip_for, decode_png_premultiplied,
     open_clip, unique_sibling, video_asset_frames,
 };
 
+#[derive(Clone)]
 pub struct DrawCheck {
     pub item: Option<String>,
     pub media: String,
@@ -223,11 +227,151 @@ pub fn check_draws(
 }
 
 impl DrawCheck {
-    fn label(&self) -> String {
+    pub fn label(&self) -> String {
         self.item.as_ref().map_or_else(
             || format!("graphic {}", self.media),
             |item| format!("graphic {} (item {item})", self.media),
         )
+    }
+
+    /// Names a `Forward` draw of this graphic, or `None` when one pass says nothing about the next.
+    pub fn key(&self, env: &str, project: &Project, dir: &Path) -> Option<String> {
+        let clip = clip_for(project, dir, &self.media).ok()?;
+        // ffmpeg and the system's person detection can change without a trace here.
+        if !known_imports(clip.source) || clip.assets.values().any(|asset| asset.video.is_some() || asset.matte) {
+            return None;
+        }
+        let stamps: Option<Vec<_>> = clip.assets.values().map(|asset| stamp(&asset.path)).collect();
+        let samples: Vec<_> = self.samples.iter().map(|at| at.0).collect();
+        Some(key_of(&["draw", env, &clip_key(&clip).ok()?, &format!("{:?} {samples:?}", stamps?)]))
+    }
+}
+
+/// Whether every import is of a module without unseeded randomness or a clock. The lint, which runs before
+/// each draw, refuses other ways to load a module. This text test may refuse a harmless graphic, never miss an import.
+fn known_imports(source: &str) -> bool {
+    let in_name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+    !source.contains("@jsx") && source.split("import").skip(1).all(|rest| {
+        let module = rest.trim_start_matches(|c| in_name(c) || " \t\r\n{},*".contains(c));
+        // `!important` and the like.
+        rest.starts_with(in_name)
+            // Without `from`, the quoted name can be an export: import { "react" as x } from "three".
+            || (rest[..rest.len() - module.len()].trim_end().ends_with("from")
+                && ["\"react\"", "'react'", "\"plastic/motion\"", "'plastic/motion'"].iter().any(|known| module.starts_with(known)))
+    })
+}
+
+pub fn lint_key(env: &str, source: &str) -> String {
+    key_of(&["lint", env, source])
+}
+
+fn key_of(parts: &[&str]) -> String {
+    let mut hasher = blake3::Hasher::new();
+    for part in parts {
+        hasher.update(&(part.len() as u64).to_le_bytes());
+        hasher.update(part.as_bytes());
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+/// Everything besides a graphic that can change its lint or draw result, or `None` when that cannot be known.
+pub fn check_env(root: &Path) -> Option<String> {
+    // External module hooks, search paths or esbuild binaries are not stamped here.
+    if ["NODE_OPTIONS", "NODE_PATH", "ESBUILD_BINARY_PATH"]
+        .into_iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        return None;
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute())?;
+    let exe = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let tools = fs::canonicalize(root.join("tools/code-render")).ok()?;
+    // esbuild obeys the nearest one, and the files that one extends.
+    if tools.ancestors().any(|dir| dir.join("tsconfig.json").exists() || dir.join("jsconfig.json").exists()) {
+        return None;
+    }
+    // Version managers put a launcher on PATH, so ask Node which file really runs. Unlike `--resolve`, this never installs a browser.
+    let node = Command::new("node").args(["--input-type=module", "-e",
+        "const { browserSelection } = await import(process.argv[1]); const { present, path } = browserSelection(); \
+         if (present) console.log(process.execPath + '\\n' + path);"])
+        .arg(tools.join("capture.mjs")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut env = format!("{BUILD_ID}\n");
+    for name in ["HOME", "PLASTIC_CHROME", "PLAYWRIGHT_BROWSERS_PATH", "PLASTIC_DRAW_CHECK_MAX_SECS",
+        "TZ", "LANG", "LC_ALL"] {
+        env += &format!("{name}={:?}\n", std::env::var_os(name));
+    }
+    // The renderer with its npm packages, and the fonts a graphic can name.
+    let fonts = [home.join("Library/Fonts"), "/Library/Fonts".into()].into_iter().filter(|dir| dir.exists());
+    for dir in fonts.chain([tools]) {
+        let dir = fs::canonicalize(dir).ok()?;
+        stamp_tree(&mut env, &dir, &dir)?;
+    }
+    let node = node.wait_with_output().ok().filter(|output| output.status.success())?;
+    let (node, browser) = std::str::from_utf8(&node.stdout).ok()?.trim_end().split_once('\n')?;
+    for file in [&exe, Path::new(node), &root.join("tools/format-ids.mjs"), &root.join("assets/fonts/InterVariable.woff2")] {
+        env += &stamp(file)?;
+    }
+    // The files a browser loads are next to its program, or anywhere in a macOS app.
+    let browser = fs::canonicalize(browser).ok()?;
+    let browser = browser.ancestors().find(|dir| dir.extension().is_some_and(|ext| ext == "app")).or(browser.parent())?;
+    stamp_tree(&mut env, browser, browser)?;
+    Some(key_of(&[&env]))
+}
+
+/// The path, size and times of a file. The change time moves on every write.
+fn stamp(path: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::metadata(path).ok()?;
+    Some(format!("{path:?} {} {} {} {}.{} {}.{}\n", meta.dev(), meta.ino(), meta.len(),
+        meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec()))
+}
+
+/// Stamps everything under `dir`, without reading contents: npm alone installs about 9,000 files.
+fn stamp_tree(out: &mut String, dir: &Path, root: &Path) -> Option<()> {
+    let mut entries = fs::read_dir(dir).ok()?.collect::<std::io::Result<Vec<_>>>().ok()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        let (path, kind) = (entry.path(), entry.file_type().ok()?);
+        // The walk does not follow links, so it cannot vouch for a folder outside.
+        if kind.is_symlink() && path.is_dir() && !fs::canonicalize(&path).ok()?.starts_with(root) {
+            return None;
+        }
+        *out += &stamp(&path).unwrap_or_else(|| format!("{path:?} broken link\n"));
+        if kind.is_dir() {
+            stamp_tree(out, &path, root)?;
+        }
+    }
+    Some(())
+}
+
+const MAX_PASSES: usize = 4096;
+const KEPT_PASSES: usize = 3072;
+
+fn passes_dir() -> PathBuf {
+    cache_dir().join("check-passes")
+}
+
+/// Whether the check with this key passed before. Failures are never stored.
+pub fn has_passed(key: &str) -> bool {
+    // The file repeats its name, so a damaged or half-written one is a miss.
+    fs::read(passes_dir().join(key)).is_ok_and(|bytes| bytes == key.as_bytes())
+}
+
+pub fn remember_passes(keys: &[String]) {
+    let dir = passes_dir();
+    let _ = fs::create_dir_all(&dir);
+    for key in keys {
+        let _ = fs::write(dir.join(key), key);
+    }
+    let Ok(entries) = fs::read_dir(&dir) else { return };
+    let mut entries: Vec<_> = entries.flatten()
+        .map(|entry| (entry.metadata().and_then(|meta| meta.modified()).ok(), entry.path()))
+        .collect();
+    if entries.len() > MAX_PASSES {
+        entries.sort_unstable();
+        for (_, path) in &entries[..entries.len() - KEPT_PASSES] {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -475,6 +619,33 @@ for await (const line of createInterface({{ input: process.stdin }})) {{
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn only_graphics_with_known_imports_are_remembered() {
+        for known in [
+            "",
+            "import { Fragment } from 'react';",
+            "import {\n  Text as T,\n  $x\n} from \"plastic/motion\";\nimport{Fragment}from\"react\";",
+            "const css = 'color: red !important'; const importance = 1;",
+        ] {
+            assert!(known_imports(known), "{known}");
+        }
+        for other in [
+            "import { Object3D } from 'three';",
+            "import\"three\";",
+            "import\n*\tas T\nfrom\n'three'",
+            "import { Fragment } from 'react'; import x from 'three';",
+            "import /* 'react' */ * as T from 'three';",
+            "import * as T from '\\u0074hree';",
+            "import { 'react' as x } from 'three';",
+            "import { Fragment } from 'react/../three';",
+            "import { Sketch } from '@plastic/p5';",
+            "import('three');",
+            "/** @jsxImportSource three */",
+        ] {
+            assert!(!known_imports(other), "{other}");
+        }
     }
 
     #[test]

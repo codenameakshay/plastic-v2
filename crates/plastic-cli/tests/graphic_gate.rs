@@ -51,7 +51,7 @@ impl Fixture {
 
     fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_plastic"));
-        command.current_dir(&self.0);
+        command.current_dir(&self.0).env("PLASTIC_CODE_CACHE", self.0.join("cache"));
         command
     }
 
@@ -487,6 +487,205 @@ fn verify_draws_each_placed_range_but_unrelated_edits_do_not() {
     assert_eq!(saved["project"]["tracks"][0]["items"][1]["name"], "Renamed only");
     let output = f.cli(&["set", p, "item", r#"{"end":"0.9s"}"#]);
     assert!(!output.status.success() && String::from_utf8_lossy(&output.stderr).contains("boom-at-draw"), "{output:?}");
+}
+
+/// Counts the Node processes behind each command. It runs a copy of the renderer and the browser, so tests can edit them.
+struct Memory { f: Fixture, chrome: String }
+
+impl Memory {
+    fn new() -> Self {
+        let f = Fixture::new();
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let resolver = repo.join("tools/code-render/browser.mjs");
+        let browser = Command::new("node").arg(resolver).arg("--resolve").output().unwrap();
+        let browser = PathBuf::from(String::from_utf8(browser.stdout).unwrap().trim());
+        for dir in ["root/tools", "root/assets", "home/Library/Fonts", "bin"] {
+            std::fs::create_dir_all(f.0.join(dir)).unwrap();
+        }
+        for (from, to) in [
+            (repo.join("tools/code-render"), "root/tools/code-render"),
+            (repo.join("tools/format-ids.mjs"), "root/tools/format-ids.mjs"),
+            (repo.join("assets/fonts"), "root/assets/fonts"),
+            (browser.parent().unwrap().into(), "browser"),
+        ] {
+            assert!(Command::new("/bin/cp").arg("-Rc").arg(from).arg(f.0.join(to)).status().unwrap().success());
+        }
+        let chrome = f.0.join("browser").join(browser.file_name().unwrap()).to_str().unwrap().into();
+        let node = f.write("bin/node", "#!/bin/sh\nprintf '%s\\n' \"$1\" >> \"$NODE_LOG\"\nPATH=\"$REAL_PATH\" exec node \"$@\"\n");
+        std::fs::set_permissions(node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self { f, chrome }
+    }
+
+    /// Whether the command succeeded, how many graphics it linted, how many renderers it started, and what it said.
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> (bool, usize, usize, String) {
+        self.run_bin(env!("CARGO_BIN_EXE_plastic"), args, env)
+    }
+
+    fn run_bin(&self, bin: &str, args: &[&str], env: &[(&str, &str)]) -> (bool, usize, usize, String) {
+        let log = self.f.0.join("node-log");
+        std::fs::write(&log, "").unwrap();
+        let real_path = std::env::var_os("PATH").unwrap();
+        let path = std::env::join_paths(std::iter::once(self.f.0.join("bin")).chain(std::env::split_paths(&real_path))).unwrap();
+        let output = Command::new(bin).current_dir(&self.f.0).env("PLASTIC_CODE_CACHE", self.f.0.join("cache")).args(args)
+            .env("PATH", path).env("REAL_PATH", &real_path).env("NODE_LOG", &log).env("PLASTIC_CODE_WORKERS", "1")
+            .env("PLASTIC_HOME", self.f.0.join("root")).env("HOME", self.f.0.join("home")).env("PLASTIC_CHROME", &self.chrome)
+            .envs(env.iter().copied()).output().unwrap();
+        let log = std::fs::read_to_string(&log).unwrap();
+        let runs = |script: &str| log.lines().filter(|line| line.ends_with(script)).count();
+        let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        (output.status.success(), runs("/lint.mjs"), runs("/render.mjs"), text)
+    }
+
+    fn verify(&self) -> (bool, usize, usize, String) {
+        self.run(&["verify", "edit.plastic", "--json"], &[])
+    }
+
+    #[track_caller]
+    fn expect(&self, why: &str, lints: usize, renderers: usize) {
+        let result = self.verify();
+        assert_eq!((result.0, result.1, result.2), (true, lints, renderers), "{why}: {}", result.3);
+    }
+
+    /// Appends a harmless byte, but keeps the modified time.
+    fn touch(&self, file: &str) {
+        let path = self.f.0.join(file);
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let mut file = std::fs::File::options().append(true).open(path).unwrap();
+        std::io::Write::write_all(&mut file, b"\n").unwrap();
+        file.set_modified(modified).unwrap();
+    }
+}
+
+fn placed(source: &str) -> Value {
+    let mut project = model();
+    project["project"]["media"]["title"] = media(source);
+    project["project"]["tracks"][0]["items"] = json!([item(false)]);
+    project
+}
+
+#[test]
+fn verify_checks_an_unchanged_graphic_again_only_when_something_it_uses_changed() {
+    let m = Memory::new();
+    let mut project = placed("export default function G({ assets }) { return <img src={assets.photo.url}/>; }");
+    let photo = m.f.png("photo.png", 16);
+    project["project"]["media"]["title"]["assets"] = json!({"photo":"photo"});
+    project["project"]["media"]["photo"] = json!({"name":"photo","path":photo,"type":"image","width":16,"height":16});
+    m.f.save(&project);
+    m.expect("first run", 1, 1);
+    m.expect("nothing changed", 0, 0);
+
+    project["project"]["media"]["title"]["source"] = json!("export default function G({ assets }) { return <img alt=\"\" src={assets.photo.url}/>; }");
+    m.f.save(&project);
+    m.expect("source", 1, 1);
+    m.f.png("photo.png", 16);
+    m.expect("asset", 0, 1);
+    m.touch("root/tools/code-render/node_modules/react/index.js");
+    m.expect("npm package", 1, 1);
+    m.touch("browser/LICENSE.headless_shell");
+    m.expect("browser file", 1, 1);
+    m.f.write("home/Library/Fonts/Some.ttf", "font");
+    m.expect("font", 1, 1);
+    m.expect("nothing changed again", 0, 0);
+    let strict = m.run(&["verify", "edit.plastic", "--json"], &[("PLASTIC_DRAW_CHECK_MAX_SECS", "abc")]);
+    assert!(!strict.0 && strict.3.contains("must be a number"), "{}", strict.3);
+
+    std::fs::remove_file(&photo).unwrap();
+    let missing = m.verify();
+    assert!(!missing.0 && missing.3.contains("photo"), "{}", missing.3);
+}
+
+#[test]
+fn verify_never_remembers_a_broken_graphic_or_one_that_can_change_by_itself() {
+    let m = Memory::new();
+    // Two items show it at the same times: one draw, one error for each.
+    let mut project = placed(THROWS);
+    let mut second = item(false);
+    second["id"] = json!("second");
+    second["start"] = json!(2 * 705_600_000_u64);
+    second["end"] = json!(3 * 705_600_000_u64);
+    project["project"]["tracks"][0]["items"] = json!([item(false), second]);
+    m.f.save(&project);
+    for lints in [1, 0] {
+        let broken = m.verify();
+        assert_eq!((broken.0, broken.1, broken.2), (false, lints, 1), "{}", broken.3);
+        let (first, second) = (broken.3.find("graphic title (item item): draw failed"), broken.3.find("graphic title (item second): draw failed"));
+        assert!(first.is_some() && first < second, "{}", broken.3);
+    }
+    m.f.save(&placed(BAD));
+    for _ in 0..2 {
+        let bad = m.verify();
+        assert_eq!((bad.0, bad.1, bad.2), (false, 1, 0), "{}", bad.3);
+    }
+
+    // `three` makes random ids that the lint cannot see, so a pass may be luck.
+    m.f.save(&placed("import { Object3D } from 'three'; export default function G(_input) { return <div>{new Object3D().uuid}</div>; }"));
+    m.expect("other import", 1, 1);
+    m.expect("other import, again", 0, 1);
+
+    let video = m.f.0.join("clip.mp4");
+    assert!(Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "color=red:s=32x32:r=30:d=1", "-pix_fmt", "yuv420p"])
+        .arg(&video).status().unwrap().success());
+    let mut project = placed("export default function G({ assets }) { return <img src={assets.clip.url}/>; }");
+    project["project"]["media"]["title"]["assets"] = json!({"clip":"clip"});
+    project["project"]["media"]["clip"] = json!({"name":"clip","path":video,"type":"video","width":32,"height":32,"duration":705600000,"has_audio":false});
+    m.f.save(&project);
+    m.expect("video", 1, 1);
+    m.expect("video, again", 0, 1);
+}
+
+#[test]
+fn saving_always_checks_a_changed_graphic_in_full() {
+    let m = Memory::new();
+    m.f.save(&placed(GOOD));
+    m.expect("remembered by verify", 1, 1);
+    let candidate = m.f.source(&placed(GOOD));
+    for _ in 0..2 {
+        m.f.save(&placed(BLANK));
+        let saved = m.run(&["source", "apply", "edit.plastic", &candidate], &[]);
+        assert_eq!((saved.0, saved.1, saved.2), (true, 1, 1), "{}", saved.3);
+    }
+    m.expect("still remembered by verify", 0, 0);
+}
+
+#[test]
+fn verify_skips_cache_for_external_esbuild_node_path_and_other_binaries() {
+    let m = Memory::new();
+    m.f.save(&placed(GOOD));
+
+    // A replaced ESBUILD_BINARY_PATH at the same path must never get a stale pass.
+    let esbuild_src = std::fs::read_dir(m.f.0.join("root/tools/code-render/node_modules/@esbuild"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path().join("bin/esbuild"))
+        .find(|path| path.is_file())
+        .expect("bundled esbuild binary");
+    let esbuild_copy = m.f.0.join("my-esbuild");
+    std::fs::copy(&esbuild_src, &esbuild_copy).unwrap();
+    let esbuild_str = esbuild_copy.to_str().unwrap();
+    let first = m.run(&["verify", "edit.plastic", "--json"], &[("ESBUILD_BINARY_PATH", esbuild_str)]);
+    assert_eq!((first.0, first.1, first.2), (true, 1, 1), "{}", first.3);
+    std::fs::write(&esbuild_copy, "#!/bin/sh\necho broken-esbuild >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&esbuild_copy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let broken = m.run(&["verify", "edit.plastic", "--json"], &[("ESBUILD_BINARY_PATH", esbuild_str)]);
+    assert!(!broken.0, "expected replaced ESBUILD_BINARY_PATH to fail: {}", broken.3);
+
+    // Non-empty NODE_PATH disables caching rather than trusting unstamped directories.
+    let node_path = m.f.0.join("extra-modules");
+    std::fs::create_dir(&node_path).unwrap();
+    let node_path_str = node_path.to_str().unwrap();
+    for _ in 0..2 {
+        let res = m.run(&["verify", "edit.plastic", "--json"], &[("NODE_PATH", node_path_str)]);
+        assert_eq!((res.0, res.1, res.2), (true, 1, 1), "{}", res.3);
+    }
+
+    // A different plastic executable (e.g. a plastic-cli-only rebuild with the same BUILD_ID)
+    // must not reuse passes stored by another binary.
+    m.expect("original binary cold", 1, 1);
+    m.expect("original binary warm", 0, 0);
+    let copy_bin = m.f.0.join("bin/plastic-copy");
+    std::fs::copy(env!("CARGO_BIN_EXE_plastic"), &copy_bin).unwrap();
+    let other = m.run_bin(copy_bin.to_str().unwrap(), &["verify", "edit.plastic", "--json"], &[]);
+    assert_eq!((other.0, other.1, other.2), (true, 1, 1), "{}", other.3);
 }
 
 #[test]
